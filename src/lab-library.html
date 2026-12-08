@@ -510,13 +510,17 @@ function euSetupPlay(f){euPause();if(!f||!f.s){EUP=null;return}const rec=euDecod
   for(let i=0;i<n;i++){const x=rec[i*3],y=rec[i*3+1];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
   const c=$('#euPlay'),pad=36,W=960,wide=Math.max(1,x1-x0),tall=Math.max(1,y1-y0),k=(W-pad*2)/Math.max(wide,tall*1.0);c.width=W;c.height=Math.round(Math.min(tall*k+pad*2,W*1.25));const k2=Math.min(k,(c.height-pad*2)/tall);
   EUP={rec,n,k:k2,ox:(W-wide*k2)/2-x0*k2,oy:(c.height-tall*k2)/2-y0*k2,colours:f.colours||[],at:0,stitches:f.stitches||0,st:null};$('#euPos').max=String(n);$('#euPos').value='0';euDraw(EU.view==='play'?0:n);if(EU.view==='play')euPlay()}
-const euShade=(hex,f)=>{const m=/^#?([0-9a-f]{6})$/i.exec(hex||'');if(!m)return hex;const v=parseInt(m[1],16),c=x=>Math.max(0,Math.min(255,Math.round(x*f)));return `rgb(${c(v>>16&255)},${c(v>>8&255)},${c(v&255)})`};
+const euShade=(hex,f)=>{const m=/^#?([0-9a-f]{6})$/i.exec(hex||'');if(!m)return hex;const v=parseInt(m[1],16),c=x=>Math.max(0,Math.min(255,Math.round(f>1?x+(255-x)*(f-1):x*f)));return `rgb(${c(v>>16&255)},${c(v>>8&255)},${c(v&255)})`};
 function euDraw(to){const P=EUP;if(!P)return;const c=$('#euPlay'),x=c.getContext('2d',{willReadFrequently:true});
   if(!P.st||to<P.st.i){x.fillStyle=$('#euG').value||'#ecebe6';x.fillRect(0,0,c.width,c.height);P.st={i:0,ci:0,px:null,py:null,prevF:1,sewn:0};P.under=null}
   const st=P.st,tw=Math.max(1.1,4*P.k);x.lineCap='round';x.lineJoin='round';if(P.under){x.putImageData(P.under.data,P.under.x,P.under.y);P.under=null}
   for(;st.i<to;st.i++){const i=st.i,X=P.rec[i*3]*P.k+P.ox,Y=P.rec[i*3+1]*P.k+P.oy,F=P.rec[i*3+2],col=P.colours[st.ci]?.hex||'#141416';
     if(F===3){st.ci++;st.prevF=3;continue}
-    if(F===0&&st.prevF===0&&st.px!=null){x.strokeStyle=euShade(col,.55);x.lineWidth=tw+1;x.beginPath();x.moveTo(st.px+.6,st.py+.8);x.lineTo(X+.6,Y+.8);x.stroke();x.strokeStyle=col;x.lineWidth=tw;x.beginPath();x.moveTo(st.px,st.py);x.lineTo(X,Y);x.stroke()}
+    // a stitch drawn as thread: a soft shadow, the thread, and a sheen along its top, so laid rows read as thread and not as bricks
+    if(F===0&&st.prevF===0&&st.px!=null){const L=Math.hypot(X-st.px,Y-st.py),ux=L?-(Y-st.py)/L:0,uy=L?(X-st.px)/L:0;
+      x.strokeStyle=euShade(col,.62);x.lineWidth=tw*1.1;x.beginPath();x.moveTo(st.px+tw*.18,st.py+tw*.22);x.lineTo(X+tw*.18,Y+tw*.22);x.stroke();
+      x.strokeStyle=col;x.lineWidth=tw;x.beginPath();x.moveTo(st.px,st.py);x.lineTo(X,Y);x.stroke();
+      if(tw>=2.2&&L>tw){x.strokeStyle=euShade(col,1.32);x.lineWidth=tw*.28;x.beginPath();x.moveTo(st.px-ux*tw*.22,st.py-uy*tw*.22);x.lineTo(X-ux*tw*.22,Y-uy*tw*.22);x.stroke()}}
     if(F===0)st.sewn++;st.px=X;st.py=Y;st.prevF=F}
   if(to>0&&to<P.n&&st.px!=null){const ux=Math.max(0,Math.round(st.px-10)),uy=Math.max(0,Math.round(st.py-10));P.under={x:ux,y:uy,data:x.getImageData(ux,uy,20,20)};x.strokeStyle='#141416';x.lineWidth=1.5;x.beginPath();x.arc(st.px,st.py,7,0,Math.PI*2);x.stroke();x.fillStyle='#4bff9a';x.beginPath();x.arc(st.px,st.py,3,0,Math.PI*2);x.fill()}
   P.at=to;$('#euPos').value=String(to);const ci=Math.min(st.ci,P.colours.length-1),name=P.colours[ci]?.name||P.colours[ci]?.hex||'',min=st.sewn/750;

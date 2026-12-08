@@ -5734,6 +5734,7 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     // the sew-out played back, and saved as a video
     await page.click('[data-euview="play"]'); await page.waitForFunction(() => /^Stitch [\d,]+ of [\d,]+ · thread \d+ of \d+/.test(document.querySelector('#euAt').textContent), null, { timeout: 15000 });
     ok(await page.isVisible('#euPlay') && await page.isVisible('#euPos'), '7b. Sewing plays the stitches back in the order the machine sews them, with a scrubber and where it is', await page.innerText('#euAt'));
+    if (process.env.JOURNEY_SHOT_DIR) { await page.selectOption('#euSpeed', '64'); await page.waitForFunction(() => document.querySelector('#euPP').textContent === 'Again', null, { timeout: 60000 }); await page.locator('#euPlay').screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-sewing.png` }); }
     const [vid] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#euRec')]); const vpath = await vid.path(), vbytes = vpath ? readFileSync(vpath).length : 0;
     ok(/^j327-badge-sew-out\.(webm|mp4)$/.test(vid.suggestedFilename()) && vbytes > 20000, '7c. Save video records the sew-out as a video file', { name: vid.suggestedFilename(), bytes: vbytes });
     await page.click('[data-euview="sewn"]');
