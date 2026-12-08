@@ -94,7 +94,9 @@ await journey('J164', 'Contracts: a fixed-fee agreement is drafted from a deal, 
   ok((await K(`/${id}`)).json.contract.invoicesAt && (await K(`/${id}`)).json.events.some(e => e.kind === 'invoices_drafted'), 'an agreement paid by ACH has its invoices drafted when it is fully signed', (await K(`/${id}`)).json.contract?.invoicesAt);
   const rows = sql(`select number, total_cents, due_on, status, deal_id, contract_id, work_kind, contact_email from money_invoices where contract_id='${id}' order by contract_seq`).split('\n').map(l => l.split('|'));
   ok(rows.length === 7 && rows.reduce((s, r) => s + Number(r[1]), 0) === 1200000 && rows.every(r => r[3] === 'draft' && r[4] === deal && r[6] === 'software' && r[7] === SIGNER), 'the invoices add up to the fee, are drafts, and belong to the deal', JSON.stringify(rows.slice(0, 2)));
-  ok(rows[1][2] === '2026-12-01' && rows[6][2] === '2027-05-01', 'monthly invoices fall on the schedule dates', rows.map(r => r[2]).join(' '));
+  // a schedule date already past is due today (an invoice is never drafted overdue), so the first monthly one is due on 1 Dec or today, whichever is later
+  const dueFirst = ['2026-12-01', new Date().toISOString().slice(0, 10)].sort()[1];
+  ok(rows[1][2] === dueFirst && rows[2][2] === ['2027-01-01', dueFirst].sort()[1] && rows[6][2] === '2027-05-01', 'monthly invoices fall on the schedule dates (or today, for one already past)', rows.map(r => r[2]).join(' '));
   ok((await K(`/${id}/invoices`, { body: {} })).status === 409, 'the invoices are drafted once');
   ok((await K(`/${id}`)).json.invoices.length === 7, 'the contract lists its invoices');
 

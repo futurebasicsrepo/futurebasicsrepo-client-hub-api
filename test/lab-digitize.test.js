@@ -55,7 +55,12 @@ test('digitizing: lettering and thin shapes as satin, wide areas as fill over an
   assert.ok(d.objects.filter(o => o.kind === 'satin').every(o => o.widthMm <= 7));
   assert.ok(d.stats.stitches > 6000 && d.stats.stitches < 20000, String(d.stats.stitches));
   assert.ok(d.stats.trims >= 15 && d.stats.trims < 90, `trims ${d.stats.trims}: one per separate shape, not one per row`);
-  assert.ok(d.warnings.some(w => /under 1 mm/.test(w)), 'the 4 mm-high text is flagged as too thin');
+  // the 4 mm-high text has strokes under 1 mm: sewn at least 1 mm wide by default (the minimum column width), so nothing is too thin to hold
+  const thin = d.objects.filter(o => o.kind === 'satin' && o.widthMm < 1);
+  assert.ok(thin.length && thin.every(o => o.sewnMm >= .99) && !d.warnings.some(w => /under 1 mm/.test(w)), 'thin strokes are widened to 1 mm');
+  const raw = await digitize(await svg(BADGE), { widthIn: 4, minColumnMm: 0 });
+  assert.ok(raw.warnings.some(w => /under 1 mm/.test(w)), 'with no minimum column the 4 mm-high text is flagged as too thin');
+  assert.ok(d.stats.stitches >= raw.stats.stitches * .95, 'widening does not drop stitches');
   // every stitch a machine can sew: none longer than the split length plus the pull, none under 0.3 mm except the lock stitches
   for (const b of d.plan) { let prev = null; for (const q of b.pts) { if (prev && !q.jump && !q.trim && !q.tie && !prev.trim) { const L = Math.hypot(q.p[0] - prev[0], q.p[1] - prev[1]); assert.ok(L <= 76, `stitch of ${L / 10} mm`); } prev = q.p; } }
   assert.ok(d.plan.every(b => b.pts.some(q => q.tie)), 'lock stitches in every thread');
@@ -188,4 +193,17 @@ test('a crack in a colour that covers a real area elsewhere is folded into its n
   const art = await svg(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#f2ead8"/><rect x="100" y="150" width="600" height="300" fill="#b0181f"/>${cracks}</svg>`);
   const d = await digitize(art, { widthIn: 4, garment: '#ffffff' });
   assert.ok(d.stats.stitches > 0); assert.ok(d.objects.every(o => o.widthMm >= .45), JSON.stringify(d.objects.map(o => o.widthMm)));
+});
+
+test('a thread can be left out, sewn as another thread in the design, or recoloured; and satin density is a setting', async () => {
+  const art = await svg(BADGE), d = await digitize(art, { widthIn: 4 }), hexes = [...new Set(d.threads.map(t => t.hex.toLowerCase()))];
+  const [a, b] = hexes, small = d.threads.slice().sort((x, y) => x.stitches - y.stitches)[0].hex.toLowerCase();
+  const skip = await digitize(art, { widthIn: 4, inkMap: { [small]: 'skip' } });
+  assert.ok(!skip.threads.some(t => t.hex.toLowerCase() === small) && skip.stats.stitches < d.stats.stitches, 'left out: that thread is not sewn');
+  const merged = await digitize(art, { widthIn: 4, inkMap: { [a]: b } });
+  assert.ok(!merged.threads.some(t => t.hex.toLowerCase() === a) && new Set(merged.threads.map(t => t.hex)).size === hexes.length - 1, 'sewn as another: one thread fewer');
+  const recol = await digitize(art, { widthIn: 4, inkMap: { [a]: '#00ff00' } });
+  assert.ok(recol.threads.some(t => t.hex.toLowerCase() === '#00ff00') && !recol.threads.some(t => t.hex.toLowerCase() === a) && Math.abs(recol.stats.stitches - d.stats.stitches) < d.stats.stitches * .02, 'recoloured: the same stitches in another thread');
+  const dense = await digitize(art, { widthIn: 4, satinSpacingMm: .16 }); assert.ok(dense.stats.stitches > d.stats.stitches, 'denser satin, more stitches');
+  assert.deepEqual(digitizeOptions({ inkMap: { '#ABCDEF': 'skip', '#111111': '#222222', bad: 'x', '#333333': '#333333' }, satinSpacingMm: 9, minColumnMm: 1.2 }), { satinSpacingMm: .6, minColumnMm: 1.2, inkMap: { '#abcdef': 'skip', '#111111': '#222222' } }, 'held to what a machine sews; nonsense dropped');
 });

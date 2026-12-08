@@ -283,11 +283,11 @@ export async function digitizeReview(d, png, { widthIn } = {}) {
   let travel = 0; segs.forEach((g, k) => { if (g.run) { const mid = at([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2]); if (last[mid] >= 0 && last[mid] < k) travel += Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) / 10; } });
   if (travel > 10) add('warn', 'travel', `About ${Math.round(travel)} mm of travel stitches run across stitching that is already sewn and stay on top: they show as thin lines over the fill. A digitiser re-routes them under the part still to sew, or trims and jumps instead.`);
   // ---- thin columns and small lettering ----
-  const narrow = (d.objects || []).filter(s => s.kind === 'satin' && s.widthMm < 1 && s.areaMm2 >= 1);
+  const narrow = (d.objects || []).filter(s => s.kind === 'satin' && (s.sewnMm ?? s.widthMm) < 1 && s.areaMm2 >= 1);
   if (narrow.length) {
-    const thin = Math.max(.3, Math.min(...narrow.map(s => s.widthMm)));
-    add(thin < .6 ? 'fail' : 'warn', 'narrow-satin', `${narrow.length} column${narrow.length > 1 ? 's are' : ' is'} narrower than 1 mm (the thinnest ${thin.toFixed(1)} mm): a satin that thin sinks into the fabric or sews as a ragged line. The design at ${resize(1 / thin)} in brings it to 1 mm; or thicken those lines in the artwork.`, sizeFix(1 / thin));
-  } else if ((d.objects || []).some(s => s.kind === 'satin')) add('ok', 'narrow-satin', 'Every satin column is at least 1 mm wide.');
+    const thin = Math.max(.3, Math.min(...narrow.map(s => s.sewnMm ?? s.widthMm))), widenable = !((o.minColumnMm ?? 0) >= 1);
+    add(thin < .6 ? 'fail' : 'warn', 'narrow-satin', `${narrow.length} column${narrow.length > 1 ? 's are' : ' is'} narrower than 1 mm (the thinnest ${thin.toFixed(1)} mm): a satin that thin sinks into the fabric or sews as a ragged line. ${widenable ? 'Sewing every column at least 1 mm wide (the stitches reach just past both edges) keeps the size' : `The design at ${resize(1 / thin)} in brings it to 1 mm`}; or thicken those lines in the artwork.`, widenable ? { minColumnMm: 1 } : sizeFix(1 / thin));
+  } else if ((d.objects || []).some(s => s.kind === 'satin')) add('ok', 'narrow-satin', (d.objects || []).some(s => s.kind === 'satin' && s.sewnMm > s.widthMm + .05) ? 'Every satin column sews at least 1 mm wide: the thinner lines in the artwork are widened to 1 mm so they hold.' : 'Every satin column is at least 1 mm wide.');
   const lines = letteringOf(d.objects || []);
   if (lines.length) {
     const small = lines.reduce((a, b) => (b.capMm < a.capMm ? b : a));

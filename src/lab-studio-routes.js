@@ -11,7 +11,7 @@
 //   GET  /v1/lab/library/studio?art=<id>          the graphic (or nothing, for a new one), its saved layers, the marks, colours and techniques
 //   PUT  /v1/lab/library/graphics/:id/studio      save the layers {doc}
 //   POST /v1/lab/library/studio/ai                the same AI edits as above, for a graphic
-//   POST /v1/lab/studio/vector {image, widthIn?} the layer traced to vector paths · POST /v1/lab/studio/embroidery {image, widthIn, format?, fabric?, garment?, cloth?, photoCheck?} its stitch plan, sew-out and review, or .dst
+//   POST /v1/lab/studio/vector {image, widthIn?} the layer traced to vector paths · POST /v1/lab/studio/embroidery {image, widthIn, format?, fabric?, garment?, cloth?, photoCheck?, tune?, inkMap?} its stitch plan, sew-out and review, or .dst
 //   POST /v1/lab/studio/check {image, widthIn, heightIn, techniqueId?, placement?}   a layer measured with the ruler: size against where it goes and how it is
 //        made, the finest line and the colours at that size, and what it costs a piece        POST /v1/lab/studio/separations {image, techniqueId?, widthIn, garment?, zip?}
 //        the colour separations: one plate per ink or thread with its Pantone, the coverage, and the job file to download
@@ -26,6 +26,7 @@ import { artInfo, artFindings } from './lab-flats-routes.js';
 import { sizeFindings, decorationCost, PLACEMENTS, calibrationOf } from './lab-decor.js';
 import { traceVector, stitchPlan, dstOf, expOf, vectorPdf } from './lab-vector.js';
 import { digitizeOptions, photoLike } from './lab-digitize.js';
+import { tuneEmbroidery } from './lab-vector.js';
 import { sewoutBox, sewoutPng, sewoutFrames, digitizeReview } from './lab-sewout.js';
 import { jobFile, jobZip } from './lab-jobfile.js';
 import { indexSeparate } from './lab-index-sep.js';
@@ -233,21 +234,24 @@ export function registerLabStudioRoutes(app, d) {
   // ({score, verdict, fidelity, items: [{level, code, text, fix?}]}, each fix a setting to post back) and the `frames` to play the sew-out back
   app.post('/v1/lab/studio/embroidery', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
     const b = req.body || {}, img = pictureOf(b.image); if (!img) return bad(reply, 'Send the layer as a picture');
-    const w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) return bad(reply, 'An embroidery runs from ½ in to 16 in wide');
-    const name = clip(b.name, 60) || 'Graphic', garment = /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : '', opts = digitizeOptions(b);
+    let w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) return bad(reply, 'An embroidery runs from ½ in to 16 in wide');
+    const name = clip(b.name, 60) || 'Graphic', garment = /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : ''; let opts = digitizeOptions(b);
     const file = name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'graphic';
     if (b.format === 'zip') { const t = await techOf(b.techniqueId), tech = t.kind === 'embroidery' ? t : { id: null, name: 'Embroidery', kind: 'embroidery', base: 'embroidery', finish: {}, rules: {} }; const z = await jobZip(img, { name, technique: { ...tech, rules: { ...cleanRules(tech.rules || {}, tech.base), maxW: 16, maxH: 16 } }, widthIn: w, garmentColour: garment, digitizeOpts: opts }); return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${file}-embroidery.zip"`).send(z.zip); }
-    const p = await stitchPlan(img, { widthIn: w, garment, ...opts });
+    let p = await stitchPlan(img, { widthIn: w, garment, ...opts }), tuned = null, ready = null;
+    // Make it sewable: the review's own fixes tried on the design, all together and then one at a time, each kept only when the score goes
+    // up; the size kept unless it fits no hoop (then made to fit). The settings it lands on come back, so the page shows and keeps them
+    if (b.tune && !b.format) { const t = await tuneEmbroidery(img, { widthIn: w, garment, opts, plan: p }); tuned = t.tuned; opts = t.opts; w = t.widthIn; p = t.plan; ready = t.review; }
     if (b.format === 'dst') { const d = dstOf(p, name); return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${file}.dst"`).send(d.file); }
     if (b.format === 'exp') { const d = expOf(p); return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${file}.exp"`).send(d.file); }
     // the sew-out as it will look in thread on the garment (a JPEG: the thread and cloth texture make a PNG several MB), the digitiser's review,
     // and the stitches as a stream the studio plays back (src/lab-sewout.js)
     const fabric = ['knit', 'woven', 'twill', 'fleece'].includes(b.fabric) ? b.fabric : 'knit';
     // onGarment: the thread alone (and its shadow), with the area it covers, for the studio to lay over the picture of the garment
-    const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || (/^#[0-9a-f]{6}$/i.test(String(b.cloth || '')) ? b.cloth : '') || '#ecebe6', fabric, format: 'jpeg' }), digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
+    const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || (/^#[0-9a-f]{6}$/i.test(String(b.cloth || '')) ? b.cloth : '') || '#ecebe6', fabric, format: 'jpeg' }), ready || digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
     const frames = sewoutFrames(p); frames.colours = frames.colours.map((c, i) => ({ ...c, name: c.name || p.colours[i]?.pantone || undefined }));
     const photo = b.photoCheck ? await photoLike(img) : undefined; // asked by the upload window: is this a photograph rather than artwork
-    return { photo, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
+    return { photo, tuned, widthIn: w, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
   });
 
   // ---- fonts ----
