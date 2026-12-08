@@ -164,6 +164,8 @@ shows no prices, and none should appear in a video: a price is quoted on a produ
   stitch file (.DST or .EXP) after a sew-out preview. A photo can be redrawn as flat artwork in a few thread colours first.
 - **Watch it sew:** the stitches play back in the order the machine sews them, and save as a video. Change the fill and satin density,
   the stitch length or a thread colour, leave a colour out, and **Make it sewable** fixes what the review flags in one tap.
+- **Tell it what is wrong:** "the outline is ragged, keep the clouds white". AI looks at the sew-out beside the artwork, explains what it
+  sees and fixes it: the stitches, the threads, and a cleaner redraw of the artwork where that is what it needs. Undo any step.
 - **Decoration sheet:** graphics at real size, colour separations, and inks per colourway.
 - **Download any file, any time:** one button gives the picture, the flats (SVG and PNG), the sheets, each graphic's separations or
   stitch files (.dst, .exp) and the pattern, one at a time or all in one zip. No need to make the tech pack first.

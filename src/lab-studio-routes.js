@@ -11,7 +11,8 @@
 //   GET  /v1/lab/library/studio?art=<id>          the graphic (or nothing, for a new one), its saved layers, the marks, colours and techniques
 //   PUT  /v1/lab/library/graphics/:id/studio      save the layers {doc}
 //   POST /v1/lab/library/studio/ai                the same AI edits as above, for a graphic
-//   POST /v1/lab/studio/vector {image, widthIn?} the layer traced to vector paths · POST /v1/lab/studio/embroidery {image, widthIn, format?, fabric?, garment?, cloth?, photoCheck?, tune?, inkMap?} its stitch plan, sew-out and review, or .dst
+//   POST /v1/lab/studio/vector {image, widthIn?} the layer traced to vector paths · POST /v1/lab/studio/embroidery {image, widthIn, format?, fabric?, garment?, cloth?, photoCheck?, tune?, inkMap?}
+//   POST /v1/lab/studio/embroidery/refine {…the same, prompt?, allowRedraw?}  Claude looks at the artwork beside its sew-out and changes it (src/lab-emb-refine.js) its stitch plan, sew-out and review, or .dst
 //   POST /v1/lab/studio/check {image, widthIn, heightIn, techniqueId?, placement?}   a layer measured with the ruler: size against where it goes and how it is
 //        made, the finest line and the colours at that size, and what it costs a piece        POST /v1/lab/studio/separations {image, techniqueId?, widthIn, garment?, zip?}
 //        the colour separations: one plate per ink or thread with its Pantone, the coverage, and the job file to download
@@ -27,6 +28,9 @@ import { sizeFindings, decorationCost, PLACEMENTS, calibrationOf } from './lab-d
 import { traceVector, stitchPlan, dstOf, expOf, vectorPdf } from './lab-vector.js';
 import { digitizeOptions, photoLike } from './lab-digitize.js';
 import { tuneEmbroidery } from './lab-vector.js';
+import { REFINE_SCHEMA, REFINE_SYSTEM, refineFacts, cleanRefine, fixtureRefine } from './lab-emb-refine.js';
+import { callJsonSchema } from './studio.js';
+import { timed } from './telemetry.js';
 import { sewoutBox, sewoutPng, sewoutFrames, digitizeReview } from './lab-sewout.js';
 import { jobFile, jobZip } from './lab-jobfile.js';
 import { indexSeparate } from './lab-index-sep.js';
@@ -232,6 +236,16 @@ export function registerLabStudioRoutes(app, d) {
   // digitizing: the layer as a stitch file (src/lab-digitize.js), with the settings a digitiser changes; format dst | exp | zip (the whole job:
   // both files, the sew-out preview, the thread sequence and the sheet), else the numbers, the sew-out `preview` (a data URL), the `review`
   // ({score, verdict, fidelity, items: [{level, code, text, fix?}]}, each fix a setting to post back) and the `frames` to play the sew-out back
+  // what the embroidery window shows: the sew-out as it will look in thread on the garment (a JPEG: the thread and cloth texture make a PNG
+  // several MB), the digitiser's review, and the stitches as a stream the window plays back (src/lab-sewout.js)
+  const embAnswer = async (p, img, w, b, { garment = '', ready = null, extra = {} } = {}) => {
+    const fabric = ['knit', 'woven', 'twill', 'fleece'].includes(b.fabric) ? b.fabric : 'knit';
+    // onGarment: the thread alone (and its shadow), with the area it covers, for the studio to lay over the picture of the garment
+    const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || (/^#[0-9a-f]{6}$/i.test(String(b.cloth || '')) ? b.cloth : '') || '#ecebe6', fabric, format: 'jpeg' }), ready || digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
+    const frames = sewoutFrames(p); frames.colours = frames.colours.map((c, i) => ({ ...c, name: c.name || p.colours[i]?.pantone || undefined }));
+    const photo = b.photoCheck ? await photoLike(img) : undefined; // asked by the upload window: is this a photograph rather than artwork
+    return { photo, ...extra, widthIn: w, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, previewJpeg: preview, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
+  };
   app.post('/v1/lab/studio/embroidery', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
     const b = req.body || {}, img = pictureOf(b.image); if (!img) return bad(reply, 'Send the layer as a picture');
     let w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) return bad(reply, 'An embroidery runs from ½ in to 16 in wide');
@@ -244,14 +258,43 @@ export function registerLabStudioRoutes(app, d) {
     if (b.tune && !b.format) { const t = await tuneEmbroidery(img, { widthIn: w, garment, opts, plan: p }); tuned = t.tuned; opts = t.opts; w = t.widthIn; p = t.plan; ready = t.review; }
     if (b.format === 'dst') { const d = dstOf(p, name); return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${file}.dst"`).send(d.file); }
     if (b.format === 'exp') { const d = expOf(p); return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${file}.exp"`).send(d.file); }
-    // the sew-out as it will look in thread on the garment (a JPEG: the thread and cloth texture make a PNG several MB), the digitiser's review,
-    // and the stitches as a stream the studio plays back (src/lab-sewout.js)
-    const fabric = ['knit', 'woven', 'twill', 'fleece'].includes(b.fabric) ? b.fabric : 'knit';
-    // onGarment: the thread alone (and its shadow), with the area it covers, for the studio to lay over the picture of the garment
-    const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || (/^#[0-9a-f]{6}$/i.test(String(b.cloth || '')) ? b.cloth : '') || '#ecebe6', fabric, format: 'jpeg' }), ready || digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
-    const frames = sewoutFrames(p); frames.colours = frames.colours.map((c, i) => ({ ...c, name: c.name || p.colours[i]?.pantone || undefined }));
-    const photo = b.photoCheck ? await photoLike(img) : undefined; // asked by the upload window: is this a photograph rather than artwork
-    return { photo, tuned, widthIn: w, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
+    const { previewJpeg, ...out } = await embAnswer(p, img, w, b, { garment, ready, extra: { tuned } }); return out;
+  });
+  // Refine with AI (src/lab-emb-refine.js): Claude sees the artwork beside its sew-out, with the numbers, threads, settings, review and the
+  // person's words (prompt), and answers with the changes; where only the artwork can fix it, the image model redraws it (allowRedraw).
+  // Digitized again with them, the answer is the embroidery window's, with refine: { look, changes, settings, inkMap, widthIn, before,
+  // redrawn, image (the new artwork, when it was redrawn) }. One studio generation; a redraw is one graphic more.
+  app.post('/v1/lab/studio/embroidery/refine', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
+    const b = req.body || {}; let img = pictureOf(b.image); if (!img) return bad(reply, 'Send the artwork as a picture');
+    let w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) return bad(reply, 'An embroidery runs from ½ in to 16 in wide');
+    const garment = /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : '', prompt = clip(b.prompt, 800); let opts = digitizeOptions(b);
+    const live = !env.AI_FIXTURE && Boolean(env.ANTHROPIC_API_KEY); if (!live && !env.AI_FIXTURE) return bad(reply, 'Claude is not connected, so it cannot look at the sew-out. Make it sewable and the settings still work.', 503);
+    try { await charge(req, { kind: 'studio' }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
+    const p0 = await stitchPlan(img, { widthIn: w, garment, ...opts }), now = await embAnswer(p0, img, w, b, { garment });
+    const art = await sharp(img).flatten({ background: '#ffffff' }).resize({ width: 1000, height: 1000, fit: 'inside' }).jpeg({ quality: 84 }).toBuffer();
+    const block = buf => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: buf.toString('base64') } });
+    const content = [{ type: 'text', text: 'The artwork:' }, block(art), { type: 'text', text: 'Its sew-out (thread on the garment):' }, block(now.previewJpeg), { type: 'text', text: refineFacts({ r: now, settings: now.settings, widthIn: w, prompt, inkMap: opts.inkMap || {} }) }];
+    let a; try { a = live ? await timed('anthropic', () => callJsonSchema(REFINE_SYSTEM, content, REFINE_SCHEMA, { maxTokens: 3000 })) : fixtureRefine({ r: now, prompt }); }
+    catch (e) { return bad(reply, `Claude could not look at it: ${clip(e.message, 200)}`, 502); }
+    const plan = cleanRefine(a, { inks: now.threads.map(t => t.hex) }), inkMap = { ...(opts.inkMap || {}), ...plan.inkMap };
+    let redrawn = null, note = '';
+    if (plan.redraw && b.allowRedraw !== false) {
+      const cfg = imageCfg();
+      if (!cfg.configured) note = 'The image model is not connected, so the artwork was not redrawn.';
+      else {
+        try { await charge(req, { kind: 'graphic' }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
+        const ref = await sharp(img).flatten({ background: '#ffffff' }).resize({ width: 1024, height: 1024, fit: 'inside' }).png().toBuffer();
+        const ask = `Redraw this artwork for machine embroidery: ${plan.redraw}. Keep everything else exactly as it is: the layout, every word spelled the same, the colours and the style. Flat solid colours, clean edges, plain white background.`;
+        try { const out = cfg.provider === 'fixture' ? await sharp(ref).png({ palette: true, colours: Math.max(2, Math.min(12, opts.maxThreads || 8)), dither: 0 }).toBuffer() : await editImpl({ images: [ref], prompt: ask, cfg: { ...cfg, size: '1024x1024' } });
+          img = (await finishArt(await sharp(out).ensureAlpha().png().toBuffer())).png; redrawn = `data:image/png;base64,${img.toString('base64')}`; }
+        catch (e) { note = `The image model could not redraw it (${clip(e.message, 120)}); the other changes are made.`; }
+      }
+    }
+    opts = { ...opts, ...plan.settings, ...(Object.keys(inkMap).length ? { inkMap } : {}) }; if (plan.widthIn) w = plan.widthIn;
+    if (redrawn) delete opts.inkMap; // a redrawn artwork separates into its own threads: edits to the old ones no longer apply
+    const p = await stitchPlan(img, { widthIn: w, garment, ...opts });
+    const { previewJpeg, ...out } = await embAnswer(p, img, w, b, { garment, extra: { refine: { look: plan.look, changes: plan.changes, settings: plan.settings, inkMap: redrawn ? {} : inkMap, widthIn: w, before: now.review.score, redrawn: Boolean(redrawn), image: redrawn, redraw: plan.redraw, note } } });
+    return out;
   });
 
   // ---- fonts ----

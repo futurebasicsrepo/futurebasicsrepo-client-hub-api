@@ -207,3 +207,17 @@ test('a thread can be left out, sewn as another thread in the design, or recolou
   const dense = await digitize(art, { widthIn: 4, satinSpacingMm: .16 }); assert.ok(dense.stats.stitches > d.stats.stitches, 'denser satin, more stitches');
   assert.deepEqual(digitizeOptions({ inkMap: { '#ABCDEF': 'skip', '#111111': '#222222', bad: 'x', '#333333': '#333333' }, satinSpacingMm: 9, minColumnMm: 1.2 }), { satinSpacingMm: .6, minColumnMm: 1.2, inkMap: { '#abcdef': 'skip', '#111111': '#222222' } }, 'held to what a machine sews; nonsense dropped');
 });
+
+test('Refine with AI: Claude\'s answer is held to the controls; the facts name the threads, the review and the client\'s words', async () => {
+  const { cleanRefine, refineFacts, fixtureRefine } = await import('../src/lab-emb-refine.js');
+  const c = cleanRefine({ look: ' The  M outline  is ragged. ', changes: ['thinnest column 1.2 mm'], settings: { rowMm: .4, satinSpacingMm: null, minColumnMm: 1.2, maxThreads: 99, underlay: null, fillAngle: 400 },
+    threads: [{ thread: '#AABBCC', to: 'skip' }, { thread: '#123456', to: '#aabbcc' }, { thread: '#ffffff', to: 'skip' }], redraw: ' thicken the outline ', widthIn: 40 }, { inks: ['#aabbcc', '#123456'] });
+  assert.deepEqual(c.settings, { rowMm: .4, minColumnMm: 1.2, maxThreads: 15, fillAngle: 179 }, 'nulls left out, numbers held to what a machine sews');
+  assert.deepEqual(c.inkMap, { '#aabbcc': 'skip', '#123456': '#aabbcc' }, 'only threads in the design');
+  assert.equal(c.look, 'The M outline is ragged.'); assert.equal(c.redraw, 'thicken the outline'); assert.equal(c.widthIn, null, 'a size past 16 in is dropped');
+  const r = { widthMm: 89, heightMm: 40, stitches: 9000, stats: { trims: 20, minutes: 14 }, threads: [{ hex: '#111111', pantone: 'PANTONE Black 6 C', stitches: 5000, shapes: 3, satin: 2, fill: 1 }, { hex: '#e02020', stitches: 400, shapes: 6, satin: 6, fill: 0 }], review: { score: 61, items: [{ level: 'warn', code: 'jumps', text: 'Jumps left on top', fix: { trimMm: 3 } }, { level: 'ok', code: 'hoop', text: 'fits' }] } };
+  const f = refineFacts({ r, settings: { rowMm: .35, widthIn: 3.5, garment: '' }, widthIn: 3.5, prompt: 'make it denser' });
+  assert.ok(/3\.5 in wide/.test(f) && /PANTONE Black 6 C/.test(f) && /\[warn\] Jumps left on top/.test(f) && !/fits/.test(f) && /The client asks: "make it denser"/.test(f), f);
+  assert.deepEqual(fixtureRefine({ r, prompt: 'make it denser' }).settings, { rowMm: .3, satinSpacingMm: .16 }, 'the stand-in reads the common asks');
+  assert.deepEqual(fixtureRefine({ r }).settings, { trimMm: 3 }, 'with no words it applies the review\'s fixes');
+});
