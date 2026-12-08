@@ -3,6 +3,7 @@
 //   GET  /v1/lab/library/graphics?q=&source=&tag=&limit=&offset=      the graphics (pictures come from GET /v1/lab/art/:id)
 //   POST /v1/lab/library/graphics {prompt, name?, style?, techniqueId?, colors?, texts?, count?}   draw new graphics into the library (1 to 3)
 //   POST /v1/lab/library/graphics/upload {image, name?, tags?, source?, techniqueId?}              keep artwork of our own (or a studio layer)
+//   POST /v1/lab/library/graphics/flatten {image, threads?, name?, techniqueId?}   a photo redrawn by the image model as flat artwork for embroidery, kept
 //   PUT  /v1/lab/library/graphics/:id {name?, tags?, techniqueId?}     DELETE /v1/lab/library/graphics/:id (taken out of the library; pieces using it keep it)
 //   GET  /v1/lab/library/techniques      POST /v1/lab/library/techniques {…, from?}      PUT|DELETE /v1/lab/library/techniques/:id
 //   POST /v1/lab/library/techniques/:id/photos {image}    DELETE …/photos/:pid    GET /v1/lab/library/technique-photos/:pid[?thumb=1]
@@ -101,6 +102,24 @@ export function registerLabLibraryRoutes(app, d) {
     const r = (await pool.query(`insert into lab_art(name,png,thumb,prompt,model,source,tags,technique_id,created_by,client_id) values($1,$2,$3,'','upload',$4,$5,$6,$7,$8) returning id`,
       [clip(b.name, 120) || 'Artwork', a.png, a.thumb, b.source === 'studio' ? 'studio' : 'upload', cleanTags(b.tags), t?.id || null, actorOf(req), own(req)])).rows[0];
     return reply.code(201).send({ id: r.id });
+  });
+
+  // A photo made ready for embroidery: the image model redraws it as flat artwork in a few solid thread colours (a machine sews flat areas of
+  // thread, so a photo's shading would sew as a blur), kept in the library tagged embroidery. One graphic off the meter, like drawing one.
+  app.post('/v1/lab/library/graphics/flatten', { preHandler: pre, bodyLimit: 24_000_000 }, async (req, reply) => {
+    const b = req.body || {}, buf = pictureOf(b.image); if (!buf) return bad(reply, 'Send the photo as a picture');
+    const threads = Math.min(8, Math.max(2, Math.round(Number(b.threads)) || 5)), name = clip(b.name, 80) || 'Photo';
+    let ref; try { ref = await sharp(buf).flatten({ background: '#ffffff' }).resize({ width: 1024, height: 1024, fit: 'inside' }).png().toBuffer(); } catch { return bad(reply, 'The picture could not be read'); }
+    const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected, so a photo cannot be redrawn. Upload it as it is, or a drawing of it.', 503);
+    if (art) { const left = await art.capLeft(1); if (left !== true) return bad(reply, `The daily limit of ${left} artworks is reached. Raise LAB_DAILY_ART.`, 429); }
+    try { await charge(req, { kind: 'graphic', units: 1 }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
+    const prompt = `Redraw this photo as artwork for machine embroidery. Keep the subject, its pose and what makes it recognisable, and any words in it, spelled the same. Use bold, simple flat shapes in at most ${threads} solid colours taken from the photo, with clean edges: no gradients, no shading, no photographic texture, no fine lines thinner than a pencil stroke, no tiny details. Plain white background, nothing else around the subject.`;
+    let out; try { out = cfg.provider === 'fixture' ? await sharp(ref).png({ palette: true, colours: threads, dither: 0 }).toBuffer() : await editImpl({ images: [ref], prompt, cfg: { ...cfg, size: '1024x1024' } }); }
+    catch (e) { return bad(reply, `The image model could not redraw the photo: ${clip(e.message, 200)}`, 502); }
+    const a = await finishArt(await sharp(out).ensureAlpha().png().toBuffer()), t = await technique(b.techniqueId, req);
+    const id = (await pool.query(`insert into lab_art(name,png,thumb,prompt,model,source,in_library,tags,technique_id,created_by,client_id) values($1,$2,$3,$4,$5,'upload',true,$6,$7,$8,$9) returning id`,
+      [`${name} · flat`, a.png, a.thumb, prompt, cfg.provider === 'fixture' ? 'fixture' : cfg.model, ['embroidery', 'from a photo'], t?.id || null, actorOf(req), own(req)])).rows[0].id;
+    return reply.code(201).send({ id, name: `${name} · flat`, image: `data:image/png;base64,${a.png.toString('base64')}` });
   });
 
   app.put('/v1/lab/library/graphics/:id', { preHandler: pre }, async (req, reply) => {

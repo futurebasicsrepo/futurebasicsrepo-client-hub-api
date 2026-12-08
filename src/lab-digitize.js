@@ -33,6 +33,23 @@ import { separate } from './lab-separate.js';
 
 export const DIGITIZE_DEFAULTS = { widthIn: 4, rowMm: .35, satinSpacingMm: .2, smoothMm: .3, stitchMm: 3.5, satinMaxMm: 6, splitMm: 7, pullMm: .2, underlay: true, fillAngle: 45, trimMm: 6, maxThreads: 12, garment: '' };
 
+// Is this a photograph rather than artwork? Artwork (a logo, a drawing, even saved as a JPG) is a few flat colours plus their soft edges; a photo
+// has hundreds of tones, so it sews as a blur of thread colours and is better redrawn as flat artwork first. Counted on a small copy, colours
+// grouped coarsely (16 steps a channel, which also absorbs JPG noise; sampled, not averaged, so shrinking it invents no tones): how many groups it takes to cover 90% of the subject. A plain background
+// (the colour round the edge: a product shot on white, a logo on paper) is left out first, since it is not sewn either.
+export async function photoLike(png) {
+  const { data, info } = await sharp(png).ensureAlpha().resize(160, 160, { fit: 'inside', kernel: 'nearest' }).raw().toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height, bin = i => ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
+  const edge = new Map(); let ne = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (x && y && x < W - 1 && y < H - 1) continue; const i = (y * W + x) * 4; if (data[i + 3] < 128) continue; ne++; const k = bin(i); edge.set(k, (edge.get(k) || 0) + 1); }
+  const ground = new Set(); for (const [k, c] of edge) if (c >= ne * .3) for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) ground.add(k + (dr << 8) + (dg << 4) + db);
+  const counts = new Map(); let n = 0;
+  for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 128) continue; const k = bin(i); if (ground.has(k)) continue; n++; counts.set(k, (counts.get(k) || 0) + 1); }
+  if (n < 40) return { likely: false, tones: 0 };
+  const sorted = [...counts.values()].sort((a, b) => b - a); let acc = 0, tones = 0; while (acc < n * .9 && tones < sorted.length) acc += sorted[tones++];
+  return { likely: tones > 40, tones };
+}
+
 // the settings from a request, each held to what a machine can sew
 export function digitizeOptions(b = {}) {
   const n = (v, a, z) => { const x = Number(v); return Number.isFinite(x) && v !== '' && v !== null ? Math.min(z, Math.max(a, x)) : undefined; };

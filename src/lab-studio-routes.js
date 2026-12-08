@@ -11,7 +11,7 @@
 //   GET  /v1/lab/library/studio?art=<id>          the graphic (or nothing, for a new one), its saved layers, the marks, colours and techniques
 //   PUT  /v1/lab/library/graphics/:id/studio      save the layers {doc}
 //   POST /v1/lab/library/studio/ai                the same AI edits as above, for a graphic
-//   POST /v1/lab/studio/vector {image, widthIn?} the layer traced to vector paths · POST /v1/lab/studio/embroidery {image, widthIn, format?, fabric?} its stitch plan, sew-out and review, or .dst
+//   POST /v1/lab/studio/vector {image, widthIn?} the layer traced to vector paths · POST /v1/lab/studio/embroidery {image, widthIn, format?, fabric?, garment?, cloth?, photoCheck?} its stitch plan, sew-out and review, or .dst
 //   POST /v1/lab/studio/check {image, widthIn, heightIn, techniqueId?, placement?}   a layer measured with the ruler: size against where it goes and how it is
 //        made, the finest line and the colours at that size, and what it costs a piece        POST /v1/lab/studio/separations {image, techniqueId?, widthIn, garment?, zip?}
 //        the colour separations: one plate per ink or thread with its Pantone, the coverage, and the job file to download
@@ -25,7 +25,7 @@ import { locateMarks } from './lab-place.js';
 import { artInfo, artFindings } from './lab-flats-routes.js';
 import { sizeFindings, decorationCost, PLACEMENTS, calibrationOf } from './lab-decor.js';
 import { traceVector, stitchPlan, dstOf, expOf, vectorPdf } from './lab-vector.js';
-import { digitizeOptions } from './lab-digitize.js';
+import { digitizeOptions, photoLike } from './lab-digitize.js';
 import { sewoutBox, sewoutPng, sewoutFrames, digitizeReview } from './lab-sewout.js';
 import { jobFile, jobZip } from './lab-jobfile.js';
 import { indexSeparate } from './lab-index-sep.js';
@@ -244,9 +244,10 @@ export function registerLabStudioRoutes(app, d) {
     // and the stitches as a stream the studio plays back (src/lab-sewout.js)
     const fabric = ['knit', 'woven', 'twill', 'fleece'].includes(b.fabric) ? b.fabric : 'knit';
     // onGarment: the thread alone (and its shadow), with the area it covers, for the studio to lay over the picture of the garment
-    const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || '#ecebe6', fabric, format: 'jpeg' }), digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
+    const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || (/^#[0-9a-f]{6}$/i.test(String(b.cloth || '')) ? b.cloth : '') || '#ecebe6', fabric, format: 'jpeg' }), digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
     const frames = sewoutFrames(p); frames.colours = frames.colours.map((c, i) => ({ ...c, name: c.name || p.colours[i]?.pantone || undefined }));
-    return { widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
+    const photo = b.photoCheck ? await photoLike(img) : undefined; // asked by the upload window: is this a photograph rather than artwork
+    return { photo, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
   });
 
   // ---- fonts ----

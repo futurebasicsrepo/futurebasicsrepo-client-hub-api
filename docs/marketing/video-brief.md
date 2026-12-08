@@ -160,6 +160,8 @@ shows no prices, and none should appear in a video: a price is quoted on a produ
 - **New prints from old:** blend two prints, or make a print in the style of another, with a preview before you keep it. Any kept print can
   become an all-over repeat.
 - **Embroidery:** a realistic sew-out preview with playback, and a quality report.
+- **Your own art, embroidered:** upload a logo, a drawing or a phone photo, pick where it goes (left chest, cap, full front), and download the
+  stitch file (.DST or .EXP) after a sew-out preview. A photo can be redrawn as flat artwork in a few thread colours first.
 - **Decoration sheet:** graphics at real size, colour separations, and inks per colourway.
 - **Download any file, any time:** one button gives the picture, the flats (SVG and PNG), the sheets, each graphic's separations or
   stitch files (.dst, .exp) and the pattern, one at a time or all in one zip. No need to make the tech pack first.
