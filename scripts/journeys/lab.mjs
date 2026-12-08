@@ -5679,4 +5679,69 @@ await journey('J315', 'The Make page, tried for real: build one now draws the re
   } finally { await b.close(); }
 });
 
+await journey('J327', 'Your own art as an embroidery file: on Graphics and techniques (and the Embroidery heading) a logo, drawing or photo is uploaded, kept in the library, digitized with a sew-out preview and a review, and downloads as .DST, .EXP or the job zip; a photo is spotted and can be redrawn as flat artwork first; a PDF or a stitch file is refused with what to do; on a phone it fits', async () => {
+  const logoSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><rect width="900" height="900" fill="#ffffff"/><circle cx="450" cy="420" r="300" fill="#2c4a7a"/><circle cx="450" cy="420" r="230" fill="#efe8d6"/><polygon points="450,240 500,370 640,370 525,450 570,590 450,505 330,590 375,450 260,370 400,370" fill="#b8342b"/><rect x="200" y="780" width="500" height="60" rx="30" fill="#2c4a7a"/></svg>';
+  const logo = await sharp(Buffer.from(logoSvg)).jpeg({ quality: 80 }).toBuffer();
+  const W = 600, H = 450, raw = Buffer.alloc(W * H * 3); let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 3, n = (rnd() - .5) * 60, r2 = ((x - 300) ** 2 + (y - 220) ** 2) / 40000; raw[i] = Math.max(0, Math.min(255, 90 + x * .25 + n + 60 * Math.sin(r2))); raw[i + 1] = Math.max(0, Math.min(255, 60 + y * .35 + n)); raw[i + 2] = Math.max(0, Math.min(255, 140 - x * .1 + n + 40 * Math.cos(y / 30))); }
+  const photo = await sharp(raw, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
+  const url = (buf, t = 'jpeg') => `data:image/${t};base64,${buf.toString('base64')}`;
+  // 1. the engine the window uses: the sew-out, the review and whether it is a photo
+  const a = await K('/studio/embroidery', { body: { image: url(logo), name: 'J327 badge', widthIn: 3.5, garment: '#ffffff', photoCheck: true } });
+  ok(a.status === 200 && a.json.photo && a.json.photo.likely === false && a.json.stitches > 1000 && a.json.threads.length >= 2 && typeof a.json.review?.score === 'number' && /^data:image\/jpeg/.test(a.json.preview), '1. a logo saved as a JPG is digitized: its threads (the white ground left unsewn), the stitches, a sew-out and the review; and it is not taken for a photo', { status: a.status, photo: a.json.photo, stitches: a.json.stitches, threads: a.json.threads?.length, error: a.json.error });
+  ok(Math.abs(a.json.widthMm - 88.9) < 1.5, '   at 3.5 in wide, as asked', a.json.widthMm);
+  const ph = await K('/studio/embroidery', { body: { image: url(photo), widthIn: 4, photoCheck: true } });
+  ok(ph.status === 200 && ph.json.photo?.likely === true, '   a photograph is spotted as one', ph.json.photo);
+  const files = {}; for (const f of ['dst', 'exp', 'zip']) { const r = await fetch(`${BASE}/v1/lab/studio/embroidery`, { method: 'POST', headers: { Authorization: 'Bearer ' + kyleT, 'Content-Type': 'application/json' }, body: JSON.stringify({ image: url(logo), name: 'J327 badge', widthIn: 3.5, format: f }) }); files[f] = { status: r.status, name: (/filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '') || [])[1], buf: Buffer.from(await r.arrayBuffer()) }; }
+  ok(files.dst.status === 200 && files.dst.name === 'j327-badge.dst' && files.dst.buf.toString('latin1', 0, 3) === 'LA:' && files.dst.buf.length > 512 + 3000, '2. it downloads as a Tajima .dst', { name: files.dst.name, bytes: files.dst.buf.length });
+  ok(files.exp.status === 200 && files.exp.name === 'j327-badge.exp' && files.exp.buf.length > 2000 && files.zip.status === 200 && files.zip.buf.readUInt32LE(0) === 0x04034b50, '   as a Melco .exp, and as the whole job in a zip', { exp: files.exp.buf.length, zip: files.zip.status });
+  // 3. a photo redrawn as flat artwork (the stand-in image model reduces it to its colours), kept in the library
+  const fl = await K('/library/graphics/flatten', { body: { image: url(photo), threads: 4, name: 'J327 photo' } });
+  ok(fl.status === 201 && /^data:image\/png/.test(fl.json.image) && fl.json.name === 'J327 photo · flat', '3. a photo is redrawn as flat artwork and kept', { status: fl.status, error: fl.json.error });
+  const kept = (await K('/library/graphics?tag=embroidery&q=J327')).json.graphics; ok(kept.some(g => g.id === fl.json.id && g.tags.includes('from a photo')), '   in the library, tagged embroidery and from a photo', kept.map(g => g.name));
+  const fe = await K('/studio/embroidery', { body: { image: fl.json.image, widthIn: 4, photoCheck: true } });
+  ok(fe.status === 200 && fe.json.photo?.likely === false && new Set(fe.json.threads.map(t => t.hex)).size <= 4, '   and the flat version digitizes in no more threads than it was drawn in', { threads: fe.json.threads?.length, photo: fe.json.photo });
+  ok((await K('/library/graphics/flatten', { body: { image: 'not a picture' } })).status === 422, '   anything but a picture is refused');
+  if (!playwright) return;
+  const b = await playwright.chromium.launch(), errs = [];
+  try {
+    const oc = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true }); await oc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
+    const page = await oc.newPage(); page.on('pageerror', e => errs.push(String(e)));
+    await page.goto(`${BASE}/lab/library#techniques`, { waitUntil: 'networkidle' }); await page.waitForSelector('#tList .kind [data-euopen]');
+    ok(await page.isVisible('#euOpen'), '4. in a browser, Graphics and techniques offers your own art as an embroidery file at the top');
+    await page.click('#tList .kind [data-euopen]'); await page.waitForSelector('#euDlg[open] #euDrop:not(.hidden)');
+    ok(true, '   and the Embroidery heading opens the same window');
+    await page.setInputFiles('#euFile', { name: 'Client brief.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n') });
+    ok(/cannot be opened here yet\. Export it as a PNG/.test(await page.innerText('#euMsg')), '5. a PDF is refused with what to do instead', await page.innerText('#euMsg'));
+    await page.setInputFiles('#euFile', { name: 'old.dst', mimeType: 'application/octet-stream', buffer: files.dst.buf });
+    ok(/already a stitch file/.test(await page.innerText('#euMsg')), '   and so is a stitch file', await page.innerText('#euMsg'));
+    await page.setInputFiles('#euFile', { name: 'J327 Badge.jpg', mimeType: 'image/jpeg', buffer: logo });
+    await page.waitForFunction(() => /stitches/.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
+    const nums = await page.innerText('#euNums'); ok(/^3\.5 × [\d.]+ in · [\d,]+ stitches · \d thread colours?/.test(nums) && await page.locator('#euThreads .chip').count() >= 2 && await page.getAttribute('[data-eukind="art"]', 'aria-pressed') === 'true', '6. choosing a logo digitizes it for a left chest: the size, stitches and threads, with the threads as chips, read as a logo', nums);
+    await page.waitForFunction(() => /Kept in the library as "J327 Badge"/.test(document.querySelector('#euKept').textContent), null, { timeout: 15000 }); ok(true, '   and it is kept in the library');
+    ok(await page.locator('#euReview .euscore b').count() === 1, '   with the review before it goes to the machine');
+    await page.selectOption('#euWhere', '2.25'); await page.waitForFunction(() => /^2\.25 × /.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 }); ok(true, '7. Cap front makes it 2.25 in wide');
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('[data-eufmt="dst"]')]); ok(dl.suggestedFilename() === 'j327-badge.dst', '8. the stitch file downloads as .DST', dl.suggestedFilename());
+    const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('[data-eufmt="exp"]')]); ok(dl2.suggestedFilename() === 'j327-badge.exp', '   and the Melco file as .EXP', dl2.suggestedFilename());
+    await page.click('#euAgain'); await page.setInputFiles('#euFile', { name: 'J327 Dog.jpg', mimeType: 'image/jpeg', buffer: photo });
+    await page.waitForFunction(() => document.querySelector('[data-eukind="photo"]').getAttribute('aria-pressed') === 'true', null, { timeout: 30000 });
+    ok(await page.isVisible('#euFlat'), '9. a photo is picked out as one, with Redraw as flat artwork offered');
+    await page.selectOption('#euCols', '4'); await page.click('#euFlat');
+    await page.waitForFunction(() => /flat artwork is kept in the library/.test(document.querySelector('#euKept').textContent), null, { timeout: 30000 });
+    await page.waitForFunction(() => !document.querySelector('#euWait') || document.querySelector('#euWait').classList.contains('hidden'), null, { timeout: 30000 });
+    ok(/^data:image\/png/.test(await page.getAttribute('#euArt', 'src')) && await page.inputValue('#euMax') === '4' && /· [1-4] thread colours?/.test(await page.innerText('#euNums')), '   redrawn, it is what gets digitized, in no more thread colours than it was drawn in', await page.innerText('#euNums'));
+    await page.click('[data-euclose]');
+    // on a phone
+    const pc = await b.newContext({ ...playwright.devices['iPhone 13'] }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
+    const pp = await pc.newPage(); pp.on('pageerror', e => errs.push('phone: ' + String(e)));
+    await pp.goto(`${BASE}/lab/library?emb=1`, { waitUntil: 'networkidle' }); await pp.waitForSelector('#euDlg[open]');
+    await pp.setInputFiles('#euFile', { name: 'J327 Badge.jpg', mimeType: 'image/jpeg', buffer: logo });
+    await pp.waitForFunction(() => /stitches/.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
+    const fit = await pp.evaluate(() => { const d = document.querySelector('#euDlg'), r = d.getBoundingClientRect(); return { w: r.width, vw: innerWidth, over: [...d.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && e.offsetParent).map(e => e.id || e.className).slice(0, 5) }; });
+    ok(fit.w <= fit.vw && !fit.over.length, '10. on a phone ?emb=1 opens the window, it fits the screen, and a logo digitizes', fit);
+    if (process.env.JOURNEY_SHOT_DIR) { await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-phone.png` }); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-desktop.png` }).catch(() => {}); }
+    ok(!errs.length, 'no page errors', errs);
+  } finally { await b.close(); }
+});
+
 process.exit(summary() ? 1 : 0);
