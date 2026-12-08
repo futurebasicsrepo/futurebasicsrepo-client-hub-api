@@ -31,7 +31,7 @@
 import sharp from 'sharp';
 import { separate } from './lab-separate.js';
 
-export const DIGITIZE_DEFAULTS = { widthIn: 4, rowMm: .35, satinSpacingMm: .2, smoothMm: .3, stitchMm: 3.5, satinMaxMm: 6, splitMm: 7, pullMm: .2, underlay: true, fillAngle: 45, trimMm: 6, maxThreads: 12, garment: '' };
+export const DIGITIZE_DEFAULTS = { widthIn: 4, rowMm: .35, satinSpacingMm: .2, minColumnMm: 1, smoothMm: .3, stitchMm: 3.5, satinMaxMm: 6, splitMm: 7, pullMm: .2, underlay: true, fillAngle: 45, trimMm: 3, maxThreads: 12, garment: '' };
 
 // Is this a photograph rather than artwork? Artwork (a logo, a drawing, even saved as a JPG) is a few flat colours plus their soft edges; a photo
 // has hundreds of tones, so it sews as a blur of thread colours and is better redrawn as flat artwork first. Counted on a small copy, colours
@@ -50,10 +50,18 @@ export async function photoLike(png) {
   return { likely: tones > 40, tones };
 }
 
+// per-thread edits from a request: { '#rrggbb' (a thread the artwork separates into): 'skip' (leave it unsewn) or '#rrggbb' (sew it as
+// that thread: one already in the design merges the two, any other recolours it) }
+export function cleanInkMap(m) {
+  if (!m || typeof m !== 'object') return undefined; const hex = v => (/^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : null);
+  const out = Object.fromEntries(Object.entries(m).slice(0, 15).map(([k, v]) => [hex(k), v === 'skip' ? 'skip' : hex(v)]).filter(([k, v]) => k && v && k !== v));
+  return Object.keys(out).length ? out : undefined;
+}
+
 // the settings from a request, each held to what a machine can sew
 export function digitizeOptions(b = {}) {
   const n = (v, a, z) => { const x = Number(v); return Number.isFinite(x) && v !== '' && v !== null ? Math.min(z, Math.max(a, x)) : undefined; };
-  return Object.fromEntries(Object.entries({ fillAngle: n(b.fillAngle, 0, 179), rowMm: n(b.rowMm, .25, 1), smoothMm: n(b.smoothMm, 0, 1), satinMaxMm: n(b.satinMaxMm, 2, 10), pullMm: n(b.pullMm, 0, .6), stitchMm: n(b.stitchMm, 2, 6), maxThreads: n(b.maxThreads, 1, 15), trimMm: n(b.trimMm, 1, 12), underlay: b.underlay === undefined ? undefined : Boolean(b.underlay) }).filter(([, v]) => v !== undefined));
+  return Object.fromEntries(Object.entries({ fillAngle: n(b.fillAngle, 0, 179), rowMm: n(b.rowMm, .25, 1), satinSpacingMm: n(b.satinSpacingMm, .12, .6), minColumnMm: n(b.minColumnMm, 0, 2), inkMap: cleanInkMap(b.inkMap), smoothMm: n(b.smoothMm, 0, 1), satinMaxMm: n(b.satinMaxMm, 2, 10), pullMm: n(b.pullMm, 0, .6), stitchMm: n(b.stitchMm, 2, 6), maxThreads: n(b.maxThreads, 1, 15), trimMm: n(b.trimMm, 1, 12), underlay: b.underlay === undefined ? undefined : Boolean(b.underlay) }).filter(([, v]) => v !== undefined));
 }
 
 // ---- shapes ----
@@ -402,6 +410,12 @@ export async function digitize(png, opts = {}) {
   const pxMm = Math.max(.1, wMm / 2400), W = Math.max(8, Math.round(wMm / pxMm)), H = Math.max(8, Math.round(hMm / pxMm)), mmPx = 1 / pxMm;
   const { data } = await sharp(png).ensureAlpha().resize(W, H, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
   const sep = separate(data, W, H, { max: o.maxThreads, garment: o.garment, softPx: 2 });
+  // per-thread edits: a thread left out is unsewn like a knockout; a thread sewn as another one already in the design joins it; any other
+  // colour recolours the thread (the same shapes in a different thread)
+  if (o.inkMap) { const idx = new Map(sep.inks.map((k, i) => [String(k.hex).toLowerCase(), i]));
+    for (const [from, to] of Object.entries(o.inkMap)) { const i = idx.get(from); if (i === undefined) continue; const ink = sep.inks[i];
+      if (to === 'skip') { ink.knockout = true; ink.skipped = true; continue; }
+      const j = idx.get(to); if (j !== undefined && j !== i) { for (let p = 0; p < W * H; p++) if (sep.hard[p] === i) sep.hard[p] = j; } else { ink.hex = to; ink.rgb = [1, 3, 5].map(k => parseInt(to.slice(k, k + 2), 16)); } } }
   const hard = sep.hard; for (let p = 0; p < W * H; p++) if (hard[p] >= 0 && sep.inks[hard[p]].knockout) hard[p] = -1;
   smoothLabels(hard, W, H, Math.round((o.smoothMm || 0) * mmPx));
   despeck(hard, W, H, Math.round((o.smoothMm ? 1.5 : .6) * mmPx * mmPx)); // with the clean-up on, specks of distress and grain under 1.5 mm² go too
@@ -415,14 +429,17 @@ export async function digitize(png, opts = {}) {
     const rid = regs.indexOf(r);
     for (const p of r.px) mask[p] = 1;
     const { width, box, dt } = widthOf(r, W), widthMm = width * pxMm, satin = widthMm <= o.satinMaxMm;
-    const shape = { rid, colour: c, kind: satin ? 'satin' : 'fill', widthMm: Math.round(widthMm * 10) / 10, areaMm2: Math.round(r.n * pxMm * pxMm), box: [box[0], box[1], box[2] + 1, box[3] + 1].map((v, k) => Math.round((v - (k % 2 ? H : W) / 2) * pxMm * 10)), pbox: box, parts: [] };
+    // a column thinner than the smallest a satin holds (1 mm) is sewn that wide, as a digitiser sets a minimum column width: the stitches
+    // reach past both edges by the difference, so a thin outline or line holds in the cloth without making the whole design bigger
+    const widen = satin && o.minColumnMm > widthMm ? (o.minColumnMm - widthMm) / 2 : 0, pullC = o.pullMm + widen;
+    const shape = { rid, colour: c, kind: satin ? 'satin' : 'fill', widthMm: Math.round(widthMm * 10) / 10, sewnMm: Math.round((widthMm + 2 * widen) * 10) / 10, areaMm2: Math.round(r.n * pxMm * pxMm), box: [box[0], box[1], box[2] + 1, box[3] + 1].map((v, k) => Math.round((v - (k % 2 ? H : W) / 2) * pxMm * 10)), pbox: box, parts: [] };
     if (satin) {
       const ang = crossAngle(mask, W, H, box, o.satinSpacingMm * mmPx), sc = scan(mask, W, H, box, ang, o.satinSpacingMm * mmPx, .5);
       // one angle serves a straight stroke; where its rows run along the stroke (a curve, a ring) the satin turns with the stroke instead
       let longest = 0; for (const l of sc.lines) for (const q of l.runs) longest = Math.max(longest, q[1] - q[0]);
-      const turn = longest > 1.5 * width + 2 && turning(dt, { step: o.satinSpacingMm * mmPx, pullPx: o.pullMm * mmPx, splitPx: o.splitMm * mmPx, underlay: o.underlay && widthMm > 1.2, walkPx: 2 * mmPx, gapPx: .15 * mmPx, easePx: (o.smoothMm ? .8 : .27) * mmPx }, longest);
+      const turn = longest > 1.5 * width + 2 && turning(dt, { step: o.satinSpacingMm * mmPx, pullPx: pullC * mmPx, splitPx: o.splitMm * mmPx, underlay: o.underlay && widthMm > 1.2, walkPx: 2 * mmPx, gapPx: .15 * mmPx, easePx: (o.smoothMm ? .8 : .27) * mmPx }, longest);
       if (turn) { shape.parts.push(...turn); shape.turning = true; }
-      else for (const s of sections(sc)) { easeRows(s.rows, .3 * mmPx); const ul = o.underlay && widthMm > 1.2 && s.rows.length > 2, pts = satinSection(s, sc, { pullPx: o.pullMm * mmPx, splitPx: o.splitMm * mmPx, underlay: ul, walkPx: 2 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: !ul, nu: pts.nu || 0 }); }
+      else for (const s of sections(sc)) { easeRows(s.rows, .3 * mmPx); const ul = o.underlay && widthMm > 1.2 && s.rows.length > 2, pts = satinSection(s, sc, { pullPx: pullC * mmPx, splitPx: o.splitMm * mmPx, underlay: ul, walkPx: 2 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: !ul, nu: pts.nu || 0 }); }
       shape.angle = ang;
     } else {
       if (o.underlay) { const sc = scan(mask, W, H, box, o.fillAngle + 90, 2 * mmPx, .5); for (const s of sections(sc)) { easeRows(s.rows, .3 * mmPx); const pts = fillSection(s, sc, { lenPx: 3 * mmPx, pullPx: 0, inset: .5 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: true, rev: true }); } }
@@ -499,7 +516,7 @@ export async function digitize(png, opts = {}) {
   const threadM = plan.reduce((s, b) => { let L = 0, pr = null; for (const q of b.pts) { if (pr && !q.jump && !q.trim) L += dist(pr, q.p); pr = q.p; } return s + L / 10000; }, 0);
   const minutes = stitches / 750 + plan.length * .3 + trims * .1;
   const inPass = passes.map(q => q.list), threads = plan.map((b, i) => ({ n: i + 1, hex: b.hex, stitches: b.pts.filter(p => !p.jump && !p.trim).length, shapes: inPass[i].length, satin: inPass[i].filter(s => s.kind === 'satin').length, fill: inPass[i].filter(s => s.kind === 'fill').length, ...(i && passes.slice(0, i).some(q => q.c === b.colour) ? { outlines: true } : {}) }));
-  const narrow = objects.filter(s => s.kind === 'satin' && s.widthMm < 1);
+  const narrow = objects.filter(s => s.kind === 'satin' && (s.sewnMm ?? s.widthMm) < 1);
   return { plan, threads, objects: objects.map(({ parts, pbox, ...s }) => ({ ...s, thread: inPass.findIndex(l => l.some(x => x.rid === s.rid)) + 1 })), widthMm: Math.round(wMm * 10) / 10, heightMm: Math.round(hMm * 10) / 10, knockouts: sep.inks.filter(i => i.knockout).map(i => i.hex), settings: o,
     stats: { stitches, colours: plan.length, colourChanges: Math.max(0, plan.length - 1), trims, jumps, threadM: Math.round(threadM * 1.6 * 10) / 10, minutes: Math.round(minutes * 10) / 10, satin: objects.filter(s => s.kind === 'satin').length, fill: objects.filter(s => s.kind === 'fill').length },
     warnings: [...(narrow.length ? [`${narrow.length} shape${narrow.length > 1 ? 's are' : ' is'} under 1 mm wide: thin lines may not sew cleanly; thicken them or make the graphic bigger.`] : []), ...(stitches > 20000 ? [`${stitches.toLocaleString('en-US')} stitches is heavy for a garment: it will be stiff. A smaller design, an open fill or a patch is lighter.`] : [])] };

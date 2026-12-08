@@ -162,6 +162,8 @@ shows no prices, and none should appear in a video: a price is quoted on a produ
 - **Embroidery:** a realistic sew-out preview with playback, and a quality report.
 - **Your own art, embroidered:** upload a logo, a drawing or a phone photo, pick where it goes (left chest, cap, full front), and download the
   stitch file (.DST or .EXP) after a sew-out preview. A photo can be redrawn as flat artwork in a few thread colours first.
+- **Watch it sew:** the stitches play back in the order the machine sews them, and save as a video. Change the fill and satin density,
+  the stitch length or a thread colour, leave a colour out, and **Make it sewable** fixes what the review flags in one tap.
 - **Decoration sheet:** graphics at real size, colour separations, and inks per colourway.
 - **Download any file, any time:** one button gives the picture, the flats (SVG and PNG), the sheets, each graphic's separations or
   stitch files (.dst, .exp) and the pattern, one at a time or all in one zip. No need to make the tech pack first.

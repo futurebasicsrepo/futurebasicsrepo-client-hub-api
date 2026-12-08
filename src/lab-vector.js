@@ -9,6 +9,7 @@ import PDFDocument from 'pdfkit';
 import './pantone-c.js';
 import { separate } from './lab-separate.js';
 import { digitize, dstOf, expOf, readDst, stitchSvg } from './lab-digitize.js';
+import { digitizeReview } from './lab-sewout.js';
 
 // the artwork's inks (src/lab-separate.js: small colours keep their own, soft edges go to the nearer ink, a JPG's background is left out), and
 // each pixel given to its ink
@@ -47,6 +48,26 @@ export async function stitchPlan(png, opts = {}) {
   return { ...d, stitches: d.stats.stitches, jumps: d.stats.jumps, colours: d.threads.map(t => ({ hex: t.hex, pantone: P ? P.code(t.hex) || '' : '', stitches: t.stitches })) };
 }
 export { dstOf, expOf, readDst };
+// Make it sewable: the review's own fixes tried on the design (src/lab-sewout.js digitizeReview), all together and then one at a time, each
+// kept only when the score goes up; the size is kept unless it fits no hoop (then made to fit). → { plan, review, opts, widthIn, tuned:
+// { from, to, tries, widthIn, settings (what changed) } }
+export async function tuneEmbroidery(png, { widthIn, garment = '', opts = {}, plan = null, maxTries = 8 } = {}) {
+  const p0 = plan || await stitchPlan(png, { widthIn, garment, ...opts });
+  let cur = { opts, w: widthIn, p: p0, review: await digitizeReview(p0, png, { widthIn }) }, tries = 0; const from = cur.review.score;
+  const merged = items => { const f = {}; for (const i of items) if (i.level !== 'ok' && i.fix) for (const [k, v] of Object.entries(i.fix)) { if (k === 'widthIn') { if (i.code === 'hoop' && v < cur.w) f.widthIn = Math.min(f.widthIn ?? v, v); } else if (!(k in f)) f[k] = v; } return f; };
+  for (let round = 0; round < 4 && tries < maxTries; round++) {
+    const f = merged(cur.review.items), keys = Object.keys(f).filter(k => (k === 'widthIn' ? f[k] !== cur.w : cur.opts[k] !== f[k])); if (!keys.length) break;
+    const tryOnes = [Object.fromEntries(keys.map(k => [k, f[k]])), ...(keys.length > 1 ? keys.map(k => ({ [k]: f[k] })) : [])]; let better = false;
+    for (const c of tryOnes) {
+      if (tries >= maxTries) break; tries++; const { widthIn: cw, ...co } = c, nw = cw ?? cur.w, no = { ...cur.opts, ...co };
+      const np = await stitchPlan(png, { widthIn: nw, garment, ...no }), nr = await digitizeReview(np, png, { widthIn: nw });
+      if (nr.score > cur.review.score) { cur = { opts: no, w: nw, p: np, review: nr }; better = true; break; }
+    }
+    if (!better) break;
+  }
+  const settings = Object.fromEntries(Object.entries(cur.opts).filter(([k, v]) => k !== 'inkMap' && opts[k] !== v));
+  return { plan: cur.p, review: cur.review, opts: cur.opts, widthIn: cur.w, tuned: { from, to: cur.review.score, tries, widthIn: cur.w, settings } };
+}
 export const stitchPreview = (p, o = {}) => stitchSvg(p, o);
 
 // ---- the artwork as a vector PDF for a printer: page 1 the art in its inks, then one page per ink in black (a film positive), each with
