@@ -161,7 +161,8 @@ input[type=range]{width:100%;accent-color:var(--ink)}input[type=color]{width:44p
   <div class="row"><button class="btn go" type="button" id="npMake">Make the print</button></div>
   <p class="note" id="npCost"></p></div></dialog>
 <dialog id="gDlg"><div class="dl"><div class="lft"><canvas id="gCanvas" width="900" height="760" aria-label="The graphic on fabric"></canvas>
-  <div class="grid2"><label class="f"><span>Show it as</span><select class="t" id="gvTech"><option value="">The artwork, flat</option></select></label><label class="f"><span>On</span><span class="row"><input type="color" id="gvColor" value="#d9d6cf" aria-label="Garment colour"><select class="t" id="gvCloth" style="flex:1"><option value="jersey">Jersey</option><option value="fleece">Fleece</option><option value="twill">Twill</option><option value="canvas">Canvas</option><option value="denim">Denim</option></select></span></label></div></div>
+  <div class="grid2"><label class="f"><span>Show it as</span><select class="t" id="gvTech"><option value="">The artwork, flat</option></select></label><label class="f"><span>On</span><span class="row"><input type="color" id="gvColor" value="#d9d6cf" aria-label="Garment colour"><select class="t" id="gvCloth" style="flex:1"><option value="jersey">Jersey</option><option value="fleece">Fleece</option><option value="twill">Twill</option><option value="canvas">Canvas</option><option value="denim">Denim</option></select></span></label></div>
+  <div class="row"><button class="btn go" type="button" id="gvEmb" data-fb="off">See it digitized</button><span class="note" style="margin:0;flex:1 1 180px">The real stitch file sewn out, with the stitch count, threads and the review, and .DST / .EXP to download.</span></div></div>
   <div class="rgt"><div class="row" style="justify-content:space-between"><span class="mono" id="gdMeta"></span><button class="btn sm q" type="button" data-close>Close</button></div>
     <label class="f"><span>Name</span><input class="t" id="gdName" maxlength="120"></label><label class="f"><span>Tags</span><input class="t" id="gdTags" maxlength="300"></label><label class="f"><span>Usually made as</span><select class="t" id="gdTech"><option value="">Not set</option></select></label>
     <div class="row"><button class="btn" type="button" id="gdSave">Save</button><a class="btn q" id="gdStudio" href="#">Rework in the studio</a><a class="btn q" id="gdDown" download>Download PNG</a><button class="btn q" type="button" id="gdDel">Take out of the library</button></div>
@@ -409,7 +410,7 @@ $('#tMakeReal').onclick=async()=>{const b=$('#tMakeReal');b.disabled=true;msg('#
 // sew-out preview, the digitiser's review with one-click fixes, .dst / .exp / the job zip). A photo can be redrawn as flat artwork first.
 const EU={image:'',name:'',artId:null,kind:'art',fixes:{},seq:0,first:true};let EUT=0;
 const euBusy=(on,t)=>{$('#euWait').classList.toggle('hidden',!on);if(t)$('#euWaitT').textContent=t};
-function euOpen(){EU.image='';EU.artId=null;EU.fixes={};EU.first=true;$('#euDrop').classList.remove('hidden');$('#euView').classList.add('hidden');$('#euSteps').classList.add('hidden');msg('#euMsg','');$('#euReview').innerHTML='';$('#euDlg').showModal()}
+function euOpen(){EU.image='';EU.artId=null;EU.fixes={};EU.first=true;$('#euDrop').classList.remove('hidden');$('#euView').classList.add('hidden');$('#euSteps').classList.add('hidden');msg('#euMsg','');$('#euReview').innerHTML='';$('#euNums').textContent='';$('#euThreads').innerHTML='';$('#euName').textContent='';$('#euKept').textContent='';$('#euSewn').removeAttribute('src');EU.seq++;$('#euDlg').showModal()}
 document.addEventListener('click',e=>{if(e.target.closest('[data-euopen]'))euOpen()});
 $('#euDlg').addEventListener('click',e=>{if(e.target.closest('[data-euclose]')||e.target===$('#euDlg'))$('#euDlg').close()});
 $('#euPick').onclick=()=>$('#euFile').click();$('#euAgain').onclick=()=>$('#euFile').click();
@@ -429,9 +430,14 @@ async function euPicture(f){
   return c.toDataURL(jpg?'image/jpeg':'image/png',.94)}
 async function euLoad(f){
   msg('#euMsg','<span class="busy"><i></i>Opening it…</span>');let image;try{image=await euPicture(f)}catch(x){msg('#euMsg',esc(x.message),'bad');return}
-  Object.assign(EU,{image,name:f.name.replace(/\.[a-z0-9]+$/i,'').slice(0,60)||'Artwork',artId:null,fixes:{},first:true});euKind('art');
-  $('#euDrop').classList.add('hidden');$('#euView').classList.remove('hidden');$('#euSteps').classList.remove('hidden');$('#euName').textContent=f.name;$('#euArt').src=image;$('#euSewn').removeAttribute('src');euView('sewn');msg('#euMsg','');
-  euKeep(image,EU.name,['embroidery']);euRun()}
+  euShow(image,f.name.replace(/\.[a-z0-9]+$/i,'').slice(0,60)||'Artwork',f.name);euKeep(image,EU.name,['embroidery']);euRun()}
+function euShow(image,name,label){Object.assign(EU,{image,name,artId:null,fixes:{},first:true});euKind('art');$('#euKept').textContent='';
+  $('#euDrop').classList.add('hidden');$('#euView').classList.remove('hidden');$('#euSteps').classList.remove('hidden');$('#euName').textContent=label;$('#euArt').src=image;$('#euSewn').removeAttribute('src');euView('sewn');msg('#euMsg','');$('#euReview').innerHTML='';$('#euNums').textContent='';$('#euThreads').innerHTML=''}
+// a graphic already in the library, from its window: digitized as it is, on the fabric and colour it is shown on
+$('#gvEmb').onclick=async()=>{if(!CUR)return;const g=CUR;euOpen();msg('#euMsg','<span class="busy"><i></i>Opening it…</span>');
+  try{const r=await fetch('/v1/lab/art/'+g.id,{headers:{Authorization:'Bearer '+TOKEN()}});if(!r.ok)throw new Error('The graphic could not be loaded');const image=await fileUrl(await r.blob());if(!CUR||CUR.id!==g.id)return;
+    $('#euFab').value={jersey:'knit',fleece:'fleece',twill:'twill',canvas:'woven',denim:'woven'}[$('#gvCloth').value]||'knit';$('#euG').value=$('#gvColor').value;$('#euKnock').checked=false;
+    euShow(image,(g.name||'Graphic').slice(0,60),g.name||'Graphic');EU.artId=g.id;$('#euKept').textContent=`In the library as "${g.name||'Graphic'}".`;euRun()}catch(x){msg('#euMsg',esc(x.message),'bad')}};
 // kept in the library (and its embroidery technique), so it can go on a piece later
 async function euKeep(image,name,tags){const t=T.techniques.find(x=>x.kind==='embroidery'&&/embroider/i.test(x.base||''))||T.techniques.find(x=>x.kind==='embroidery');
   try{const r=await api('/v1/lab/library/graphics/upload',{body:{image,name,tags,techniqueId:t?t.id:null}});EU.artId=r.id;$('#euKept').textContent=`Kept in the library as "${name}", ready to put on a piece.`;loadGraphics().catch(()=>{})}catch(x){$('#euKept').textContent='It could not be kept in the library: '+x.message}}

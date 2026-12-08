@@ -5731,6 +5731,12 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     await page.waitForFunction(() => !document.querySelector('#euWait') || document.querySelector('#euWait').classList.contains('hidden'), null, { timeout: 30000 });
     ok(/^data:image\/png/.test(await page.getAttribute('#euArt', 'src')) && await page.inputValue('#euMax') === '4' && /· [1-4] thread colours?/.test(await page.innerText('#euNums')), '   redrawn, it is what gets digitized, in no more thread colours than it was drawn in', await page.innerText('#euNums'));
     await page.click('[data-euclose]');
+    // a graphic already in the library: its window's See it digitized opens the same sew-out
+    await page.click('[data-sec="graphics"]'); await page.fill('#fQ', 'J327 Badge'); await page.waitForFunction(() => { const c = [...document.querySelectorAll('#gGrid [data-g]')]; return c.length && c.every(x => /J327 Badge/.test(x.textContent)); }, null, { timeout: 15000 }); await page.click('#gGrid [data-g]');
+    await page.waitForSelector('#gDlg[open]'); await page.selectOption('#gvCloth', 'fleece'); await page.click('#gvEmb');
+    await page.waitForFunction(() => document.querySelector('#euName').textContent === 'J327 Badge' && /stitches/.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
+    ok(await page.innerText('#euName') === 'J327 Badge' && await page.inputValue('#euFab') === 'fleece' && /In the library as "J327 Badge"/.test(await page.innerText('#euKept')) && /^data:image\/jpeg/.test(await page.getAttribute('#euSewn', 'src') || ''), '10. a graphic in the library shows its real sew-out from its own window (See it digitized), on the fabric it was shown on', { name: await page.innerText('#euName'), fabric: await page.inputValue('#euFab'), kept: await page.innerText('#euKept'), sewn: (await page.getAttribute('#euSewn', 'src') || '').slice(0, 20) });
+    await page.click('[data-euclose]'); ok(await page.isVisible('#gDlg[open]'), '   and closing it goes back to the graphic');
     // on a phone
     const pc = await b.newContext({ ...playwright.devices['iPhone 13'] }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
     const pp = await pc.newPage(); pp.on('pageerror', e => errs.push('phone: ' + String(e)));
@@ -5738,7 +5744,7 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     await pp.setInputFiles('#euFile', { name: 'J327 Badge.jpg', mimeType: 'image/jpeg', buffer: logo });
     await pp.waitForFunction(() => /stitches/.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
     const fit = await pp.evaluate(() => { const d = document.querySelector('#euDlg'), r = d.getBoundingClientRect(); return { w: r.width, vw: innerWidth, over: [...d.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && e.offsetParent).map(e => e.id || e.className).slice(0, 5) }; });
-    ok(fit.w <= fit.vw && !fit.over.length, '10. on a phone ?emb=1 opens the window, it fits the screen, and a logo digitizes', fit);
+    ok(fit.w <= fit.vw && !fit.over.length, '11. on a phone ?emb=1 opens the window, it fits the screen, and a logo digitizes', fit);
     if (process.env.JOURNEY_SHOT_DIR) { await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-phone.png` }); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-desktop.png` }).catch(() => {}); }
     ok(!errs.length, 'no page errors', errs);
   } finally { await b.close(); }
