@@ -22,7 +22,7 @@
 //      casting out to the shape's edge. The rows are spaced on the outside of a curve; on the inside, a needle point that would land on the last
 //      one is pulled in to a short stitch. When the centre line cannot be traced cleanly, the one angle is kept.
 //      The ends of neighbouring rows (fill and one-angle satin) are eased into a line, never more than 0.3 mm, so straight edges sew straight.
-//      Wider shapes are sewn as tatami fill: rows `rowMm` apart at `fillAngle`, needle points staggered over three rows so the fill shows no
+//      Wider shapes are sewn as tatami fill: rows `rowMm` apart at `fillAngle`, needle points staggered row to row by the golden ratio so the fill shows no
 //      lines, over a tatami underlay at right angles, and the edges pushed out by the pull compensation.
 //   3. Thin satin outlines between their own colour and one sewn later are sewn last, over it, so its row ends tuck under them.
 //   4. Shapes are cut into sections that can be sewn without crossing open ground, sewn nearest-first, each started and ended with a lock
@@ -122,11 +122,11 @@ function desliver(hard, W, H, minPx, bigPx) {
 }
 // the ends of neighbouring rows eased into a line: a row's end moves to the median of the five around it, then the mean of three, but never
 // further than `maxPx`, so a straight edge sews straight and a real corner stays a corner
-function easeRows(rows, maxPx) {
+function easeRows(rows, maxPx, reach = 2) {
   if (rows.length < 3) return;
   for (const k of [0, 1]) {
-    const v = rows.map(q => q.r[k]), md = v.map((_, i) => { const w = v.slice(Math.max(0, i - 2), i + 3).sort((x, y) => x - y); return w[w.length >> 1]; });
-    const mn = md.map((_, i) => { const w = md.slice(Math.max(0, i - 1), i + 2); return w.reduce((x, y) => x + y, 0) / w.length; });
+    const v = rows.map(q => q.r[k]), md = v.map((_, i) => { const w = v.slice(Math.max(0, i - reach), i + reach + 1).sort((x, y) => x - y); return w[w.length >> 1]; });
+    const mn = md.map((_, i) => { const w = md.slice(Math.max(0, i - reach + 1), i + reach); return w.reduce((x, y) => x + y, 0) / w.length; });
     rows.forEach((q, i) => { const t = Math.abs(mn[i] - v[i]) <= maxPx ? mn[i] : v[i] + Math.sign(mn[i] - v[i]) * maxPx; q.r = k ? [q.r[0], t] : [t, q.r[1]]; });
   }
   for (const q of rows) if (q.r[1] < q.r[0]) q.r = [(q.r[0] + q.r[1]) / 2, (q.r[0] + q.r[1]) / 2];
@@ -192,8 +192,8 @@ function sections(sc) {
     for (const r of ln.runs) {
       const hits = open.filter(s => s.last[0] <= r[1] && r[0] <= s.last[1]);
       const sec = hits.length === 1 && !next.some(n => n === hits[0]) && ln.runs.filter(q => hits[0].last[0] <= q[1] && q[0] <= hits[0].last[1]).length === 1 ? hits[0] : null;
-      if (sec) { sec.rows.push({ o: ln.o, r }); sec.last = r; next.push(sec); }
-      else { const s = { rows: [{ o: ln.o, r }], last: r }; next.push(s); }
+      if (sec) { sec.rows.push({ o: ln.o, r, k }); sec.last = r; next.push(sec); }
+      else { const s = { rows: [{ o: ln.o, r, k }], last: r }; next.push(s); }
     }
     for (const s of open) if (!next.includes(s)) done.push(s);
     open.length = 0; open.push(...next);
@@ -376,11 +376,29 @@ function turning(dt, opts, oneAngle) {
 
 // ---- stitches for one shape, as needle points (px, not yet 0.1 mm) ----
 // a fill section: rows back and forth, needle points on a staggered grid so neighbouring rows interlock
+// an edge run: a running stitch just inside a fill section's outline, sewn first (with the tatami underlay), so the fill's row ends land on a
+// laid edge and the outline sews crisp instead of stepped, the way a digitiser lays an edge walk under every fill
+function edgeRun(sec, sc, { insetPx, lenPx }) {
+  const rows = sec.rows.filter(r => r.r[1] - r.r[0] > insetPx * 2.5); if (rows.length < 3) return [];
+  const loop = [...rows.map(r => pt(sc, r.o, r.r[0] + insetPx)), ...rows.slice().reverse().map(r => pt(sc, r.o, r.r[1] - insetPx))]; loop.push(loop[0]);
+  const out = [loop[0]]; let acc = 0;
+  for (let i = 1; i < loop.length; i++) {
+    const a = loop[i - 1], b = loop[i], c = loop[i + 1]; acc += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const turn = c ? Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])) : 0, corner = turn > .5 && turn < 2 * Math.PI - .5;
+    if (acc >= lenPx || corner || i === loop.length - 1) { out.push(b); acc = 0; }
+  }
+  // no stitch longer than lenPx: a long side (across the end of a section) is cut into even stitches
+  const even = [out[0]]; for (let i = 1; i < out.length; i++) { const a = out[i - 1], b = out[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / lenPx); for (let j = 1; j <= n; j++) even.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); }
+  return even;
+}
 function fillSection(sec, sc, { lenPx, pullPx, inset = 0 }) {
   const pts = [];
   sec.rows.forEach((row, k) => {
     let [a, b] = row.r; a -= pullPx - inset; b += pullPx - inset; if (b - a < 1) return;
-    const fwd = k % 2 === 0, off = (k % 3) * lenPx / 3, xs = [a];
+    // back and forth within the section. The needle points are staggered row to row by the golden ratio (each row's offset as far as can be
+    // from those before it), not in a repeating 1/3 step that lines the points up into visible diagonals, and keyed to the row's own line
+    // across the whole shape (row.k), so two sections of one shape carry one pattern and no seam shows where they meet
+    const fwd = k % 2 === 0, off = (((row.k ?? k) * .6180339887) % 1) * lenPx, xs = [a];
     for (let g = Math.ceil((a - off) / lenPx) * lenPx + off; g < b; g += lenPx) if (g > a + lenPx * .3 && g < b - lenPx * .3) xs.push(g);
     xs.push(b); if (!fwd) xs.reverse(); for (const t of xs) pts.push(pt(sc, row.o, t));
   });
@@ -443,8 +461,9 @@ export async function digitize(png, opts = {}) {
       shape.angle = ang;
     } else {
       if (o.underlay) { const sc = scan(mask, W, H, box, o.fillAngle + 90, 2 * mmPx, .5); for (const s of sections(sc)) { easeRows(s.rows, .3 * mmPx); const pts = fillSection(s, sc, { lenPx: 3 * mmPx, pullPx: 0, inset: .5 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: true, rev: true }); } }
-      const sc = scan(mask, W, H, box, o.fillAngle, o.rowMm * mmPx, .5);
-      for (const s of sections(sc)) { easeRows(s.rows, .3 * mmPx); const pts = fillSection(s, sc, { lenPx: o.stitchMm * mmPx, pullPx: o.pullMm * .75 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: true }); }
+      const sc = scan(mask, W, H, box, o.fillAngle, o.rowMm * mmPx, .5), secs = sections(sc); for (const s of secs) easeRows(s.rows, .3 * mmPx);
+      if (o.underlay && o.edgeRun !== false) for (const s of secs) { const pts = edgeRun(s, sc, { insetPx: .35 * mmPx, lenPx: 2.5 * mmPx }); if (pts.length > 3) shape.parts.unshift({ pts, under: true }); }
+      for (const s of secs) { const pts = fillSection(s, sc, { lenPx: o.stitchMm * mmPx, pullPx: o.pullMm * .75 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: true }); }
       shape.angle = o.fillAngle;
     }
     for (const p of r.px) mask[p] = 0;

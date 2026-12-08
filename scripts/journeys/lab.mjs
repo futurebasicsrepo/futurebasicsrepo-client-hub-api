@@ -5697,6 +5697,10 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
   ok(files.exp.status === 200 && files.exp.name === 'j327-badge.exp' && files.exp.buf.length > 2000 && files.zip.status === 200 && files.zip.buf.readUInt32LE(0) === 0x04034b50, '   as a Melco .exp, and as the whole job in a zip', { exp: files.exp.buf.length, zip: files.zip.status });
   const big = await K('/studio/embroidery', { body: { image: url(logo), widthIn: 15.5, tune: true } });
   ok(big.status === 200 && big.json.tuned && big.json.tuned.to > big.json.tuned.from && big.json.widthIn < 15.5 && big.json.review.score === big.json.tuned.to && !big.json.review.items.some(i => i.code === 'hoop' && i.level === 'fail'), '   too big for any hoop: Make it sewable tries the fixes, keeps what scores better and makes it fit', big.json.tuned || big.json.error);
+  const rf = await K('/studio/embroidery/refine', { body: { image: url(logo), widthIn: 3.5, prompt: 'simplify it and clean up the edges, and use fewer colours' } });
+  ok(rf.status === 200 && rf.json.refine && rf.json.refine.redrawn && /^data:image\/png/.test(rf.json.refine.image) && rf.json.refine.settings.maxThreads && typeof rf.json.refine.before === 'number' && /^data:image\/jpeg/.test(rf.json.preview) && rf.json.review, '   Refine it with AI: Claude\'s changes are applied (fewer colours), the artwork is redrawn where asked, and it is digitized again', rf.json.refine ? { ...rf.json.refine, image: undefined } : rf.json.error);
+  const rn = await K('/studio/embroidery/refine', { body: { image: url(logo), widthIn: 3.5, prompt: 'simplify it', allowRedraw: false } });
+  ok(rn.status === 200 && !rn.json.refine.redrawn && rn.json.refine.redraw, '   not allowed to redraw, it says what it would redraw and leaves the artwork', rn.json.refine?.redraw);
   // 3. a photo redrawn as flat artwork (the stand-in image model reduces it to its colours), kept in the library
   const fl = await K('/library/graphics/flatten', { body: { image: url(photo), threads: 4, name: 'J327 photo' } });
   ok(fl.status === 201 && /^data:image\/png/.test(fl.json.image) && fl.json.name === 'J327 photo · flat', '3. a photo is redrawn as flat artwork and kept', { status: fl.status, error: fl.json.error });
@@ -5730,6 +5734,7 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     // the sew-out played back, and saved as a video
     await page.click('[data-euview="play"]'); await page.waitForFunction(() => /^Stitch [\d,]+ of [\d,]+ · thread \d+ of \d+/.test(document.querySelector('#euAt').textContent), null, { timeout: 15000 });
     ok(await page.isVisible('#euPlay') && await page.isVisible('#euPos'), '7b. Sewing plays the stitches back in the order the machine sews them, with a scrubber and where it is', await page.innerText('#euAt'));
+    if (process.env.JOURNEY_SHOT_DIR) { await page.selectOption('#euSpeed', '64'); await page.waitForFunction(() => document.querySelector('#euPP').textContent === 'Again', null, { timeout: 60000 }); await page.locator('#euPlay').screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-sewing.png` }); }
     const [vid] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#euRec')]); const vpath = await vid.path(), vbytes = vpath ? readFileSync(vpath).length : 0;
     ok(/^j327-badge-sew-out\.(webm|mp4)$/.test(vid.suggestedFilename()) && vbytes > 20000, '7c. Save video records the sew-out as a video file', { name: vid.suggestedFilename(), bytes: vbytes });
     await page.click('[data-euview="sewn"]');
@@ -5744,6 +5749,15 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     await page.click('#euTune'); await page.waitForSelector('#euReview .eutuned', { timeout: 90000 }); const s1 = Number(await page.innerText('#euReview .euscore b').then(t => t.split('/')[0]));
     ok(s1 > s0 && /Made sewable: \d+ → \d+/.test(await page.innerText('#euReview .eutuned')) && Number(await page.inputValue('#euW')) < 15.5, '7e. at 15.5 in it fits no hoop; Make it sewable raises the score, shrinks it to fit and says what it changed', { from: s0, to: s1, note: await page.innerText('#euReview .eutuned'), w: await page.inputValue('#euW') });
     ok(/(Ready to sew|Worth a check|Fix before production)/.test(await page.innerText('#euReview .euscore')), '   the verdict is in words, the score out of 100');
+    // Refine it with AI, in the person's own words; then Undo
+    const st0 = Number((await page.innerText('#euNums')).match(/([\d,]+) stitches/)[1].replace(/,/g, ''));
+    await page.fill('#euAsk', 'make the fill denser and more solid'); await page.click('#euRefine');
+    await page.waitForFunction(() => /Claude/.test(document.querySelector('#euSaid').textContent) && !document.querySelector('#euSaid').classList.contains('hidden'), null, { timeout: 90000 });
+    await page.waitForFunction(() => document.querySelector('#euWait').classList.contains('hidden'), null, { timeout: 60000 });
+    const st1 = Number((await page.innerText('#euNums')).match(/([\d,]+) stitches/)[1].replace(/,/g, ''));
+    ok(/fill and satin denser/.test(await page.innerText('#euSaid')) && st1 > st0 && await page.inputValue('[data-euset="rowMm"]') === '0.3', '7f. Refine it takes the person\'s words: Claude says what it changed, and it is denser (more stitches, the fill setting moved)', { said: await page.innerText('#euSaid'), st0, st1 });
+    await page.click('#euUndo'); await page.waitForFunction(n => { const m = document.querySelector('#euNums').textContent.match(/([\d,]+) stitches/); return m && Number(m[1].replace(/,/g, '')) === n; }, st0, { timeout: 30000 });
+    ok(true, '   Undo puts it back as it was');
     await page.selectOption('#euWhere', '2.25'); await page.waitForFunction(() => /^2\.25 × /.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('[data-eufmt="dst"]')]); ok(dl.suggestedFilename() === 'j327-badge.dst', '8. the stitch file downloads as .DST', dl.suggestedFilename());
     const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('[data-eufmt="exp"]')]); ok(dl2.suggestedFilename() === 'j327-badge.exp', '   and the Melco file as .EXP', dl2.suggestedFilename());
