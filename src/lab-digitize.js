@@ -94,6 +94,55 @@ function despeck(hard, W, H, minPx) {
 // each pixel goes to the thread most of its neighbourhood belongs to (a majority over a soft round window, `r` px): a distressed or
 // scanned graphic has cracks, grain and nicks along its edges that a machine would sew as a ragged line; this leaves the edges clean and
 // straight where the artwork means them to be, and keeps any mark wider than about 2r
+// the long thin lines of each colour (an outline drawn round a cloud, a hairline rule): pixels of a colour too thin for a disc of radius
+// rPx to sit in, in connected lines at least minLenPx long. The clean-up below takes every mark thinner than about 0.5 mm for a crack or a
+// speck and paints it over with its neighbour, which wiped out the grey outline round a client's clouds; a line that long is drawn on
+// purpose, so it is put back after. → [[pixel, colour]]
+function thinLines(hard, W, H, rPx, minLenPx) {
+  const N = W * H, out = [], d = new Float32Array(N), seen = new Uint8Array(N), st = new Int32Array(N), a = 1, b = Math.SQRT2;
+  for (const c of new Set(hard)) { if (c < 0) continue;
+    for (let i = 0; i < N; i++) d[i] = hard[i] === c ? 1e6 : 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!d[i]) continue; d[i] = Math.min(d[i], x ? d[i - 1] + a : 1, y ? d[i - W] + a : 1, x && y ? d[i - W - 1] + b : 1, y && x < W - 1 ? d[i - W + 1] + b : 1); }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (!d[i]) continue; d[i] = Math.min(d[i], x < W - 1 ? d[i + 1] + a : 1, y < H - 1 ? d[i + W] + a : 1, x < W - 1 && y < H - 1 ? d[i + W + 1] + b : 1, y < H - 1 && x ? d[i + W - 1] + b : 1); }
+    // thin: no deeper point of the colour within reach (the body of a thick shape and its own edge are not a line)
+    const core = new Uint8Array(N); for (let i = 0; i < N; i++) if (d[i] > rPx) core[i] = 1;
+    const near = new Float32Array(N); for (let i = 0; i < N; i++) near[i] = core[i] ? 0 : 1e6;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (x) near[i] = Math.min(near[i], near[i - 1] + 1); if (y) near[i] = Math.min(near[i], near[i - W] + 1); }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (x < W - 1) near[i] = Math.min(near[i], near[i + 1] + 1); if (y < H - 1) near[i] = Math.min(near[i], near[i + W] + 1); }
+    seen.fill(0);
+    for (let s0 = 0; s0 < N; s0++) {
+      if (hard[s0] !== c || seen[s0] || near[s0] <= rPx * 2 + 1) continue;
+      let top = 0, n = 0, sd = 0, attached = 0, ground = 0; const px = [], beside = new Map(); st[top++] = s0; seen[s0] = 1;
+      while (top) { const p = st[--top]; px.push(p); n++; sd += d[p]; const x = p % W;
+        for (const q of [x ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W, x ? p - W - 1 : -1, x < W - 1 ? p - W + 1 : -1, x ? p + W - 1 : -1, x < W - 1 ? p + W + 1 : -1]) {
+          if (q < 0 || q >= N) { ground++; continue; } if (hard[q] !== c) { if (hard[q] >= 0) beside.set(hard[q], (beside.get(hard[q]) || 0) + 1); else ground++; continue; }
+          if (near[q] <= rPx * 2 + 1) { attached++; continue; } if (!seen[q]) { seen[q] = 1; st[top++] = q; } } }
+      // a thin band where two other colours meet is the blend between them in the picture (a dark seam a JPG leaves round a white
+      // border), not a line: a line drawn round a shape has that shape on one side and the ground, or the same colour, on the other
+      // and an outline is round something: the cloth lies along one side of it. A hairline with one colour on both sides (a crack through
+      // a block of print) is distress, left to the clean-up
+      const sides = [...beside.values()].sort((a, b) => b - a), all = sides.reduce((a, b) => a + b, 0);
+      if (sides.length > 1 && sides[1] >= all * .25) continue;
+      if (ground < (all + ground) * .15) continue;
+      // its length: a strip w wide has a mean depth of about w/4, so it is n / (4 × mean depth) long. A line drawn on its own stands free of
+      // any thick shape of its colour; the ragged spikes and cracks along a shape's edge (distress) run off it, so a piece joined to one
+      // along more than a short stretch is left to the clean-up
+      const len = n / Math.max(.5, 4 * (sd / n));
+      if (len >= minLenPx && attached <= rPx * 8 + n * .02) for (const p of px) out.push([p, c]);
+    }
+  }
+  return out;
+}
+// a mask closed by r (dilated then eroded, square): gaps up to about 2r across are filled, nothing else grows
+function closeMask(m, W, H, r) {
+  const pass = (src, horiz, grow) => { const out = new Uint8Array(W * H), len = horiz ? W : H, lines = horiz ? H : W;
+    for (let l = 0; l < lines; l++) { const at = i => (horiz ? l * W + i : i * W + l); let run = 0;
+      // the count of set cells in the window [i - r, i + r], slid along the line
+      for (let i = -r; i < len + r; i++) { if (i + r < len && i + r >= 0 && src[at(i + r)]) run++; if (i - r - 1 >= 0 && i - r - 1 < len && src[at(i - r - 1)]) run--;
+        if (i >= 0 && i < len) { const win = Math.min(len - 1, i + r) - Math.max(0, i - r) + 1; out[at(i)] = grow ? (run > 0 ? 1 : 0) : (run === win ? 1 : 0); } } }
+    return out; };
+  return pass(pass(pass(pass(m, true, true), false, true), true, false), false, false);
+}
 function smoothLabels(hard, W, H, r) {
   if (r < 1) return; const N = W * H, labels = [...new Set(hard)], best = new Float32Array(N).fill(-1), bestL = new Int16Array(N), a = new Float32Array(N), b = new Float32Array(N);
   const blur = (src, dst, horiz) => { const len = horiz ? W : H, lines = horiz ? H : W, st = horiz ? 1 : W, ls = horiz ? W : 1, k = 2 * r + 1;
@@ -484,9 +533,15 @@ export async function digitize(png, opts = {}) {
       if (to === 'skip') { ink.knockout = true; ink.skipped = true; continue; }
       const j = idx.get(to); if (j !== undefined && j !== i) { for (let p = 0; p < W * H; p++) if (sep.hard[p] === i) sep.hard[p] = j; } else { ink.hex = to; ink.rgb = [1, 3, 5].map(k => parseInt(to.slice(k, k + 2), 16)); } } }
   const hard = sep.hard; for (let p = 0; p < W * H; p++) if (hard[p] >= 0 && sep.inks[hard[p]].knockout) hard[p] = -1;
+  const lines = o.smoothMm && o.keepLines !== false ? thinLines(hard, W, H, .5 * mmPx, 5 * mmPx) : [];
   smoothLabels(hard, W, H, Math.round((o.smoothMm || 0) * mmPx));
   despeck(hard, W, H, Math.round((o.smoothMm ? 1.5 : .6) * mmPx * mmPx)); // with the clean-up on, specks of distress and grain under 1.5 mm² go too
   if (o.smoothMm) desliver(hard, W, H, .45 * mmPx, 50 * mmPx * mmPx);
+  // long thin lines drawn on purpose come back (thinLines), their small breaks (where a scanned or anti-aliased line fades) closed up
+  // over about 0.3 mm, so a cloud's outline sews as one line round it, not as short fuzzy dashes
+  if (lines.length) { const byC = new Map(); for (const [p, c] of lines) { if (!byC.has(c)) byC.set(c, new Uint8Array(W * H)); byC.get(c)[p] = 1; }
+    const r = Math.max(1, Math.round(.3 * mmPx));
+    for (const [c, m] of byC) { const shut = closeMask(m, W, H, r); for (let p = 0; p < W * H; p++) if (shut[p] && (m[p] || hard[p] < 0 || hard[p] !== c)) hard[p] = c; } }
   // shapes too wide for satin lose their thin strokes to satin parts of their own (splitStrokes); `strokes: false` turns that off
   const regs = regionsOf(hard, W, H).flatMap(r => o.strokes !== false && widthOf(r, W).width * pxMm > o.satinMaxMm ? splitStrokes(r, W, o.satinMaxMm / 2 * mmPx, mmPx, Math.min(3, o.satinMaxMm / 2) * mmPx) : [r]), area = new Array(sep.inks.length).fill(0), label = new Int32Array(W * H).fill(-1);
   regs.forEach((r, i) => { area[r.c] += r.n; for (const p of r.px) label[p] = i; });

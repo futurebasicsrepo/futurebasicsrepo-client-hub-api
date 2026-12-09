@@ -240,3 +240,14 @@ test('the clear margin round artwork is cut away, so the width is the artwork\'s
   assert.equal(await trimClear(flat), flat);
   assert.deepEqual([threadsFor(1.5), threadsFor(3), threadsFor(4)], [3, 6, 9]);
 });
+
+test('a thin outline drawn round a shape is kept and sewn all the way round, while the clean-up still takes cracks and specks', async () => {
+  // white clouds with a grey line 1.5 px wide round them (0.16 mm at 6 in): thinner than the clean-up keeps, but drawn on purpose
+  const art = await svg('<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="600"><g fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"><circle cx="300" cy="320" r="180"/><circle cx="560" cy="260" r="200"/><circle cx="860" cy="320" r="190"/><circle cx="1120" cy="300" r="170"/></g></svg>');
+  const d = await digitize(art, { widthIn: 6 }), grey = d.threads.find(t => parseInt(t.hex.slice(1, 3), 16) < 200);
+  assert.ok(grey, d.threads.map(t => t.hex).join());
+  const line = d.objects.filter(o => o.thread === grey.n), long = line.reduce((s, o) => s + o.areaMm2, 0);
+  assert.ok(line.every(o => o.kind === 'satin') && long > 50, JSON.stringify(line.map(o => [o.kind, o.areaMm2])));
+  const none = await digitize(art, { widthIn: 6, keepLines: false });
+  assert.ok(!none.threads.some(t => parseInt(t.hex.slice(1, 3), 16) < 200), 'without it the clean-up wipes the line out');
+});
