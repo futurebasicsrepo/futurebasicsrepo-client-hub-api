@@ -578,15 +578,15 @@ export async function digitize(png, opts = {}) {
       const turn = longest > 1.5 * width + 2 && turning(dt, { step: spMm * mmPx, pullPx: pullC * mmPx, widenPx: widen * mmPx, under, probePx: 1.5, splitPx: o.splitMm * mmPx, underlay: o.underlay && widthMm > 1.2, walkPx: 2 * mmPx, gapPx: (o.shortMm ?? .15) * mmPx, easePx: (o.smoothMm ? .8 : .27) * mmPx }, longest);
       // a curved stroke the satin cannot turn with, whose rows at one angle run on past the split length along it, sews as fill: long
       // floats (or a column split along its length) snag, and a fill follows the curve
-      if (!turn && longest * pxMm > o.splitMm && longest > 2 * width) {
-        // its thin strokes (a sun's rays, a curl's tail), under 2 mm across, come off it first as satin columns of their own, as a
-        // digitiser would sew them: as fill they are a few ragged rows each
-        if (!r.whole && o.strokes !== false) { const bits = splitStrokes(r, W, mmPx, .4 * mmPx, 2.2 * mmPx);
-          if (bits.length > 1) { for (const p of r.px) mask[p] = 0; bits[0].whole = true; regs[rid] = bits[0];
-            const ids = bits.slice(1).map(q => { const nid = regs.push(q) - 1; for (const p of q.px) label[p] = nid; return nid; });
-            sewRegion(bits[0], c, rid); bits.slice(1).forEach((q, i) => sewRegion(q, c, ids[i])); return; } }
-        satin = false; shape.kind = 'fill'; shape.sewnMm = shape.widthMm;
-      }
+      // a shape the satin cannot turn with (a network of strokes: a band with fine lines running off it, a sun with its rays) has its thin
+      // strokes, under 2 mm across, taken off first as columns of their own, as a digitiser would sew them; each piece then turns on its
+      // own. Sewn whole at one angle, the rows of a crest's white band and its fine lines ran every way across it
+      if (!turn && longest > 1.5 * width + 2 && !r.whole && o.strokes !== false) { const bits = splitStrokes(r, W, mmPx, .4 * mmPx, 2.2 * mmPx);
+        if (bits.length > 1) { for (const p of r.px) mask[p] = 0; bits[0].whole = true; regs[rid] = bits[0];
+          const ids = bits.slice(1).map(q => { const nid = regs.push(q) - 1; for (const p of q.px) label[p] = nid; return nid; });
+          sewRegion(bits[0], c, rid); bits.slice(1).forEach((q, i) => sewRegion(q, c, ids[i])); return; } }
+      // a curved stroke the satin still cannot turn with, whose rows at one angle run on past the split length along it, sews as fill
+      if (!turn && longest * pxMm > o.splitMm && longest > 2 * width) { satin = false; shape.kind = 'fill'; shape.sewnMm = shape.widthMm; }
       else if (turn) { shape.parts.push(...turn); shape.turning = true; }
       else for (const s of sections(sc, 1.5 * mmPx, true)) { easeRows(s.rows, .3 * mmPx); const ul = o.underlay && widthMm > 1.2 && s.rows.length > 2, pts = satinSection(s, sc, { pullPx: pullC * mmPx, widenPx: widen * mmPx, under, splitPx: o.splitMm * mmPx, underlay: ul, walkPx: 2 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: !ul, nu: pts.nu || 0 }); }
       if (satin) shape.angle = ang;
