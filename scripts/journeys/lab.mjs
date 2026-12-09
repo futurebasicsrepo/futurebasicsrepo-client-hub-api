@@ -5697,6 +5697,26 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
   ok(files.exp.status === 200 && files.exp.name === 'j327-badge.exp' && files.exp.buf.length > 2000 && files.zip.status === 200 && files.zip.buf.readUInt32LE(0) === 0x04034b50, '   as a Melco .exp, and as the whole job in a zip', { exp: files.exp.buf.length, zip: files.zip.status });
   const big = await K('/studio/embroidery', { body: { image: url(logo), widthIn: 15.5, tune: true } });
   ok(big.status === 200 && big.json.tuned && big.json.tuned.to > big.json.tuned.from && big.json.widthIn < 15.5 && big.json.review.score === big.json.tuned.to && !big.json.review.items.some(i => i.code === 'hoop' && i.level === 'fail'), '   too big for any hoop: Make it sewable tries the fixes, keeps what scores better and makes it fit', big.json.tuned || big.json.error);
+  // the quality pass and the bar: long work runs as a job the page asks after; nothing under 80 goes to a client
+  const job = async (start, token = kyleT) => { if (start.status !== 202) return { status: 'not started', error: start.json.error }; for (let i = 0; i < 120; i++) { await sleep(1000); const j = await call(`/v1/lab/studio/embroidery/jobs/${start.json.job}`, { token }); if (j.json.status !== 'running') return j.json; } return { status: 'timeout' }; };
+  const low = (await K('/studio/embroidery', { body: { image: url(logo), widthIn: 15.5 } })).json.review.score;
+  const fin = await job(await K('/studio/embroidery/finish', { body: { image: url(logo), widthIn: 15.5 } }));
+  ok(low < 80 && fin.status === 'done' && fin.result.finish.from === low && fin.result.finish.reached && fin.result.review.score >= 80 && fin.result.finish.steps.length >= 1 && fin.steps.some(s => /making it sewable/.test(s)), `   Get it to 80+ runs as a job: from ${low} it makes it sewable (and has Claude look, if needed) until it clears 80, and says each step`, fin.result ? { ...fin.result.finish, image: undefined } : fin);
+  const kyleJob = (await K('/studio/embroidery/finish', { body: { image: url(logo), widthIn: 3.5 } })).json.job;
+  const rj = await job(await K('/studio/embroidery/refine', { body: { image: url(logo), widthIn: 3.5, prompt: 'make it denser', async: true } }));
+  ok(rj.status === 'done' && rj.result.refine && rj.result.refine.settings.rowMm === .3, '   Refine with AI runs as a job too, so a phone that locks still gets its answer', rj.error || rj.result?.refine);
+  {
+    const email = `emb-client-${stamp}@selfserve.test`, started = await call('/v1/public/start', { body: { email, name: 'Emb Client', title: 'Hats', photos: [jpeg()] } });
+    const cid = started.json.client?.id || sql(`select client_id from users where lower(email)='${email}'`), uid = sql(`select id from users where lower(email)='${email}'`).split('\n')[0], slug = sql(`select slug from clients where id='${cid}'`).split('\n')[0];
+    sql(`update users set email_verified_at=now() where id='${uid}'`);
+    const clientT = await forge({ sub: uid, clientId: cid, client: slug, role: 'client', email }), A = (path, o = {}) => call(path, { token: kyleT, ...o });
+    await A(`/v1/admin/clients/${cid}/lab`, { method: 'PATCH', body: { action: 'comp' } });
+    const dl = async w => { const r = await fetch(`${BASE}/v1/lab/studio/embroidery`, { method: 'POST', headers: { Authorization: 'Bearer ' + clientT, 'Content-Type': 'application/json' }, body: JSON.stringify({ image: url(logo), name: 'J327 client', widthIn: w, format: 'dst' }) }); return { status: r.status, json: r.status === 200 ? null : await r.json().catch(() => ({})) }; };
+    ok((await call(`/v1/lab/studio/embroidery/jobs/${kyleJob}`, { token: clientT })).status === 404, '   a job is only for the person who started it');
+    const held = await dl(15.5), fine = await dl(3.5);
+    ok(held.status === 409 && held.json.code === 'below-bar' && held.json.score < 80 && /Future Basics has been told/.test(held.json.error) && fine.status === 200, '   a client\'s room cannot take away a stitch file under 80 (the team is told); one that clears it downloads', { held, fine: fine.status });
+    await A(`/v1/admin/clients/${cid}/lab`, { method: 'PATCH', body: { action: 'end' } }).catch(() => {});
+  }
   const rf = await K('/studio/embroidery/refine', { body: { image: url(logo), widthIn: 3.5, prompt: 'simplify it and clean up the edges, and use fewer colours' } });
   ok(rf.status === 200 && rf.json.refine && rf.json.refine.redrawn && /^data:image\/png/.test(rf.json.refine.image) && rf.json.refine.settings.maxThreads && typeof rf.json.refine.before === 'number' && /^data:image\/jpeg/.test(rf.json.preview) && rf.json.review, '   Refine it with AI: Claude\'s changes are applied (fewer colours), the artwork is redrawn where asked, and it is digitized again', rf.json.refine ? { ...rf.json.refine, image: undefined } : rf.json.error);
   const rn = await K('/studio/embroidery/refine', { body: { image: url(logo), widthIn: 3.5, prompt: 'simplify it', allowRedraw: false } });
@@ -5746,6 +5766,7 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     // too big and too fine: Make it sewable keeps what scores better
     await page.fill('#euW', '15.5'); await page.waitForSelector('#euTune', { timeout: 30000 }); await page.waitForFunction(() => /^15\.5 ×/.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
     const s0 = Number(await page.innerText('#euReview .euscore b').then(t => t.split('/')[0]));
+    ok(s0 >= 80 || (await page.isVisible('#euBarNote #euFinish') && await page.isEnabled('[data-eufmt="dst"]')), '   under 80 the bar note offers Get it to 80+; staff can still download', s0);
     await page.click('#euTune'); await page.waitForSelector('#euReview .eutuned', { timeout: 90000 }); const s1 = Number(await page.innerText('#euReview .euscore b').then(t => t.split('/')[0]));
     ok(s1 > s0 && /Made sewable: \d+ → \d+/.test(await page.innerText('#euReview .eutuned')) && Number(await page.inputValue('#euW')) < 15.5, '7e. at 15.5 in it fits no hoop; Make it sewable raises the score, shrinks it to fit and says what it changed', { from: s0, to: s1, note: await page.innerText('#euReview .eutuned'), w: await page.inputValue('#euW') });
     ok(/(Ready to sew|Worth a check|Fix before production)/.test(await page.innerText('#euReview .euscore')), '   the verdict is in words, the score out of 100');

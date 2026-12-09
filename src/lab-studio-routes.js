@@ -20,6 +20,7 @@
 //   POST /v1/lab/library/studio/keep              {image, name?, doc?, techniqueId?} the finished picture becomes a new library graphic
 //   POST /v1/lab/library/graphics/:id/studio/apply {image, doc?} the finished picture replaces this graphic's (pieces using it keep what they had)
 import sharp from 'sharp';
+import { randomUUID } from 'node:crypto';
 import { imageConfig, openaiEdit, openaiImage, imageFrom, imageEngines } from './check.js';
 import { generate as generateGraphics, cleanAsk, ENGINES, SEASONS, STYLES, claudeText, fixtureClaude, fixtureImage } from './lab-graphic-gen.js';
 import { locateMarks } from './lab-place.js';
@@ -238,6 +239,8 @@ export function registerLabStudioRoutes(app, d) {
   // ({score, verdict, fidelity, items: [{level, code, text, fix?}]}, each fix a setting to post back) and the `frames` to play the sew-out back
   // what the embroidery window shows: the sew-out as it will look in thread on the garment (a JPEG: the thread and cloth texture make a PNG
   // several MB), the digitiser's review, and the stitches as a stream the window plays back (src/lab-sewout.js)
+  // the bar a design clears before a client can take its stitch file away; under it, Future Basics finishes it
+  const BAR = Number(env.EMB_BAR || 80), notifyStaff = d.notifyStaff || (async () => false);
   const embAnswer = async (p, img, w, b, { garment = '', ready = null, extra = {} } = {}) => {
     const fabric = ['knit', 'woven', 'twill', 'fleece'].includes(b.fabric) ? b.fabric : 'knit';
     // onGarment: the thread alone (and its shadow), with the area it covers, for the studio to lay over the picture of the garment
@@ -251,6 +254,15 @@ export function registerLabStudioRoutes(app, d) {
     let w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) return bad(reply, 'An embroidery runs from ½ in to 16 in wide');
     const name = clip(b.name, 60) || 'Graphic', garment = /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : ''; let opts = digitizeOptions(b);
     const file = name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'graphic';
+    // a client's room takes a stitch file away only when it clears the bar; under it the team is told and finishes it (staff always can)
+    if (b.format && own(req)) {
+      const gp = await stitchPlan(img, { widthIn: w, garment, ...opts }), gr = await digitizeReview(gp, img, { widthIn: w });
+      if (gr.score < BAR) {
+        const who = await nameOf(req).catch(() => 'A client'), room = (await pool.query('select name from clients where id=$1', [own(req)]).catch(() => ({ rows: [] }))).rows[0]?.name || 'a room';
+        await notifyStaff({ subject: `Embroidery to finish: ${name} (${gr.score}/100) for ${room}`, html: `<p>${clip(who, 80)} in ${clip(room, 80)} tried to download the stitch file for <b>${clip(name, 60)}</b> at ${w} in wide. It scores ${gr.score} out of 100, under the bar of ${BAR}, so it was held back.</p><p>What the review flags:</p><ul>${gr.items.filter(i => i.level !== 'ok').map(i => `<li>${clip(i.text, 300).replace(/[<>&]/g, '')}</li>`).join('')}</ul><p>Open their library in the Design Lab to finish it.</p>` }).catch(() => false);
+        return bad(reply, `This design scores ${gr.score} out of 100, under the ${BAR} we hold every stitch file to, so it is not ready to sew. Future Basics has been told and will finish it for you; or press Get it to ${BAR}+ to try again.`, 409, { code: 'below-bar', score: gr.score, bar: BAR });
+      }
+    }
     if (b.format === 'zip') { const t = await techOf(b.techniqueId), tech = t.kind === 'embroidery' ? t : { id: null, name: 'Embroidery', kind: 'embroidery', base: 'embroidery', finish: {}, rules: {} }; const z = await jobZip(img, { name, technique: { ...tech, rules: { ...cleanRules(tech.rules || {}, tech.base), maxW: 16, maxH: 16 } }, widthIn: w, garmentColour: garment, digitizeOpts: opts }); return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${file}-embroidery.zip"`).send(z.zip); }
     let p = await stitchPlan(img, { widthIn: w, garment, ...opts }), tuned = null, ready = null;
     // Make it sewable: the review's own fixes tried on the design, all together and then one at a time, each kept only when the score goes
@@ -260,29 +272,41 @@ export function registerLabStudioRoutes(app, d) {
     if (b.format === 'exp') { const d = expOf(p); return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${file}.exp"`).send(d.file); }
     const { previewJpeg, ...out } = await embAnswer(p, img, w, b, { garment, ready, extra: { tuned } }); return out;
   });
-  // Refine with AI (src/lab-emb-refine.js): Claude sees the artwork beside its sew-out, with the numbers, threads, settings, review and the
-  // person's words (prompt), and answers with the changes; where only the artwork can fix it, the image model redraws it (allowRedraw).
-  // Digitized again with them, the answer is the embroidery window's, with refine: { look, changes, settings, inkMap, widthIn, before,
-  // redrawn, image (the new artwork, when it was redrawn) }. One studio generation; a redraw is one graphic more.
-  app.post('/v1/lab/studio/embroidery/refine', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
-    const b = req.body || {}; let img = pictureOf(b.image); if (!img) return bad(reply, 'Send the artwork as a picture');
-    let w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) return bad(reply, 'An embroidery runs from ½ in to 16 in wide');
-    const garment = /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : '', prompt = clip(b.prompt, 800); let opts = digitizeOptions(b);
-    const live = !env.AI_FIXTURE && Boolean(env.ANTHROPIC_API_KEY); if (!live && !env.AI_FIXTURE) return bad(reply, 'Claude is not connected, so it cannot look at the sew-out. Make it sewable and the settings still work.', 503);
-    try { await charge(req, { kind: 'studio' }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
-    const p0 = await stitchPlan(img, { widthIn: w, garment, ...opts }), now = await embAnswer(p0, img, w, b, { garment });
+  // ---- long embroidery work runs as a job: the page starts it and asks how it is going, so a phone that locks or leaves the page mid-way
+  // (Safari closes a request held open for a minute) still gets its answer. Kept in memory for half an hour ----
+  const embJobs = new Map();
+  const startJob = (req, run) => {
+    const now = Date.now(); for (const [k, j] of embJobs) if (now - j.at > 30 * 60_000) embJobs.delete(k);
+    const job = { id: randomUUID(), status: 'running', step: 'Starting', steps: [], at: now, owner: actorOf(req) || '', room: own(req) || '' };
+    embJobs.set(job.id, job);
+    (async () => { try { job.result = await run(t => { job.step = t; job.steps.push(t); }); job.status = 'done'; } catch (e) { job.status = 'failed'; job.error = e.message; job.code = e.statusCode || 500; } })();
+    return job;
+  };
+  app.get('/v1/lab/studio/embroidery/jobs/:id', { preHandler: pre }, async (req, reply) => {
+    const j = embJobs.get(String(req.params.id)); if (!j || j.owner !== (actorOf(req) || '') || j.room !== (own(req) || '')) return bad(reply, 'That job is not here any more (the service restarted). Start it again.', 404);
+    return { status: j.status, step: j.step, steps: j.steps, ...(j.status === 'done' ? { result: j.result } : {}), ...(j.status === 'failed' ? { error: j.error, code: j.code } : {}) };
+  });
+  const fail = (message, statusCode = 422, extra = {}) => Object.assign(new Error(message), { statusCode, ...extra });
+  const claudeOn = () => (!env.AI_FIXTURE && Boolean(env.ANTHROPIC_API_KEY)) ? 'live' : env.AI_FIXTURE ? 'fixture' : null;
+
+  // One look by Claude (src/lab-emb-refine.js) at the artwork beside its sew-out, with the numbers, threads, settings, review and the person's
+  // words; its changes applied, and where only the artwork can fix it, the artwork redrawn by the image model. → the new state and what it did
+  async function refineCore(req, { img, w, opts, garment, b, prompt = '', allowRedraw = true, now = null }) {
+    const mode = claudeOn(); if (!mode) throw fail('Claude is not connected, so it cannot look at the sew-out. Make it sewable and the settings still work.', 503);
+    try { await charge(req, { kind: 'studio' }); } catch (e) { throw fail(e.message, e.status || 500, e.meter ? { meter: e.meter } : {}); }
+    if (!now) { const p0 = await stitchPlan(img, { widthIn: w, garment, ...opts }); now = await embAnswer(p0, img, w, b, { garment }); }
     const art = await sharp(img).flatten({ background: '#ffffff' }).resize({ width: 1000, height: 1000, fit: 'inside' }).jpeg({ quality: 84 }).toBuffer();
     const block = buf => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: buf.toString('base64') } });
     const content = [{ type: 'text', text: 'The artwork:' }, block(art), { type: 'text', text: 'Its sew-out (thread on the garment):' }, block(now.previewJpeg), { type: 'text', text: refineFacts({ r: now, settings: now.settings, widthIn: w, prompt, inkMap: opts.inkMap || {} }) }];
-    let a; try { a = live ? await timed('anthropic', () => callJsonSchema(REFINE_SYSTEM, content, REFINE_SCHEMA, { maxTokens: 3000 })) : fixtureRefine({ r: now, prompt }); }
-    catch (e) { return bad(reply, `Claude could not look at it: ${clip(e.message, 200)}`, 502); }
+    let a; try { a = mode === 'live' ? await timed('anthropic', () => callJsonSchema(REFINE_SYSTEM, content, REFINE_SCHEMA, { maxTokens: 3000 })) : fixtureRefine({ r: now, prompt }); }
+    catch (e) { throw fail(`Claude could not look at it: ${clip(e.message, 200)}`, 502); }
     const plan = cleanRefine(a, { inks: now.threads.map(t => t.hex) }), inkMap = { ...(opts.inkMap || {}), ...plan.inkMap };
     let redrawn = null, note = '';
-    if (plan.redraw && b.allowRedraw !== false) {
+    if (plan.redraw && allowRedraw) {
       const cfg = imageCfg();
       if (!cfg.configured) note = 'The image model is not connected, so the artwork was not redrawn.';
       else {
-        try { await charge(req, { kind: 'graphic' }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
+        try { await charge(req, { kind: 'graphic' }); } catch (e) { throw fail(e.message, e.status || 500, e.meter ? { meter: e.meter } : {}); }
         const ref = await sharp(img).flatten({ background: '#ffffff' }).resize({ width: 1024, height: 1024, fit: 'inside' }).png().toBuffer();
         const ask = `Redraw this artwork for machine embroidery: ${plan.redraw}. Keep everything else exactly as it is: the layout, every word spelled the same, the colours and the style. Flat solid colours, clean edges, plain white background.`;
         try { const out = cfg.provider === 'fixture' ? await sharp(ref).png({ palette: true, colours: Math.max(2, Math.min(12, opts.maxThreads || 8)), dither: 0 }).toBuffer() : await editImpl({ images: [ref], prompt: ask, cfg: { ...cfg, size: '1024x1024' } });
@@ -292,9 +316,53 @@ export function registerLabStudioRoutes(app, d) {
     }
     opts = { ...opts, ...plan.settings, ...(Object.keys(inkMap).length ? { inkMap } : {}) }; if (plan.widthIn) w = plan.widthIn;
     if (redrawn) delete opts.inkMap; // a redrawn artwork separates into its own threads: edits to the old ones no longer apply
-    const p = await stitchPlan(img, { widthIn: w, garment, ...opts });
-    const { previewJpeg, ...out } = await embAnswer(p, img, w, b, { garment, extra: { refine: { look: plan.look, changes: plan.changes, settings: plan.settings, inkMap: redrawn ? {} : inkMap, widthIn: w, before: now.review.score, redrawn: Boolean(redrawn), image: redrawn, redraw: plan.redraw, note } } });
+    return { img, w, opts, redrawn, before: now.review.score, refine: { look: plan.look, changes: plan.changes, settings: plan.settings, inkMap: redrawn ? {} : inkMap, widthIn: w, before: now.review.score, redrawn: Boolean(redrawn), image: redrawn, redraw: plan.redraw, note } };
+  }
+  const reqState = b => { const img = pictureOf(b.image); if (!img) throw fail('Send the artwork as a picture'); const w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) throw fail('An embroidery runs from ½ in to 16 in wide');
+    return { img, w, garment: /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : '', opts: digitizeOptions(b) }; };
+  const refineRun = async (req, b, say = () => {}) => {
+    const st = reqState(b); say('Claude is looking at the sew-out beside your artwork');
+    const r = await refineCore(req, { ...st, b, prompt: clip(b.prompt, 800), allowRedraw: b.allowRedraw !== false });
+    say(r.redrawn ? 'Digitizing the redrawn artwork' : 'Digitizing with the changes');
+    const p = await stitchPlan(r.img, { widthIn: r.w, garment: st.garment, ...r.opts });
+    const { previewJpeg, ...out } = await embAnswer(p, r.img, r.w, b, { garment: st.garment, extra: { refine: r.refine } }); return out;
+  };
+  // Refine with AI. With async: true it answers at once with { job } (GET …/jobs/:id for its progress and answer)
+  app.post('/v1/lab/studio/embroidery/refine', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
+    const b = req.body || {};
+    if (b.async) { try { reqState(b); } catch (e) { return bad(reply, e.message, e.statusCode || 422); } return reply.code(202).send({ job: startJob(req, say => refineRun(req, b, say)).id }); }
+    try { return await refineRun(req, b); } catch (e) { return bad(reply, e.message, e.statusCode || 500, e.meter ? { meter: e.meter } : {}); }
+  });
+
+  // ---- Get it to the bar (80): digitized; if under, Make it sewable; still under, Claude looks and changes it (redrawing the artwork where
+  // that is what it needs) and it is made sewable again, up to two rounds. The best version wins, and says how it got there. Always a job ----
+  const finishRun = async (req, b, say = () => {}) => {
+    const st = reqState(b); let { img, w, opts } = st; const steps = [];
+    say('Digitizing'); let p = await stitchPlan(img, { widthIn: w, garment: st.garment, ...opts }), review = await digitizeReview(p, img, { widthIn: w });
+    const from = review.score; let best = { img, w, opts, p, review, redrawn: null, refine: null };
+    const better = c => { if (c.review.score > best.review.score) { best = { ...best, ...c }; return true; } return false; };
+    if (best.review.score < BAR) {
+      say(`Scored ${best.review.score}: making it sewable`); const t = await tuneEmbroidery(img, { widthIn: w, garment: st.garment, opts, plan: p });
+      if (better({ opts: t.opts, w: t.widthIn, p: t.plan, review: t.review })) steps.push(`Made sewable: ${from} → ${t.review.score}`);
+    }
+    for (let round = 1; round <= 2 && best.review.score < BAR && claudeOn(); round++) {
+      say(`Scored ${best.review.score}: Claude is looking at it${round > 1 ? ' again' : ''}`);
+      let r; try { const now = await embAnswer(best.p, best.img, best.w, b, { garment: st.garment, ready: best.review }); r = await refineCore(req, { img: best.img, w: best.w, opts: best.opts, garment: st.garment, b, prompt: clip(b.prompt, 800), allowRedraw: b.allowRedraw !== false, now }); }
+      catch (e) { steps.push(`Claude could not finish (${clip(e.message, 120)})`); break; }
+      say('Digitizing what Claude changed, then making it sewable'); const t = await tuneEmbroidery(r.img, { widthIn: r.w, garment: st.garment, opts: r.opts });
+      const before = best.review.score;
+      if (better({ img: r.img, w: t.widthIn, opts: t.opts, p: t.plan, review: t.review, redrawn: r.redrawn || best.redrawn, refine: r.refine })) steps.push(`Claude${r.redrawn ? ' (artwork redrawn)' : ''}: ${before} → ${t.review.score}${r.refine.changes.length ? `: ${r.refine.changes.slice(0, 4).join('; ')}` : ''}`);
+      else steps.push(`Claude round ${round} did not score better (${t.review.score}); the version before is kept`);
+    }
+    const reached = best.review.score >= BAR;
+    say(reached ? `Done: ${best.review.score}` : `Best reached: ${best.review.score}`);
+    const changed = Object.fromEntries(Object.entries(best.opts).filter(([k, v]) => k !== 'inkMap' && st.opts[k] !== v));
+    const { previewJpeg, ...out } = await embAnswer(best.p, best.img, best.w, b, { garment: st.garment, ready: best.review, extra: { finish: { from, to: best.review.score, bar: BAR, reached, steps, settings: changed, inkMap: best.opts.inkMap || {}, widthIn: best.w, redrawn: Boolean(best.redrawn), image: best.redrawn, refine: best.refine } } });
     return out;
+  };
+  app.post('/v1/lab/studio/embroidery/finish', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
+    const b = req.body || {}; try { reqState(b); } catch (e) { return bad(reply, e.message, e.statusCode || 422); }
+    return reply.code(202).send({ job: startJob(req, say => finishRun(req, b, say)).id, bar: BAR });
   });
 
   // ---- fonts ----

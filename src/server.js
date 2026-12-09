@@ -836,7 +836,7 @@ const labConcepts = registerLabConceptRoutes(app, { pool, ...labDeps, claimClien
 registerLabViewRoutes(app, { pool, ...labDeps, log: app.log, flatPictures: id => labFlats.flatPictures(id) }); // labFlats is set up below; asked only on a request
 registerLabShoeDrawRoutes(app, { pool, ...labDeps, log: app.log });
 registerLabCatalogRoutes(app, { pool, ...labDeps, flatThumb: id => labFlats.thumbSoonById(id) }); // the supplier catalogue as products to start from; no price leaves it
-registerLabStudioRoutes(app, { pool, ...labDeps, pictureToPack: (productId, jpeg, name) => studioPictureToPack(productId, jpeg, name) }); // a picture used in the Studio on a product's concept becomes that product's first rendering
+registerLabStudioRoutes(app, { pool, ...labDeps, pictureToPack: (productId, jpeg, name) => studioPictureToPack(productId, jpeg, name), notifyStaff: ({ subject, html }) => sendHubEmail({ to: intakeNotificationEmail, subject, html }) }); // a picture used in the Studio on a product's concept becomes that product's first rendering
 // their starting techniques and materials are put in once the tables are migrated (seeding while the migration alters them deadlocked)
 let migratedNow; const migrated = new Promise(r => { migratedNow = r; });
 registerLabLibraryRoutes(app, { pool, ...labDeps, art: labArt, log: app.log, ready: migrated });
