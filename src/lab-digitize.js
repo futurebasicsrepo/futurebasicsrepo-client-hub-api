@@ -421,13 +421,31 @@ function turningColumn(cl, inside, depth, { step, pullPx, widenPx = 0, under = n
 function turning(dt, opts, oneAngle) {
   const { d, w, h, x0, y0 } = dt, li = (x, y) => { const xi = Math.floor(x) - x0, yi = Math.floor(y) - y0; return xi >= 0 && yi >= 0 && xi < w && yi < h ? yi * w + xi : -1; };
   const inside = (x, y) => { const i = li(x, y); return i >= 0 && d[i] > 0; }, depth = q => { const i = li(q[0], q[1]); return i >= 0 ? d[i] : 0; };
-  const parts = []; let longest = 0;
+  const cols = []; let longest = 0;
   for (const cl of centreLines(dt).flatMap(q => corners(q, depth))) {
     const col = turningColumn(cl, inside, depth, opts); if (!col) continue;
     for (let i = Math.max(1, col.nu); i < col.pts.length; i++) longest = Math.max(longest, Math.hypot(col.pts[i][0] - col.pts[i - 1][0], col.pts[i][1] - col.pts[i - 1][1]));
-    const pts = col.pts; pts.nu = col.nu; parts.push({ pts, under: false, rev: !col.nu, nu: col.nu });
+    // its width: the middle length of its stitches across
+    const L = []; for (let i = col.nu + 1; i < col.pts.length; i++) L.push(Math.hypot(col.pts[i][0] - col.pts[i - 1][0], col.pts[i][1] - col.pts[i - 1][1])); L.sort((a, b) => a - b);
+    cols.push({ ...col, width: L.length ? L[L.length >> 1] : 0 });
   }
-  if (!parts.length || longest >= oneAngle) return null;
+  if (!cols.length || longest >= oneAngle) return null;
+  // where two columns of the shape cross (a band over the fine rules that run across it), the wider is sewn through and the other stops
+  // at its edges, as a digitiser butts a line into the band it passes under: the stitches of a later column that would land on an earlier
+  // one are left out, and what is left of it is sewn in pieces. Both sewn through laid two satins across each other at two angles, a
+  // ragged knot of thread at every crossing
+  cols.sort((a, b) => b.width - a.width);
+  const laid = new Uint8Array(w * h), parts = [];
+  const lay = (a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])) + 1; for (let j = 0; j <= n; j++) { const x = a[0] + (b[0] - a[0]) * j / n, y = a[1] + (b[1] - a[1]) * j / n; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const k = li(x + dx, y + dy); if (k >= 0) laid[k] = 1; } } };
+  const onLaid = (a, b) => { let hit = 0, n = 0; for (let j = 1; j < 4; j++) { const k = li(a[0] + (b[0] - a[0]) * j / 4, a[1] + (b[1] - a[1]) * j / 4); n++; if (k >= 0 && laid[k]) hit++; } return hit >= 2; };
+  for (const col of cols) {
+    const keep = []; let run = []; const T = col.pts.slice(col.nu);
+    for (let i = 1; i < T.length; i++) { if (onLaid(T[i - 1], T[i])) { if (run.length > 3) keep.push(run); run = []; } else { if (!run.length) run.push(T[i - 1]); run.push(T[i]); } }
+    if (run.length > 3) keep.push(run);
+    if (keep.length === 1 && keep[0].length === T.length) { const pts = col.pts; pts.nu = col.nu; parts.push({ pts, under: false, rev: !col.nu, nu: col.nu }); }
+    else { if (col.nu > 1) parts.push({ pts: col.pts.slice(0, col.nu), under: true, rev: true }); for (const pts of keep) parts.push({ pts, under: false, rev: true, nu: 0 }); }
+    for (let i = 1; i < T.length; i++) lay(T[i - 1], T[i]);
+  }
   // the stitches must cover the shape: each laid as thread 0.4 mm wide over the shape's grid
   const cov = new Uint8Array(d.length), rad = Math.max(1, opts.step);
   for (const { pts, nu } of parts) for (let i = Math.max(1, nu); i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])) + 1;
