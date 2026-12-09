@@ -51,10 +51,11 @@ export { dstOf, expOf, readDst };
 // Make it sewable: the review's own fixes tried on the design (src/lab-sewout.js digitizeReview), all together and then one at a time, each
 // kept only when the score goes up; the size is kept unless it fits no hoop (then made to fit). → { plan, review, opts, widthIn, tuned:
 // { from, to, tries, widthIn, settings (what changed) } }
-export async function tuneEmbroidery(png, { widthIn, garment = '', opts = {}, plan = null, maxTries = 8 } = {}) {
+// `grow`: the size is not the person's own choice yet, so the design may also be sized up to where it holds its detail (the review's own size)
+export async function tuneEmbroidery(png, { widthIn, garment = '', opts = {}, plan = null, maxTries = 8, grow = false } = {}) {
   const p0 = plan || await stitchPlan(png, { widthIn, garment, ...opts });
   let cur = { opts, w: widthIn, p: p0, review: await digitizeReview(p0, png, { widthIn }) }, tries = 0; const from = cur.review.score;
-  const merged = items => { const f = {}; for (const i of items) if (i.level !== 'ok' && i.fix) for (const [k, v] of Object.entries(i.fix)) { if (k === 'widthIn') { if (i.code === 'hoop' && v < cur.w) f.widthIn = Math.min(f.widthIn ?? v, v); } else if (!(k in f)) f[k] = v; } return f; };
+  const merged = items => { const f = {}; for (const i of items) if (i.level !== 'ok' && i.fix) for (const [k, v] of Object.entries(i.fix)) { if (k === 'widthIn') { if (i.code === 'hoop' && v < cur.w) f.widthIn = Math.min(f.widthIn ?? v, v); else if (grow && i.code === 'detail' && v > cur.w && !('widthIn' in f)) f.widthIn = v; } else if (!(k in f)) f[k] = v; } return f; };
   for (let round = 0; round < 4 && tries < maxTries; round++) {
     const f = merged(cur.review.items), keys = Object.keys(f).filter(k => (k === 'widthIn' ? f[k] !== cur.w : cur.opts[k] !== f[k])); if (!keys.length) break;
     const tryOnes = [Object.fromEntries(keys.map(k => [k, f[k]])), ...(keys.length > 1 ? keys.map(k => ({ [k]: f[k] })) : [])]; let better = false;

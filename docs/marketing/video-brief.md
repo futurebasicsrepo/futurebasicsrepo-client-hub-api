@@ -164,7 +164,7 @@ shows no prices, and none should appear in a video: a price is quoted on a produ
   stitch file (.DST or .EXP) after a sew-out preview. A photo can be redrawn as flat artwork in a few thread colours first.
 - **Watch it sew:** the stitches play back in the order the machine sews them, and save as a video. Change the fill and satin density,
   the stitch length or a thread colour, leave a colour out, and **Make it sewable** fixes what the review flags in one tap.
-- **Never a bad file:** every stitch file clears 80 out of 100 on the quality review before a client can download it. Under that, the Lab
+- **Never a bad file:** every stitch file clears 80 out of 100 on the quality review before a client can download it. The review scores how it will sew and how closely it looks like the artwork: a design too detailed for its size is told the size that holds it. Under that, the Lab
   works on it by itself (and AI redraws the artwork if that is what it needs); what it still cannot fix goes to the Future Basics team.
 - **Tell it what is wrong:** "the outline is ragged, keep the clouds white". AI looks at the sew-out beside the artwork, explains what it
   sees and fixes it: the stitches, the threads, and a cleaner redraw of the artwork where that is what it needs. Undo any step.

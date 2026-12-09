@@ -244,6 +244,35 @@ function letteringOf(objects) {
   return [...groups.values()].filter(g => g.length >= 3).map(g => { const hs = g.map(o => o.h).sort((a, b) => a - b); return { capMm: hs[Math.floor(hs.length / 2)] / 10, count: g.length }; });
 }
 
+// ---- likeness: does the sew-out look like the artwork? ----
+// The artwork in its own colours (up to 12, whatever the thread limit) against the thread on top at each point: a point of the artwork is
+// right when a thread of its colour tops it or lies within a hair of it (0.25% of the design's width, so the measure is of the picture, not
+// of millimetres: thread is 0.4 mm thick at any size, and a design sewn small loses the lines and gaps thinner than that). → the share of
+// the artwork that is right. Coverage alone cannot see this: a crest whose white rules have closed up is fully covered, in black
+const refs = new WeakMap();
+function reference(png, data, W, H, garment) {
+  const key = `${W}x${H}:${garment}`; let m = Buffer.isBuffer(png) ? refs.get(png) : null; if (!m && Buffer.isBuffer(png)) refs.set(png, m = new Map());
+  if (m?.has(key)) return m.get(key); const ref = separate(data, W, H, { max: 12, garment, softPx: 2 }); m?.set(key, ref); return ref;
+}
+function grow(m, W, H, r) {
+  const pass = (src, horiz) => { const out = new Uint8Array(W * H), len = horiz ? W : H, lines = horiz ? H : W;
+    for (let l = 0; l < lines; l++) { const at = i => (horiz ? l * W + i : i * W + l); let run = 0;
+      for (let i = -r; i < len + r; i++) { if (i + r < len && src[at(i + r)]) run++; if (i - r - 1 >= 0 && src[at(i - r - 1)]) run--; if (i >= 0 && i < len) out[at(i)] = run > 0 ? 1 : 0; } }
+    return out; };
+  return pass(pass(m, true), false);
+}
+function likeness(d, ref, segs, last, W, H, pr) {
+  const close = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) <= 120, r = Math.max(1, Math.round(d.widthMm * .0025 / pr));
+  const top = new Int16Array(W * H).fill(-1); for (let p = 0; p < W * H; p++) if (last[p] >= 0) top[p] = segs[last[p]].c;
+  let all = 0, right = 0;
+  ref.inks.forEach((ink, i) => { if (ink.knockout) return;
+    const mine = new Uint8Array(d.plan.length); let any = false; d.plan.forEach((b, k) => { if (b.rgb && close(b.rgb, ink.rgb)) { mine[k] = 1; any = true; } });
+    let n = 0; for (let p = 0; p < W * H; p++) if (ref.hard[p] === i) n++; if (!n) return; all += n; if (!any) return;
+    const S = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) if (top[p] >= 0 && mine[top[p]]) S[p] = 1; const D = grow(S, W, H, r);
+    for (let p = 0; p < W * H; p++) if (ref.hard[p] === i && D[p]) right++; });
+  return all ? right / all : 1;
+}
+
 export async function digitizeReview(d, png, { widthIn } = {}) {
   const items = [], add = (level, code, text, fix) => items.push(fix ? { level, code, text, fix } : { level, code, text });
   const o = d.settings || {}, wIn = Number(widthIn) > 0 ? Number(widthIn) : d.widthMm / 25.4, segs = segments(d);
@@ -261,6 +290,14 @@ export async function digitizeReview(d, png, { widthIn } = {}) {
   // which way it is off: shapes not sewn, or thread spreading past thin strokes (lettering and fine lines sew wider than they are drawn)
   else if (coverage >= .92) add(iou < .6 ? 'fail' : 'warn', 'fidelity', `The thread spreads past the artwork: all of it is sewn, but ${Math.round(overstitch * 100)}% of the thread lands outside its edges, so thin strokes and lettering sew heavier than drawn. Less pull compensation or a larger size keeps them crisp.`, { pullMm: 0 });
   else add(iou < .6 || coverage < .75 ? 'fail' : 'warn', 'fidelity', `The stitches miss part of the artwork: ${Math.round(coverage * 100)}% of it is sewn and ${Math.round(overstitch * 100)}% of the thread lands outside it. Look at the sew-out for shapes that are missing or have spread.`, coverage < .85 ? sizeFix(1.25) : null);
+  // ---- likeness: the artwork's own colours against the thread on top (see likeness above) ----
+  const like = likeness(d, (o.maxThreads || 12) >= 12 ? sep : reference(png, data, W, H, o.garment || ''), segs, last, W, H, pr), off = 1 - like;
+  fidelity.detail = Math.round(like * 1000) / 1000;
+  // the loss falls with the square of the size (measured: twice as wide, a quarter lost), so the size that holds the detail follows from
+  // it; no wider than the largest garment hoop (190 mm on the long side)
+  const holdsAt = Math.min(Math.ceil(wIn * Math.sqrt(off / .012) * 10) / 10, Math.floor(wIn * 190 / Math.max(d.widthMm, d.heightMm) * 10) / 10), bigger = holdsAt > wIn + .25 ? { widthIn: holdsAt } : null;
+  if (off >= .015) add(off >= .03 ? 'fail' : 'warn', 'detail', `At ${wIn.toFixed(1)} in the sew-out ${off >= .03 ? 'does not look like the artwork' : 'loses some of the artwork\'s detail'}: about ${Math.max(2, Math.round(off * 100))}% of it sews in the wrong colour or not at all, where a faithful sew-out is under 1.5%. Its fine lines, outlines and the gaps between colours close up, because thread is about 0.4 mm thick at any size. ${bigger ? `It holds its detail from about ${holdsAt} in wide; or simplify the artwork (fewer fine lines) for this size.` : 'Simplify the artwork (bolder shapes, fewer fine lines) for this size.'}`, bigger);
+  else add('ok', 'detail', `The sew-out keeps the artwork's detail: ${Math.min(99, Math.round(like * 100))}% of it sews in its own colour, in place.`);
   // details too small to sew: pieces of the artwork the stitches mostly miss
   const comp = components(art, W, H), cnt = new Int32Array(comp.n), hit = new Int32Array(comp.n);
   for (let p = 0; p < W * H; p++) { const c = comp.id[p]; if (c >= 0) { cnt[c]++; if (lay[p]) hit[c]++; } }
@@ -330,7 +367,8 @@ export async function digitizeReview(d, png, { widthIn } = {}) {
   else add('ok', 'hoop', `${d.widthMm} × ${d.heightMm} mm: fits a ${hoop.name} hoop.`);
   // ---- the verdict ----
   const fails = items.filter(i => i.level === 'fail').length, warns = items.filter(i => i.level === 'warn').length;
-  const score = Math.round(clamp(100 - fails * 24 - warns * 7 - Math.max(0, .9 - iou) * 60, 0, 100));
+  // likeness counts on top of its own item, by how much is lost: a file that sews without trouble but does not look like the artwork is not a good file
+  const score = Math.round(clamp(100 - fails * 24 - warns * 7 - Math.max(0, .9 - iou) * 60 - Math.min(30, Math.max(0, off - .01) * 600), 0, 100));
   const verdict = fails ? 'fix' : warns ? 'check' : 'ready';
   const rank = { fail: 0, warn: 1, ok: 2 }; items.sort((a, b) => rank[a.level] - rank[b.level]);
   return { score: verdict === 'ready' ? Math.max(score, 90) : verdict === 'fix' ? Math.min(score, 59) : Math.min(Math.max(score, 60), 89), verdict, fidelity, items };
