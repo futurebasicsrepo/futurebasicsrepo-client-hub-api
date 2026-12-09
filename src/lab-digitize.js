@@ -391,18 +391,28 @@ function turning(dt, opts, oneAngle) {
 // a fill section: rows back and forth, needle points on a staggered grid so neighbouring rows interlock
 // an edge run: a running stitch just inside a fill section's outline, sewn first (with the tatami underlay), so the fill's row ends land on a
 // laid edge and the outline sews crisp instead of stepped, the way a digitiser lays an edge walk under every fill
-function edgeRun(sec, sc, { insetPx, lenPx }) {
+function edgeRun(sec, sc, { insetPx, lenPx, maxStep = Infinity }) {
   const rows = sec.rows.filter(r => r.r[1] - r.r[0] > insetPx * 2.5); if (rows.length < 3) return [];
-  const loop = [...rows.map(r => pt(sc, r.o, r.r[0] + insetPx)), ...rows.slice().reverse().map(r => pt(sc, r.o, r.r[1] - insetPx))]; loop.push(loop[0]);
-  const out = [loop[0]]; let acc = 0;
-  for (let i = 1; i < loop.length; i++) {
-    const a = loop[i - 1], b = loop[i], c = loop[i + 1]; acc += Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const turn = c ? Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])) : 0, corner = turn > .5 && turn < 2 * Math.PI - .5;
-    if (acc >= lenPx || corner || i === loop.length - 1) { out.push(b); acc = 0; }
-  }
-  // no stitch longer than lenPx: a long side (across the end of a section) is cut into even stitches
-  const even = [out[0]]; for (let i = 1; i < out.length; i++) { const a = out[i - 1], b = out[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / lenPx); for (let j = 1; j <= n; j++) even.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); }
-  return even;
+  // the run along a line of points: a stitch every lenPx and at each corner, none longer than lenPx
+  const walk = line => {
+    const out = [line[0]]; let acc = 0;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i], c = line[i + 1]; acc += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const turn = c ? Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])) : 0, corner = turn > .5 && turn < 2 * Math.PI - .5;
+      if (acc >= lenPx || corner || i === line.length - 1) { out.push(b); acc = 0; }
+    }
+    const even = [out[0]]; for (let i = 1; i < out.length; i++) { const a = out[i - 1], b = out[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / lenPx); for (let k = 1; k <= n; k++) even.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
+    return even;
+  };
+  // a section that carries on past a split has row ends that jump on a side: the run is cut there into pieces along each side, where one
+  // loop would cut across the hole or the notch between them, on top of bare cloth
+  const jump = k => Math.abs(rows[k].r[0] - rows[k - 1].r[0]) > maxStep || Math.abs(rows[k].r[1] - rows[k - 1].r[1]) > maxStep;
+  if (!rows.some((_, k) => k && jump(k))) { const loop = [...rows.map(r => pt(sc, r.o, r.r[0] + insetPx)), ...rows.slice().reverse().map(r => pt(sc, r.o, r.r[1] - insetPx))]; loop.push(loop[0]); return [walk(loop)]; }
+  const pieces = [];
+  for (const side of [0, 1]) { let cur = [];
+    rows.forEach((r, k) => { if (k && Math.abs(r.r[side] - rows[k - 1].r[side]) > maxStep) { if (cur.length > 2) pieces.push(walk(cur)); cur = []; } cur.push(pt(sc, r.o, r.r[side] + (side ? -insetPx : insetPx))); });
+    if (cur.length > 2) pieces.push(walk(cur)); }
+  return pieces;
 }
 function fillSection(sec, sc, { lenPx, pullPx, inset = 0, under = null }) {
   const pts = [], reach = (o, t, d) => (under && under(...pt(sc, o, t + d * 1.5)) ? 0 : pullPx); // no pull into a neighbour sewn first
@@ -495,8 +505,8 @@ export async function digitize(png, opts = {}) {
   // needle holes in it the thread built up four and five deep along every edge where two colours meet
   const sewRank = rid => (lateR.has(rid) ? order.length : 0) + rank.get(regs[rid].c);
   const sewnBefore = rid => (x, y) => { const xi = Math.floor(x), yi = Math.floor(y); if (xi < 0 || yi < 0 || xi >= W || yi >= H) return false; const l = label[yi * W + xi]; return l >= 0 && l !== rid && regs[l].c !== regs[rid].c && sewRank(l) < sewRank(rid); };
-  for (const c of order) for (const r of regs.filter(x => x.c === c)) {
-    const rid = regs.indexOf(r), under = sewnBefore(rid);
+  const sewRegion = (r, c, rid) => {
+    const under = sewnBefore(rid);
     for (const p of r.px) mask[p] = 1;
     const { width, box, dt } = widthOf(r, W), widthMm = width * pxMm; let satin = widthMm <= o.satinMaxMm;
     // a column thinner than the smallest a satin holds (1 mm) is sewn that wide, as a digitiser sets a minimum column width: the stitches
@@ -513,7 +523,15 @@ export async function digitize(png, opts = {}) {
       const turn = longest > 1.5 * width + 2 && turning(dt, { step: spMm * mmPx, pullPx: pullC * mmPx, widenPx: widen * mmPx, under, probePx: 1.5, splitPx: o.splitMm * mmPx, underlay: o.underlay && widthMm > 1.2, walkPx: 2 * mmPx, gapPx: (o.shortMm ?? .15) * mmPx, easePx: (o.smoothMm ? .8 : .27) * mmPx }, longest);
       // a curved stroke the satin cannot turn with, whose rows at one angle run on past the split length along it, sews as fill: long
       // floats (or a column split along its length) snag, and a fill follows the curve
-      if (!turn && longest * pxMm > o.splitMm && longest > 2 * width) { satin = false; shape.kind = 'fill'; shape.sewnMm = shape.widthMm; }
+      if (!turn && longest * pxMm > o.splitMm && longest > 2 * width) {
+        // its thin strokes (a sun's rays, a curl's tail), under 2 mm across, come off it first as satin columns of their own, as a
+        // digitiser would sew them: as fill they are a few ragged rows each
+        if (!r.whole && o.strokes !== false) { const bits = splitStrokes(r, W, mmPx, .4 * mmPx, 2.2 * mmPx);
+          if (bits.length > 1) { for (const p of r.px) mask[p] = 0; bits[0].whole = true; regs[rid] = bits[0];
+            const ids = bits.slice(1).map(q => { const nid = regs.push(q) - 1; for (const p of q.px) label[p] = nid; return nid; });
+            sewRegion(bits[0], c, rid); bits.slice(1).forEach((q, i) => sewRegion(q, c, ids[i])); return; } }
+        satin = false; shape.kind = 'fill'; shape.sewnMm = shape.widthMm;
+      }
       else if (turn) { shape.parts.push(...turn); shape.turning = true; }
       else for (const s of sections(sc, 1.5 * mmPx, true)) { easeRows(s.rows, .3 * mmPx); const ul = o.underlay && widthMm > 1.2 && s.rows.length > 2, pts = satinSection(s, sc, { pullPx: pullC * mmPx, widenPx: widen * mmPx, under, splitPx: o.splitMm * mmPx, underlay: ul, walkPx: 2 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: !ul, nu: pts.nu || 0 }); }
       if (satin) shape.angle = ang;
@@ -521,13 +539,14 @@ export async function digitize(png, opts = {}) {
     if (!satin) {
       if (o.underlay) { const sc = scan(mask, W, H, box, o.fillAngle + 90, 2 * mmPx, .5, .3 * mmPx); for (const s of sections(sc, 2 * mmPx)) { easeRows(s.rows, .3 * mmPx); const pts = fillSection(s, sc, { lenPx: 3 * mmPx, pullPx: 0, inset: .5 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: true, rev: true }); } }
       const sc = scan(mask, W, H, box, o.fillAngle, o.rowMm * mmPx, .5, .3 * mmPx), secs = sections(sc, .6 * o.stitchMm * mmPx); for (const s of secs) easeRows(s.rows, .3 * mmPx);
-      if (o.underlay && o.edgeRun !== false) for (const s of secs) { const pts = edgeRun(s, sc, { insetPx: .35 * mmPx, lenPx: 2.5 * mmPx }); if (pts.length > 3) shape.parts.unshift({ pts, under: true }); }
+      if (o.underlay && o.edgeRun !== false) for (const s of secs) for (const pts of edgeRun(s, sc, { insetPx: .35 * mmPx, lenPx: 2.5 * mmPx, maxStep: mmPx })) if (pts.length > 3) shape.parts.unshift({ pts, under: true, rev: true });
       for (const s of secs) { const pts = fillSection(s, sc, { lenPx: o.stitchMm * mmPx, pullPx: o.pullMm * .75 * mmPx, under }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: true }); }
       shape.angle = o.fillAngle;
     }
     for (const p of r.px) mask[p] = 0;
     if (shape.parts.length) objects.push(shape);
-  }
+  };
+  for (const c of order) for (const r of regs.filter(x => x.c === c)) sewRegion(r, c, regs.indexOf(r));
   // ---- sew it: colour by colour, the nearest shape next; in a shape its underlay, then its top, each section nearest-first. A move inside the same
   // shape runs there in small stitches, routed through the part not yet sewn so the top covers them (never across finished stitching, where
   // they would show); any other move over 1 mm jumps with a lock stitch either side, and trims when long ----
@@ -627,11 +646,12 @@ export async function digitize(png, opts = {}) {
     warnings: [...(narrow.length ? [`${narrow.length} shape${narrow.length > 1 ? 's are' : ' is'} under 1 mm wide: thin lines may not sew cleanly; thicken them or make the graphic bigger.`] : []), ...(stitches > 20000 ? [`${stitches.toLocaleString('en-US')} stitches is heavy for a garment: it will be stiff. A smaller design, an open fill or a patch is lighter.`] : [])] };
 }
 // three small stitches back and forth: the thread locks before a jump or trim, and when it starts again
-// a lock stitch: a small triangle (0.6 mm along the way the stitching goes, back across and home), which locks the thread as well as
-// going back and forth over one 0.5 mm stitch four times did, without piling four strands into one knot that shows and goes hard
+// a lock stitch: a slim triangle (0.6 mm along the way the stitching goes, 0.2 mm across and home, so it stays under the stitches that
+// follow and inside a thin stroke), which locks the thread as going back and forth over one 0.5 mm stitch four times did, without piling
+// four strands into one knot that shows and goes hard
 function tie(pts, at, toward) {
   if (!at) return; const v = toward ? [toward[0] - at[0], toward[1] - at[1]] : [1, 0], L = Math.hypot(v[0], v[1]) || 1, u = [v[0] / L, v[1] / L];
-  const q1 = [Math.round(at[0] + u[0] * 6), Math.round(at[1] + u[1] * 6)], q2 = [Math.round(at[0] + u[0] * 3 - u[1] * 4), Math.round(at[1] + u[1] * 3 + u[0] * 4)];
+  const q1 = [Math.round(at[0] + u[0] * 6), Math.round(at[1] + u[1] * 6)], q2 = [Math.round(at[0] + u[0] * 3 - u[1] * 2), Math.round(at[1] + u[1] * 3 + u[0] * 2)];
   pts.push({ p: q1, tie: true }, { p: q2, tie: true }, { p: at, tie: true });
 }
 
