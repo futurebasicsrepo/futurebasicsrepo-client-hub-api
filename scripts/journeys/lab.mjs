@@ -5856,4 +5856,66 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
   } finally { await b.close(); }
 });
 
+await journey('J328', 'A product that was not made in the Lab (a client\'s own mock-up) opened in the Studio: its flats carry the graphic the picture shows, cut off the cloth as artwork, and no Future Basics logo is put on it; the graphic is lifted once; and on a phone the Studio is one screen (a short top, the drawing, the tools along the foot, the panel a sheet)', async () => {
+  let cid = null, pid = null;
+  try {
+    pid = sql(`insert into products(client_id,title) values('${clientId}','Mockup cap ${stamp}') returning id`).split('\n')[0];
+    const st = await call(`/v1/admin/products/${pid}/studio`, { token: kyleT, method: 'POST', body: {} }); cid = st.json.conceptId;
+    ok(st.status === 201 && cid, '0. the product opens in the Studio as its own concept', [st.status, st.json?.error]);
+    // the mock-up: off-white cloth with a shaded fold, and a bold graphic on it (a white cloud inside a dark outline, so the cut must keep white that is part of the graphic)
+    const art = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f1"/><stop offset="1" stop-color="#dcdcd8"/></linearGradient></defs><rect width="1000" height="1000" fill="url(#g)"/>
+      <rect x="330" y="340" width="150" height="170" fill="#c8102e"/><rect x="500" y="340" width="150" height="170" fill="#1d4ed8"/><ellipse cx="490" cy="320" rx="120" ry="42" fill="#ffffff" stroke="#111111" stroke-width="12"/><circle cx="690" cy="470" r="22" fill="#111111"/></svg>`;
+    const mock = await sharp(Buffer.from(art)).jpeg({ quality: 92 }).toBuffer();
+    const ap = await K(`/concepts/${cid}/studio/apply`, { body: { image: 'data:image/jpeg;base64,' + mock.toString('base64') } }); ok(ap.status === 200, '   (their mock-up is its picture)', ap.json?.error);
+    const fl = (await K(`/concepts/${cid}/flats`)).json.flat, pl = fl?.placements || [], g = pl.find(q => q.art);
+    ok(fl?.style === 'cap' && !pl.some(q => q.source === 'logo') && pl.length === 1 && g?.source === 'graphic' && g.view === 'front', '1. the flats carry the graphic from the picture, and no Future Basics logo', pl.map(q => [q.id, q.source, q.name, q.view, q.w, q.h]));
+    ok(g && g.w > 2 && g.w <= 4.5 && g.h > 0.5 && g.h <= 2.25 && g.y + g.h / 2 <= 0 && /embroid/i.test(g.technique), '   at the size read from the picture, held to what a cap front takes, above the brim seam, embroidered', g && [g.w, g.h, g.y, g.technique]);
+    const png = g ? Buffer.from(await (await fetch(`${BASE}/v1/lab/art/${g.art}`, { headers: { authorization: `Bearer ${kyleT}` } })).arrayBuffer()) : null, m = png ? await sharp(png).metadata() : {}, raw = png ? await sharp(png).ensureAlpha().raw().toBuffer() : Buffer.alloc(0);
+    const at = (fx, fy) => { const x = Math.round(fx * (m.width - 1)), y = Math.round(fy * (m.height - 1)), i = (y * m.width + x) * 4; return [raw[i], raw[i + 1], raw[i + 2], raw[i + 3]]; };
+    const corner = png ? at(0, 0) : [], cloud = png ? at(0.42, 0.12) : [], red = png ? at(0.15, 0.6) : [];
+    ok(png && m.hasAlpha && m.width / m.height > 1.4 && m.width / m.height < 2.6 && corner[3] === 0 && cloud[3] === 255 && cloud[0] > 235 && red[3] === 255 && red[0] > 150 && red[2] < 90, '2. the graphic is cut off the cloth: clear round it, its own white kept inside its outline', [m.width, m.height, corner, cloud, red]);
+    await K(`/concepts/${cid}/flats`); await K(`/concepts/${cid}/flats`);
+    ok(sql(`select count(*) from lab_art where concept_id='${cid}' and source='picture'`) === '1', '3. it is lifted once, however often the flats are opened');
+    const cc = (await K(`/concepts/${cid}`)).json.concept;
+    ok(cc?.spec?.branding?.logo?.mark === 'none' && (cc.spec.graphics || []).length === 1, '4. the concept says so too: no logo of ours, one graphic of theirs', cc?.spec?.branding?.logo);
+    // a piece made in the Lab still carries our logo
+    const own = await K('/concepts/from-sketch', { body: { template: 'tee-classic', name: `Mockup control tee ${stamp}` } }), oid = own.json.concept?.id;
+    const of = oid ? (await K(`/concepts/${oid}/flats`)).json.flat : null; ok(of?.placements?.some(q => q.source === 'logo'), '5. a piece made in the Lab still carries the Future Basics logo', of?.placements?.map(q => q.source));
+    if (oid) await K(`/concepts/${oid}`, { method: 'DELETE' });
+    // on a phone the Studio is one screen: a short top, the drawing in the room between, the tools along the foot, the panel a sheet
+    if (!playwright) { ok(true, 'needs a browser'); return; }
+    const b = await playwright.chromium.launch();
+    try {
+      const pc = await b.newContext({ ...playwright.devices['iPhone 13'] }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
+      const pp = await pc.newPage(), errs = []; pp.on('pageerror', e => errs.push(String(e)));
+      await pp.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'networkidle' }); await pp.waitForFunction(() => typeof LAYERS !== 'undefined' && LAYERS.length > 0 && document.querySelector('#phoneAct'), null, { timeout: 20000 });
+      const box = () => pp.evaluate(() => { const r = s => { const e = document.querySelector(s), q = e?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; };
+        return { vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, bar: r('#app .bar'), stage: r('#stage'), rail: r('#app .rail'), side: r('#app .side'), board: r('#boardHost'), panel: document.querySelector('#app').dataset.panel,
+          railRow: getComputedStyle(document.querySelector('#app .rail')).flexDirection, names: Boolean(document.querySelector('#railLabels')?.offsetParent), act: document.querySelector('#phoneAct #apply') ? document.querySelector('#phoneAct').innerText.replace(/\s+/g, ' ').trim() : null }; });
+      const m = await box();
+      ok(m.docH <= m.vh + 1 && m.docW <= m.vw && m.stage && m.stage.h >= m.vh * 0.42 && m.bar.bottom <= m.vh * 0.36 && m.rail.bottom <= m.vh + 1 && m.rail.top > m.stage.bottom - 1, '6. on a phone the Studio is one screen that does not scroll: the drawing has the room between a short top and the tools along the foot', m);
+      ok(m.panel === 'off' && m.side === null && m.railRow === 'row' && !m.names && /Use as the concept picture/.test(m.act || ''), '   the panel starts closed, the tools lie in one row without the name list over the drawing, and the next action has its own row', [m.panel, m.side, m.railRow, m.names, m.act]);
+      await pp.tap('#panelBtn'); await pp.waitForFunction(() => /Mockup crest/.test(document.querySelector('#pLayers')?.innerText || ''), null, { timeout: 15000 });
+      const s = await box(), words = await pp.evaluate(() => document.querySelector('#pLayers').innerText.replace(/\s+/g, ' '));
+      ok(s.panel === 'on' && s.side && s.side.bottom >= s.vh - 1 && s.side.top >= s.vh * 0.25 && s.side.w === s.vw && s.docH <= s.vh + 1, '7. the panel opens as a sheet over the drawing, from the foot of the screen', s.side);
+      ok(/Mockup crest/.test(words) && !/Future Basics logo/i.test(words), '   and lists what is on the garment: their graphic, not our logo', words.slice(0, 200));
+      if (process.env.JOURNEY_SHOT_DIR) await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-sheet.png` });
+      await pp.tap('#sheetBack', { position: { x: 30, y: 70 } }); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off');
+      ok(true, '   a tap on the drawing behind it closes it');
+      await pp.tap('#phoneFold'); const f = await box(); ok(f.stage.h >= m.stage.h + 60 && f.stage.h >= f.vh * 0.6 && f.bar.h < m.bar.h, '8. the chevron folds the top down to one row: the drawing takes most of the phone', [m.stage.h, f.stage.h, f.bar.h]);
+      if (process.env.JOURNEY_SHOT_DIR) await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-folded.png` });
+      await pp.tap('#phoneFold'); if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-picture.png` }); }
+      await pp.evaluate(() => document.querySelector('#viewSeg [data-v=board]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'board' && document.querySelectorAll('#boardBody figure').length > 0, null, { timeout: 20000 });
+      const bd = await box(); ok(bd.board && bd.board.top >= bd.bar.bottom - 1 && bd.board.bottom <= bd.vh + 1 && bd.docH <= bd.vh + 1 && bd.side === null, '9. the board scrolls in its own room under the top, and nothing lies over it', [bd.bar, bd.board, bd.side]);
+      await pp.evaluate(() => document.querySelector('#viewSeg [data-v=front]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'front' && document.querySelector('#flatFrame')?.contentDocument?.querySelector('svg image'), null, { timeout: 20000 });
+      const fr = await pp.evaluate(() => { const q = document.querySelector('#flatHost').getBoundingClientRect(), a = document.querySelector('#phoneAct'); return { top: Math.round(q.top), h: Math.round(q.height), vh: innerHeight, act: a.innerText.replace(/\s+/g, ' ').trim(), docH: document.documentElement.scrollHeight }; });
+      ok(fr.h >= fr.vh * 0.38 && fr.docH <= fr.vh + 1 && /Send to the tech pack/.test(fr.act), '10. the flat front has the same room, with what is saved beside Send to the tech pack', fr);
+      if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(600); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-flat.png` }); }
+      ok(!errs.length, 'no page errors', errs);
+    } finally { await b.close(); }
+  } finally {
+    if (cid) sql(`delete from lab_concepts where id='${cid}'`); if (pid) sql(`delete from products where id='${pid}'`);
+  }
+});
+
 process.exit(summary() ? 1 : 0);

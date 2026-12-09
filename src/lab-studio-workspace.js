@@ -237,13 +237,32 @@ function matChanged(){if(typeof paintFabrics==='function'&&$('#fabSec'))paintFab
 if(CID&&!GMODE){$('#matBtn').classList.remove('hidden');if(QS.get('fabric'))setTimeout(()=>matOpen().catch(x=>toast(x.message)),1200)} // the checklist's fabric item opens the fabric window
 
 // ---------- room for the drawing: the panel on the right folds away, Focus takes the whole screen (both kept for next time) ----------
-const LAYOUT={panel:true,focus:false};try{const v=JSON.parse(localStorage.getItem('fb.design.layout')||'{}');if(typeof v.panel==='boolean')LAYOUT.panel=v.panel;if(typeof v.focus==='boolean')LAYOUT.focus=v.focus}catch{}
+// A phone (700px and under, lab-studio.html) keeps its own: the panel is a sheet over the drawing, closed until asked for, and there is no Focus.
+const PHONE=matchMedia('(max-width:700px)'),LKEY=()=>PHONE.matches?'fb.design.layout.phone':'fb.design.layout';
+const LAYOUT={panel:true,focus:false};function readLayout(){LAYOUT.panel=!PHONE.matches;LAYOUT.focus=false;try{const v=JSON.parse(localStorage.getItem(LKEY())||'{}');if(typeof v.panel==='boolean')LAYOUT.panel=v.panel;if(typeof v.focus==='boolean'&&!PHONE.matches)LAYOUT.focus=v.focus}catch{}}readLayout();
+// the phone's places: what is saved and the next action share a row of their own under the views; the sheet has a way to close it. Each goes
+// back where it was when the screen is wide again (a phone turned on its side, a window made wider).
+const PHONE_HOME=new Map();
+function phoneLayout(){const on=PHONE.matches,bar=$('#app .bar');if(!bar)return;
+  let act=$('#phoneAct');if(!act){act=document.createElement('div');act.id='phoneAct';bar.append(act);
+    const back=document.createElement('button');back.type='button';back.id='sheetBack';back.setAttribute('aria-label','Close the panel');back.tabIndex=-1;$('#app').append(back);
+    const x=document.createElement('button');x.type='button';x.id='sheetX';x.setAttribute('aria-label','Close the panel');x.textContent='✕';$('#app .side>.tabs')?.append(x);
+    for(const b of [back,x])b.addEventListener('click',()=>{if(LAYOUT.panel){LAYOUT.panel=false;applyLayout()}});
+    // the top folded down to its first row: more of the phone for the drawing (More opens everything again while it is pressed)
+    const f=document.createElement('button');f.type='button';f.id='phoneFold';f.className='btn q sm';$('#moreBtn').after(f);
+    const slim=v=>{bar.classList.toggle('slim',v);f.setAttribute('aria-pressed',String(v));f.textContent=v?'⌄':'⌃';f.title=f.ariaLabel=v?'Show the steps, the views and the next action again':'Fold the top away: more room for the drawing'};
+    let was=false;try{was=localStorage.getItem('fb.studio.phone.slim')==='1'}catch{}slim(was);
+    f.addEventListener('click',()=>{const v=!bar.classList.contains('slim');slim(v);try{localStorage.setItem('fb.studio.phone.slim',v?'1':'0')}catch{}})}
+  for(const id of ['saved','fsaved','apply','tagAddBtn','packBtn']){const el=document.getElementById(id);if(!el)continue;
+    if(on&&el.parentElement!==act){const ph=document.createComment(id);el.before(ph);PHONE_HOME.set(id,ph);act.append(el)}
+    else if(!on&&el.parentElement===act){const ph=PHONE_HOME.get(id);if(ph){ph.replaceWith(el);PHONE_HOME.delete(id)}}}}
+PHONE.addEventListener?.('change',()=>{readLayout();applyLayout()});
 // Focus belongs to a drawing. With nothing open (the list of concepts, the sign-in notice) it is kept for next time but not put on: left on,
 // the tool palette floated over the list with nothing to draw on, and the console's own header and menu were hidden there.
 const studioOpen=()=>!$('#app').classList.contains('hidden');
-function applyLayout({full=false}={}){$('#app').dataset.panel=LAYOUT.panel?'on':'off';if(LAYOUT.focus&&studioOpen())document.documentElement.dataset.focus='1';else delete document.documentElement.dataset.focus;
+function applyLayout({full=false}={}){phoneLayout();if(PHONE.matches)LAYOUT.focus=false;$('#app').dataset.panel=LAYOUT.panel?'on':'off';if(LAYOUT.focus&&studioOpen())document.documentElement.dataset.focus='1';else delete document.documentElement.dataset.focus;
   $('#panelBtn').setAttribute('aria-pressed',String(LAYOUT.panel));$('#focusBtn').setAttribute('aria-pressed',String(LAYOUT.focus));FF()?.layout?.(LAYOUT);patLayout();
-  try{localStorage.setItem('fb.design.layout',JSON.stringify(LAYOUT))}catch{}
+  try{localStorage.setItem(LKEY(),JSON.stringify(LAYOUT))}catch{}
   // full screen only on a press (browsers allow it only then), and left again with Focus
   if(full){const d=document,el=d.documentElement,on=d.fullscreenElement||d.webkitFullscreenElement;try{if(LAYOUT.focus&&!on)(el.requestFullscreen||el.webkitRequestFullscreen)?.call(el)?.catch?.(()=>{});else if(!LAYOUT.focus&&on)(d.exitFullscreen||d.webkitExitFullscreen)?.call(d)?.catch?.(()=>{})}catch{}}
   requestAnimationFrame(()=>{if(VMODE==='picture')fit()})}

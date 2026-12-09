@@ -1,10 +1,76 @@
 {
-  "Trip hoodie": { "missing": ["wash"] },
+  "Trip hoodie": {
+    "missing": [
+      "wash"
+    ]
+  },
   "Trip read tee": {
-    "read": { "style": "tee", "fit": "regular", "color": "#2e3f5c", "why": "a navy tee with a mock neck, a quarter zip and a red chest pocket",
-      "build": { "sleeve": "set", "hood": false, "collar": "rib", "opening": "quarter-zip", "pockets": ["chest"], "panels": "none" },
-      "look": { "neckline": "mock", "wash": "garment-dye", "washStrength": "medium", "distress": "none", "distressFocus": "all", "cropped": false, "contrast": "#d23a2a" } },
-    "build": { "build": { "sleeve": "set", "hood": false, "collar": "rib", "opening": "quarter-zip", "pockets": ["chest", "chest"], "panels": "none" },
-      "look": { "neckline": "mock", "wash": "garment-dye", "washStrength": "heavy", "distress": "light", "distressFocus": "edges", "cropped": false, "contrast": "" } }
+    "read": {
+      "style": "tee",
+      "fit": "regular",
+      "color": "#2e3f5c",
+      "why": "a navy tee with a mock neck, a quarter zip and a red chest pocket",
+      "build": {
+        "sleeve": "set",
+        "hood": false,
+        "collar": "rib",
+        "opening": "quarter-zip",
+        "pockets": [
+          "chest"
+        ],
+        "panels": "none"
+      },
+      "look": {
+        "neckline": "mock",
+        "wash": "garment-dye",
+        "washStrength": "medium",
+        "distress": "none",
+        "distressFocus": "all",
+        "cropped": false,
+        "contrast": "#d23a2a"
+      }
+    },
+    "build": {
+      "build": {
+        "sleeve": "set",
+        "hood": false,
+        "collar": "rib",
+        "opening": "quarter-zip",
+        "pockets": [
+          "chest",
+          "chest"
+        ],
+        "panels": "none"
+      },
+      "look": {
+        "neckline": "mock",
+        "wash": "garment-dye",
+        "washStrength": "heavy",
+        "distress": "light",
+        "distressFocus": "edges",
+        "cropped": false,
+        "contrast": ""
+      }
+    }
+  },
+  "Mockup cap": {
+    "read": {
+      "style": "cap",
+      "fit": "regular",
+      "color": "#ecece9",
+      "why": "an off-white cap with a graphic on the front"
+    },
+    "graphics": [
+      {
+        "name": "Mockup crest",
+        "placement": "cap front",
+        "technique": "embroidery",
+        "left": 0.34,
+        "top": 0.3,
+        "width": 0.36,
+        "height": 0.2,
+        "widthIn": 4
+      }
+    ]
   }
 }

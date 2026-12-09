@@ -72,8 +72,14 @@ So line plan → concept → Studio → pattern → tech pack is one press per s
 
 **The Studio's name** is the Studio everywhere: the tab, its title, "Open in the Studio" on a concept and a sketch.
 
-**On a phone** the Studio's toolbar keeps the step bar, the piece's name, Save and the panel; the rest folds behind **More**. The Pattern view
-keeps what to show, Explode it and the size, and folds editing and the files the same way.
+**On a phone** (700px wide and under) the Studio is one screen that does not scroll:
+- **A short top.** The piece's name with **Panel**, **Save** and **More** (the rest of the tools fold behind More); the piece's steps; what to show (Flat front, Flat back, Board) with the checklist; then what is saved beside the one next action (**Use as the concept picture**, **Send to the tech pack**). The chevron beside More folds the top down to its first row, so the drawing takes most of the phone; it is kept for next time.
+- **The drawing** (the picture, a flat, the pattern or the board) takes all the room between. The board scrolls in its own room, two frames across.
+- **The tools along the foot**, where a thumb reaches: the tool's options in one strip, then the tools in one row that scrolls sideways, each with its name under it. The brush's size and opacity are a strip across the foot of the drawing.
+- **The panel is a sheet.** Layers, Add and AI slide up over the drawing from the foot of the screen, and close with the ✕ or a tap on the drawing behind. It starts closed. Nothing is stacked under the page any more, and Focus (a wide-screen thing) is off.
+- The Pattern view keeps what to show, Explode it and the size, and folds editing and the files the same way.
+
+Journey J328 opens the Studio on a phone and checks each of these.
 
 **New design: one way in.** Staff and clients start a piece the same way: **+ New design** leads the Design Lab's row of tabs (the console's for staff, the Lab's own row for a client), sits on an empty Concepts page and in the Studio's concept picker, and leads the hub's Design Lab pills (`/lab?new=1` opens it on any Lab page). It offers:
 - **With AI:** what it is, a category and a few optional words. The piece is added to the room's own *Quick concepts* plan (made the first time; staff use one with no room) and 1–4 concepts are drawn for it, then the board opens on that plan.
@@ -125,6 +131,12 @@ On a line plan, **Make concepts** on a planned piece asks the assistant for thre
 ### Future Basics on every concept
 
 - **The logo, always.** Every concept carries the Future Basics logo. The assistant chooses the mark (the cue mark, the wordmark, or both), where it goes and how it is made (embroidered, woven patch, screen print and so on). If it forgets, the cue mark goes on at the usual place for that kind of piece.
+- **Except a piece that came with its own graphic.** A product that was not made in the Lab (a client's mock-up, a store photo) opened in the Studio starts with **no Future Basics logo**. It already shows its own graphic, and the flats carry that one:
+  - The first time its flats are opened, a vision model says where each graphic sits in the picture, where it goes on the product and how wide it is (`src/lab-flats-routes.js`, `pictureGraphics`).
+  - Each one is **cut off the cloth** as artwork on a clear ground (`src/lab-picture-graphics.js`): the cloth is followed inwards from the edge of the cut through its shading, so a white shape inside an outline stays while white cloth round it goes. A box drawn too tight grows; a maker's sticker or a seam outside the box is left out.
+  - It becomes the concept's own graphic (kept with the piece, not in the library) and a placement on the flat, at the size read from the picture and held to what that place takes (a cap front is at most 4.5 in wide and 2.25 in tall).
+  - It is lifted once per picture. A mark of ours added afterwards is kept. Flats saved before this keep the logo they were saved with until it is removed there.
+  - The cut is a picture of the graphic, good for placing and sizing. For production the client's own artwork file replaces it (Edit on the flats).
 - **The internal woven label, always.** Every concept carries a Future Basics internal woven label, in fixed words that suit the piece: the back neck seam on tops and outerwear, the inside sweatband on caps, the tongue lining on footwear, the inside waistband on bottoms, and so on. The assistant cannot change or drop it.
 - **Drawn from our own brand files.** The picture is drawn by the image model with the logo place left plain, then our real logo files are laid on it (light on a dark garment, dark on a light one), with a small woven-label inset in the corner. A model never draws the lettering. The placement on the picture is a guide; the tech pack carries the exact spec.
 - **Future Basics graphics, where it makes sense.** On a tee, a sweatshirt, a cap, a tote or outerwear the assistant also gives the piece one to three graphics. They are **not limited to our logo or its line and dot, nor to the logo colours.** The brands we study (Ralph Lauren, Aimé Leon Dore, A-COLD-WALL*) have taken their graphic programs deep, so ours goes deep too: crests and emblems, original lettering and numerals, stripes and bands, patterns, illustration, technical annotation. Each has a kind, a placement and a technique (screen print, embroidery, woven jacquard, puff print, flock print, appliqué, chenille patch and so on). A clean piece, such as tailoring, stays clean.

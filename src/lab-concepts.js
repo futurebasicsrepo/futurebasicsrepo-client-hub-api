@@ -92,6 +92,8 @@ export async function aiOpinion({ concept, refs, code = DEFAULT_BRAND_CODE, askI
 
 // ---- Future Basics branding on every concept ----------------------------------------------------------------------------------------------------------
 // Every concept carries the Future Basics logo and a Future Basics internal woven label, whatever the assistant says: they are put back in code if they are missing.
+// The one piece that starts without our logo is one opened from a product that was not made in the Lab (spec.fromProduct: a client's own mock-up
+// or photo): it shows its own graphic, which the flats lift off the picture (src/lab-picture-graphics.js). A mark chosen for it afterwards is kept.
 // The mark and the label are drawn from our own brand files and placed on the picture afterwards, never drawn by the image model (a model redraws lettering).
 export const LOGO_MARKS = [{ id: 'cue', label: 'Cue mark (line and dot)' }, { id: 'word', label: 'Wordmark' }, { id: 'lockup', label: 'Wordmark and cue mark' }, { id: 'none', label: 'No logo on this piece' }];
 // a mark said to sit somewhere the front picture cannot show (the back, the inside, under a flap) is not drawn on it
@@ -171,7 +173,7 @@ export function resolveMotifs(graphics, program) {
 // What a concept always carries: the logo (the assistant chooses the mark, where and how; it can never be left out) and the woven label (fixed words).
 export function ensureBranding(spec = {}, category = 'other') {
   const b = spec.branding || {}, l = b.logo || {};
-  return { ...spec, branding: { logo: { mark: LOGO_MARKS.some(m => m.id === l.mark) ? l.mark : 'cue', placement: clip(l.placement, 120) || place(category), technique: LOGO_TECHNIQUES.includes(String(l.technique || '').toLowerCase()) ? String(l.technique).toLowerCase() : 'embroidered' }, label: labelWords(category) }, graphics: cleanGraphics(spec.graphics) };
+  return { ...spec, branding: { logo: { mark: LOGO_MARKS.some(m => m.id === l.mark) ? l.mark : spec.fromProduct ? 'none' : 'cue', placement: clip(l.placement, 120) || place(category), technique: LOGO_TECHNIQUES.includes(String(l.technique || '').toLowerCase()) ? String(l.technique).toLowerCase() : 'embroidered' }, label: labelWords(category) }, graphics: cleanGraphics(spec.graphics) };
 }
 // the logo and the label, drawn from our own brand files, and any front graphics, laid on the concept's picture. → a JPEG buffer
 export async function composeBranding(buf, concept, { locate = null, arts = new Map(), skipArt = false } = {}) {
