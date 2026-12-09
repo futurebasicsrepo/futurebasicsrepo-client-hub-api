@@ -4467,8 +4467,10 @@ await journey('J274', 'Easy on a phone: every step of a piece fits the step bar,
         ok(steps.length >= 5 && steps.every(s => s.l >= 0 && s.r <= 390 && s.h >= 32), '1. on a phone every step of the piece fits the step bar, none cut at the edge', steps);
         const tiny = await p.$$eval('#readyBtn,#save,#moreBtn,#panelBtn', bs => bs.filter(x => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 34).map(x => x.id));
         ok(tiny.length === 0, '2. the Studio\'s buttons are a thumb\'s size', tiny);
-        const row = await p.$$eval('#readyBtn,#save,#moreBtn,#panelBtn', bs => [...new Set(bs.filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().top)))]);
-        ok(row.length === 1 && !(await p.isVisible('#recipeBtn')), '   its actions sit on one row', row);
+        // (the phone layout: Save, More and the fold sit on the name's row, with Panel there on the picture; the checklist sits with the views)
+        const row = await p.$$eval('#save,#moreBtn,#panelBtn,#phoneFold', bs => [...new Set(bs.filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)))]);
+        const withViews = await p.evaluate(() => { const a = document.querySelector('#readyBtn').getBoundingClientRect(), s = document.querySelector('#viewSeg').getBoundingClientRect(); return Math.abs((a.top + a.height / 2) - (s.top + s.height / 2)); });
+        ok(row.length === 1 && withViews <= 6 && !(await p.isVisible('#recipeBtn')), '   its actions sit on one row beside the name, and the checklist with the views', [row, withViews]);
         ok(await flatRecipe(p), '   and Edit recipe is with the garment, on the flats it opens on');
         // the concept list
         await p.goto(`${BASE}/lab/studio`, { waitUntil: 'networkidle' }); await p.waitForSelector('#pickList a', { timeout: 20000 });

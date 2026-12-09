@@ -216,7 +216,8 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
    More; its steps; what to show, with the checklist; then what is saved beside the one next action. The chevron beside More folds the top
    down to its first row, for a drawing as big as the phone allows (kept for next time). The drawing takes all the room between.
    Along the foot, where a thumb reaches: the tool's options, then the tools in one row that scrolls sideways, each with its name. The panel
-   (Layers, Add, AI) is a sheet that slides up over the drawing and is closed again, never a block under the page. phoneLayout()
+   (Layers, Add, AI) is a sheet that slides up over the drawing and is closed again, never a block under the page. The flats and the pattern
+   are pages in a frame: their own panels stay under their drawings, in the frame's scroll, so Panel is not offered there. phoneLayout()
    (lab-studio-workspace.js) moves the saved notes and the next action to their phone row and back, and keeps Focus (a wide-screen thing)
    off here. ===== */
 #phoneAct,#sheetBack,#sheetX,#phoneFold{display:none}
@@ -231,6 +232,7 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
   #app .bar>.ttl{order:0!important;flex:1 1 80px;min-width:0;margin-right:0}
   #app .bar .ttl b{font-size:15px;max-width:none}#app .bar .ttl span{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #app .bar>:is(#panelBtn,#save,#moreBtn,#phoneFold){order:0!important;min-height:32px;padding:4px 10px}
+  #app:is([data-v=front],[data-v=back],[data-v=pattern]) .bar>#panelBtn{display:none} /* a framed page keeps its own panel under its drawing */
   #app .bar>#phoneFold{display:inline-flex;width:32px;padding:0;font-size:15px}#app .bar.slim>#phoneFold{background:var(--ink);color:#fff}
   #app .bar.slim:not(.open)>:not(.ttl):not(#panelBtn):not(#save):not(#moreBtn):not(#phoneFold){display:none!important}
   #app .bar.slim .ttl span{display:none}

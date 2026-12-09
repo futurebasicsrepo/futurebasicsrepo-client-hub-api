@@ -76,7 +76,7 @@ So line plan → concept → Studio → pattern → tech pack is one press per s
 - **A short top.** The piece's name with **Panel**, **Save** and **More** (the rest of the tools fold behind More); the piece's steps; what to show (Flat front, Flat back, Board) with the checklist; then what is saved beside the one next action (**Use as the concept picture**, **Send to the tech pack**). The chevron beside More folds the top down to its first row, so the drawing takes most of the phone; it is kept for next time.
 - **The drawing** (the picture, a flat, the pattern or the board) takes all the room between. The board scrolls in its own room, two frames across.
 - **The tools along the foot**, where a thumb reaches: the tool's options in one strip, then the tools in one row that scrolls sideways, each with its name under it. The brush's size and opacity are a strip across the foot of the drawing.
-- **The panel is a sheet.** Layers, Add and AI slide up over the drawing from the foot of the screen, and close with the ✕ or a tap on the drawing behind. It starts closed. Nothing is stacked under the page any more, and Focus (a wide-screen thing) is off.
+- **The panel is a sheet.** Layers, Add and AI slide up over the drawing from the foot of the screen, and close with the ✕ or a tap on the drawing behind. It starts closed. Nothing is stacked under the page any more, and Focus (a wide-screen thing) is off. On the flats and the pattern, which are pages in a frame, their own panel stays under the drawing in the frame's scroll, and Panel is not offered.
 - The Pattern view keeps what to show, Explode it and the size, and folds editing and the files the same way.
 
 Journey J328 opens the Studio on a phone and checks each of these.
