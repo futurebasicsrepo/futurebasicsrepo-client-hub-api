@@ -78,3 +78,21 @@ test('clear: the thread alone, see-through round it, over the same area as the s
   assert.equal(a(1, 1), 0, 'the corner is clear'); const mid = []; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) mid.push(a(150 + dx, Math.round(info.height / 2) + dy)); mid.sort((x, y) => x - y); assert.ok(mid[40] > 240, 'the middle is thread'); // a 9 px patch: a single pixel can fall between two rows of thread
   const m = (Math.round(info.height / 2) * info.width + 150) * 4; assert.ok(data[m] > data[m + 2] + 40, 'and the thread is red');
 });
+
+test('review: a sew-out that does not look like the artwork scores low, with the size that holds its detail; a plain logo is left alone', async () => {
+  const { tuneEmbroidery } = await import('../src/lab-vector.js');
+  // a black disc ruled with fine white lines: 0.2 mm wide at 2 in, so they close up; 0.6 mm at 6 in, so they sew
+  let rules = ''; for (let k = 0; k < 7; k++) rules += `<rect x="${180 + k * 100}" y="120" width="4" height="760" fill="#ffffff"/>`;
+  const fine = await svg(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><circle cx="500" cy="500" r="420" fill="#111111"/>${rules}</svg>`);
+  const small = await digitizeReview(await digitize(fine, { widthIn: 2 }), fine, { widthIn: 2 }), item = small.items.find(i => i.code === 'detail');
+  assert.ok(item && item.level !== 'ok' && item.fix?.widthIn > 2.5 && small.fidelity.detail < .985, JSON.stringify([item, small.fidelity]));
+  assert.ok(small.fidelity.coverage > .95, 'covered all the same: coverage alone does not see it'); assert.ok(small.score < 80, String(small.score));
+  const big = await digitizeReview(await digitize(fine, { widthIn: 6 }), fine, { widthIn: 6 });
+  assert.equal(big.items.find(i => i.code === 'detail').level, 'ok', JSON.stringify(big.fidelity)); assert.ok(big.fidelity.detail > .985 && big.score > small.score);
+  // a plain two-colour logo keeps its detail even at cap size
+  const plain = await svg('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><circle cx="450" cy="450" r="400" fill="#2c4a7a"/><circle cx="450" cy="450" r="250" fill="#efe8d6"/></svg>');
+  const cap = await digitizeReview(await digitize(plain, { widthIn: 2.25 }), plain, { widthIn: 2.25 }); assert.equal(cap.items.find(i => i.code === 'detail').level, 'ok', JSON.stringify(cap.fidelity));
+  // Make it sewable keeps the size it is given; only when the size is not yet the person's own (grow) does it size up to hold the detail
+  const kept = await tuneEmbroidery(fine, { widthIn: 2 }); assert.equal(kept.widthIn, 2);
+  const grown = await tuneEmbroidery(fine, { widthIn: 2, grow: true }); assert.ok(grown.widthIn > 2.5 && grown.review.score > kept.review.score, JSON.stringify([grown.widthIn, grown.review.score, kept.review.score]));
+});

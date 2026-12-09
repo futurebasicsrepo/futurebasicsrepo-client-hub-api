@@ -343,8 +343,9 @@ export function registerLabStudioRoutes(app, d) {
     const from = review.score; let best = { img, w, opts, p, review, redrawn: null, refine: null };
     const better = c => { if (c.review.score > best.review.score) { best = { ...best, ...c }; return true; } return false; };
     if (best.review.score < BAR) {
-      say(`Scored ${best.review.score}: making it sewable`); const t = await tuneEmbroidery(img, { widthIn: w, garment: st.garment, opts, plan: p });
-      if (better({ opts: t.opts, w: t.widthIn, p: t.plan, review: t.review })) steps.push(`Made sewable: ${from} → ${t.review.score}`);
+      // the size is the window's default until the person picks one (sizeFree): then the pass may size the design up to where it holds its detail
+      say(`Scored ${best.review.score}: making it sewable`); const t = await tuneEmbroidery(img, { widthIn: w, garment: st.garment, opts, plan: p, grow: b.sizeFree === true });
+      if (better({ opts: t.opts, w: t.widthIn, p: t.plan, review: t.review })) steps.push(t.widthIn > w + .05 ? `Sized up from ${w} in to ${t.widthIn} in, the smallest that holds its fine detail, and made sewable: ${from} → ${t.review.score}` : `Made sewable: ${from} → ${t.review.score}`);
     }
     for (let round = 1; round <= 2 && best.review.score < BAR && claudeOn(); round++) {
       say(`Scored ${best.review.score}: Claude is looking at it${round > 1 ? ' again' : ''}`);
@@ -358,7 +359,7 @@ export function registerLabStudioRoutes(app, d) {
     const reached = best.review.score >= BAR;
     say(reached ? `Done: ${best.review.score}` : `Best reached: ${best.review.score}`);
     const changed = Object.fromEntries(Object.entries(best.opts).filter(([k, v]) => k !== 'inkMap' && st.opts[k] !== v));
-    const { previewJpeg, ...out } = await embAnswer(best.p, best.img, best.w, b, { garment: st.garment, ready: best.review, extra: { finish: { from, to: best.review.score, bar: BAR, reached, steps, settings: changed, inkMap: best.opts.inkMap || {}, widthIn: best.w, redrawn: Boolean(best.redrawn), image: best.redrawn, refine: best.refine } } });
+    const { previewJpeg, ...out } = await embAnswer(best.p, best.img, best.w, b, { garment: st.garment, ready: best.review, extra: { finish: { from, to: best.review.score, bar: BAR, reached, steps, sized: best.w > st.w + .05, settings: changed, inkMap: best.opts.inkMap || {}, widthIn: best.w, redrawn: Boolean(best.redrawn), image: best.redrawn, refine: best.refine } } });
     return out;
   };
   app.post('/v1/lab/studio/embroidery/finish', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
