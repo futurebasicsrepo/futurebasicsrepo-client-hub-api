@@ -5722,6 +5722,34 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     ok((await call(`/v1/lab/studio/embroidery/jobs/${kyleJob}`, { token: clientT })).status === 404, '   a job is only for the person who started it');
     const held = await dl(15.5), fine = await dl(3.5);
     ok(held.status === 409 && held.json.code === 'below-bar' && held.json.score < 80 && /Future Basics has been told/.test(held.json.error) && fine.status === 200, '   a client\'s room cannot take away a stitch file under 80 (the team is told); one that clears it downloads', { held, fine: fine.status });
+    // a graphic keeps its embroidery once made: it opens again without digitizing, and a download is the same file every time
+    const gid = (await K('/library/graphics/upload', { body: { image: url(logo), name: 'J327 kept', tags: ['embroidery'] } })).json.id;
+    const none = await K(`/library/graphics/${gid}/embroidery/saved`);
+    const made = await K('/studio/embroidery', { body: { image: url(logo), name: 'J327 kept', widthIn: 3.5, fabric: 'twill', saveArt: gid, uiState: { w: '3.5', fab: 'twill' } } });
+    const kept = (await K(`/library/graphics/${gid}/embroidery/saved`)).json.saved || {};
+    const keptFile = async (f, token = kyleT, id = gid) => { const r = await fetch(`${BASE}/v1/lab/library/graphics/${id}/embroidery/saved?format=${f}`, { headers: { Authorization: 'Bearer ' + token } }); return { status: r.status, buf: Buffer.from(await r.arrayBuffer()) }; };
+    const d1 = await keptFile('dst'), d2 = await keptFile('dst'), zp = await keptFile('zip'), jp = await keptFile('jpg');
+    const listed = (await K('/library/graphics?q=J327%20kept')).json.graphics.find(g => g.id === gid);
+    ok(none.status === 200 && none.json.saved === null && made.json.saved?.savedAt && kept.saved?.uiState?.fab === 'twill' && kept.stitches === made.json.stitches && kept.review?.score === made.json.review.score && kept.frames && /^data:image\/jpeg/.test(kept.preview || '')
+      && d1.status === 200 && d1.buf.toString('latin1', 0, 3) === 'LA:' && d1.buf.equals(d2.buf) && zp.status === 200 && zp.buf.readUInt32LE(0) === 0x04034b50 && jp.buf[0] === 0xff && listed?.emb?.score === made.json.review.score && Number(listed.emb.widthIn) === 3.5,
+    '   a library graphic keeps its embroidery as it is digitized (settings, review, sew-out, stitch files): it comes back whole without digitizing, the .dst is the same file each time, and the list shows it', { none: none.json, saved: made.json.saved, emb: listed?.emb, dst: d1.status, zip: zp.status });
+    const again = await K(`/library/graphics/${gid}/embroidery/saved`, { body: { widthIn: 4, fabric: 'knit', uiState: { w: '4' } } }), kept4 = (await K(`/library/graphics/${gid}/embroidery/saved`)).json.saved || {};
+    ok(again.status === 200 && again.json.saved?.savedAt && kept4.widthIn === 4 && kept4.saved?.uiState?.w === '4' && (await keptFile('dst', clientT)).status === 404, '   keeping it again (after Make it sewable or a refine) replaces what was kept; another room cannot reach it', { again: again.json, w: kept4.widthIn });
+    // staff send it to a client's room: the files land in the room's All files, the graphic in its Design Lab library, kept embroidery and all
+    const sendIt = (id, body, token = kyleT) => call(`/v1/lab/library/graphics/${id}/send`, { token, body });
+    const sent = await sendIt(gid, { clientId: cid, note: 'For the left chest of the staff polo.' }), theirs = await call('/v1/room-files', { token: clientT }), names = (theirs.json.files || []).map(f => f.name || f.original_name);
+    const want = ['j327-kept.png', 'j327-kept-sew-out.jpg', 'j327-kept.dst', 'j327-kept.exp', 'j327-kept-embroidery.zip'], theirDst = (theirs.json.files || []).find(f => (f.name || f.original_name) === 'j327-kept.dst');
+    const got = theirDst ? await fetch(`${BASE}${theirDst.url}`, { headers: { Authorization: 'Bearer ' + clientT } }) : null, gotBuf = got ? Buffer.from(await got.arrayBuffer()) : Buffer.alloc(0), d4 = await keptFile('dst');
+    ok(sent.status === 200 && sent.json.sent.length === 5 && sent.json.copyArtId && want.every(n => names.includes(n)) && got?.status === 200 && gotBuf.equals(d4.buf), '   sent to a client\'s room: the artwork, the sew-out, the .dst, the .exp and the package are in the room\'s All files, and the client downloads the very stitch file that was kept', { sent: sent.json, names });
+    const theirLib = (await call('/v1/lab/library/graphics?q=J327%20kept', { token: clientT })).json.graphics || [], copy = theirLib.find(g => g.id === sent.json.copyArtId), theirKept = copy ? (await call(`/v1/lab/library/graphics/${copy.id}/embroidery/saved`, { token: clientT })).json.saved : null;
+    ok(copy && copy.emb?.score === kept4.review?.score && theirKept?.saved && theirKept.stitches === kept4.stitches && (await keptFile('dst', clientT, copy.id)).status === 200, '   and the graphic is in the room\'s own Design Lab library with its kept embroidery, which the client opens and downloads', { copy, kept: theirKept?.stitches });
+    const twice = await sendIt(gid, { clientId: cid, library: false }), sends = await K(`/library/graphics/${gid}/sends`), byClient = await sendIt(copy?.id || gid, { clientId: cid }, clientT);
+    ok(twice.status === 200 && twice.json.sent.length === 0 && twice.json.skipped.length === 5 && !twice.json.copyArtId && sends.json.sends.length === 2 && sends.json.sends[0].room && byClient.status === 403, '   sent again, nothing is put there twice; the graphic shows where it has gone; only Future Basics staff can send', { twice: twice.json, sends: sends.json.sends?.length, client: byClient.status });
+    // nothing under the bar is sent, and a graphic with no embroidery kept has nothing to send
+    const ruled = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><circle cx="500" cy="500" r="420" fill="#111111"/>${rules}</svg>`)).png().toBuffer();
+    const lowId = (await K('/library/graphics/upload', { body: { image: url(ruled, 'png'), name: 'J327 ruled' } })).json.id, bare = await sendIt(lowId, { clientId: cid });
+    await K(`/library/graphics/${lowId}/embroidery/saved`, { body: { widthIn: 2 } }); const under = await sendIt(lowId, { clientId: cid });
+    ok(bare.status === 409 && bare.json.code === 'not-digitized' && under.status === 409 && under.json.code === 'below-bar' && under.json.score < 80, '   a graphic not digitized yet has nothing to send, and embroidery under 80 is not sent to a client', { bare: bare.json, under: under.json });
     await A(`/v1/admin/clients/${cid}/lab`, { method: 'PATCH', body: { action: 'end' } }).catch(() => {});
   }
   const rf = await K('/studio/embroidery/refine', { body: { image: url(logo), widthIn: 3.5, prompt: 'simplify it and clean up the edges, and use fewer colours' } });
@@ -5799,9 +5827,21 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     await page.click('[data-euclose]');
     // a graphic already in the library: its window's See it digitized opens the same sew-out
     await page.click('[data-sec="graphics"]'); await page.fill('#fQ', 'J327 Badge'); await page.waitForFunction(() => { const c = [...document.querySelectorAll('#gGrid [data-g]')]; return c.length && c.every(x => /J327 Badge/.test(x.textContent)); }, null, { timeout: 15000 }); await page.click('#gGrid [data-g]');
-    await page.waitForSelector('#gDlg[open]'); await page.selectOption('#gvCloth', 'fleece'); await page.click('#gvEmb');
-    await page.waitForFunction(() => document.querySelector('#euName').textContent === 'J327 Badge' && /stitches/.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
-    ok(await page.innerText('#euName') === 'J327 Badge' && await page.inputValue('#euFab') === 'fleece' && /In the library as "J327 Badge"/.test(await page.innerText('#euKept')) && /^data:image\/jpeg/.test(await page.getAttribute('#euSewn', 'src') || ''), '10. a graphic in the library shows its real sew-out from its own window (See it digitized), on the fabric it was shown on', { name: await page.innerText('#euName'), fabric: await page.inputValue('#euFab'), kept: await page.innerText('#euKept'), sewn: (await page.getAttribute('#euSewn', 'src') || '').slice(0, 20) });
+    await page.waitForSelector('#gDlg[open]');
+    // its window shows the embroidery kept with it (the sew-out, the size, the score, the files), and staff can send it to a room
+    await page.waitForSelector('#gdEmbBox [data-gdemb="open"]', { timeout: 20000 }); await page.waitForFunction(() => /^blob:/.test(document.querySelector('#gdEmbImg')?.src || ''), null, { timeout: 15000 });
+    ok(/in wide/.test(await page.innerText('#gdEmbBox')) && /\/ 100/.test(await page.innerText('#gdEmbBox')) && await page.isVisible('[data-gdemb="dst"]') && await page.isVisible('[data-gdemb="zip"]') && await page.isVisible('[data-gdemb="send"]'), '10. a graphic\'s window shows the embroidery kept with it: the sew-out, its size, stitches and score, the files to download, and Send to a client room', await page.innerText('#gdEmbBox'));
+    await page.locator('#gdEmbSec').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP || '/tmp'}/embroidery-kept-graphic.png` }).catch(() => {});
+    await page.click('[data-gdemb="send"]'); await page.waitForSelector('#gsDlg[open]'); await page.waitForFunction(() => document.querySelectorAll('#gsRoom option').length > 1, null, { timeout: 15000 });
+    await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP || '/tmp'}/embroidery-send-to-room.png` }).catch(() => {});
+    ok(await page.locator('[data-gsfile]:checked').count() === 5 && await page.isChecked('#gsLib') && await page.isChecked('#gsMail'), '   Send to a client room lists the rooms, with the artwork, sew-out, stitch files and package ticked, the Lab library copy and the email');
+    await page.click('#gsSend'); await page.waitForFunction(() => /Choose the room/.test(document.querySelector('#gsMsg').textContent), null, { timeout: 5000 }); await page.click('[data-gsclose]');
+    // See it digitized opens what was kept: nothing is digitized again
+    let posts = 0; const counted = r => { if (r.method() === 'POST' && /\/v1\/lab\/studio\/embroidery$/.test(new URL(r.url()).pathname)) posts++; }; page.on('request', counted);
+    await page.click('[data-gdemb="open"]');
+    await page.waitForFunction(() => document.querySelector('#euName').textContent === 'J327 Badge' && /stitches/.test(document.querySelector('#euNums').textContent) && /kept with the graphic/.test(document.querySelector('#euKeptEmb').textContent), null, { timeout: 30000 });
+    page.off('request', counted);
+    ok(await page.innerText('#euName') === 'J327 Badge' && /In the library as "J327 Badge"/.test(await page.innerText('#euKept')) && /^data:image\/jpeg/.test(await page.getAttribute('#euSewn', 'src') || '') && posts === 0 && /\/ 100/.test(await page.innerText('#euReview')), '   opening it shows the sew-out, the review and the settings as they were left, without digitizing again', { name: await page.innerText('#euName'), kept: await page.innerText('#euKeptEmb'), posts, sewn: (await page.getAttribute('#euSewn', 'src') || '').slice(0, 20) });
     await page.click('[data-euclose]'); ok(await page.isVisible('#gDlg[open]'), '   and closing it goes back to the graphic');
     // on a phone
     const pc = await b.newContext({ ...playwright.devices['iPhone 13'] }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);

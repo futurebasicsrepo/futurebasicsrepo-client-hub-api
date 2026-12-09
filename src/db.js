@@ -406,6 +406,35 @@ export async function migrate() {
     alter table lab_fonts add column if not exists client_id uuid references clients(id) on delete cascade;
     alter table lab_decor_quotes add column if not exists client_id uuid references clients(id) on delete set null;
     create index if not exists lab_concepts_client on lab_concepts(client_id);
+    -- A graphic's embroidery, kept: the last digitized result (its settings, the review, the sew-out picture and the stitch files themselves),
+    -- so opening the graphic again shows it as it was left and a download is the same file every time (src/lab-emb-saved.js). One a graphic.
+    create table if not exists lab_art_embroidery (
+      art_id uuid primary key references lab_art(id) on delete cascade,
+      width_in numeric not null,
+      score int not null default 0,
+      stitches int not null default 0,
+      request jsonb not null default '{}',   -- what it was digitized with (width, cloth, fabric, thread limit, stitch settings, thread edits)
+      ui_state jsonb not null default '{}',  -- the embroidery window's own controls, to set them again
+      answer jsonb not null default '{}',    -- the result the window shows (review, threads, playback frames), without the pictures
+      preview bytea not null,                -- the sew-out, JPEG
+      dst bytea not null,
+      exp bytea not null,
+      zip bytea,                             -- the package (artwork, sew-out, stitch files, thread list), built when first asked for
+      saved_by uuid references users(id) on delete set null,
+      saved_at timestamptz not null default now()
+    );
+    -- What was sent to a client's room from the library (the files went into the room's All files), so the graphic shows where it has gone
+    create table if not exists lab_art_sends (
+      id uuid primary key default gen_random_uuid(),
+      art_id uuid references lab_art(id) on delete set null,
+      client_id uuid not null references clients(id) on delete cascade,
+      copy_art_id uuid references lab_art(id) on delete set null, -- the copy put in that room's Design Lab library, when one was
+      files jsonb not null default '[]',
+      note text,
+      sent_by uuid references users(id) on delete set null,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists lab_art_sends_art on lab_art_sends(art_id, created_at desc);
     -- work that takes minutes (concepts being designed, drawn and checked): kept here as well as in the server's memory, so a page asking after it
     -- gets the truth after a restart (src/lab-concept-routes.js marks what was running when it starts again)
     create table if not exists lab_jobs (id uuid primary key, owner uuid, actor uuid, status text not null default 'running', result jsonb, error text,

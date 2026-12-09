@@ -64,12 +64,13 @@ export function registerLabLibraryRoutes(app, d) {
     if (clip(q.tag, 30)) { args.push(clip(q.tag, 30).toLowerCase()); where.push(`$${args.length} = any(a.tags)`); }
     if (UUID.test(String(q.technique || ''))) { args.push(q.technique); where.push(`a.technique_id=$${args.length}`); }
     const limit = Math.min(Math.max(Number(q.limit) || 60, 1), 200), offset = Math.max(Number(q.offset) || 0, 0), w = where.join(' and ');
-    const rows = (await pool.query(`select a.id, a.name, a.tags, a.source, a.technique_id, a.created_at, a.meta, a.client_id, (select name from clients cl where cl.id=a.client_id) room_name, left(a.prompt, 400) prompt, t.name technique_name, p.name plan_name, c.name concept_name, coalesce(nullif(u.name,''), split_part(u.email,'@',1)) by_name
+    const rows = (await pool.query(`select a.id, a.name, a.tags, a.source, a.technique_id, a.created_at, a.meta, a.client_id, (select jsonb_build_object('score', e.score, 'widthIn', e.width_in, 'stitches', e.stitches, 'savedAt', e.saved_at) from lab_art_embroidery e where e.art_id=a.id) emb, (select name from clients cl where cl.id=a.client_id) room_name, left(a.prompt, 400) prompt, t.name technique_name, p.name plan_name, c.name concept_name, coalesce(nullif(u.name,''), split_part(u.email,'@',1)) by_name
       from lab_art a left join lab_techniques t on t.id=a.technique_id left join lab_plans p on p.id=a.plan_id left join lab_concepts c on c.id=a.concept_id left join users u on u.id=a.created_by
       where ${w} order by a.created_at desc limit ${limit} offset ${offset}`, args)).rows;
     const total = Number((await pool.query(`select count(*)::int n from lab_art a where ${w}`, args)).rows[0].n);
     const tags = (await pool.query(`select t, count(*)::int n from lab_art, unnest(tags) t where in_library and ($1::uuid is null or client_id=$1) group by t order by n desc, t limit 30`, [own(req)])).rows.map(r => ({ tag: r.t, n: r.n }));
-    return { graphics: rows.map(r => ({ id: r.id, name: r.name, tags: r.tags, source: r.source, techniqueId: r.technique_id, techniqueName: r.technique_name || '', from: r.concept_name || r.plan_name || '', by: r.by_name || '', prompt: r.prompt, createdAt: r.created_at, room: own(req) ? '' : r.room_name || '', ...(r.meta?.repeat ? { repeat: { ...r.meta.repeat, widthIn: r.meta.widthIn, heightIn: r.meta.heightIn } } : {}) })), total, tags, styles: ART_STYLES, imageConnected: imageCfg().configured };
+    return { graphics: rows.map(r => ({ id: r.id, name: r.name, tags: r.tags, source: r.source, techniqueId: r.technique_id, techniqueName: r.technique_name || '', from: r.concept_name || r.plan_name || '', by: r.by_name || '', prompt: r.prompt, createdAt: r.created_at, room: own(req) ? '' : r.room_name || '', emb: r.emb || null, // emb: its kept embroidery, in short (src/lab-emb-saved.js)
+       ...(r.meta?.repeat ? { repeat: { ...r.meta.repeat, widthIn: r.meta.widthIn, heightIn: r.meta.heightIn } } : {}) })), total, tags, styles: ART_STYLES, imageConnected: imageCfg().configured };
   });
 
   app.post('/v1/lab/library/graphics', { preHandler: pre }, async (req, reply) => {

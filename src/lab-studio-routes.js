@@ -42,6 +42,7 @@ import { GRAPHIC_PLACE } from './lab-concepts.js';
 import { brandHits } from './lab-concepts.js';
 import { logoSvg, COLORS } from './brand-kit.js';
 import { finishArt } from './lab-art.js';
+import { saveEmbroidery, requestOf } from './lab-emb-saved.js';
 import { realPrompt } from './lab-library.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -129,6 +130,15 @@ export function fontInfo(buf) {
 export const FONT_MIME = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2' };
 export const fontShape = r => ({ id: r.id, name: r.name, family: r.family, format: r.format, createdAt: r.created_at });
 
+// what the embroidery window is shown for a digitized design: the sew-out, the review, the threads and the playback frames
+export async function embAnswer(p, img, w, b, { garment = '', ready = null, extra = {} } = {}) {
+  const fabric = ['knit', 'woven', 'twill', 'fleece'].includes(b.fabric) ? b.fabric : 'knit';
+  // onGarment: the thread alone (and its shadow), with the area it covers, for the studio to lay over the picture of the garment
+  const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || (/^#[0-9a-f]{6}$/i.test(String(b.cloth || '')) ? b.cloth : '') || '#ecebe6', fabric, format: 'jpeg' }), ready || digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
+  const frames = sewoutFrames(p); frames.colours = frames.colours.map((c, i) => ({ ...c, name: c.name || p.colours[i]?.pantone || undefined }));
+  const photo = b.photoCheck ? await photoLike(img) : undefined; // asked by the upload window: is this a photograph rather than artwork
+  return { photo, ...extra, widthIn: w, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, previewJpeg: preview, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
+}
 export function registerLabStudioRoutes(app, d) {
   const { pool, authenticate, adminOnly, env = process.env, imageCfg = () => imageConfig(env), editImpl = openaiEdit, imageImpl = openaiImage, placeImpl = locateMarks, lab = null, pictureToPack = null, genDeps = null } = d;
   // a concept sent to a tech pack is closed, unless it is linked to its product: then the Studio edits it and what is used goes to that product's pack
@@ -241,14 +251,6 @@ export function registerLabStudioRoutes(app, d) {
   // several MB), the digitiser's review, and the stitches as a stream the window plays back (src/lab-sewout.js)
   // the bar a design clears before a client can take its stitch file away; under it, Future Basics finishes it
   const BAR = Number(env.EMB_BAR || 80), notifyStaff = d.notifyStaff || (async () => false);
-  const embAnswer = async (p, img, w, b, { garment = '', ready = null, extra = {} } = {}) => {
-    const fabric = ['knit', 'woven', 'twill', 'fleece'].includes(b.fabric) ? b.fabric : 'knit';
-    // onGarment: the thread alone (and its shadow), with the area it covers, for the studio to lay over the picture of the garment
-    const [preview, review, clear] = await Promise.all([sewoutPng(p, { px: 1100, garment: garment || (/^#[0-9a-f]{6}$/i.test(String(b.cloth || '')) ? b.cloth : '') || '#ecebe6', fabric, format: 'jpeg' }), ready || digitizeReview(p, img, { widthIn: w }), b.onGarment ? sewoutPng(p, { px: 900, fabric, clear: true }) : null]);
-    const frames = sewoutFrames(p); frames.colours = frames.colours.map((c, i) => ({ ...c, name: c.name || p.colours[i]?.pantone || undefined }));
-    const photo = b.photoCheck ? await photoLike(img) : undefined; // asked by the upload window: is this a photograph rather than artwork
-    return { photo, ...extra, widthIn: w, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, previewJpeg: preview, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
-  };
   app.post('/v1/lab/studio/embroidery', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
     // the clear margin round the artwork is cut away first (trimClear): the width asked for is the artwork's own
     const b = req.body || {}, img = await trimClear(pictureOf(b.image)); if (!img) return bad(reply, 'Send the layer as a picture');
@@ -271,7 +273,14 @@ export function registerLabStudioRoutes(app, d) {
     if (b.tune && !b.format) { const t = await tuneEmbroidery(img, { widthIn: w, garment, opts, plan: p }); tuned = t.tuned; opts = t.opts; w = t.widthIn; p = t.plan; ready = t.review; }
     if (b.format === 'dst') { const d = dstOf(p, name); return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${file}.dst"`).send(d.file); }
     if (b.format === 'exp') { const d = expOf(p); return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${file}.exp"`).send(d.file); }
-    const { previewJpeg, ...out } = await embAnswer(p, img, w, b, { garment, ready, extra: { tuned } }); return out;
+    const { previewJpeg, ...out } = await embAnswer(p, img, w, b, { garment, ready, extra: { tuned } });
+    // a graphic in the library keeps what was just made (lab_art_embroidery): the window need not digitize it again next time. Only a plain
+    // run is kept here, where what was asked is what was made; after Make it sewable or a refine the page keeps the settings it landed on
+    if (UUID.test(String(b.saveArt || '')) && !tuned && (!lab || await lab.ownId(req, 'lab_art', b.saveArt))) {
+      const kept = await saveEmbroidery(pool, { artId: b.saveArt, userId: actorOf(req), plan: p, answer: out, previewJpeg, request: { ...requestOf(b), widthIn: w }, uiState: b.uiState }).catch(() => null);
+      if (kept) out.saved = kept;
+    }
+    return out;
   });
   // ---- long embroidery work runs as a job: the page starts it and asks how it is going, so a phone that locks or leaves the page mid-way
   // (Safari closes a request held open for a minute) still gets its answer. Kept in memory for half an hour ----
