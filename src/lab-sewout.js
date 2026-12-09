@@ -14,6 +14,7 @@
 // Units are the design's: 0.1 mm, centred on 0,0. A plan point may carry o (the object it belongs to), u (underlay), run (a travel run), tie.
 import sharp from 'sharp';
 import { separate } from './lab-separate.js';
+import { threadsFor } from './lab-digitize.js';
 
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const hexRgb = h => (/^#[0-9a-f]{6}$/i.test(String(h)) ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) : null);
@@ -212,8 +213,10 @@ function threadRaster(segs, W, H, pr, wMm, last = null) {
     const ax = g.a[0] * s + W / 2, ay = g.a[1] * s + H / 2, bx = g.b[0] * s + W / 2, by = g.b[1] * s + H / 2, dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
     const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - r)), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx) + r)), y0 = Math.max(0, Math.floor(Math.min(ay, by) - r)), y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by) + r));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const wx = x + .5 - ax, wy = y + .5 - ay, t = clamp((wx * dx + wy * dy) / L2), qx = wx - dx * t, qy = wy - dy * t;
-      if (qx * qx + qy * qy <= r * r) { const i = y * W + x; if (lay[i] < 255) lay[i]++; if (top) last[i] = k; }
+      const wx = x + .5 - ax, wy = y + .5 - ay, tr = (wx * dx + wy * dy) / L2, t = clamp(tr), qx = wx - dx * t, qy = wy - dy * t;
+      // thread lies between needle holes: it goes down into the fabric at each end rather than running on past the hole, so the strand ends
+      // square at the hole (half a pixel of slack), not in a round cap that would reach past the edge into the next shape's thread
+      if (qx * qx + qy * qy <= r * r && tr * Math.sqrt(L2) >= -.5 && (tr - 1) * Math.sqrt(L2) <= .5) { const i = y * W + x; if (lay[i] < 255) lay[i]++; if (top) last[i] = k; }
     }
   }
   return lay;
@@ -270,14 +273,16 @@ export async function digitizeReview(d, png, { widthIn } = {}) {
   (d.objects || []).forEach((ob, i) => { if (ob.areaMm2 >= 4 && dens[ob.kind]) { dens[ob.kind][0] += len[i] * .4; dens[ob.kind][1] += ob.areaMm2; } });
   const fillD = dens.fill[1] ? dens.fill[0] / dens.fill[1] : null, satD = dens.satin[1] ? dens.satin[0] / dens.satin[1] : null;
   const spm = (sts, area) => Math.round(sts / (area / 100));
+  // opening the fill: to the standard 0.4 mm, or a step past it when it is there already (a narrow shape, whose row ends and turns add thread)
+  const open = (o.rowMm ?? .4) < .4 ? .4 : Math.min(1, Math.round(((o.rowMm ?? .4) + .05) * 100) / 100);
   if (fillD !== null) {
-    if (fillD > 1.25) add(fillD > 1.45 ? 'fail' : 'warn', 'density-high', `The fill is dense: rows ${o.rowMm} mm apart lay ${fillD.toFixed(1)} layers of thread. On a garment that puckers the fabric, makes the piece stiff as board and can break needles. 0.4 mm is the standard.`, { rowMm: .4 });
+    if (fillD > 1.25) add(fillD > 1.45 ? 'fail' : 'warn', 'density-high', `The fill is dense: rows ${o.rowMm} mm apart lay ${fillD.toFixed(1)} layers of thread. On a garment that puckers the fabric, makes the piece stiff as board and can break needles. 0.4 mm is the standard.`, { rowMm: open });
     else if (fillD < .74) add(fillD < .6 ? 'fail' : 'warn', 'density-low', `The fill is open: rows ${o.rowMm} mm apart leave the fabric showing between them${o.garment ? '' : ' (and the colour of the garment through the thread)'}. 0.4 mm covers solidly.`, { rowMm: .4 });
     else add('ok', 'density', `Fill density is right: rows ${o.rowMm} mm apart, ${fillD.toFixed(2)} layers of thread over a tatami underlay.`);
   }
   if (satD !== null && satD > 2.6) add('warn', 'density-high-satin', `The satin columns are packed tight (${satD.toFixed(1)} layers of thread): they can bunch and fray. Narrow columns sew best a little open.`, null);
   const deepPct = nSew ? deep / nSew : 0;
-  if (deepPct > .04) add(deepPct > .1 ? 'fail' : 'warn', 'stacking', `${Math.round(deepPct * 100)}% of the stitched area has five or more layers of thread on top of each other: those spots go hard and can break needles. Open the fill or let the top colour knock out the one below.`, o.rowMm < .4 ? { rowMm: .4 } : null);
+  if (deepPct > .04) add(deepPct > .1 ? 'fail' : 'warn', 'stacking', `${Math.round(deepPct * 100)}% of the stitched area has five or more layers of thread on top of each other: those spots go hard and can break needles. Open the fill or let the top colour knock out the one below.`, (o.rowMm ?? .4) < .45 ? { rowMm: open } : null);
   // travel runs left on top: a run from one part of a shape to the next that crosses stitching already sewn, with nothing sewn over it after
   const ps = 1 / (pr * 10), at = q => clampI(Math.floor(q[1] * ps + H / 2), H) * W + clampI(Math.floor(q[0] * ps + W / 2), W);
   let travel = 0; segs.forEach((g, k) => { if (g.run) { const mid = at([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2]); if (last[mid] >= 0 && last[mid] < k) travel += Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) / 10; } });
@@ -309,8 +314,9 @@ export async function digitizeReview(d, png, { widthIn } = {}) {
   else if (loose) add('warn', 'jumps', `${loose} jump thread${loose > 1 ? 's' : ''} over 3 mm ${loose > 1 ? 'are' : 'is'} left on top between shapes: someone clips ${loose > 1 ? 'them' : 'it'} by hand after the run, or the machine trims ${loose > 1 ? 'them' : 'it'} if the trim length is lowered.`, { trimMm: 3 });
   if (trims > Math.max(30, (st.stitches || 0) / 250)) add('warn', 'trims', `${trims} trims: every one stops the machine for a few seconds and leaves a tail. Fewer, larger shapes (or joining nearby marks) sew faster and cleaner.`);
   // ---- colours ----
-  const cc = st.colourChanges || 0, allow = wIn < 2 ? 3 : wIn < 3.5 ? 6 : 9;
-  if (cc + 1 > allow) add('warn', 'colours', `${cc + 1} thread colours at ${wIn.toFixed(1)} in: each change costs time, and at this size small areas of a colour barely read. ${allow} or fewer is usual.`, { maxThreads: allow });
+  // thread colours are the distinct threads: an outline sewn last in a thread used earlier is one more colour change, not one more colour
+  const cc = st.colourChanges || 0, allow = threadsFor(wIn), nThreads = new Set(d.plan.map(b => String(b.hex).toLowerCase())).size;
+  if (nThreads > allow) add('warn', 'colours', `${nThreads} thread colours at ${wIn.toFixed(1)} in: each change costs time, and at this size small areas of a colour barely read. ${allow} or fewer is usual.`, { maxThreads: allow });
   // ---- settings a digitiser would never leave ----
   if (o.underlay === false && (st.fill || 0) > 0) add('warn', 'underlay', 'No underlay under the fills: on a knit the stitches sink in and the fabric shows through. Turn the underlay on.', { underlay: true });
   if ((o.pullMm ?? .2) < .1) add('warn', 'pull', 'No pull compensation: the thread pulls each shape narrower as it sews, so edges gap where colours meet and lettering thins. 0.2 mm is standard.', { pullMm: .2 });

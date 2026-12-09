@@ -27,7 +27,7 @@ import { locateMarks } from './lab-place.js';
 import { artInfo, artFindings } from './lab-flats-routes.js';
 import { sizeFindings, decorationCost, PLACEMENTS, calibrationOf } from './lab-decor.js';
 import { traceVector, stitchPlan, dstOf, expOf, vectorPdf } from './lab-vector.js';
-import { digitizeOptions, photoLike } from './lab-digitize.js';
+import { digitizeOptions, photoLike, trimClear } from './lab-digitize.js';
 import { tuneEmbroidery } from './lab-vector.js';
 import { REFINE_SCHEMA, REFINE_SYSTEM, refineFacts, cleanRefine, fixtureRefine } from './lab-emb-refine.js';
 import { callJsonSchema } from './studio.js';
@@ -250,7 +250,8 @@ export function registerLabStudioRoutes(app, d) {
     return { photo, ...extra, widthIn: w, widthMm: p.widthMm, heightMm: p.heightMm, stitches: p.stitches, jumps: p.jumps, stats: p.stats, colours: p.colours, threads: p.threads.map((t, i) => ({ ...t, pantone: p.colours[i]?.pantone || '' })), objects: p.objects, warnings: p.warnings, knockouts: p.knockouts, settings: p.settings, preview: `data:image/jpeg;base64,${preview.toString('base64')}`, previewJpeg: preview, review, frames, fabric, ...(clear ? { onGarment: { image: `data:image/png;base64,${clear.toString('base64')}`, box: sewoutBox(p) } } : {}) };
   };
   app.post('/v1/lab/studio/embroidery', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
-    const b = req.body || {}, img = pictureOf(b.image); if (!img) return bad(reply, 'Send the layer as a picture');
+    // the clear margin round the artwork is cut away first (trimClear): the width asked for is the artwork's own
+    const b = req.body || {}, img = await trimClear(pictureOf(b.image)); if (!img) return bad(reply, 'Send the layer as a picture');
     let w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) return bad(reply, 'An embroidery runs from ½ in to 16 in wide');
     const name = clip(b.name, 60) || 'Graphic', garment = /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : ''; let opts = digitizeOptions(b);
     const file = name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'graphic';
@@ -321,7 +322,7 @@ export function registerLabStudioRoutes(app, d) {
   const reqState = b => { const img = pictureOf(b.image); if (!img) throw fail('Send the artwork as a picture'); const w = Number(b.widthIn) || 4; if (!(w >= .5 && w <= 16)) throw fail('An embroidery runs from ½ in to 16 in wide');
     return { img, w, garment: /^#[0-9a-f]{6}$/i.test(String(b.garment || '')) ? b.garment : '', opts: digitizeOptions(b) }; };
   const refineRun = async (req, b, say = () => {}) => {
-    const st = reqState(b); say('Claude is looking at the sew-out beside your artwork');
+    const st = reqState(b); st.img = await trimClear(st.img); say('Claude is looking at the sew-out beside your artwork');
     const r = await refineCore(req, { ...st, b, prompt: clip(b.prompt, 800), allowRedraw: b.allowRedraw !== false });
     say(r.redrawn ? 'Digitizing the redrawn artwork' : 'Digitizing with the changes');
     const p = await stitchPlan(r.img, { widthIn: r.w, garment: st.garment, ...r.opts });
@@ -337,7 +338,7 @@ export function registerLabStudioRoutes(app, d) {
   // ---- Get it to the bar (80): digitized; if under, Make it sewable; still under, Claude looks and changes it (redrawing the artwork where
   // that is what it needs) and it is made sewable again, up to two rounds. The best version wins, and says how it got there. Always a job ----
   const finishRun = async (req, b, say = () => {}) => {
-    const st = reqState(b); let { img, w, opts } = st; const steps = [];
+    const st = reqState(b); st.img = await trimClear(st.img); let { img, w, opts } = st; const steps = [];
     say('Digitizing'); let p = await stitchPlan(img, { widthIn: w, garment: st.garment, ...opts }), review = await digitizeReview(p, img, { widthIn: w });
     const from = review.score; let best = { img, w, opts, p, review, redrawn: null, refine: null };
     const better = c => { if (c.review.score > best.review.score) { best = { ...best, ...c }; return true; } return false; };
