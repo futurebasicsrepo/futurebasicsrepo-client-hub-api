@@ -75,6 +75,6 @@ test('clear: the thread alone, see-through round it, over the same area as the s
   const png = await sewoutPng(d, { px: 300, clear: true }), { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
   assert.equal(info.channels, 4); const b = sewoutBox(d); assert.ok(Math.abs(info.height / info.width - (b.y1 - b.y0) / (b.x1 - b.x0)) < .02);
   const a = (x, y) => data[(y * info.width + x) * 4 + 3];
-  assert.equal(a(1, 1), 0, 'the corner is clear'); assert.ok(a(150, Math.round(info.height / 2)) > 240, 'the middle is thread');
+  assert.equal(a(1, 1), 0, 'the corner is clear'); const mid = []; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) mid.push(a(150 + dx, Math.round(info.height / 2) + dy)); mid.sort((x, y) => x - y); assert.ok(mid[40] > 240, 'the middle is thread'); // a 9 px patch: a single pixel can fall between two rows of thread
   const m = (Math.round(info.height / 2) * info.width + 150) * 4; assert.ok(data[m] > data[m + 2] + 40, 'and the thread is red');
 });

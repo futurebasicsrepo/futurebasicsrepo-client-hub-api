@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { separate, findInks, halftone, choke } from '../src/lab-separate.js';
-import { digitize, dstOf, expOf, readDst, stitchSvg, digitizeOptions } from '../src/lab-digitize.js';
+import { digitize, dstOf, expOf, readDst, stitchSvg, digitizeOptions, trimClear, threadsFor } from '../src/lab-digitize.js';
 
 const svg = s => sharp(Buffer.from(s)).png().toBuffer();
 const rgba = async (png, w) => { const { data, info } = await sharp(png).ensureAlpha().resize(w ? { width: w } : undefined).raw().toBuffer({ resolveWithObject: true }); return { data, W: info.width, H: info.height }; };
@@ -166,7 +166,7 @@ test('a distressed graphic sews with clean, straight edges: cracks, nicks and sp
   const spread = v => { const s = v.slice().sort((a, b) => a - b); return s[Math.floor(s.length * .9)] - s[Math.floor(s.length * .1)]; };
   const clean = await digitize(art, { widthIn: 4 }), raw = await digitize(art, { widthIn: 4, smoothMm: 0 });
   assert.equal(clean.objects.length, 1, JSON.stringify(clean.objects.map(o => [o.kind, o.areaMm2]))); // one fill: no cracks or specks sewn as shapes of their own
-  assert.ok(clean.settings.rowMm === .35 && clean.settings.satinSpacingMm === .2, 'denser by default'); // fill rows 0.35 mm apart, satin 0.2 mm
+  assert.ok(clean.settings.rowMm === .4 && clean.settings.satinSpacingMm === .2, 'the standard densities'); // fill rows 0.4 mm apart (the review's standard), satin 0.2 mm
   assert.ok(spread(ends(clean)) <= 4, `the top edge wanders ${spread(ends(clean)) / 10} mm`); // the needle points along the top edge lie within 0.4 mm of a line
   assert.ok(spread(ends(clean)) < spread(ends(raw)), `cleaned ${spread(ends(clean))} vs raw ${spread(ends(raw))}`);
 });
@@ -220,4 +220,34 @@ test('Refine with AI: Claude\'s answer is held to the controls; the facts name t
   assert.ok(/3\.5 in wide/.test(f) && /PANTONE Black 6 C/.test(f) && /\[warn\] Jumps left on top/.test(f) && !/fits/.test(f) && /The client asks: "make it denser"/.test(f), f);
   assert.deepEqual(fixtureRefine({ r, prompt: 'make it denser' }).settings, { rowMm: .3, satinSpacingMm: .16 }, 'the stand-in reads the common asks');
   assert.deepEqual(fixtureRefine({ r }).settings, { trimMm: 3 }, 'with no words it applies the review\'s fixes');
+});
+
+test('a sun sewn as one fill: its rays are sewn as the needle passes them, not cut off behind finished stitching, and no stitch runs back over a row', async () => {
+  let rays = ''; for (let k = 0; k < 12; k++) rays += `<rect x="590" y="90" width="20" height="260" fill="#d72f32" transform="rotate(${k * 30} 600 600)"/>`;
+  const d = await digitize(await svg(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200"><circle cx="600" cy="600" r="290" fill="#d72f32"/>${rays}</svg>`), { widthIn: 4, strokes: false });
+  assert.deepEqual(d.objects.map(o => o.kind), ['fill']);
+  assert.ok(d.stats.trims <= 9, `trims ${d.stats.trims}`); // 17 when every section was sewn nearest-first and a ragged edge cut the fill into one-row sections
+  let L = 0; for (const b of d.plan) { let prev = null; for (const q of b.pts) { if (prev && !q.jump && !q.trim && !q.tie && !prev.trim) L = Math.max(L, Math.hypot(q.p[0] - prev.p[0], q.p[1] - prev.p[1])); prev = q; } }
+  assert.ok(L <= 70, `stitch of ${L / 10} mm`);
+});
+
+test('the clear margin round artwork is cut away, so the width is the artwork\'s own; a picture with no clear margin is left as it is', async () => {
+  const wide = await svg('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect x="0" y="400" width="1000" height="200" fill="#123456"/></svg>');
+  const t = await trimClear(wide), m = await sharp(t).metadata();
+  assert.equal(m.width, 1000); assert.ok(m.height >= 200 && m.height <= 222, String(m.height)); // 1% border
+  assert.equal(await trimClear(wide), t, 'cut once');
+  const flat = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="#ffffff"/><rect x="100" y="100" width="200" height="200" fill="#123456"/></svg>')).jpeg().toBuffer();
+  assert.equal(await trimClear(flat), flat);
+  assert.deepEqual([threadsFor(1.5), threadsFor(3), threadsFor(4)], [3, 6, 9]);
+});
+
+test('a thin outline drawn round a shape is kept and sewn all the way round, while the clean-up still takes cracks and specks', async () => {
+  // white clouds with a grey line 1.5 px wide round them (0.16 mm at 6 in): thinner than the clean-up keeps, but drawn on purpose
+  const art = await svg('<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="600"><g fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"><circle cx="300" cy="320" r="180"/><circle cx="560" cy="260" r="200"/><circle cx="860" cy="320" r="190"/><circle cx="1120" cy="300" r="170"/></g></svg>');
+  const d = await digitize(art, { widthIn: 6 }), grey = d.threads.find(t => parseInt(t.hex.slice(1, 3), 16) < 200);
+  assert.ok(grey, d.threads.map(t => t.hex).join());
+  const line = d.objects.filter(o => o.thread === grey.n), long = line.reduce((s, o) => s + o.areaMm2, 0);
+  assert.ok(line.every(o => o.kind === 'satin') && long > 50, JSON.stringify(line.map(o => [o.kind, o.areaMm2])));
+  const none = await digitize(art, { widthIn: 6, keepLines: false });
+  assert.ok(!none.threads.some(t => parseInt(t.hex.slice(1, 3), 16) < 200), 'without it the clean-up wipes the line out');
 });

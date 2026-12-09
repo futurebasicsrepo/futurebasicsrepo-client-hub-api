@@ -65,7 +65,7 @@ input[type=range]{width:100%;accent-color:var(--ink)}input[type=color]{width:44p
 .euwait{position:absolute;inset:auto 0 0 0;margin:0;padding:8px 12px;background:rgba(255,255,255,.92);font-size:13px}
 #euReview:empty{display:none}#euPlay{width:100%;display:block;background:#fff}.euplay{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.euplay input[type=range]{flex:1 1 140px}.euplay output{width:100%;font:500 11px 'IBM Plex Mono',monospace;color:var(--dim)}
 #euThreads .chip{cursor:pointer;font:inherit;font-size:12px}#euThreads .chip[aria-pressed=true]{outline:2px solid var(--ink)}.euink{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:14px;background:#fff;display:grid;gap:8px}#euSkipped:empty{display:none}#euSkipped{margin-top:6px}
-.eutuned{font-size:12.5px;color:var(--ok);margin:0}
+.eutuned{font-size:12.5px;color:var(--ok);margin:0}.eubar{margin:0;padding:10px 12px;border-radius:12px;background:#fff4e5;border:1px solid #f0c27a;font-size:13px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .eusaid{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--fog);display:grid;gap:6px;font-size:13px}.eusaid p{margin:0}.eusaid ul{margin:0;padding-left:18px;font-size:12.5px}.eusaid .who{font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}.euscore{display:flex;gap:10px;align-items:center}.euscore b{font:500 22px 'IBM Plex Mono',monospace}.euitems{list-style:none;margin:0;padding:0;display:grid;gap:6px}.euitems li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:start;font-size:12.5px;line-height:1.4}.euitems i{width:9px;height:9px;border-radius:50%;margin-top:5px;background:#12b864}.euitems li[data-l=warn] i{background:#e0a100}.euitems li[data-l=fail] i{background:#c8202a}
 @media(max-width:820px){.gen{grid-template-columns:1fr}.dl{grid-template-columns:1fr}}
 .libflag{display:inline-block;font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;border:1px solid var(--line);border-radius:999px;padding:2px 7px;margin-top:4px;background:#fff}
@@ -163,7 +163,7 @@ input[type=range]{width:100%;accent-color:var(--ink)}input[type=color]{width:44p
         <textarea class="t" id="euAsk" maxlength="800" rows="3" placeholder="The white outline round the M is ragged; keep the clouds white; make the letters denser; drop the thin rays under the S"></textarea>
         <div class="row"><button class="btn go" type="button" id="euRefine">Refine it</button><label class="note" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="euRedraw" checked> It may redraw the artwork (one graphic)</label><button class="btn sm q hidden" type="button" id="euUndo" data-fb="off">Undo</button></div>
         <div id="euSaid" class="eusaid hidden" role="status"></div></div>
-      <div class="sec"><h4>Download</h4><div class="row"><button class="btn go" type="button" data-eufmt="dst" title="Tajima, Barudan, ZSK, Happy, SWF and most commercial machines">Stitch file (.DST)</button><button class="btn" type="button" data-eufmt="exp" title="Melco and Bernina">Melco (.EXP)</button><button class="btn q" type="button" data-eufmt="zip" title="Both files, the sew-out preview, the thread sequence and the sheet">Full job (.zip)</button></div>
+      <div class="sec"><h4>Download</h4><p class="eubar hidden" id="euBarNote" role="status"></p><div class="row"><button class="btn go" type="button" data-eufmt="dst" title="Tajima, Barudan, ZSK, Happy, SWF and most commercial machines">Stitch file (.DST)</button><button class="btn" type="button" data-eufmt="exp" title="Melco and Bernina">Melco (.EXP)</button><button class="btn q" type="button" data-eufmt="zip" title="Both files, the sew-out preview, the thread sequence and the sheet">Full job (.zip)</button></div>
         <p class="note" style="margin:0">.DST works on Tajima, Barudan, ZSK, Happy, SWF and most commercial machines; .EXP on Melco and Bernina. It is a production-grade starting file: for lettering under 5 mm or a very dense design, have the embroiderer look it over before a big run.</p>
         <p class="note" style="margin:0" id="euKept"></p></div>
     </div>
@@ -452,7 +452,7 @@ async function euPicture(f){
 async function euLoad(f){
   msg('#euMsg','<span class="busy"><i></i>Opening it…</span>');let image;try{image=await euPicture(f)}catch(x){msg('#euMsg',esc(x.message),'bad');return}
   euShow(image,f.name.replace(/\.[a-z0-9]+$/i,'').slice(0,60)||'Artwork',f.name);euKeep(image,EU.name,['embroidery']);euRun()}
-function euShow(image,name,label){Object.assign(EU,{image,name,artId:null,fixes:{},inkMap:{},recol:{},first:true});EU.hist=[];$('#euSaid').classList.add('hidden');$('#euUndo').classList.add('hidden');euPause();EUP=null;$('#euInk').classList.add('hidden');euKind('art');$('#euKept').textContent='';
+function euShow(image,name,label){Object.assign(EU,{image,name,artId:null,fixes:{},inkMap:{},recol:{},first:true});EU.hist=[];EU.autoFinish=true;$('#euSaid').classList.add('hidden');$('#euUndo').classList.add('hidden');euPause();EUP=null;$('#euInk').classList.add('hidden');euKind('art');$('#euKept').textContent='';
   $('#euDrop').classList.add('hidden');$('#euView').classList.remove('hidden');$('#euSteps').classList.remove('hidden');$('#euName').textContent=label;$('#euArt').src=image;$('#euSewn').removeAttribute('src');euView('sewn');msg('#euMsg','');$('#euReview').innerHTML='';$('#euNums').textContent='';$('#euThreads').innerHTML=''}
 // a graphic already in the library, from its window: digitized as it is, on the fabric and colour it is shown on
 $('#gvEmb').onclick=async()=>{if(!CUR)return;const g=CUR;euOpen();msg('#euMsg','<span class="busy"><i></i>Opening it…</span>');
@@ -467,14 +467,23 @@ function euView(v){EU.view=v;$$('[data-euview]').forEach(b=>b.setAttribute('aria
 $$('[data-euview]').forEach(b=>b.onclick=()=>euView(b.dataset.euview));
 function euKind(k){EU.kind=k;$$('[data-eukind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.eukind===k)));$('#euPhoto').classList.toggle('hidden',k!=='photo')}
 $$('[data-eukind]').forEach(b=>b.onclick=()=>euKind(b.dataset.eukind));
+// the most thread colours shown as the design was made, any number (a choice it does not list is added), never a blank box
+function euSetMax(v){const n=Math.round(Number(v));if(!(n>=1&&n<=15))return;const el=$('#euMax');if(![...el.options].some(o=>Number(o.value)===n)){const op=document.createElement('option');op.value=String(n);op.textContent=String(n);el.appendChild(op);[...el.options].sort((a,b)=>Number(a.value)-Number(b.value)).forEach(o=>el.appendChild(o))}el.value=String(n)}
+// long work runs as a job on the service: started, then asked how it is going every two seconds, so a phone that locks or switches apps
+// still gets the answer when it comes back
+async function euJob(path,body){const st=await api(path,{body:{...body,async:true}}),id=st.job;
+  for(let i=0;i<300;i++){await new Promise(r=>setTimeout(r,2000));let j;try{j=await api('/v1/lab/studio/embroidery/jobs/'+id)}catch(x){if(x.status===404)throw x;continue}
+    if(j.step)$('#euWaitT').textContent=j.step+'…';if(j.status==='done')return j.result;if(j.status==='failed')throw Object.assign(new Error(j.error||'It could not finish'),{status:j.code})}
+  throw new Error('It is taking too long. Try again in a minute.')}
+const EU_BAR=80;
 const EU_VERDICT={ready:'Ready to sew',check:'Worth a check',fix:'Fix before production'};
 const EU_SET={rowMm:'fill rows',satinSpacingMm:'satin density',stitchMm:'stitch length',fillAngle:'fill angle',pullMm:'pull compensation',minColumnMm:'thinnest column',satinMaxMm:'satin width',trimMm:'trims',underlay:'underlay',maxThreads:'thread colours',smoothMm:'clean-up'};
 async function euRun(extra={},path='/v1/lab/studio/embroidery'){
-  if(!EU.image)return;const n=++EU.seq;euBusy(true,path.endsWith('/refine')?'Claude is looking at the sew-out beside your artwork and fixing it. Up to a minute, a little more if it redraws the artwork…':extra.tune?'Making it sewable: trying the fixes and keeping what scores better. Up to a minute…':'Digitizing: separating the threads, then satin and fill…');
-  try{const r=await api(path,{body:{...euBody(),photoCheck:EU.first,...extra}});if(n!==EU.seq)return;
-    if(r.refine)euRefined(r.refine);
+  if(!EU.image)return;const n=++EU.seq;euBusy(true,path.endsWith('/finish')?`Getting it to ${EU_BAR} or more: making it sewable, then Claude looks at it. Up to two minutes; you can lock the phone.`:path.endsWith('/refine')?'Claude is looking at the sew-out beside your artwork and fixing it. Up to a minute, a little more if it redraws the artwork…':extra.tune?'Making it sewable: trying the fixes and keeping what scores better. Up to a minute…':'Digitizing: separating the threads, then satin and fill…');
+  try{const body={...euBody(),photoCheck:EU.first,...extra},r=path==='/v1/lab/studio/embroidery'?await api(path,{body}):await euJob(path,body);if(n!==EU.seq)return;
+    if(r.refine)euRefined(r.refine);if(r.finish)euFinished(r.finish);
     if(EU.first&&r.photo){EU.first=false;if(r.photo.likely)euKind('photo')}
-    if(r.tuned){const {settings,widthIn}=r.tuned;Object.assign(EU.fixes,settings);if(settings.maxThreads)$('#euMax').value=String(settings.maxThreads);if(widthIn&&Math.abs(widthIn-Number($('#euW').value))>.01){$('#euW').value=String(widthIn);$('#euWhere').value=[...$('#euWhere').options].some(o=>o.value===String(widthIn))?String(widthIn):''}}
+    if(r.tuned){const {settings,widthIn}=r.tuned;Object.assign(EU.fixes,settings);if(settings.maxThreads)euSetMax(settings.maxThreads);if(widthIn&&Math.abs(widthIn-Number($('#euW').value))>.01){$('#euW').value=String(widthIn);$('#euWhere').value=[...$('#euWhere').options].some(o=>o.value===String(widthIn))?String(widthIn):''}}
     EU.last=r;$('#euSewn').src=r.preview;const nCol=new Set(r.threads.map(t=>String(t.hex).toLowerCase())).size,inch=mm=>(mm/25.4).toFixed(2).replace(/\.?0+$/,''),st=r.stats||{};
     $('#euNums').innerHTML=`<b>${inch(r.widthMm)} × ${inch(r.heightMm)} in</b> · ${r.stitches.toLocaleString('en-US')} stitches · ${nCol} thread colour${nCol===1?'':'s'}${r.threads.length>nCol?` in ${r.threads.length} passes`:''}${st.trims!=null?` · ${st.trims} trims`:''}${st.minutes?` · about ${Math.max(1,Math.round(st.minutes))} min to sew`:''}`;
     $('#euThreads').innerHTML=r.threads.map((t,i)=>`<button type="button" class="chip" data-euink="${esc(String(t.hex).toLowerCase())}" data-fb="off" aria-pressed="false"><i style="background:${esc(t.hex)}"></i>${i+1}. ${esc(t.pantone||t.name||t.hex)}</button>`).join('');
@@ -484,7 +493,19 @@ async function euRun(extra={},path='/v1/lab/studio/embroidery'){
     const v=r.review||{items:[]},items=(v.items||[]).filter(i=>i.level!=='ok');EU.items=items;
     const t=r.tuned,changes=t?Object.entries(t.settings).map(([k,val])=>`${EU_SET[k]||k} ${typeof val==='boolean'?(val?'on':'off'):val}`):[];
     $('#euReview').innerHTML=`<h4>Before it goes to the machine</h4><div class="euscore"><b>${v.score??'–'}<small style="font-size:12px;color:var(--dim)"> / 100</small></b><span class="note" style="margin:0"><strong style="color:var(--ink);font-weight:600">${esc(EU_VERDICT[v.verdict]||v.verdict||'')}</strong></span>${items.some(i=>i.fix)?'<button class="btn sm go" type="button" id="euTune" style="margin-left:auto">Make it sewable</button>':''}</div>${t?`<p class="eutuned" role="status">${t.to>t.from?`Made sewable: ${t.from} → ${t.to}. Changed ${esc(changes.join(', ')||'the size')}${t.widthIn?`; ${t.widthIn} in wide`:''}. Every setting is below to change again.`:`Nothing the fixes can change scores better than ${t.from}: what is left needs the artwork changed (thicker lines, fewer small details) or another size.`}</p>`:''}${items.length?`<ul class="euitems">${items.map((i,k)=>`<li data-l="${i.level}"><i></i><span>${esc(i.text)}</span>${i.fix?`<button class="btn sm" type="button" data-eufix="${k}">Fix it</button>`:'<span></span>'}</li>`).join('')}</ul>`:'<p class="note" style="margin:0">Nothing to fix.</p>'}`;
+    euBar(v.score??0);
+    if(EU.autoFinish&&(v.score??0)<EU_BAR&&!extra.tune&&!path.endsWith('/finish')){EU.autoFinish=false;setTimeout(()=>{EU.hist=(EU.hist||[]).concat([euState()]).slice(-8);euRun({},'/v1/lab/studio/embroidery/finish')},0)}
   }catch(x){if(n===EU.seq)msg('#euMsg',esc(x.message),'bad')}finally{if(n===EU.seq)euBusy(false)}}
+// the bar: under it, Get it to 80+ is offered; a client's downloads wait (the service holds them back too, and tells the team)
+function euBar(score){const under=score<EU_BAR,client=CLIENT_MODE();$('#euBarNote').classList.toggle('hidden',!under);
+  $('#euBarNote').innerHTML=under?`<b>${score} / 100 is under the ${EU_BAR} we hold every stitch file to.</b> ${client?'It cannot be downloaded yet: press <b>Get it to 80+</b>, or Future Basics finishes it for you.':'Press <b>Get it to 80+</b>, refine it, or download it knowing it is not ready to sew.'} <button class="btn sm go" type="button" id="euFinish">Get it to ${EU_BAR}+</button>`:'';
+  $$('[data-eufmt]').forEach(b=>{b.disabled=under&&client})}
+$('#euBarNote').addEventListener('click',e=>{if(e.target.closest('#euFinish')){EU.hist=(EU.hist||[]).concat([euState()]).slice(-8);euRun({},'/v1/lab/studio/embroidery/finish')}});
+function euFinished(f){Object.assign(EU.fixes,f.settings||{});EU.inkMap=f.inkMap||{};if(f.settings&&f.settings.maxThreads)euSetMax(f.settings.maxThreads);
+  if(f.widthIn&&Math.abs(f.widthIn-Number($('#euW').value))>.01){$('#euW').value=String(f.widthIn);$('#euWhere').value=[...$('#euWhere').options].some(o=>o.value===String(f.widthIn))?String(f.widthIn):''}
+  if(f.image){EU.image=f.image;EU.recol={};$('#euArt').src=f.image;euKeep(f.image,`${EU.name} · finished`,['embroidery','finished'])}
+  const box=$('#euSaid');box.classList.remove('hidden');$('#euUndo').classList.remove('hidden');
+  box.innerHTML=`<span class="who">Quality pass</span><p><b>${f.reached?`Got it to ${f.to} (from ${f.from}).`:`Best it reached: ${f.to} (from ${f.from}), still under ${f.bar}.`}</b> ${f.reached?'It is ready to sew.':CLIENT_MODE()?'Future Basics finishes this one by hand: the download unlocks when it clears the bar.':'What is left needs a person: the artwork itself (thicker lines, fewer small details) or another size.'}</p>${(f.steps||[]).length?`<ul>${f.steps.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}${f.redrawn?'<p>The artwork was redrawn for embroidery: see Your art. The new version is kept in the library.</p>':''}`}
 $('#euReview').addEventListener('click',e=>{if(e.target.closest('#euTune'))euRun({tune:true})});
 // the stitch settings: shown as the design was made; a change digitizes again
 function euSettings(o){for(const el of $$('[data-euset]')){const k=el.dataset.euset,v=o[k];if(v===undefined)continue;if(el.type==='checkbox'){el.checked=Boolean(v);continue}
@@ -541,8 +562,8 @@ const euAgainSoon=()=>{clearTimeout(EUT);EUT=setTimeout(euRun,500)};
 // Refine it with AI: the state before is kept for Undo; Claude's answer applied to the window's settings, threads, size and artwork
 const euState=()=>({image:EU.image,fixes:{...EU.fixes},inkMap:{...EU.inkMap},recol:{...EU.recol},w:$('#euW').value,max:$('#euMax').value});
 $('#euRefine').onclick=()=>{EU.hist=(EU.hist||[]).concat([euState()]).slice(-8);euRun({prompt:$('#euAsk').value.trim(),allowRedraw:$('#euRedraw').checked},'/v1/lab/studio/embroidery/refine')};
-$('#euUndo').onclick=()=>{const h=(EU.hist||[]).pop();if(!h)return;Object.assign(EU,{image:h.image,fixes:h.fixes,inkMap:h.inkMap,recol:h.recol});$('#euArt').src=h.image;$('#euW').value=h.w;$('#euMax').value=h.max;$('#euWhere').value=[...$('#euWhere').options].some(o=>o.value===h.w)?h.w:'';$('#euSaid').innerHTML='<p>Undone: back to how it was.</p>';$('#euUndo').classList.toggle('hidden',!EU.hist.length);euRun()};
-function euRefined(f){Object.assign(EU.fixes,f.settings||{});EU.inkMap=f.inkMap||{};if(f.settings&&f.settings.maxThreads)$('#euMax').value=String([2,3,4,6,8,12].find(v=>v>=f.settings.maxThreads)||12);
+$('#euUndo').onclick=()=>{const h=(EU.hist||[]).pop();if(!h)return;Object.assign(EU,{image:h.image,fixes:h.fixes,inkMap:h.inkMap,recol:h.recol});$('#euArt').src=h.image;$('#euW').value=h.w;euSetMax(h.max);$('#euWhere').value=[...$('#euWhere').options].some(o=>o.value===h.w)?h.w:'';$('#euSaid').innerHTML='<p>Undone: back to how it was.</p>';$('#euUndo').classList.toggle('hidden',!EU.hist.length);euRun()};
+function euRefined(f){Object.assign(EU.fixes,f.settings||{});EU.inkMap=f.inkMap||{};if(f.settings&&f.settings.maxThreads)euSetMax(f.settings.maxThreads);
   if(f.widthIn&&Math.abs(f.widthIn-Number($('#euW').value))>.01){$('#euW').value=String(f.widthIn);$('#euWhere').value=[...$('#euWhere').options].some(o=>o.value===String(f.widthIn))?String(f.widthIn):''}
   if(f.image){EU.image=f.image;EU.recol={};$('#euArt').src=f.image;euKeep(f.image,`${EU.name} · refined`,['embroidery','refined'])}
   const box=$('#euSaid');box.classList.remove('hidden');$('#euUndo').classList.remove('hidden');
@@ -553,7 +574,7 @@ $('#euW').addEventListener('input',()=>{const v=$('#euW').value;$('#euWhere').va
 $('#euReview').addEventListener('click',e=>{const b=e.target.closest('[data-eufix]');if(!b)return;const f=(EU.items[Number(b.dataset.eufix)]||{}).fix;if(!f)return;Object.assign(EU.fixes,f);if(f.widthIn){$('#euW').value=f.widthIn;$('#euWhere').value=''}euRun()});
 $('#euFlat').onclick=async()=>{const b=$('#euFlat');FBN.begin(b);euBusy(true,'The image model is redrawing it as flat artwork. About a minute…');
   try{const r=await api('/v1/lab/library/graphics/flatten',{body:{image:EU.image,threads:Number($('#euCols').value),name:EU.name,techniqueId:(T.techniques.find(x=>x.kind==='embroidery')||{}).id||null}});
-    Object.assign(EU,{image:r.image,artId:r.id,fixes:{},inkMap:{},recol:{}});$('#euArt').src=r.image;$('#euMax').value=String([2,3,4,6,8,12].find(v=>v>=Number($('#euCols').value))||12);
+    Object.assign(EU,{image:r.image,artId:r.id,fixes:{},inkMap:{},recol:{}});$('#euArt').src=r.image;euSetMax($('#euCols').value);
     $('#euKept').textContent=`The flat artwork is kept in the library as "${r.name}".`;$('#euPhotoWhy').textContent='Redrawn as flat artwork: this is what is digitized now. Look at it under Your art; redraw again for another take.';FBN.end(b,true);loadGraphics().catch(()=>{});euRun()}
   catch(x){FBN.end(b,false);euBusy(false);msg('#euMsg',esc(x.message),'bad')}};
 $$('[data-eufmt]').forEach(b=>b.onclick=async()=>{const f=b.dataset.eufmt;FBN.begin(b);try{const r=await fetch('/v1/lab/studio/embroidery',{method:'POST',headers:{Authorization:'Bearer '+TOKEN(),'Content-Type':'application/json'},body:JSON.stringify({...euBody(),format:f})});

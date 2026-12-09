@@ -31,7 +31,9 @@
 import sharp from 'sharp';
 import { separate } from './lab-separate.js';
 
-export const DIGITIZE_DEFAULTS = { widthIn: 4, rowMm: .35, satinSpacingMm: .2, minColumnMm: 1, smoothMm: .3, stitchMm: 3.5, satinMaxMm: 6, splitMm: 7, pullMm: .2, underlay: true, fillAngle: 45, trimMm: 3, maxThreads: 12, garment: '' };
+// thread colours that read at a width (in): small areas of a colour barely show under 3.5 in, and hardly at all under 2 in
+export const threadsFor = widthIn => (widthIn < 2 ? 3 : widthIn < 3.5 ? 6 : 9);
+export const DIGITIZE_DEFAULTS = { widthIn: 4, rowMm: .4, satinSpacingMm: .2, minColumnMm: 1, smoothMm: .3, stitchMm: 3.5, satinMaxMm: 6, splitMm: 7, pullMm: .2, underlay: true, fillAngle: 45, trimMm: 3, maxThreads: 12, garment: '' };
 
 // Is this a photograph rather than artwork? Artwork (a logo, a drawing, even saved as a JPG) is a few flat colours plus their soft edges; a photo
 // has hundreds of tones, so it sews as a blur of thread colours and is better redrawn as flat artwork first. Counted on a small copy, colours
@@ -92,6 +94,55 @@ function despeck(hard, W, H, minPx) {
 // each pixel goes to the thread most of its neighbourhood belongs to (a majority over a soft round window, `r` px): a distressed or
 // scanned graphic has cracks, grain and nicks along its edges that a machine would sew as a ragged line; this leaves the edges clean and
 // straight where the artwork means them to be, and keeps any mark wider than about 2r
+// the long thin lines of each colour (an outline drawn round a cloud, a hairline rule): pixels of a colour too thin for a disc of radius
+// rPx to sit in, in connected lines at least minLenPx long. The clean-up below takes every mark thinner than about 0.5 mm for a crack or a
+// speck and paints it over with its neighbour, which wiped out the grey outline round a client's clouds; a line that long is drawn on
+// purpose, so it is put back after. → [[pixel, colour]]
+function thinLines(hard, W, H, rPx, minLenPx) {
+  const N = W * H, out = [], d = new Float32Array(N), seen = new Uint8Array(N), st = new Int32Array(N), a = 1, b = Math.SQRT2;
+  for (const c of new Set(hard)) { if (c < 0) continue;
+    for (let i = 0; i < N; i++) d[i] = hard[i] === c ? 1e6 : 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!d[i]) continue; d[i] = Math.min(d[i], x ? d[i - 1] + a : 1, y ? d[i - W] + a : 1, x && y ? d[i - W - 1] + b : 1, y && x < W - 1 ? d[i - W + 1] + b : 1); }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (!d[i]) continue; d[i] = Math.min(d[i], x < W - 1 ? d[i + 1] + a : 1, y < H - 1 ? d[i + W] + a : 1, x < W - 1 && y < H - 1 ? d[i + W + 1] + b : 1, y < H - 1 && x ? d[i + W - 1] + b : 1); }
+    // thin: no deeper point of the colour within reach (the body of a thick shape and its own edge are not a line)
+    const core = new Uint8Array(N); for (let i = 0; i < N; i++) if (d[i] > rPx) core[i] = 1;
+    const near = new Float32Array(N); for (let i = 0; i < N; i++) near[i] = core[i] ? 0 : 1e6;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (x) near[i] = Math.min(near[i], near[i - 1] + 1); if (y) near[i] = Math.min(near[i], near[i - W] + 1); }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (x < W - 1) near[i] = Math.min(near[i], near[i + 1] + 1); if (y < H - 1) near[i] = Math.min(near[i], near[i + W] + 1); }
+    seen.fill(0);
+    for (let s0 = 0; s0 < N; s0++) {
+      if (hard[s0] !== c || seen[s0] || near[s0] <= rPx * 2 + 1) continue;
+      let top = 0, n = 0, sd = 0, attached = 0, ground = 0; const px = [], beside = new Map(); st[top++] = s0; seen[s0] = 1;
+      while (top) { const p = st[--top]; px.push(p); n++; sd += d[p]; const x = p % W;
+        for (const q of [x ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W, x ? p - W - 1 : -1, x < W - 1 ? p - W + 1 : -1, x ? p + W - 1 : -1, x < W - 1 ? p + W + 1 : -1]) {
+          if (q < 0 || q >= N) { ground++; continue; } if (hard[q] !== c) { if (hard[q] >= 0) beside.set(hard[q], (beside.get(hard[q]) || 0) + 1); else ground++; continue; }
+          if (near[q] <= rPx * 2 + 1) { attached++; continue; } if (!seen[q]) { seen[q] = 1; st[top++] = q; } } }
+      // a thin band where two other colours meet is the blend between them in the picture (a dark seam a JPG leaves round a white
+      // border), not a line: a line drawn round a shape has that shape on one side and the ground, or the same colour, on the other
+      // and an outline is round something: the cloth lies along one side of it. A hairline with one colour on both sides (a crack through
+      // a block of print) is distress, left to the clean-up
+      const sides = [...beside.values()].sort((a, b) => b - a), all = sides.reduce((a, b) => a + b, 0);
+      if (sides.length > 1 && sides[1] >= all * .25) continue;
+      if (ground < (all + ground) * .15) continue;
+      // its length: a strip w wide has a mean depth of about w/4, so it is n / (4 × mean depth) long. A line drawn on its own stands free of
+      // any thick shape of its colour; the ragged spikes and cracks along a shape's edge (distress) run off it, so a piece joined to one
+      // along more than a short stretch is left to the clean-up
+      const len = n / Math.max(.5, 4 * (sd / n));
+      if (len >= minLenPx && attached <= rPx * 8 + n * .02) for (const p of px) out.push([p, c]);
+    }
+  }
+  return out;
+}
+// a mask closed by r (dilated then eroded, square): gaps up to about 2r across are filled, nothing else grows
+function closeMask(m, W, H, r) {
+  const pass = (src, horiz, grow) => { const out = new Uint8Array(W * H), len = horiz ? W : H, lines = horiz ? H : W;
+    for (let l = 0; l < lines; l++) { const at = i => (horiz ? l * W + i : i * W + l); let run = 0;
+      // the count of set cells in the window [i - r, i + r], slid along the line
+      for (let i = -r; i < len + r; i++) { if (i + r < len && i + r >= 0 && src[at(i + r)]) run++; if (i - r - 1 >= 0 && i - r - 1 < len && src[at(i - r - 1)]) run--;
+        if (i >= 0 && i < len) { const win = Math.min(len - 1, i + r) - Math.max(0, i - r) + 1; out[at(i)] = grow ? (run > 0 ? 1 : 0) : (run === win ? 1 : 0); } } }
+    return out; };
+  return pass(pass(pass(pass(m, true, true), false, true), true, false), false, false);
+}
 function smoothLabels(hard, W, H, r) {
   if (r < 1) return; const N = W * H, labels = [...new Set(hard)], best = new Float32Array(N).fill(-1), bestL = new Int16Array(N), a = new Float32Array(N), b = new Float32Array(N);
   const blur = (src, dst, horiz) => { const len = horiz ? W : H, lines = horiz ? H : W, st = horiz ? 1 : W, ls = horiz ? W : 1, k = 2 * r + 1;
@@ -171,7 +222,9 @@ function splitStrokes(r, W, rPx, minPx, maxPx = rPx) {
 
 // ---- runs: where lines at an angle cross a shape ----
 // lines along `ang` (degrees), `step` px apart; each crossing is a run [t0, t1] along the line. → [{ o, runs: [[t0, t1]] }] in line order
-function scan(mask, W, H, box, ang, step, h = .5) {
+// `bridge` (px): runs closer than that join up, and shorter ones drop, for a fill: a gap or a run a few pixels long is a speck at a ragged
+// edge, too small for a needle to sew round or into, and each one left in became a section of its own and another jump
+function scan(mask, W, H, box, ang, step, h = .5, bridge = 0) {
   const th = ang * Math.PI / 180, dx = Math.cos(th), dy = Math.sin(th), nx = -dy, ny = dx, [x0, y0, x1, y1] = box;
   const cs = [[x0, y0], [x1 + 1, y0], [x0, y1 + 1], [x1 + 1, y1 + 1]], os = cs.map(([x, y]) => x * nx + y * ny), ts = cs.map(([x, y]) => x * dx + y * dy);
   const oMin = Math.min(...os), oMax = Math.max(...os), tMin = Math.min(...ts) - 1, tMax = Math.max(...ts) + 1, lines = [];
@@ -180,21 +233,28 @@ function scan(mask, W, H, box, ang, step, h = .5) {
     const runs = []; let start = null;
     for (let t = tMin; t <= tMax; t += h) { const on = at(o * nx + t * dx, o * ny + t * dy); if (on && start === null) start = t; if (!on && start !== null) { runs.push([start, t - h]); start = null; } }
     if (start !== null) runs.push([start, tMax]);
-    lines.push({ o, runs: runs.filter(r => r[1] - r[0] >= h) });
+    if (bridge) { for (let i = runs.length - 1; i > 0; i--) if (runs[i][0] - runs[i - 1][1] < bridge) { runs[i - 1][1] = runs[i][1]; runs.splice(i, 1); } }
+    lines.push({ o, runs: runs.filter(r => r[1] - r[0] >= Math.max(h, bridge)) });
   }
   return { lines, dir: [dx, dy], nrm: [nx, ny] };
 }
-// runs grouped into sections: runs on next-door lines that overlap belong to one section, which can be sewn back and forth without a jump
-function sections(sc) {
-  const done = [], open = [];
+// runs grouped into sections: runs on next-door lines that overlap belong to one section, which can be sewn back and forth without a jump.
+// Where a line splits round a hole or into two arms, the section carries on into the arm it overlaps most and only the other starts a new
+// section; where two meet, the one that overlaps most carries on (ending both and starting a third cut a shape with a ragged edge into a
+// hundred sections of a row or two, each its own jump). It carries on only while the row ends on the side the needle turns at stay within
+// `maxShift` of each other, so the stitch from one row to the next never runs back over the row before (a 13 mm stitch on top). `both`: a
+// satin, whose rows may be sewn in either order, keeps both ends within it
+function sections(sc, maxShift = Infinity, both = false) {
+  const done = [], open = [], over = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
   sc.lines.forEach((ln, k) => {
+    const claim = new Map();
+    for (const s of open) { const side = s.rows.length % 2; let best = null, bo = 0;
+      for (const r of ln.runs) { const ov = over(s.last, r); if (ov > 0 && ov > bo && Math.abs(r[side] - s.last[side]) <= maxShift && (!both || Math.abs(r[1 - side] - s.last[1 - side]) <= maxShift)) { bo = ov; best = r; } }
+      if (best && (!claim.has(best) || claim.get(best).ov < bo)) claim.set(best, { s, ov: bo }); }
     const next = [];
-    for (const r of ln.runs) {
-      const hits = open.filter(s => s.last[0] <= r[1] && r[0] <= s.last[1]);
-      const sec = hits.length === 1 && !next.some(n => n === hits[0]) && ln.runs.filter(q => hits[0].last[0] <= q[1] && q[0] <= hits[0].last[1]).length === 1 ? hits[0] : null;
-      if (sec) { sec.rows.push({ o: ln.o, r, k }); sec.last = r; next.push(sec); }
-      else { const s = { rows: [{ o: ln.o, r, k }], last: r }; next.push(s); }
-    }
+    for (const r of ln.runs) { const c = claim.get(r);
+      if (c) { c.s.rows.push({ o: ln.o, r, k }); c.s.last = r; next.push(c.s); }
+      else next.push({ rows: [{ o: ln.o, r, k }], last: r }); }
     for (const s of open) if (!next.includes(s)) done.push(s);
     open.length = 0; open.push(...next);
   });
@@ -299,7 +359,7 @@ function corners(cl, depth) {
 // one column of turning satin as needle points (px): its centre line smoothed and walked, at each step a ray out to either edge along the
 // normal, a row each time an edge has moved on by `step`; the needle alternates edges. With the underlay, a walk along the centre line first
 // and the satin back over it. → { pts, nu (the underlay's points, first) } or null
-function turningColumn(cl, inside, depth, { step, pullPx, splitPx, underlay, walkPx, gapPx, easePx = step * 4 }) {
+function turningColumn(cl, inside, depth, { step, pullPx, widenPx = 0, under = null, probePx = 1.5, splitPx, underlay, walkPx, gapPx, easePx = step * 4 }) {
   let P = cl.pts; if (P.length < 3) return null;
   const n0 = P.length, cyc = cl.closed, r = Math.max(2, Math.round(Math.min(12, depth(P[n0 >> 1]) * .7))), fs = step / 3;
   for (let pass = 0; pass < 2; pass++) P = P.map((_, i) => { let sx = 0, sy = 0, c = 0; const k = cyc ? r : Math.min(r, i, n0 - 1 - i); for (let j = -k; j <= k; j++) { const q = P[cyc ? (i + j + n0) % n0 : i + j]; sx += q[0]; sy += q[1]; c++; } return [sx / c, sy / c]; });
@@ -334,7 +394,9 @@ function turningColumn(cl, inside, depth, { step, pullPx, splitPx, underlay, wal
   const edges = [], mix = (p, q, f) => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f], adv = (e, k) => Math.max(Math.hypot(e.L[0] - k.L[0], e.L[1] - k.L[1]), Math.hypot(e.R[0] - k.R[0], e.R[1] - k.R[1]));
   let kept = null, pv = null;
   for (let i = 0; i < N; i++) { const c = C[i], nv = [-T[i][1], T[i][0]], [a, b] = sm[i]; if (a + b < 1) continue;
-    const e = { c, t: T[i], L: [c[0] + nv[0] * (a + pullPx), c[1] + nv[1] * (a + pullPx)], R: [c[0] - nv[0] * (b + pullPx), c[1] - nv[1] * (b + pullPx)] };
+    // no pull on a side whose neighbour is sewn first (it already reaches under this edge): only the widening of a thin column
+    const pa = under && under(c[0] + nv[0] * (a + probePx), c[1] + nv[1] * (a + probePx)) ? widenPx : pullPx, pb = under && under(c[0] - nv[0] * (b + probePx), c[1] - nv[1] * (b + probePx)) ? widenPx : pullPx;
+    const e = { c, t: T[i], L: [c[0] + nv[0] * (a + pa), c[1] + nv[1] * (a + pa)], R: [c[0] - nv[0] * (b + pb), c[1] - nv[1] * (b + pb)] };
     if (!kept) { edges.push(kept = pv = e); continue; }
     // a row exactly the spacing on: between this sample and the one before
     while (adv(e, kept) >= step) { const a0 = adv(pv, kept), f = Math.max(0, Math.min(1, (step - a0) / (adv(e, kept) - a0 || 1))), r = { c: mix(pv.c, e.c, f), t: e.t, L: mix(pv.L, e.L, f), R: mix(pv.R, e.R, f) }; edges.push(kept = pv = r); }
@@ -350,7 +412,7 @@ function turningColumn(cl, inside, depth, { step, pullPx, splitPx, underlay, wal
     const side = k % 2, q = side ? e.R : e.L, lp = last[side]; let p = q;
     if (lp && sg * ((q[0] - lp[0]) * e.t[0] + (q[1] - lp[1]) * e.t[1]) < gapPx) p = [e.c[0] + (q[0] - e.c[0]) * .5, e.c[1] + (q[1] - e.c[1]) * .5];
     else last[side] = q;
-    if (prev) { const L = Math.hypot(p[0] - prev[0], p[1] - prev[1]); if (L > splitPx) { const m = Math.ceil(L / splitPx), sh = side * .5 / m; for (let i = 1; i < m; i++) { const f = Math.min(.98, i / m + sh * (i < m - 1 ? 1 : 0)); pts.push([prev[0] + (p[0] - prev[0]) * f, prev[1] + (p[1] - prev[1]) * f]); } } }
+    if (prev) { const L = Math.hypot(p[0] - prev[0], p[1] - prev[1]); if (L > splitPx) { const m = Math.ceil(L / splitPx); for (const f of splitAt(m, side)) pts.push([prev[0] + (p[0] - prev[0]) * f, prev[1] + (p[1] - prev[1]) * f]); } }
     pts.push(p); prev = p;
   });
   return { pts, nu: pts.nu || 0 };
@@ -378,23 +440,33 @@ function turning(dt, opts, oneAngle) {
 // a fill section: rows back and forth, needle points on a staggered grid so neighbouring rows interlock
 // an edge run: a running stitch just inside a fill section's outline, sewn first (with the tatami underlay), so the fill's row ends land on a
 // laid edge and the outline sews crisp instead of stepped, the way a digitiser lays an edge walk under every fill
-function edgeRun(sec, sc, { insetPx, lenPx }) {
+function edgeRun(sec, sc, { insetPx, lenPx, maxStep = Infinity }) {
   const rows = sec.rows.filter(r => r.r[1] - r.r[0] > insetPx * 2.5); if (rows.length < 3) return [];
-  const loop = [...rows.map(r => pt(sc, r.o, r.r[0] + insetPx)), ...rows.slice().reverse().map(r => pt(sc, r.o, r.r[1] - insetPx))]; loop.push(loop[0]);
-  const out = [loop[0]]; let acc = 0;
-  for (let i = 1; i < loop.length; i++) {
-    const a = loop[i - 1], b = loop[i], c = loop[i + 1]; acc += Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const turn = c ? Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])) : 0, corner = turn > .5 && turn < 2 * Math.PI - .5;
-    if (acc >= lenPx || corner || i === loop.length - 1) { out.push(b); acc = 0; }
-  }
-  // no stitch longer than lenPx: a long side (across the end of a section) is cut into even stitches
-  const even = [out[0]]; for (let i = 1; i < out.length; i++) { const a = out[i - 1], b = out[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / lenPx); for (let j = 1; j <= n; j++) even.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); }
-  return even;
+  // the run along a line of points: a stitch every lenPx and at each corner, none longer than lenPx
+  const walk = line => {
+    const out = [line[0]]; let acc = 0;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i], c = line[i + 1]; acc += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const turn = c ? Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])) : 0, corner = turn > .5 && turn < 2 * Math.PI - .5;
+      if (acc >= lenPx || corner || i === line.length - 1) { out.push(b); acc = 0; }
+    }
+    const even = [out[0]]; for (let i = 1; i < out.length; i++) { const a = out[i - 1], b = out[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / lenPx); for (let k = 1; k <= n; k++) even.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
+    return even;
+  };
+  // a section that carries on past a split has row ends that jump on a side: the run is cut there into pieces along each side, where one
+  // loop would cut across the hole or the notch between them, on top of bare cloth
+  const jump = k => Math.abs(rows[k].r[0] - rows[k - 1].r[0]) > maxStep || Math.abs(rows[k].r[1] - rows[k - 1].r[1]) > maxStep;
+  if (!rows.some((_, k) => k && jump(k))) { const loop = [...rows.map(r => pt(sc, r.o, r.r[0] + insetPx)), ...rows.slice().reverse().map(r => pt(sc, r.o, r.r[1] - insetPx))]; loop.push(loop[0]); return [walk(loop)]; }
+  const pieces = [];
+  for (const side of [0, 1]) { let cur = [];
+    rows.forEach((r, k) => { if (k && Math.abs(r.r[side] - rows[k - 1].r[side]) > maxStep) { if (cur.length > 2) pieces.push(walk(cur)); cur = []; } cur.push(pt(sc, r.o, r.r[side] + (side ? -insetPx : insetPx))); });
+    if (cur.length > 2) pieces.push(walk(cur)); }
+  return pieces;
 }
-function fillSection(sec, sc, { lenPx, pullPx, inset = 0 }) {
-  const pts = [];
+function fillSection(sec, sc, { lenPx, pullPx, inset = 0, under = null }) {
+  const pts = [], reach = (o, t, d) => (under && under(...pt(sc, o, t + d * 1.5)) ? 0 : pullPx); // no pull into a neighbour sewn first
   sec.rows.forEach((row, k) => {
-    let [a, b] = row.r; a -= pullPx - inset; b += pullPx - inset; if (b - a < 1) return;
+    let [a, b] = row.r; a -= reach(row.o, a, -1) - inset; b += reach(row.o, b, 1) - inset; if (b - a < 1) return;
     // back and forth within the section. The needle points are staggered row to row by the golden ratio (each row's offset as far as can be
     // from those before it), not in a repeating 1/3 step that lines the points up into visible diagonals, and keyed to the row's own line
     // across the whole shape (row.k), so two sections of one shape carry one pattern and no seam shows where they meet
@@ -404,8 +476,11 @@ function fillSection(sec, sc, { lenPx, pullPx, inset = 0 }) {
   });
   return pts;
 }
+// where a stitch split into n pieces is cut (fractions along it): at 1/n, 2/n … or, on alternate rows, at the half points between them
+const splitAt = (n, odd) => (odd ? Array.from({ length: n }, (_, i) => (i + .5) / n) : Array.from({ length: n - 1 }, (_, i) => (i + 1) / n));
 // a satin section: the needle crosses the column from edge to edge, alternating sides; a stitch longer than the split length is split
-function satinSection(sec, sc, { pullPx, splitPx, underlay, walkPx }) {
+function satinSection(sec, sc, { pullPx, widenPx = 0, under = null, splitPx, underlay, walkPx }) {
+  const reach = (o, t, d) => (under && under(...pt(sc, o, t + d * 1.5)) ? widenPx : pullPx); // no pull into a neighbour sewn first
   const pts = [], rows = sec.rows;
   if (underlay && rows.length > 2) { // centre walk to the far end first, then the satin comes back over it
     const mids = rows.map(r => pt(sc, r.o, (r.r[0] + r.r[1]) / 2)), u = [mids[0]]; let acc = 0;
@@ -413,17 +488,40 @@ function satinSection(sec, sc, { pullPx, splitPx, underlay, walkPx }) {
     pts.push(...u); pts.nu = u.length; rows.reverse();
   }
   rows.forEach((row, k) => {
-    const a = row.r[0] - pullPx, b = row.r[1] + pullPx, from = k % 2 ? b : a, to = k % 2 ? a : b, L = Math.abs(to - from);
+    const a = row.r[0] - reach(row.o, row.r[0], -1), b = row.r[1] + reach(row.o, row.r[1], 1), from = k % 2 ? b : a, to = k % 2 ? a : b, L = Math.abs(to - from);
     pts.push(pt(sc, row.o, from));
-    if (L > splitPx) { const n = Math.ceil(L / splitPx), sh = (k % 2) * .5 / n; for (let i = 1; i < n; i++) pts.push(pt(sc, row.o, from + (to - from) * Math.min(.98, i / n + sh * (i < n - 1 ? 1 : 0)))); }
+    // split stitches staggered row to row like brickwork: every other row splits at the half points (one piece more), so no piece is longer
+    // than the split length (shifting the splits by half a piece had made one piece in two rows half as long again: 9 mm floats)
+    if (L > splitPx) { const n = Math.ceil(L / splitPx); for (const f of splitAt(n, k % 2)) pts.push(pt(sc, row.o, from + (to - from) * f)); }
     pts.push(pt(sc, row.o, to));
   });
   return pts;
 }
 
 // → the design
+// the clear margin round artwork on a transparent ground is not part of the design: cut away (to a 1% border), so the width set is the
+// artwork's own and the hoop is chosen for what is sewn. A PNG saved square round a wide logo had measured 11 × 11 in for 11 × 5 in of
+// thread. Cut where artwork comes into the embroidery routes, so the stitches, the review (which lays them back over the artwork) and the
+// redraws all work on the same picture
+const trimmed = new WeakMap();
+export async function trimClear(png) {
+  if (!Buffer.isBuffer(png)) return png; if (trimmed.has(png)) return trimmed.get(png);
+  let out = png;
+  try {
+    const meta = await sharp(png).metadata();
+    if (meta.hasAlpha && meta.width && meta.height) {
+      const { data, info } = await sharp(png).ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true }), W = info.width, H = info.height;
+      let x0 = W, y0 = H, x1 = -1, y1 = -1; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (data[y * W + x] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 >= x0) { const pad = Math.round(Math.max(W, H) * .01), l = Math.max(0, x0 - pad), t = Math.max(0, y0 - pad), w = Math.min(W, x1 + pad + 1) - l, h = Math.min(H, y1 + pad + 1) - t;
+        if (w * h < W * H * .96) out = await sharp(png).extract({ left: l, top: t, width: w, height: h }).png().toBuffer(); }
+    }
+  } catch { out = png; }
+  trimmed.set(png, out); return out;
+}
 export async function digitize(png, opts = {}) {
   const o = { ...DIGITIZE_DEFAULTS, ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined && v !== null && v !== '')) };
+  // unless a number is set, as many thread colours as read at the size (the review's own limit): the nearest colours join first
+  if (!(Number(opts.maxThreads) > 0)) o.maxThreads = threadsFor(o.widthIn);
   const meta = await sharp(png).metadata(), wMm = Math.max(10, Math.min(16 * 25.4, o.widthIn * 25.4)), hMm = wMm * (meta.height || 1) / (meta.width || 1);
   const pxMm = Math.max(.1, wMm / 2400), W = Math.max(8, Math.round(wMm / pxMm)), H = Math.max(8, Math.round(hMm / pxMm)), mmPx = 1 / pxMm;
   const { data } = await sharp(png).ensureAlpha().resize(W, H, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
@@ -435,54 +533,120 @@ export async function digitize(png, opts = {}) {
       if (to === 'skip') { ink.knockout = true; ink.skipped = true; continue; }
       const j = idx.get(to); if (j !== undefined && j !== i) { for (let p = 0; p < W * H; p++) if (sep.hard[p] === i) sep.hard[p] = j; } else { ink.hex = to; ink.rgb = [1, 3, 5].map(k => parseInt(to.slice(k, k + 2), 16)); } } }
   const hard = sep.hard; for (let p = 0; p < W * H; p++) if (hard[p] >= 0 && sep.inks[hard[p]].knockout) hard[p] = -1;
+  const lines = o.smoothMm && o.keepLines !== false ? thinLines(hard, W, H, .5 * mmPx, 5 * mmPx) : [];
   smoothLabels(hard, W, H, Math.round((o.smoothMm || 0) * mmPx));
   despeck(hard, W, H, Math.round((o.smoothMm ? 1.5 : .6) * mmPx * mmPx)); // with the clean-up on, specks of distress and grain under 1.5 mm² go too
   if (o.smoothMm) desliver(hard, W, H, .45 * mmPx, 50 * mmPx * mmPx);
+  // long thin lines drawn on purpose come back (thinLines), their small breaks (where a scanned or anti-aliased line fades) closed up
+  // over about 0.3 mm, so a cloud's outline sews as one line round it, not as short fuzzy dashes
+  if (lines.length) { const byC = new Map(); for (const [p, c] of lines) { if (!byC.has(c)) byC.set(c, new Uint8Array(W * H)); byC.get(c)[p] = 1; }
+    const r = Math.max(1, Math.round(.3 * mmPx));
+    for (const [c, m] of byC) { const shut = closeMask(m, W, H, r); for (let p = 0; p < W * H; p++) if (shut[p] && (m[p] || hard[p] < 0 || hard[p] !== c)) hard[p] = c; } }
   // shapes too wide for satin lose their thin strokes to satin parts of their own (splitStrokes); `strokes: false` turns that off
   const regs = regionsOf(hard, W, H).flatMap(r => o.strokes !== false && widthOf(r, W).width * pxMm > o.satinMaxMm ? splitStrokes(r, W, o.satinMaxMm / 2 * mmPx, mmPx, Math.min(3, o.satinMaxMm / 2) * mmPx) : [r]), area = new Array(sep.inks.length).fill(0), label = new Int32Array(W * H).fill(-1);
   regs.forEach((r, i) => { area[r.c] += r.n; for (const p of r.px) label[p] = i; });
   const order = sep.inks.map((_, j) => j).filter(j => area[j] > 0).sort((a, b) => area[b] - area[a]);
   const mask = new Uint8Array(W * H), objects = [];
-  for (const c of order) for (const r of regs.filter(x => x.c === c)) {
-    const rid = regs.indexOf(r);
+  // outlines last: a thin satin (up to 3 mm) that borders a colour sewn after its own is held back and sewn at the end, over that colour, as
+  // a digitiser sews outlines last: the other colour's row ends tuck under it instead of showing on top of it as a ragged edge. An outline
+  // lies between two areas, so between 15% and 85% of its edge meets the later colour. It costs a colour change, so it is done only where
+  // it covers something. Decided before the stitches, so each shape knows which of its neighbours are sewn before it (below)
+  const rank = new Map(order.map((c, i) => [c, i])), lateR = new Set();
+  if (o.outlinesLast !== false) regs.forEach((r, rid) => { const wmm = Math.round(widthOf(r, W).width * pxMm * 10) / 10; if (wmm > 3 || wmm > o.satinMaxMm) return;
+    let edge = 0, over = 0; for (const p of r.px) { const x = p % W; for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) { if (q < 0 || q >= W * H) continue; const l = label[q]; if (l === rid) continue; edge++; if (l >= 0 && rank.get(regs[l].c) > rank.get(r.c)) over++; } }
+    if (edge && over >= edge * .15 && over <= edge * .85) lateR.add(rid); }); // all round one later colour is a counter (the hole in an O), not an outline
+  // pull compensation on one side of a shared edge only: the shape sewn first reaches under its neighbour by the pull, and the one sewn over
+  // it stops at the edge, as a digitiser overlaps two shapes once. Both reaching into each other doubled the overlap, and with each edge's
+  // needle holes in it the thread built up four and five deep along every edge where two colours meet
+  const sewRank = rid => (lateR.has(rid) ? order.length : 0) + rank.get(regs[rid].c);
+  const sewnBefore = rid => (x, y) => { const xi = Math.floor(x), yi = Math.floor(y); if (xi < 0 || yi < 0 || xi >= W || yi >= H) return false; const l = label[yi * W + xi]; return l >= 0 && l !== rid && regs[l].c !== regs[rid].c && sewRank(l) < sewRank(rid); };
+  const sewRegion = (r, c, rid) => {
+    const under = sewnBefore(rid);
     for (const p of r.px) mask[p] = 1;
-    const { width, box, dt } = widthOf(r, W), widthMm = width * pxMm, satin = widthMm <= o.satinMaxMm;
+    const { width, box, dt } = widthOf(r, W), widthMm = width * pxMm; let satin = widthMm <= o.satinMaxMm;
     // a column thinner than the smallest a satin holds (1 mm) is sewn that wide, as a digitiser sets a minimum column width: the stitches
     // reach past both edges by the difference, so a thin outline or line holds in the cloth without making the whole design bigger
     const widen = satin && o.minColumnMm > widthMm ? (o.minColumnMm - widthMm) / 2 : 0, pullC = o.pullMm + widen;
     const shape = { rid, colour: c, kind: satin ? 'satin' : 'fill', widthMm: Math.round(widthMm * 10) / 10, sewnMm: Math.round((widthMm + 2 * widen) * 10) / 10, areaMm2: Math.round(r.n * pxMm * pxMm), box: [box[0], box[1], box[2] + 1, box[3] + 1].map((v, k) => Math.round((v - (k % 2 ? H : W) / 2) * pxMm * 10)), pbox: box, parts: [] };
     if (satin) {
-      const ang = crossAngle(mask, W, H, box, o.satinSpacingMm * mmPx), sc = scan(mask, W, H, box, ang, o.satinSpacingMm * mmPx, .5);
+      // auto spacing, as digitising software sets it: a narrow column sews more open (its short stitches cover and they bunch when packed),
+      // half as open again at 1 mm and under, easing to the set spacing at 4 mm
+      const sw = widthMm + 2 * widen, spMm = o.satinSpacingMm * (1 + .5 * Math.min(1, Math.max(0, (4 - sw) / 3)));
+      const ang = crossAngle(mask, W, H, box, spMm * mmPx), sc = scan(mask, W, H, box, ang, spMm * mmPx, .5, .3 * mmPx);
       // one angle serves a straight stroke; where its rows run along the stroke (a curve, a ring) the satin turns with the stroke instead
       let longest = 0; for (const l of sc.lines) for (const q of l.runs) longest = Math.max(longest, q[1] - q[0]);
-      const turn = longest > 1.5 * width + 2 && turning(dt, { step: o.satinSpacingMm * mmPx, pullPx: pullC * mmPx, splitPx: o.splitMm * mmPx, underlay: o.underlay && widthMm > 1.2, walkPx: 2 * mmPx, gapPx: .15 * mmPx, easePx: (o.smoothMm ? .8 : .27) * mmPx }, longest);
-      if (turn) { shape.parts.push(...turn); shape.turning = true; }
-      else for (const s of sections(sc)) { easeRows(s.rows, .3 * mmPx); const ul = o.underlay && widthMm > 1.2 && s.rows.length > 2, pts = satinSection(s, sc, { pullPx: pullC * mmPx, splitPx: o.splitMm * mmPx, underlay: ul, walkPx: 2 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: !ul, nu: pts.nu || 0 }); }
-      shape.angle = ang;
-    } else {
-      if (o.underlay) { const sc = scan(mask, W, H, box, o.fillAngle + 90, 2 * mmPx, .5); for (const s of sections(sc)) { easeRows(s.rows, .3 * mmPx); const pts = fillSection(s, sc, { lenPx: 3 * mmPx, pullPx: 0, inset: .5 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: true, rev: true }); } }
-      const sc = scan(mask, W, H, box, o.fillAngle, o.rowMm * mmPx, .5), secs = sections(sc); for (const s of secs) easeRows(s.rows, .3 * mmPx);
-      if (o.underlay && o.edgeRun !== false) for (const s of secs) { const pts = edgeRun(s, sc, { insetPx: .35 * mmPx, lenPx: 2.5 * mmPx }); if (pts.length > 3) shape.parts.unshift({ pts, under: true }); }
-      for (const s of secs) { const pts = fillSection(s, sc, { lenPx: o.stitchMm * mmPx, pullPx: o.pullMm * .75 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: true }); }
+      const turn = longest > 1.5 * width + 2 && turning(dt, { step: spMm * mmPx, pullPx: pullC * mmPx, widenPx: widen * mmPx, under, probePx: 1.5, splitPx: o.splitMm * mmPx, underlay: o.underlay && widthMm > 1.2, walkPx: 2 * mmPx, gapPx: (o.shortMm ?? .15) * mmPx, easePx: (o.smoothMm ? .8 : .27) * mmPx }, longest);
+      // a curved stroke the satin cannot turn with, whose rows at one angle run on past the split length along it, sews as fill: long
+      // floats (or a column split along its length) snag, and a fill follows the curve
+      if (!turn && longest * pxMm > o.splitMm && longest > 2 * width) {
+        // its thin strokes (a sun's rays, a curl's tail), under 2 mm across, come off it first as satin columns of their own, as a
+        // digitiser would sew them: as fill they are a few ragged rows each
+        if (!r.whole && o.strokes !== false) { const bits = splitStrokes(r, W, mmPx, .4 * mmPx, 2.2 * mmPx);
+          if (bits.length > 1) { for (const p of r.px) mask[p] = 0; bits[0].whole = true; regs[rid] = bits[0];
+            const ids = bits.slice(1).map(q => { const nid = regs.push(q) - 1; for (const p of q.px) label[p] = nid; return nid; });
+            sewRegion(bits[0], c, rid); bits.slice(1).forEach((q, i) => sewRegion(q, c, ids[i])); return; } }
+        satin = false; shape.kind = 'fill'; shape.sewnMm = shape.widthMm;
+      }
+      else if (turn) { shape.parts.push(...turn); shape.turning = true; }
+      else for (const s of sections(sc, 1.5 * mmPx, true)) { easeRows(s.rows, .3 * mmPx); const ul = o.underlay && widthMm > 1.2 && s.rows.length > 2, pts = satinSection(s, sc, { pullPx: pullC * mmPx, widenPx: widen * mmPx, under, splitPx: o.splitMm * mmPx, underlay: ul, walkPx: 2 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: !ul, nu: pts.nu || 0 }); }
+      if (satin) shape.angle = ang;
+    }
+    if (!satin) {
+      if (o.underlay) { const sc = scan(mask, W, H, box, o.fillAngle + 90, 2 * mmPx, .5, .3 * mmPx); for (const s of sections(sc, 2 * mmPx)) { easeRows(s.rows, .3 * mmPx); const pts = fillSection(s, sc, { lenPx: 3 * mmPx, pullPx: 0, inset: .5 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: true, rev: true }); } }
+      const sc = scan(mask, W, H, box, o.fillAngle, o.rowMm * mmPx, .5, .3 * mmPx), secs = sections(sc, .6 * o.stitchMm * mmPx); for (const s of secs) easeRows(s.rows, .3 * mmPx);
+      if (o.underlay && o.edgeRun !== false) for (const s of secs) for (const pts of edgeRun(s, sc, { insetPx: .35 * mmPx, lenPx: 2.5 * mmPx, maxStep: mmPx })) if (pts.length > 3) shape.parts.unshift({ pts, under: true, rev: true });
+      for (const s of secs) { const pts = fillSection(s, sc, { lenPx: o.stitchMm * mmPx, pullPx: o.pullMm * .75 * mmPx, under }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: true }); }
       shape.angle = o.fillAngle;
     }
     for (const p of r.px) mask[p] = 0;
     if (shape.parts.length) objects.push(shape);
-  }
+  };
+  for (const c of order) for (const r of regs.filter(x => x.c === c)) sewRegion(r, c, regs.indexOf(r));
   // ---- sew it: colour by colour, the nearest shape next; in a shape its underlay, then its top, each section nearest-first. A move inside the same
   // shape runs there in small stitches, routed through the part not yet sewn so the top covers them (never across finished stitching, where
   // they would show); any other move over 1 mm jumps with a lock stitch either side, and trims when long ----
   const to01 = ([x, y]) => [Math.round((x - W / 2) * pxMm * 10), Math.round((y - H / 2) * pxMm * 10)];
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  // the next part of a shape: of the nearest few that can be reached by running through the part of the shape not yet sewn, the one that
+  // strands the fewest of the parts still to sew once it is sewn (each start it leaves out of reach is a trim); only when none can be
+  // reached is it the nearest, and a jump
+  const reachable = (list, from, sh) => {
+    const cand = []; list.forEach((q, i) => { cand.push({ i, rev: false, d: dist(from, q.pts[0]) }); if (q.rev) cand.push({ i, rev: true, d: dist(from, q.pts.at(-1)) }); });
+    cand.sort((a, b) => a.d - b.d); let ch = cand[0], best = -1;
+    const here = flood(from, sh.rid, sh.pbox); // one search from here answers for every part, where a route to each was a search each
+    const ok = cand.slice(0, 16).filter(c => { const q = list[c.i], at = c.rev ? q.pts.at(-1) : q.pts[0]; return c.d <= mmPx || clear(from, at, sh.rid) || here(at); });
+    if (ok.length > 1 && list.length > 1) for (const c of ok.slice(0, 8)) {
+      const q = list[c.i], end = c.rev ? q.pts[0] : q.pts.at(-1), was = mark(q.pts, true), reach = flood(end, sh.rid, sh.pbox);
+      let n = 0; list.forEach((r, j) => { if (j !== c.i && (reach(r.pts[0]) || (r.rev && reach(r.pts.at(-1))))) n++; });
+      for (const k of was) sewn[k] = 0;
+      if (n > best) { best = n; ch = c; } if (best === list.length - 1) break;
+    } else if (ok.length) ch = ok[0];
+    const q = list.splice(ch.i, 1)[0]; return { pts: ch.rev ? q.pts.slice().reverse() : q.pts, under: q.under, nu: ch.rev ? 0 : q.nu || 0 };
+  };
   const nearest = (list, from) => { let bi = 0, bd = Infinity, rev = false; list.forEach((q, i) => { const da = dist(from, q.pts[0]); if (da < bd) { bd = da; bi = i; rev = false; } if (q.rev) { const dz = dist(from, q.pts.at(-1)); if (dz < bd) { bd = dz; bi = i; rev = true; } } }); const q = list.splice(bi, 1)[0]; return { pts: rev ? q.pts.slice().reverse() : q.pts, under: q.under, nu: rev ? 0 : q.nu || 0 }; };
   // what the top stitching has covered so far, and a travel path that stays inside the shape and off it (bar the first and last mm)
   const sewn = new Uint8Array(W * H);
   const markR = Math.max(1, Math.ceil(Math.max(o.rowMm, .4) * .6 * mmPx)); // each stitch marked as wide as a row of thread, so the rows join up
-  const mark = pts => { for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], b = pts[k], L = dist(a, b), n = Math.max(1, Math.ceil(L)), ux = L ? -(b[1] - a[1]) / L : 0, uy = L ? (b[0] - a[0]) / L : 0;
-    for (let i = 0; i <= n; i++) { const cx = a[0] + (b[0] - a[0]) * i / n, cy = a[1] + (b[1] - a[1]) * i / n; for (let j = -markR; j <= markR; j++) { const x = Math.floor(cx + ux * j), y = Math.floor(cy + uy * j); if (x >= 0 && y >= 0 && x < W && y < H) sewn[y * W + x] = 1; } } } };
+  const mark = (pts, undo = false) => { const was = []; for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], b = pts[k], L = dist(a, b), n = Math.max(1, Math.ceil(L)), ux = L ? -(b[1] - a[1]) / L : 0, uy = L ? (b[0] - a[0]) / L : 0;
+    for (let i = 0; i <= n; i++) { const cx = a[0] + (b[0] - a[0]) * i / n, cy = a[1] + (b[1] - a[1]) * i / n; for (let j = -markR; j <= markR; j++) { const x = Math.floor(cx + ux * j), y = Math.floor(cy + uy * j); if (x >= 0 && y >= 0 && x < W && y < H && !sewn[y * W + x]) { sewn[y * W + x] = 1; if (undo) was.push(y * W + x); } } } } return was; };
   const clear = (a, b, rid) => { const L = dist(a, b), n = Math.max(1, Math.ceil(L / .7)); for (let i = 0; i <= n; i++) { const s = L * i / n, x = Math.floor(a[0] + (b[0] - a[0]) * i / n), y = Math.floor(a[1] + (b[1] - a[1]) * i / n); if (x < 0 || y < 0 || x >= W || y >= H || label[y * W + x] !== rid) return false; if (s > mmPx && s < L - mmPx && sewn[y * W + x]) return false; } return true; };
+  // the grid the travel searches walk: half-mm cells, coarser on a big shape (at most 250 cells across), so they stay quick at jacket-back size
+  const cellOf = (bx0, by0, bx1, by1) => Math.max(2, Math.round(.5 * mmPx), Math.ceil(Math.max(bx1 - bx0, by1 - by0) / 250));
+  // the cells of the shape not yet sewn that can be reached from a point (the first mm round it may be sewn) → (point) => bool. A rough
+  // look ahead, on a coarser grid than the travel itself (1 mm cells, at most 150 across), run for a few parts each time a part is picked
+  const flood = (a, rid, [bx0, by0, bx1, by1]) => {
+    const c = Math.max(2, Math.round(mmPx), Math.ceil(Math.max(bx1 - bx0, by1 - by0) / 150)), gw = Math.floor((bx1 - bx0) / c) + 1, gh = Math.floor((by1 - by0) / c) + 1, n = gw * gh;
+    const cell = q => Math.min(gh - 1, Math.max(0, Math.floor((q[1] - by0) / c))) * gw + Math.min(gw - 1, Math.max(0, Math.floor((q[0] - bx0) / c)));
+    const free = new Uint8Array(n), near = mmPx * mmPx;
+    for (let k = 0; k < n; k++) { const px = bx0 + (k % gw) * c + c / 2, py = by0 + Math.floor(k / gw) * c + c / 2, x = Math.floor(px), y = Math.floor(py);
+      if (x < W && y < H && label[y * W + x] === rid && (!sewn[y * W + x] || (px - a[0]) ** 2 + (py - a[1]) ** 2 <= near)) free[k] = 1; }
+    const seen = new Uint8Array(n), q = new Int32Array(n); let h = 0, t = 0; const s0 = cell(a); seen[s0] = 1; q[t++] = s0;
+    while (h < t) { const k = q[h++], kx = k % gw, ky = (k - kx) / gw;
+      for (let dy = -1; dy <= 1; dy++) { const ny = ky + dy; if (ny < 0 || ny >= gh) continue; for (let dx = -1; dx <= 1; dx++) { const nx = kx + dx, m = ny * gw + nx; if (nx >= 0 && nx < gw && !seen[m] && free[m]) { seen[m] = 1; q[t++] = m; } } } }
+    return p => seen[cell(p)] === 1;
+  };
   const route = (a, b, rid, [bx0, by0, bx1, by1]) => { // breadth-first over 0.5 mm cells of the shape not yet sewn; null when there is no way through
-    const c = Math.max(2, Math.round(.5 * mmPx)), gw = Math.floor((bx1 - bx0) / c) + 1, gh = Math.floor((by1 - by0) / c) + 1, cell = q => Math.min(gh - 1, Math.max(0, Math.floor((q[1] - by0) / c))) * gw + Math.min(gw - 1, Math.max(0, Math.floor((q[0] - bx0) / c)));
+    const c = cellOf(bx0, by0, bx1, by1), gw = Math.floor((bx1 - bx0) / c) + 1, gh = Math.floor((by1 - by0) / c) + 1, cell = q => Math.min(gh - 1, Math.max(0, Math.floor((q[1] - by0) / c))) * gw + Math.min(gw - 1, Math.max(0, Math.floor((q[0] - bx0) / c)));
     const ctr = k => [bx0 + (k % gw) * c + c / 2, by0 + Math.floor(k / gw) * c + c / 2], from = cell(a), to = cell(b), back = new Int32Array(gw * gh).fill(-2), q = new Int32Array(gw * gh); let h = 0, t = 0;
     const free = k => { const [x, y] = ctr(k).map(Math.floor); return x < W && y < H && label[y * W + x] === rid && !sewn[y * W + x]; };
     back[from] = -1; q[t++] = from;
@@ -495,14 +659,7 @@ export async function digitize(png, opts = {}) {
   };
   const plan = []; let cur = [W / 2, H / 2], trims = 0, jumps = 0;
   const one = mmPx, trimPx = o.trimMm * mmPx, travelPx = 2.5 * mmPx;
-  // outlines last: a thin satin (up to 3 mm) that borders a colour sewn after its own is held back and sewn at the end, over that colour, as
-  // a digitiser sews outlines last: the other colour's row ends tuck under it instead of showing on top of it as a ragged edge. An outline
-  // lies between two areas, so between 15% and 85% of its edge meets the later colour. It costs a colour change, so it is done only where
-  // it covers something
-  const rank = new Map(order.map((c, i) => [c, i])), late = new Set();
-  if (o.outlinesLast !== false) for (const sh of objects) { if (sh.kind !== 'satin' || sh.widthMm > 3) continue; const r = regs[sh.rid];
-    let edge = 0, over = 0; for (const p of r.px) { const x = p % W; for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) { if (q < 0 || q >= W * H) continue; const l = label[q]; if (l === sh.rid) continue; edge++; if (l >= 0 && rank.get(regs[l].c) > rank.get(sh.colour)) over++; } }
-    if (edge && over >= edge * .15 && over <= edge * .85) late.add(sh); } // all round one later colour is a counter (the hole in an O), not an outline
+  const late = new Set(objects.filter(sh => sh.kind === 'satin' && lateR.has(sh.rid)));
   const passes = [...order.map(c => ({ c, list: objects.filter(s => s.colour === c && !late.has(s)) })), ...order.map(c => ({ c, list: objects.filter(s => s.colour === c && late.has(s)) }))].filter(q => q.list.length);
   // two passes of one colour next to each other are one
   for (let i = passes.length - 1; i > 0; i--) if (passes[i].c === passes[i - 1].c) { passes[i - 1].list.push(...passes[i].list); passes.splice(i, 1); }
@@ -511,12 +668,15 @@ export async function digitize(png, opts = {}) {
     const left = list.slice(); let first = true, prev = null;
     while (left.length) {
       let bi = 0, bd = Infinity; left.forEach((sh, i) => { for (const q of sh.parts) { const d = Math.min(dist(cur, q.pts[0]), q.rev ? dist(cur, q.pts.at(-1)) : Infinity); if (d < bd) { bd = d; bi = i; } } });
-      const sh = left.splice(bi, 1)[0], under = sh.parts.filter(q => q.under), top = sh.parts.filter(q => !q.under), seq = [];
-      while (under.length) seq.push(nearest(under, seq.length ? seq.at(-1).pts.at(-1) : cur));
-      while (top.length) seq.push(nearest(top, seq.length ? seq.at(-1).pts.at(-1) : cur));
+      const sh = left.splice(bi, 1)[0], under = sh.parts.filter(q => q.under), top = sh.parts.filter(q => !q.under);
       const oi = objects.indexOf(sh);
       let way = null;
-      for (const { pts, under: ul, nu } of seq) {
+      // the next part: of the nearest few, the first that can be reached by running through the part of the shape not yet sewn; only when
+      // none can is it the nearest, and a jump and a trim. Nearest-first alone sewed the middle of a shape and left its arms (the rays of a
+      // sun, the bowls of an S) cut off behind finished stitching, each one a trim and two lock stitches
+      while (under.length || top.length) {
+        const list = under.length ? under : top, onIt = sh.rid === prev;
+        const { pts, under: ul, nu } = onIt ? reachable(list, cur, sh) : nearest(list, cur);
         const tag = i => (ul || i < nu ? { o: oi, u: true } : { o: oi });
         const start = pts[0], gap = dist(cur, start);
         if (first) { add(start, { jump: true, o: oi }); jumps++; tie(block.pts, to01(start), to01(pts[1] || start)); }
@@ -541,9 +701,13 @@ export async function digitize(png, opts = {}) {
     warnings: [...(narrow.length ? [`${narrow.length} shape${narrow.length > 1 ? 's are' : ' is'} under 1 mm wide: thin lines may not sew cleanly; thicken them or make the graphic bigger.`] : []), ...(stitches > 20000 ? [`${stitches.toLocaleString('en-US')} stitches is heavy for a garment: it will be stiff. A smaller design, an open fill or a patch is lighter.`] : [])] };
 }
 // three small stitches back and forth: the thread locks before a jump or trim, and when it starts again
+// a lock stitch: a slim triangle (0.6 mm along the way the stitching goes, 0.2 mm across and home, so it stays under the stitches that
+// follow and inside a thin stroke), which locks the thread as going back and forth over one 0.5 mm stitch four times did, without piling
+// four strands into one knot that shows and goes hard
 function tie(pts, at, toward) {
-  if (!at) return; const v = toward ? [toward[0] - at[0], toward[1] - at[1]] : [1, 0], L = Math.hypot(v[0], v[1]) || 1, d = [Math.round(v[0] / L * 5), Math.round(v[1] / L * 5)];
-  const q = [at[0] + d[0], at[1] + d[1]]; pts.push({ p: q, tie: true }, { p: at, tie: true }, { p: q, tie: true }, { p: at, tie: true });
+  if (!at) return; const v = toward ? [toward[0] - at[0], toward[1] - at[1]] : [1, 0], L = Math.hypot(v[0], v[1]) || 1, u = [v[0] / L, v[1] / L];
+  const q1 = [Math.round(at[0] + u[0] * 6), Math.round(at[1] + u[1] * 6)], q2 = [Math.round(at[0] + u[0] * 3 - u[1] * 2), Math.round(at[1] + u[1] * 3 + u[0] * 2)];
+  pts.push({ p: q1, tie: true }, { p: q2, tie: true }, { p: at, tie: true });
 }
 
 // ---- files ----
