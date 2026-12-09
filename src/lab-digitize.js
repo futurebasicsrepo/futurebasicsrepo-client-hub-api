@@ -421,13 +421,31 @@ function turningColumn(cl, inside, depth, { step, pullPx, widenPx = 0, under = n
 function turning(dt, opts, oneAngle) {
   const { d, w, h, x0, y0 } = dt, li = (x, y) => { const xi = Math.floor(x) - x0, yi = Math.floor(y) - y0; return xi >= 0 && yi >= 0 && xi < w && yi < h ? yi * w + xi : -1; };
   const inside = (x, y) => { const i = li(x, y); return i >= 0 && d[i] > 0; }, depth = q => { const i = li(q[0], q[1]); return i >= 0 ? d[i] : 0; };
-  const parts = []; let longest = 0;
+  const cols = []; let longest = 0;
   for (const cl of centreLines(dt).flatMap(q => corners(q, depth))) {
     const col = turningColumn(cl, inside, depth, opts); if (!col) continue;
     for (let i = Math.max(1, col.nu); i < col.pts.length; i++) longest = Math.max(longest, Math.hypot(col.pts[i][0] - col.pts[i - 1][0], col.pts[i][1] - col.pts[i - 1][1]));
-    const pts = col.pts; pts.nu = col.nu; parts.push({ pts, under: false, rev: !col.nu, nu: col.nu });
+    // its width: the middle length of its stitches across
+    const L = []; for (let i = col.nu + 1; i < col.pts.length; i++) L.push(Math.hypot(col.pts[i][0] - col.pts[i - 1][0], col.pts[i][1] - col.pts[i - 1][1])); L.sort((a, b) => a - b);
+    cols.push({ ...col, width: L.length ? L[L.length >> 1] : 0 });
   }
-  if (!parts.length || longest >= oneAngle) return null;
+  if (!cols.length || longest >= oneAngle) return null;
+  // where two columns of the shape cross (a band over the fine rules that run across it), the wider is sewn through and the other stops
+  // at its edges, as a digitiser butts a line into the band it passes under: the stitches of a later column that would land on an earlier
+  // one are left out, and what is left of it is sewn in pieces. Both sewn through laid two satins across each other at two angles, a
+  // ragged knot of thread at every crossing
+  cols.sort((a, b) => b.width - a.width);
+  const laid = new Uint8Array(w * h), parts = [];
+  const lay = (a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])) + 1; for (let j = 0; j <= n; j++) { const x = a[0] + (b[0] - a[0]) * j / n, y = a[1] + (b[1] - a[1]) * j / n; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const k = li(x + dx, y + dy); if (k >= 0) laid[k] = 1; } } };
+  const onLaid = (a, b) => { let hit = 0, n = 0; for (let j = 1; j < 4; j++) { const k = li(a[0] + (b[0] - a[0]) * j / 4, a[1] + (b[1] - a[1]) * j / 4); n++; if (k >= 0 && laid[k]) hit++; } return hit >= 2; };
+  for (const col of cols) {
+    const keep = []; let run = []; const T = col.pts.slice(col.nu);
+    for (let i = 1; i < T.length; i++) { if (onLaid(T[i - 1], T[i])) { if (run.length > 3) keep.push(run); run = []; } else { if (!run.length) run.push(T[i - 1]); run.push(T[i]); } }
+    if (run.length > 3) keep.push(run);
+    if (keep.length === 1 && keep[0].length === T.length) { const pts = col.pts; pts.nu = col.nu; parts.push({ pts, under: false, rev: !col.nu, nu: col.nu }); }
+    else { if (col.nu > 1) parts.push({ pts: col.pts.slice(0, col.nu), under: true, rev: true }); for (const pts of keep) parts.push({ pts, under: false, rev: true, nu: 0 }); }
+    for (let i = 1; i < T.length; i++) lay(T[i - 1], T[i]);
+  }
   // the stitches must cover the shape: each laid as thread 0.4 mm wide over the shape's grid
   const cov = new Uint8Array(d.length), rad = Math.max(1, opts.step);
   for (const { pts, nu } of parts) for (let i = Math.max(1, nu); i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])) + 1;
@@ -578,15 +596,15 @@ export async function digitize(png, opts = {}) {
       const turn = longest > 1.5 * width + 2 && turning(dt, { step: spMm * mmPx, pullPx: pullC * mmPx, widenPx: widen * mmPx, under, probePx: 1.5, splitPx: o.splitMm * mmPx, underlay: o.underlay && widthMm > 1.2, walkPx: 2 * mmPx, gapPx: (o.shortMm ?? .15) * mmPx, easePx: (o.smoothMm ? .8 : .27) * mmPx }, longest);
       // a curved stroke the satin cannot turn with, whose rows at one angle run on past the split length along it, sews as fill: long
       // floats (or a column split along its length) snag, and a fill follows the curve
-      if (!turn && longest * pxMm > o.splitMm && longest > 2 * width) {
-        // its thin strokes (a sun's rays, a curl's tail), under 2 mm across, come off it first as satin columns of their own, as a
-        // digitiser would sew them: as fill they are a few ragged rows each
-        if (!r.whole && o.strokes !== false) { const bits = splitStrokes(r, W, mmPx, .4 * mmPx, 2.2 * mmPx);
-          if (bits.length > 1) { for (const p of r.px) mask[p] = 0; bits[0].whole = true; regs[rid] = bits[0];
-            const ids = bits.slice(1).map(q => { const nid = regs.push(q) - 1; for (const p of q.px) label[p] = nid; return nid; });
-            sewRegion(bits[0], c, rid); bits.slice(1).forEach((q, i) => sewRegion(q, c, ids[i])); return; } }
-        satin = false; shape.kind = 'fill'; shape.sewnMm = shape.widthMm;
-      }
+      // a shape the satin cannot turn with (a network of strokes: a band with fine lines running off it, a sun with its rays) has its thin
+      // strokes, under 2 mm across, taken off first as columns of their own, as a digitiser would sew them; each piece then turns on its
+      // own. Sewn whole at one angle, the rows of a crest's white band and its fine lines ran every way across it
+      if (!turn && longest > 1.5 * width + 2 && !r.whole && o.strokes !== false) { const bits = splitStrokes(r, W, mmPx, .4 * mmPx, 2.2 * mmPx);
+        if (bits.length > 1) { for (const p of r.px) mask[p] = 0; bits[0].whole = true; regs[rid] = bits[0];
+          const ids = bits.slice(1).map(q => { const nid = regs.push(q) - 1; for (const p of q.px) label[p] = nid; return nid; });
+          sewRegion(bits[0], c, rid); bits.slice(1).forEach((q, i) => sewRegion(q, c, ids[i])); return; } }
+      // a curved stroke the satin still cannot turn with, whose rows at one angle run on past the split length along it, sews as fill
+      if (!turn && longest * pxMm > o.splitMm && longest > 2 * width) { satin = false; shape.kind = 'fill'; shape.sewnMm = shape.widthMm; }
       else if (turn) { shape.parts.push(...turn); shape.turning = true; }
       else for (const s of sections(sc, 1.5 * mmPx, true)) { easeRows(s.rows, .3 * mmPx); const ul = o.underlay && widthMm > 1.2 && s.rows.length > 2, pts = satinSection(s, sc, { pullPx: pullC * mmPx, widenPx: widen * mmPx, under, splitPx: o.splitMm * mmPx, underlay: ul, walkPx: 2 * mmPx }); if (pts.length > 1) shape.parts.push({ pts, under: false, rev: !ul, nu: pts.nu || 0 }); }
       if (satin) shape.angle = ang;
