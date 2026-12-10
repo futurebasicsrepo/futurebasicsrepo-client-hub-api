@@ -4467,8 +4467,10 @@ await journey('J274', 'Easy on a phone: every step of a piece fits the step bar,
         ok(steps.length >= 5 && steps.every(s => s.l >= 0 && s.r <= 390 && s.h >= 32), '1. on a phone every step of the piece fits the step bar, none cut at the edge', steps);
         const tiny = await p.$$eval('#readyBtn,#save,#moreBtn,#panelBtn', bs => bs.filter(x => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 34).map(x => x.id));
         ok(tiny.length === 0, '2. the Studio\'s buttons are a thumb\'s size', tiny);
-        const row = await p.$$eval('#readyBtn,#save,#moreBtn,#panelBtn', bs => [...new Set(bs.filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().top)))]);
-        ok(row.length === 1 && !(await p.isVisible('#recipeBtn')), '   its actions sit on one row', row);
+        // (the phone layout: Save, More and the fold sit on the name's row, with Panel there on the picture; the checklist sits with the views)
+        const row = await p.$$eval('#save,#moreBtn,#panelBtn,#phoneFold', bs => [...new Set(bs.filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)))]);
+        const withViews = await p.evaluate(() => { const a = document.querySelector('#readyBtn').getBoundingClientRect(), s = document.querySelector('#viewSeg').getBoundingClientRect(); return Math.abs((a.top + a.height / 2) - (s.top + s.height / 2)); });
+        ok(row.length === 1 && withViews <= 6 && !(await p.isVisible('#recipeBtn')), '   its actions sit on one row beside the name, and the checklist with the views', [row, withViews]);
         ok(await flatRecipe(p), '   and Edit recipe is with the garment, on the flats it opens on');
         // the concept list
         await p.goto(`${BASE}/lab/studio`, { waitUntil: 'networkidle' }); await p.waitForSelector('#pickList a', { timeout: 20000 });
@@ -5722,6 +5724,34 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     ok((await call(`/v1/lab/studio/embroidery/jobs/${kyleJob}`, { token: clientT })).status === 404, '   a job is only for the person who started it');
     const held = await dl(15.5), fine = await dl(3.5);
     ok(held.status === 409 && held.json.code === 'below-bar' && held.json.score < 80 && /Future Basics has been told/.test(held.json.error) && fine.status === 200, '   a client\'s room cannot take away a stitch file under 80 (the team is told); one that clears it downloads', { held, fine: fine.status });
+    // a graphic keeps its embroidery once made: it opens again without digitizing, and a download is the same file every time
+    const gid = (await K('/library/graphics/upload', { body: { image: url(logo), name: 'J327 kept', tags: ['embroidery'] } })).json.id;
+    const none = await K(`/library/graphics/${gid}/embroidery/saved`);
+    const made = await K('/studio/embroidery', { body: { image: url(logo), name: 'J327 kept', widthIn: 3.5, fabric: 'twill', saveArt: gid, uiState: { w: '3.5', fab: 'twill' } } });
+    const kept = (await K(`/library/graphics/${gid}/embroidery/saved`)).json.saved || {};
+    const keptFile = async (f, token = kyleT, id = gid) => { const r = await fetch(`${BASE}/v1/lab/library/graphics/${id}/embroidery/saved?format=${f}`, { headers: { Authorization: 'Bearer ' + token } }); return { status: r.status, buf: Buffer.from(await r.arrayBuffer()) }; };
+    const d1 = await keptFile('dst'), d2 = await keptFile('dst'), zp = await keptFile('zip'), jp = await keptFile('jpg');
+    const listed = (await K('/library/graphics?q=J327%20kept')).json.graphics.find(g => g.id === gid);
+    ok(none.status === 200 && none.json.saved === null && made.json.saved?.savedAt && kept.saved?.uiState?.fab === 'twill' && kept.stitches === made.json.stitches && kept.review?.score === made.json.review.score && kept.frames && /^data:image\/jpeg/.test(kept.preview || '')
+      && d1.status === 200 && d1.buf.toString('latin1', 0, 3) === 'LA:' && d1.buf.equals(d2.buf) && zp.status === 200 && zp.buf.readUInt32LE(0) === 0x04034b50 && jp.buf[0] === 0xff && listed?.emb?.score === made.json.review.score && Number(listed.emb.widthIn) === 3.5,
+    '   a library graphic keeps its embroidery as it is digitized (settings, review, sew-out, stitch files): it comes back whole without digitizing, the .dst is the same file each time, and the list shows it', { none: none.json, saved: made.json.saved, emb: listed?.emb, dst: d1.status, zip: zp.status });
+    const again = await K(`/library/graphics/${gid}/embroidery/saved`, { body: { widthIn: 4, fabric: 'knit', uiState: { w: '4' } } }), kept4 = (await K(`/library/graphics/${gid}/embroidery/saved`)).json.saved || {};
+    ok(again.status === 200 && again.json.saved?.savedAt && kept4.widthIn === 4 && kept4.saved?.uiState?.w === '4' && (await keptFile('dst', clientT)).status === 404, '   keeping it again (after Make it sewable or a refine) replaces what was kept; another room cannot reach it', { again: again.json, w: kept4.widthIn });
+    // staff send it to a client's room: the files land in the room's All files, the graphic in its Design Lab library, kept embroidery and all
+    const sendIt = (id, body, token = kyleT) => call(`/v1/lab/library/graphics/${id}/send`, { token, body });
+    const sent = await sendIt(gid, { clientId: cid, note: 'For the left chest of the staff polo.' }), theirs = await call('/v1/room-files', { token: clientT }), names = (theirs.json.files || []).map(f => f.name || f.original_name);
+    const want = ['j327-kept.png', 'j327-kept-sew-out.jpg', 'j327-kept.dst', 'j327-kept.exp', 'j327-kept-embroidery.zip'], theirDst = (theirs.json.files || []).find(f => (f.name || f.original_name) === 'j327-kept.dst');
+    const got = theirDst ? await fetch(`${BASE}${theirDst.url}`, { headers: { Authorization: 'Bearer ' + clientT } }) : null, gotBuf = got ? Buffer.from(await got.arrayBuffer()) : Buffer.alloc(0), d4 = await keptFile('dst');
+    ok(sent.status === 200 && sent.json.sent.length === 5 && sent.json.copyArtId && want.every(n => names.includes(n)) && got?.status === 200 && gotBuf.equals(d4.buf), '   sent to a client\'s room: the artwork, the sew-out, the .dst, the .exp and the package are in the room\'s All files, and the client downloads the very stitch file that was kept', { sent: sent.json, names });
+    const theirLib = (await call('/v1/lab/library/graphics?q=J327%20kept', { token: clientT })).json.graphics || [], copy = theirLib.find(g => g.id === sent.json.copyArtId), theirKept = copy ? (await call(`/v1/lab/library/graphics/${copy.id}/embroidery/saved`, { token: clientT })).json.saved : null;
+    ok(copy && copy.emb?.score === kept4.review?.score && theirKept?.saved && theirKept.stitches === kept4.stitches && (await keptFile('dst', clientT, copy.id)).status === 200, '   and the graphic is in the room\'s own Design Lab library with its kept embroidery, which the client opens and downloads', { copy, kept: theirKept?.stitches });
+    const twice = await sendIt(gid, { clientId: cid, library: false }), sends = await K(`/library/graphics/${gid}/sends`), byClient = await sendIt(copy?.id || gid, { clientId: cid }, clientT);
+    ok(twice.status === 200 && twice.json.sent.length === 0 && twice.json.skipped.length === 5 && !twice.json.copyArtId && sends.json.sends.length === 2 && sends.json.sends[0].room && byClient.status === 403, '   sent again, nothing is put there twice; the graphic shows where it has gone; only Future Basics staff can send', { twice: twice.json, sends: sends.json.sends?.length, client: byClient.status });
+    // nothing under the bar is sent, and a graphic with no embroidery kept has nothing to send
+    const ruled = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><circle cx="500" cy="500" r="420" fill="#111111"/>${rules}</svg>`)).png().toBuffer();
+    const lowId = (await K('/library/graphics/upload', { body: { image: url(ruled, 'png'), name: 'J327 ruled' } })).json.id, bare = await sendIt(lowId, { clientId: cid });
+    await K(`/library/graphics/${lowId}/embroidery/saved`, { body: { widthIn: 2 } }); const under = await sendIt(lowId, { clientId: cid });
+    ok(bare.status === 409 && bare.json.code === 'not-digitized' && under.status === 409 && under.json.code === 'below-bar' && under.json.score < 80, '   a graphic not digitized yet has nothing to send, and embroidery under 80 is not sent to a client', { bare: bare.json, under: under.json });
     await A(`/v1/admin/clients/${cid}/lab`, { method: 'PATCH', body: { action: 'end' } }).catch(() => {});
   }
   const rf = await K('/studio/embroidery/refine', { body: { image: url(logo), widthIn: 3.5, prompt: 'simplify it and clean up the edges, and use fewer colours' } });
@@ -5799,9 +5829,21 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     await page.click('[data-euclose]');
     // a graphic already in the library: its window's See it digitized opens the same sew-out
     await page.click('[data-sec="graphics"]'); await page.fill('#fQ', 'J327 Badge'); await page.waitForFunction(() => { const c = [...document.querySelectorAll('#gGrid [data-g]')]; return c.length && c.every(x => /J327 Badge/.test(x.textContent)); }, null, { timeout: 15000 }); await page.click('#gGrid [data-g]');
-    await page.waitForSelector('#gDlg[open]'); await page.selectOption('#gvCloth', 'fleece'); await page.click('#gvEmb');
-    await page.waitForFunction(() => document.querySelector('#euName').textContent === 'J327 Badge' && /stitches/.test(document.querySelector('#euNums').textContent), null, { timeout: 30000 });
-    ok(await page.innerText('#euName') === 'J327 Badge' && await page.inputValue('#euFab') === 'fleece' && /In the library as "J327 Badge"/.test(await page.innerText('#euKept')) && /^data:image\/jpeg/.test(await page.getAttribute('#euSewn', 'src') || ''), '10. a graphic in the library shows its real sew-out from its own window (See it digitized), on the fabric it was shown on', { name: await page.innerText('#euName'), fabric: await page.inputValue('#euFab'), kept: await page.innerText('#euKept'), sewn: (await page.getAttribute('#euSewn', 'src') || '').slice(0, 20) });
+    await page.waitForSelector('#gDlg[open]');
+    // its window shows the embroidery kept with it (the sew-out, the size, the score, the files), and staff can send it to a room
+    await page.waitForSelector('#gdEmbBox [data-gdemb="open"]', { timeout: 20000 }); await page.waitForFunction(() => /^blob:/.test(document.querySelector('#gdEmbImg')?.src || ''), null, { timeout: 15000 });
+    ok(/in wide/.test(await page.innerText('#gdEmbBox')) && /\/ 100/.test(await page.innerText('#gdEmbBox')) && await page.isVisible('[data-gdemb="dst"]') && await page.isVisible('[data-gdemb="zip"]') && await page.isVisible('[data-gdemb="send"]'), '10. a graphic\'s window shows the embroidery kept with it: the sew-out, its size, stitches and score, the files to download, and Send to a client room', await page.innerText('#gdEmbBox'));
+    await page.locator('#gdEmbSec').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP || '/tmp'}/embroidery-kept-graphic.png` }).catch(() => {});
+    await page.click('[data-gdemb="send"]'); await page.waitForSelector('#gsDlg[open]'); await page.waitForFunction(() => document.querySelectorAll('#gsRoom option').length > 1, null, { timeout: 15000 });
+    await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP || '/tmp'}/embroidery-send-to-room.png` }).catch(() => {});
+    ok(await page.locator('[data-gsfile]:checked').count() === 5 && await page.isChecked('#gsLib') && await page.isChecked('#gsMail'), '   Send to a client room lists the rooms, with the artwork, sew-out, stitch files and package ticked, the Lab library copy and the email');
+    await page.click('#gsSend'); await page.waitForFunction(() => /Choose the room/.test(document.querySelector('#gsMsg').textContent), null, { timeout: 5000 }); await page.click('[data-gsclose]');
+    // See it digitized opens what was kept: nothing is digitized again
+    let posts = 0; const counted = r => { if (r.method() === 'POST' && /\/v1\/lab\/studio\/embroidery$/.test(new URL(r.url()).pathname)) posts++; }; page.on('request', counted);
+    await page.click('[data-gdemb="open"]');
+    await page.waitForFunction(() => document.querySelector('#euName').textContent === 'J327 Badge' && /stitches/.test(document.querySelector('#euNums').textContent) && /kept with the graphic/.test(document.querySelector('#euKeptEmb').textContent), null, { timeout: 30000 });
+    page.off('request', counted);
+    ok(await page.innerText('#euName') === 'J327 Badge' && /In the library as "J327 Badge"/.test(await page.innerText('#euKept')) && /^data:image\/jpeg/.test(await page.getAttribute('#euSewn', 'src') || '') && posts === 0 && /\/ 100/.test(await page.innerText('#euReview')), '   opening it shows the sew-out, the review and the settings as they were left, without digitizing again', { name: await page.innerText('#euName'), kept: await page.innerText('#euKeptEmb'), posts, sewn: (await page.getAttribute('#euSewn', 'src') || '').slice(0, 20) });
     await page.click('[data-euclose]'); ok(await page.isVisible('#gDlg[open]'), '   and closing it goes back to the graphic');
     // on a phone
     const pc = await b.newContext({ ...playwright.devices['iPhone 13'] }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
@@ -5814,6 +5856,68 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
     if (process.env.JOURNEY_SHOT_DIR) { await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-phone.png` }); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j327-desktop.png` }).catch(() => {}); }
     ok(!errs.length, 'no page errors', errs);
   } finally { await b.close(); }
+});
+
+await journey('J328', 'A product that was not made in the Lab (a client\'s own mock-up) opened in the Studio: its flats carry the graphic the picture shows, cut off the cloth as artwork, and no Future Basics logo is put on it; the graphic is lifted once; and on a phone the Studio is one screen (a short top, the drawing, the tools along the foot, the panel a sheet)', async () => {
+  let cid = null, pid = null;
+  try {
+    pid = sql(`insert into products(client_id,title) values('${clientId}','Mockup cap ${stamp}') returning id`).split('\n')[0];
+    const st = await call(`/v1/admin/products/${pid}/studio`, { token: kyleT, method: 'POST', body: {} }); cid = st.json.conceptId;
+    ok(st.status === 201 && cid, '0. the product opens in the Studio as its own concept', [st.status, st.json?.error]);
+    // the mock-up: off-white cloth with a shaded fold, and a bold graphic on it (a white cloud inside a dark outline, so the cut must keep white that is part of the graphic)
+    const art = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f1"/><stop offset="1" stop-color="#dcdcd8"/></linearGradient></defs><rect width="1000" height="1000" fill="url(#g)"/>
+      <rect x="330" y="340" width="150" height="170" fill="#c8102e"/><rect x="500" y="340" width="150" height="170" fill="#1d4ed8"/><ellipse cx="490" cy="320" rx="120" ry="42" fill="#ffffff" stroke="#111111" stroke-width="12"/><circle cx="690" cy="470" r="22" fill="#111111"/></svg>`;
+    const mock = await sharp(Buffer.from(art)).jpeg({ quality: 92 }).toBuffer();
+    const ap = await K(`/concepts/${cid}/studio/apply`, { body: { image: 'data:image/jpeg;base64,' + mock.toString('base64') } }); ok(ap.status === 200, '   (their mock-up is its picture)', ap.json?.error);
+    const fl = (await K(`/concepts/${cid}/flats`)).json.flat, pl = fl?.placements || [], g = pl.find(q => q.art);
+    ok(fl?.style === 'cap' && !pl.some(q => q.source === 'logo') && pl.length === 1 && g?.source === 'graphic' && g.view === 'front', '1. the flats carry the graphic from the picture, and no Future Basics logo', pl.map(q => [q.id, q.source, q.name, q.view, q.w, q.h]));
+    ok(g && g.w > 2 && g.w <= 4.5 && g.h > 0.5 && g.h <= 2.25 && g.y + g.h / 2 <= 0 && /embroid/i.test(g.technique), '   at the size read from the picture, held to what a cap front takes, above the brim seam, embroidered', g && [g.w, g.h, g.y, g.technique]);
+    const png = g ? Buffer.from(await (await fetch(`${BASE}/v1/lab/art/${g.art}`, { headers: { authorization: `Bearer ${kyleT}` } })).arrayBuffer()) : null, m = png ? await sharp(png).metadata() : {}, raw = png ? await sharp(png).ensureAlpha().raw().toBuffer() : Buffer.alloc(0);
+    const at = (fx, fy) => { const x = Math.round(fx * (m.width - 1)), y = Math.round(fy * (m.height - 1)), i = (y * m.width + x) * 4; return [raw[i], raw[i + 1], raw[i + 2], raw[i + 3]]; };
+    const corner = png ? at(0, 0) : [], cloud = png ? at(0.42, 0.12) : [], red = png ? at(0.15, 0.6) : [];
+    ok(png && m.hasAlpha && m.width / m.height > 1.4 && m.width / m.height < 2.6 && corner[3] === 0 && cloud[3] === 255 && cloud[0] > 235 && red[3] === 255 && red[0] > 150 && red[2] < 90, '2. the graphic is cut off the cloth: clear round it, its own white kept inside its outline', [m.width, m.height, corner, cloud, red]);
+    await K(`/concepts/${cid}/flats`); await K(`/concepts/${cid}/flats`);
+    ok(sql(`select count(*) from lab_art where concept_id='${cid}' and source='picture'`) === '1', '3. it is lifted once, however often the flats are opened');
+    const cc = (await K(`/concepts/${cid}`)).json.concept;
+    ok(cc?.spec?.branding?.logo?.mark === 'none' && (cc.spec.graphics || []).length === 1, '4. the concept says so too: no logo of ours, one graphic of theirs', cc?.spec?.branding?.logo);
+    // a piece made in the Lab still carries our logo
+    const own = await K('/concepts/from-sketch', { body: { template: 'tee-classic', name: `Mockup control tee ${stamp}` } }), oid = own.json.concept?.id;
+    const of = oid ? (await K(`/concepts/${oid}/flats`)).json.flat : null; ok(of?.placements?.some(q => q.source === 'logo'), '5. a piece made in the Lab still carries the Future Basics logo', of?.placements?.map(q => q.source));
+    if (oid) await K(`/concepts/${oid}`, { method: 'DELETE' });
+    // on a phone the Studio is one screen: a short top, the drawing in the room between, the tools along the foot, the panel a sheet
+    if (!playwright) { ok(true, 'needs a browser'); return; }
+    const b = await playwright.chromium.launch();
+    try {
+      const pc = await b.newContext({ ...playwright.devices['iPhone 13'] }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
+      const pp = await pc.newPage(), errs = []; pp.on('pageerror', e => errs.push(String(e)));
+      await pp.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'networkidle' }); await pp.waitForFunction(() => typeof LAYERS !== 'undefined' && LAYERS.length > 0 && document.querySelector('#phoneAct'), null, { timeout: 20000 });
+      const box = () => pp.evaluate(() => { const r = s => { const e = document.querySelector(s), q = e?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; };
+        return { vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, bar: r('#app .bar'), stage: r('#stage'), rail: r('#app .rail'), side: r('#app .side'), board: r('#boardHost'), panel: document.querySelector('#app').dataset.panel,
+          railRow: getComputedStyle(document.querySelector('#app .rail')).flexDirection, names: Boolean(document.querySelector('#railLabels')?.offsetParent), act: document.querySelector('#phoneAct #apply') ? document.querySelector('#phoneAct').innerText.replace(/\s+/g, ' ').trim() : null }; });
+      const m = await box();
+      ok(m.docH <= m.vh + 1 && m.docW <= m.vw && m.stage && m.stage.h >= m.vh * 0.42 && m.bar.bottom <= m.vh * 0.36 && m.rail.bottom <= m.vh + 1 && m.rail.top > m.stage.bottom - 1, '6. on a phone the Studio is one screen that does not scroll: the drawing has the room between a short top and the tools along the foot', m);
+      ok(m.panel === 'off' && m.side === null && m.railRow === 'row' && !m.names && /Use as the concept picture/.test(m.act || ''), '   the panel starts closed, the tools lie in one row without the name list over the drawing, and the next action has its own row', [m.panel, m.side, m.railRow, m.names, m.act]);
+      await pp.tap('#panelBtn'); await pp.waitForFunction(() => /Mockup crest/.test(document.querySelector('#pLayers')?.innerText || ''), null, { timeout: 15000 });
+      const s = await box(), words = await pp.evaluate(() => document.querySelector('#pLayers').innerText.replace(/\s+/g, ' '));
+      ok(s.panel === 'on' && s.side && s.side.bottom >= s.vh - 1 && s.side.top >= s.vh * 0.25 && s.side.w === s.vw && s.docH <= s.vh + 1, '7. the panel opens as a sheet over the drawing, from the foot of the screen', s.side);
+      ok(/Mockup crest/.test(words) && !/Future Basics logo/i.test(words), '   and lists what is on the garment: their graphic, not our logo', words.slice(0, 200));
+      if (process.env.JOURNEY_SHOT_DIR) await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-sheet.png` });
+      await pp.tap('#sheetBack', { position: { x: 30, y: 70 } }); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off');
+      ok(true, '   a tap on the drawing behind it closes it');
+      await pp.tap('#phoneFold'); const f = await box(); ok(f.stage.h >= m.stage.h + 60 && f.stage.h >= f.vh * 0.6 && f.bar.h < m.bar.h, '8. the chevron folds the top down to one row: the drawing takes most of the phone', [m.stage.h, f.stage.h, f.bar.h]);
+      if (process.env.JOURNEY_SHOT_DIR) await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-folded.png` });
+      await pp.tap('#phoneFold'); if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-picture.png` }); }
+      await pp.evaluate(() => document.querySelector('#viewSeg [data-v=board]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'board' && document.querySelectorAll('#boardBody figure').length > 0, null, { timeout: 20000 });
+      const bd = await box(); ok(bd.board && bd.board.top >= bd.bar.bottom - 1 && bd.board.bottom <= bd.vh + 1 && bd.docH <= bd.vh + 1 && bd.side === null, '9. the board scrolls in its own room under the top, and nothing lies over it', [bd.bar, bd.board, bd.side]);
+      await pp.evaluate(() => document.querySelector('#viewSeg [data-v=front]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'front' && document.querySelector('#flatFrame')?.contentDocument?.querySelector('svg image'), null, { timeout: 20000 });
+      const fr = await pp.evaluate(() => { const q = document.querySelector('#flatHost').getBoundingClientRect(), a = document.querySelector('#phoneAct'); return { top: Math.round(q.top), h: Math.round(q.height), vh: innerHeight, act: a.innerText.replace(/\s+/g, ' ').trim(), docH: document.documentElement.scrollHeight }; });
+      ok(fr.h >= fr.vh * 0.38 && fr.docH <= fr.vh + 1 && /Send to the tech pack/.test(fr.act), '10. the flat front has the same room, with what is saved beside Send to the tech pack', fr);
+      if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(600); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-flat.png` }); }
+      ok(!errs.length, 'no page errors', errs);
+    } finally { await b.close(); }
+  } finally {
+    if (cid) sql(`delete from lab_concepts where id='${cid}'`); if (pid) sql(`delete from products where id='${pid}'`);
+  }
 });
 
 process.exit(summary() ? 1 : 0);

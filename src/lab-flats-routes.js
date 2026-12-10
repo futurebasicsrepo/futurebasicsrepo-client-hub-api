@@ -37,6 +37,7 @@ import { traceVector } from './lab-vector.js';
 import { shoeSvg, withArt, SHOE_VIEWS, BAG_VIEWS } from './lab-shoe-draw.js';
 import { BAG_TYPES } from './lab-bags.js';
 import { ensureBranding } from './lab-concepts.js';
+import { GRAPHICS_SCHEMA, cleanFound, cutGraphic } from './lab-picture-graphics.js';
 import { STYLES, FITS, SIZES, DETAILS, ALLOVER_BASES, templateOf, fitToTemplate, detectStyle, defaultTemplate, looksLikeFootwear, defaultParams, defaultPlacement, fitTall, cleanFlat, cleanEdits, describeEdit, placementChecks, overlapChecks, boxesMeet, describe, renderSvg, pomTable, measurementsFor, fmt, fmtCm, drawingOf, viewBoxOf } from './lab-flats.js';
 import { packRows, cleanColourways, costOf, FREIGHT_DUTY_PCT } from './lab-materials.js';
 import { artColours } from './art.js';
@@ -228,6 +229,51 @@ export function registerLabFlatsRoutes(app, d) {
     if (r) r.ref = key.slice(0, 16); // which picture was read: a read is counted once per picture (src/lab-trip-routes.js)
     if (reads.size > 500) reads.clear(); reads.set(key, r); return r;
   }
+  // A piece opened from a product that was not made in the Lab (a client's mock-up, a store photo) already shows its own graphic. It is
+  // lifted off the picture once (src/lab-picture-graphics.js): the vision model says where each graphic sits, it is cut off the cloth and
+  // kept as the concept's own graphic, so the flats carry it where the picture has it, not a Future Basics logo. FLAT_TRIP_FIXTURE
+  // (`graphics`, by a word in the name) or FLAT_GRAPHICS_FIXTURE (JSON) stands in for the model.
+  const lifting = new Map(), liftFailed = new Map();
+  async function pictureGraphics(c) {
+    if (!c?.spec?.fromProduct || (c.status === 'tech_pack' && !c.product_id) || (c.spec.graphics || []).some(g => g?.art)) return c;
+    if (lifting.has(c.id)) return lifting.get(c.id);
+    const job = (async () => {
+      const img = (await pool.query('select image from lab_concepts where id=$1', [c.id])).rows[0]?.image; if (!img) return c;
+      const ref = createHash('sha1').update(img).digest('hex').slice(0, 16); if (c.spec.pictureGraphics?.ref === ref || Date.now() - (liftFailed.get(ref) || 0) < 600000) return c;
+      let out = null;
+      if (env.AI_FIXTURE || !env.ANTHROPIC_API_KEY) { try { out = tripFixture(c)?.graphics ? { graphics: tripFixture(c).graphics } : env.FLAT_GRAPHICS_FIXTURE ? JSON.parse(env.FLAT_GRAPHICS_FIXTURE) : null; } catch { out = null; } if (!out) return c; }
+      else {
+        try {
+          const jpeg = await sharp(img).resize({ width: 1200, height: 1200, fit: 'inside' }).jpeg({ quality: 82 }).toBuffer();
+          out = await pickImpl('You are a garment technologist reading a product picture for its decoration, so the technical flat carries the same graphics the picture shows.',
+            [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } }, { type: 'text', text: `The product is called "${clip(c.name, 80)}". List each graphic on the outside of the product: artwork, lettering or a logo that is printed, embroidered or applied. Leave out the cloth's own pattern or colour blocking, care and size labels, the blank maker's own small label or sticker, hang tags, hardware and anything that is not on the product. For each one draw a box round the whole graphic (every letter and shape of it, and no more of the cloth than needed), as fractions of the picture, say where on the product it sits and how wide it is on the real product in inches. If the picture shows several views, read the front view. A product with no graphic answers with an empty list.` }],
+            GRAPHICS_SCHEMA, { maxTokens: 700 });
+        } catch (e) { log.warn?.({ err: e.message }, 'picture graphics read failed'); liftFailed.set(ref, Date.now()); return c; }
+      }
+      const graphics = [];
+      for (const g of cleanFound(out)) {
+        let cut = null; try { cut = await cutGraphic(img, g.box); } catch { cut = null; } if (!cut) continue;
+        const P = PLACEMENTS[g.placement]; let w = g.widthIn, h = w * cut.height / cut.width; if (P.h[1] && h > P.h[1]) { w *= P.h[1] / h; h = P.h[1]; }
+        const thumb = await sharp(cut.png).resize({ width: 256, height: 256, fit: 'inside' }).png().toBuffer();
+        const art = (await pool.query(`insert into lab_art(concept_id,name,png,thumb,source,in_library) values($1,$2,$3,$4,'picture',false) returning id`, [c.id, g.name, cut.png, thumb])).rows[0].id;
+        graphics.push({ name: g.name, kind: 'icon', idea: 'Lifted from the picture', placement: P.label.toLowerCase(), technique: g.technique, art, fromPicture: ref, widthIn: Math.round(w * 100) / 100, heightIn: Math.round(h * 100) / 100 });
+      }
+      const spec = { ...(c.spec || {}), graphics: [...(c.spec?.graphics || []), ...graphics].slice(0, 4), pictureGraphics: { ref, found: graphics.length, at: new Date().toISOString() } };
+      await pool.query('update lab_concepts set spec=$2 where id=$1', [c.id, spec]);
+      const fresh = (await concept(c.id)) || { ...c, spec };
+      // flats saved before the graphic was lifted take it too, at its spot
+      const r = graphics.length ? (await pool.query('select params, placements from lab_flats where concept_id=$1', [c.id])).rows[0] : null;
+      if (r) try {
+        const list = await techniques(c.client_id), old = upgradePlacements(r.params, r.placements), add = [];
+        for (const g of graphics) { const t = techFor(list, { technique: g.technique }, r.params.style);
+          add.push({ id: 'g' + spec.graphics.findIndex(x => x.art === g.art), name: g.name, source: 'graphic', art: g.art, technique: t.base, techniqueId: t.id, ...sizedAt(defaultPlacement('graphic', r.params, { aspect: g.widthIn / g.heightIn, label: g.placement }), g, r.params) }); }
+        const { params: p2, placements } = cleanFlat({ ...r.params, placements: [...old.filter(q => !add.some(a => a.id === q.id)), ...add] }), ck = await check(p2, placements, c.client_id);
+        await pool.query('update lab_flats set placements=$2, check_result=$3, checked_at=now(), updated_at=now() where concept_id=$1', [c.id, JSON.stringify(placements), ck]);
+      } catch (e) { log.warn?.({ err: e.message }, 'picture graphics: the saved flats were not updated'); }
+      return fresh;
+    })().finally(() => lifting.delete(c.id));
+    lifting.set(c.id, job); return job;
+  }
   const rgb = h => [1, 3, 5].map(i => parseInt(String(h).slice(i, i + 2), 16)), far = (a, b) => { const [x, y] = [rgb(a), rgb(b)]; return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) > 70; };
   async function mismatch(c, params) {
     if (params.drawn?.front && params.drawn.template === params.template) return null; // already drawn from the picture
@@ -246,9 +292,11 @@ export function registerLabFlatsRoutes(app, d) {
   }
   // a graphic measured in the studio keeps its size: the spot's top edge stays where the spot puts it
   const sized = (box, g, params) => { const w = Number(g.widthIn), h = Number(g.heightIn); if (!(w > 0 && h > 0)) return box; const top = box.y - box.h / 2; return fitTall({ ...box, w: Math.round(w * 8) / 8, h: Math.round(h * 8) / 8, y: Math.round((top + h / 2) * 8) / 8 }, params); };
+  // a graphic lifted from the picture keeps the size read from it; on a cap it stays above the brim seam (its bottom edge holds), elsewhere its top does
+  const sizedAt = (box, g, params) => { const w = Number(g.widthIn), h = Number(g.heightIn); if (!(w > 0 && h > 0) || STYLES[params.style]?.kind !== 'cap') return sized(box, g, params); const bottom = box.y + box.h / 2; return { ...box, w: Math.round(w * 8) / 8, h: Math.round(h * 8) / 8, y: Math.round((bottom - h / 2) * 8) / 8 }; };
   // where the piece starts: its style, fit and details from its words, and its logo and graphics where the concept said they go
   async function initial(c, read = undefined) {
-    if (read === undefined) read = await readPicture(c);
+    if (read === undefined) { c = await pictureGraphics(c); read = await readPicture(c); }
     // a concept started from scratch names its style, and is drawn as a plain outline to draw over, not from a sketch
     let det = c.spec?.scratch && STYLES[c.spec.style] ? { style: c.spec.style, fit: 'regular', options: {}, template: 'none' } : detectStyle(c);
     // the picture wins over the words: the flat is drawn as the garment the picture shows
@@ -284,8 +332,8 @@ export function registerLabFlatsRoutes(app, d) {
       placements.push({ id: 'logo', name: 'Future Basics logo', source: 'logo', mark, technique: base, techniqueId: t.id, ...defaultPlacement('logo', params, { aspect, label: logo.placement || '' }) }); }
     // the branding pass keeps a graphic's words; what the studio measured (its layer and size) is read from the concept as saved
     const raw = Array.isArray(c.spec?.graphics) ? c.spec.graphics : [];
-    for (const [i, g0] of (spec.graphics || []).entries()) { if (!g0.art) continue; const r0 = raw.find(x => x.art === g0.art && x.studioLayer) || {}, g = { ...g0, ...(r0.studioLayer ? { placement: r0.placement || g0.placement } : {}), studioLayer: r0.studioLayer, widthIn: r0.widthIn, heightIn: r0.heightIn }; const aspect = await aspectOf({ art: g.art }), t = techFor(list, { techniqueId: g.finish?.id, technique: g.technique }, params.style);
-      placements.push({ id: g.studioLayer ? 's-' + g.studioLayer : 'g' + i, name: g.name || `Graphic ${i + 1}`, source: g.studioLayer ? 'studio' : 'graphic', ...(g.studioLayer ? { layer: g.studioLayer } : {}), art: g.art, technique: t.base, techniqueId: t.id, ...sized(defaultPlacement('graphic', params, { aspect, label: g.placement || '' }), g, params) }); }
+    for (const [i, g0] of (spec.graphics || []).entries()) { if (!g0.art) continue; const r0 = raw.find(x => x.art === g0.art && (x.studioLayer || x.fromPicture)) || {}, g = { ...g0, ...(r0.studioLayer || r0.fromPicture ? { placement: r0.placement || g0.placement } : {}), studioLayer: r0.studioLayer, widthIn: r0.widthIn, heightIn: r0.heightIn }; const aspect = await aspectOf({ art: g.art }), t = techFor(list, { techniqueId: g.finish?.id, technique: g.technique }, params.style);
+      placements.push({ id: g.studioLayer ? 's-' + g.studioLayer : 'g' + i, name: g.name || `Graphic ${i + 1}`, source: g.studioLayer ? 'studio' : 'graphic', ...(g.studioLayer ? { layer: g.studioLayer } : {}), art: g.art, technique: t.base, techniqueId: t.id, ...(r0.fromPicture ? sizedAt : sized)(defaultPlacement('graphic', params, { aspect, label: g.placement || '' }), g, params) }); }
     // a logo that would sit on a graphic goes to the back neck instead
     const lg = placements.find(q => q.source === 'logo');
     if (lg && placements.some(q => q !== lg && boxesMeet(lg, q))) Object.assign(lg, defaultPlacement('logo', params, { aspect: lg.w / lg.h, label: 'back neck' }));
@@ -354,7 +402,8 @@ export function registerLabFlatsRoutes(app, d) {
     sides: row?.style && STYLES[row.style] ? Object.fromEntries((row.placements || []).map(q => [q.id, sideOf(q, row)])) : {} }); // where each graphic is, in the piece's own words: Front, Back, or a cup's Wrap
 
   app.get('/v1/lab/concepts/:id/flats', { preHandler: pre }, async (req, reply) => {
-    const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
+    let c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
+    c = await pictureGraphics(c); // a client's own piece: its graphic, lifted off its picture the first time the flats are opened
     const r = (await pool.query('select style, params, placements, check_result, checked_at, updated_at from lab_flats where concept_id=$1', [c.id])).rows[0];
     if (r) r.placements = upgradePlacements(r.params, r.placements); // a graphic saved on a cup's other side before its wrap: on the back beside the front
     const all = await techniques(c.client_id), list = all.map(t => ({ id: t.id, name: t.name, kind: t.kind, base: t.base, rules: t.rules, surfaces: t.surfaces }));

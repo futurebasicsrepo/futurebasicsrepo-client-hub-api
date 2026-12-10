@@ -67,6 +67,9 @@ already has show as "on the sketch".
 ### The Studio (the design workspace)
 `/lab/studio`. One workspace with four views of a piece: the picture, the flat front, the flat back, and the pattern or engineering.
 
+- **On a phone:** the Studio is one screen. The drawing fills it, the tools run along the foot under a thumb, each with its name, and Layers, Add and AI slide up as a sheet. A chevron folds the top away for an even bigger drawing.
+- **Your own mock-up, with your own graphic:** open a product that came with its picture and its flat carries the graphic from that picture, cut off the cloth and placed at size. No Future Basics logo is put on a client's own piece.
+
 - On the flats: **Colour a part**, in the Garment panel (pick a swatch, tap a sleeve and both sleeves take the colour, right to their seams; a tap on a rib takes the whole band; zoom in and a belt loop or a pocket takes it on its own)
 - On the flats: **The logo in any colour**, in the Graphics panel (a cue mark, wordmark or lockup on the piece takes a swatch, tone on tone, or any colour; "One colour" turns the green dot the same for a one-thread embroidery; the spec sheet and the tech pack carry it)
   and **Cloth** (pick a fabric and the flat shows its surface; it becomes the garment's main fabric).
@@ -166,6 +169,9 @@ shows no prices, and none should appear in a video: a price is quoted on a produ
   the stitch length or a thread colour, leave a colour out, and **Make it sewable** fixes what the review flags in one tap.
 - **Never a bad file:** every stitch file clears 80 out of 100 on the quality review before a client can download it. The review scores how it will sew and how closely it looks like the artwork: a design too detailed for its size is told the size that holds it. Under that, the Lab
   works on it by itself (and AI redraws the artwork if that is what it needs); what it still cannot fix goes to the Future Basics team.
+- **Kept with the graphic:** once a design is digitized, its sew-out and stitch files stay with the graphic. Open it again and it is as
+  you left it; download it and it is the same file. Future Basics can send the artwork, the sew-out and the stitch files straight to your
+  room's All files.
 - **Tell it what is wrong:** "the outline is ragged, keep the clouds white". AI looks at the sew-out beside the artwork, explains what it
   sees and fixes it: the stitches, the threads, and a cleaner redraw of the artwork where that is what it needs. Undo any step.
 - **Decoration sheet:** graphics at real size, colour separations, and inks per colourway.

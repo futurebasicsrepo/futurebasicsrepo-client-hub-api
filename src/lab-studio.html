@@ -212,6 +212,69 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
 }
 /* The tool names stay narrow, so they do not cover the drawing: each label is the tool's name, and the tool in hand also says what it does. */
 .rail-names button:not([aria-pressed=true]) small{display:none}.rail-names button:not([aria-pressed=true]) b{margin-right:0}
+/* ===== A phone (700px wide and under). The Studio is one screen that does not scroll. A short top: the piece's name with Panel, Save and
+   More; its steps; what to show, with the checklist; then what is saved beside the one next action. The chevron beside More folds the top
+   down to its first row, for a drawing as big as the phone allows (kept for next time). The drawing takes all the room between.
+   Along the foot, where a thumb reaches: the tool's options, then the tools in one row that scrolls sideways, each with its name. The panel
+   (Layers, Add, AI) is a sheet that slides up over the drawing and is closed again, never a block under the page. The flats and the pattern
+   are pages in a frame: their own panels stay under their drawings, in the frame's scroll, so Panel is not offered there. phoneLayout()
+   (lab-studio-workspace.js) moves the saved notes and the next action to their phone row and back, and keeps Focus (a wide-screen thing)
+   off here. ===== */
+#phoneAct,#sheetBack,#sheetX,#phoneFold{display:none}
+@media(max-width:700px){
+  html:has(#app:not(.hidden)),html:has(#app:not(.hidden)) body{height:100dvh;overflow:hidden}
+  body:has(#app:not(.hidden)){padding-bottom:0!important}
+  body:has(#app:not(.hidden))>header{height:40px;padding:0 10px;gap:10px}body:has(#app:not(.hidden))>header .fbburger{width:32px;height:32px}
+  body:has(#app:not(.hidden))>header .brand-logo{width:150px;max-height:20px}
+  body:has(#app:not(.hidden)) .fbh-tog:not(.on){display:none!important}
+  #app.studio{display:flex;flex-direction:column;height:calc(100dvh - 40px)}
+  #app .bar{order:0;flex:none;padding:5px 10px 6px;gap:6px;row-gap:5px;min-height:0}
+  #app .bar>.ttl{order:0!important;flex:1 1 80px;min-width:0;margin-right:0}
+  #app .bar .ttl b{font-size:15px;max-width:none}#app .bar .ttl span{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app .bar>:is(#panelBtn,#save,#moreBtn,#phoneFold){order:0!important;min-height:32px;padding:4px 10px}
+  #app:is([data-v=front],[data-v=back],[data-v=pattern]) .bar>#panelBtn{display:none} /* a framed page keeps its own panel under its drawing */
+  #app .bar>#phoneFold{display:inline-flex;width:32px;padding:0;font-size:15px}#app .bar.slim>#phoneFold{background:var(--ink);color:#fff}
+  #app .bar.slim:not(.open)>:not(.ttl):not(#panelBtn):not(#save):not(#moreBtn):not(#phoneFold){display:none!important}
+  #app .bar.slim .ttl span{display:none}
+  #app .bar .labsteps{gap:4px;font-size:12.5px}#app .bar .labsteps .up{padding:5px 4px}#app .bar .labsteps .up span{display:none}#app .bar .labsteps ol{padding:2px}#app .bar .labsteps li a{padding:4px 9px}#app .bar .labsteps .n{display:none}
+  #app .bar>:is(#pieceSteps,[data-lab-menu],#back){order:1!important}
+  #app .bar>#pieceSteps{flex:1 1 100%;min-width:0;overflow-x:auto;scrollbar-width:none}#app .bar>#pieceSteps::-webkit-scrollbar{display:none}
+  #app .bar>#viewSeg{order:2!important;flex:1 1 0;min-width:0}#app #viewSeg>button{padding:6px 4px;font-size:12.5px}
+  #app .bar>:is(#readyWrap,.people){order:2!important;flex:none}
+  #app .bar>#phoneAct{order:3!important;flex:1 1 100%;display:flex;align-items:center;gap:8px;min-width:0;min-height:28px}
+  #app .bar>#phoneAct:not(:has(.btn:not(.hidden),.saved:not(:empty))){display:none}
+  #phoneAct .saved{flex:1 1 0;min-width:0;text-align:left;font-size:11.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #phoneAct .btn{flex:none;max-width:64%;display:block;overflow:hidden;text-overflow:ellipsis;line-height:20px;min-height:28px}
+  #app .bar>:is(.fold,#recipeBtn,#tagAddBtn){order:4!important}#app .bar>#focusBtn{display:none!important}
+  /* the drawing, then the tool's options under it */
+  #app .mid{order:1;flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column}
+  #app .mid>:is(.stage,.flathost,.pathost,.boardhost){flex:1 1 0;min-height:0;height:auto}
+  #app .mid>.opts{order:9;flex:none;border-bottom:0;border-top:1px solid var(--line);padding:4px 10px;min-height:40px}
+  #app .flathost iframe,#app .pathost iframe{height:100%;min-height:0}
+  /* the tools: one row along the foot, each with its name under it */
+  #app .rail{order:2;flex:none;flex-direction:row;align-items:center;gap:2px;padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px));border-right:0;border-top:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+  #app .rail::-webkit-scrollbar{display:none}#app .rail>*{flex:none}
+  #app .rail hr{width:0;height:26px;border:0;border-left:1px solid var(--line);margin:0 4px}
+  #app .rail button[data-tool]{width:auto;min-width:56px;max-width:92px;height:48px;padding:4px 7px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+  #app .rail button[data-tool]>svg{flex:none}
+  #app .rail button[data-tool]::before{content:attr(aria-label);order:2;display:block;max-width:78px;text-align:center;font-size:9.5px;line-height:1.15;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app .rail .rail-x{width:40px;height:44px}#app .rail .cur{margin:0 6px}
+  #app #railNames,#app #railLabels{display:none!important}
+  /* the brush's size and opacity: a strip across the foot of the drawing, the sliders lying down (upright it ran up over the top bar) */
+  #app .size-dock{left:8px;right:8px;bottom:calc(108px + env(safe-area-inset-bottom,0px));width:auto;flex-direction:row;gap:10px;padding:6px 12px;border-radius:14px}
+  #app .size-dock .dk-pre{display:none}#app .size-dock .dk-dot{flex:none;max-width:26px;max-height:26px}#app .size-dock b{flex:none;min-width:34px}
+  #app .size-dock .dk-s{flex:1 1 0;min-width:0;width:auto;height:auto;display:flex;align-items:center;gap:6px}
+  #app .size-dock .dk-s span{position:static;order:-1;flex:none}#app .size-dock .dk-s input{position:static;transform:none;flex:1 1 0;min-width:0;width:auto;height:28px}
+  #app:has(.size-dock:not(.hidden)) .stage .zoom{bottom:58px}
+  body:has(#app:not(.hidden)) .fpbar{bottom:calc(112px + env(safe-area-inset-bottom,0px))}
+  /* the panel: a sheet over the drawing */
+  #app .side{position:fixed;left:0;right:0;bottom:0;z-index:56;height:min(64dvh,580px);min-height:0;border:0;border-radius:18px 18px 0 0;box-shadow:0 -10px 40px rgba(20,20,22,.24);overflow:hidden;padding-bottom:env(safe-area-inset-bottom,0px)}
+  #app .side>.tabs{padding-right:46px;position:relative}
+  #app #sheetX{display:grid;place-items:center;position:absolute;right:6px;top:3px;width:38px;height:38px;border:0;border-radius:50%;background:var(--fog);font-size:17px;line-height:1;cursor:pointer;flex:none;padding:0}
+  #app[data-panel=on]:is([data-v=picture],[data-v=board],:not([data-v])) #sheetBack{display:block;position:fixed;inset:0;z-index:55;background:rgba(20,20,22,.3);border:0;padding:0}
+  /* the board: two frames across, and it scrolls in its own room */
+  #app .boardhost{padding:12px 12px 28px}#app .boardhost .row{gap:12px}#app .boardhost figure{width:calc(50% - 6px)}#app .boardhost .bh label{display:none!important}
+}
 </style>
 <script src="/feedback.js"></script>
 <link rel="stylesheet" href="/cue.css">

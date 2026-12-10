@@ -70,6 +70,7 @@ import { registerLabShoeDrawRoutes } from './lab-shoe-draw-routes.js';
 import { registerLabCatalogRoutes } from './lab-catalog-routes.js';
 import { registerLabStudioRoutes } from './lab-studio-routes.js';
 import { registerLabLibraryRoutes } from './lab-library-routes.js';
+import { registerLabEmbRoutes } from './lab-emb-routes.js';
 import { registerLabMaterialsRoutes } from './lab-materials-routes.js';
 import { photoJpeg, photoShade } from './lab-photo-tint.js';
 import { registerLabShareRoutes } from './lab-share-routes.js';
@@ -840,6 +841,8 @@ registerLabStudioRoutes(app, { pool, ...labDeps, pictureToPack: (productId, jpeg
 // their starting techniques and materials are put in once the tables are migrated (seeding while the migration alters them deadlocked)
 let migratedNow; const migrated = new Promise(r => { migratedNow = r; });
 registerLabLibraryRoutes(app, { pool, ...labDeps, art: labArt, log: app.log, ready: migrated });
+// a graphic's kept embroidery, and sending it (artwork, sew-out, stitch files) into a client's room: the files land in the room's All files
+registerLabEmbRoutes(app, { pool, ...labDeps, roomFile: f => addRoomFileFromBuffer(f), notifyClient: (clientId, m) => notifyClientContact(clientId, m), hubUrl: clientHubUrl });
 registerLabMaterialsRoutes(app, { pool, ...labDeps, log: app.log, ready: migrated });
 registerLabShareRoutes(app, { pool, ...labDeps, log: app.log, notifyStaff, sheetSvg: id => labFlats.sheetSvg(id) });
 registerLabTryonRoutes(app, { pool, ...labDeps, log: app.log });
@@ -2783,6 +2786,18 @@ async function storeRoomFile(clientId,userId,role,part,{projectId=null,productId
     if(part.file.truncated)throw Object.assign(new Error('That file is too large'),{statusCode:413});
     return (await pool.query(`insert into room_files(client_id,project_id,product_id,uploader_id,uploader_role,original_name,storage_name,mime_type,size_bytes,note,client_visible,factory_visible,purpose)
       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,[clientId,projectId,productId,userId,role,originalName,storageName,mimeOf(originalName,part.mimetype),part.file.bytesRead,note,clientVisible,factoryVisible,purpose])).rows[0];
+  }catch(error){await unlink(path).catch(()=>{});throw error}
+}
+// A file the service made itself (a stitch file, a sew-out picture) put into a room's All files, for the client to see: not through the
+// upload check, since staff send it and its kind (.dst, .exp) is the point. The same file already in that room is not put there twice.
+async function addRoomFileFromBuffer({clientId,userId=null,name,mime,data,note=null,projectId=null,clientVisible=true}){
+  const originalName=cleanName(name);
+  if((await pool.query(`select 1 from room_files where client_id=$1 and project_id is not distinct from $2 and original_name=$3 and size_bytes=$4`,[clientId,projectId,originalName,data.length])).rowCount)return {skipped:true,name:originalName};
+  const storageName=`${randomBytes(18).toString('hex')}-${originalName}`,path=join(uploadDir,storageName);
+  await writeFile(path,data,{flag:'wx'});
+  try{
+    return (await pool.query(`insert into room_files(client_id,project_id,uploader_id,uploader_role,original_name,storage_name,mime_type,size_bytes,note,client_visible,factory_visible)
+      values($1,$2,$3,'admin',$4,$5,$6,$7,$8,$9,false) returning id,original_name`,[clientId,projectId,userId,originalName,storageName,mime||mimeOf(originalName),data.length,note,clientVisible])).rows[0];
   }catch(error){await unlink(path).catch(()=>{});throw error}
 }
 // A file belongs to a project and/or a product of this room. A product brings its project with it. null when either is not this client's.
