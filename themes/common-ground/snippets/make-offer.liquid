@@ -30,7 +30,7 @@
         </div>
         <button type="button" class="offer-modal__close" data-offer-close aria-label="Close">&times;</button>
       </div>
-      <p class="offer-modal__hint">On <strong>{{ product.title | escape }}</strong> (list {{ current.price | money }}). Next is Shopify checkout, where you'll pay and give your contact info — we respond within 24 hours, and if we decline or miss the window, it's automatically refunded.</p>
+      <p class="offer-modal__hint">On <strong>{{ product.title | escape }}</strong> (list {{ current.price | money }}). Next is a secure Shopify checkout. Your card is only authorized: you're charged if we accept. We answer within 24 hours, and if we pass or the clock runs out, the hold is released.</p>
       <div class="form" data-offer-form>
         <label class="offer-modal__amount">Your offer (USD)
           <input type="number" name="amount" inputmode="decimal" min="1" step="1" required placeholder="e.g. 85" data-offer-amount>

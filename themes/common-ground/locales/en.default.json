@@ -86,7 +86,17 @@
       "item_count": {
         "one": "{{ count }} item",
         "other": "{{ count }} items"
-      }
+      },
+      "one_of_one": "1 of 1",
+      "one_of_one_title": "One piece in the shop, and it's in your bag.",
+      "decrease": "One less",
+      "increase": "One more",
+      "free_ship_remaining_html": "You're <strong>{{ amount }}</strong> away from free shipping",
+      "free_ship_unlocked": "Free shipping unlocked",
+      "authenticated": "Every piece checked by hand at 134 S 11th St.",
+      "empty_cta": "See what's on the shelf",
+      "already_in_bag": "That one's already in your bag. It's one of one.",
+      "add_error": "We couldn't add that to your bag. Try again in a second."
     },
     "collection": {
       "shop_all": "Shop all",

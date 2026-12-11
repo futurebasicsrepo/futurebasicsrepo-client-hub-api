@@ -1,0 +1,62 @@
+{%- comment -%}
+  One cart line, shared by the drawer and the cart page.
+  Most pieces here are one-of-one, so a line with one unit in stock shows "1 of 1"
+  instead of a quantity stepper that could only ever fail.
+  Usage: {% render 'cart-line', item: item, index: forloop.index, layout: 'drawer' %}
+{%- endcomment -%}
+{%- liquid
+  assign size_label = blank
+  for option in item.product.options_with_values
+    assign oname = option.name | downcase
+    if oname contains 'size'
+      assign size_label = item.variant.options[forloop.index0]
+      break
+    endif
+  endfor
+  assign one_of_one = false
+  if item.variant.inventory_management != blank and item.variant.inventory_policy == 'deny' and item.variant.inventory_quantity <= 1 and item.quantity == 1
+    assign one_of_one = true
+  endif
+  capture brand
+    render 'brand-name', product: item.product
+  endcapture
+  assign brand = brand | strip
+-%}
+<li class="cart-line" data-line="{{ index }}" data-key="{{ item.key }}">
+  <a class="cart-line__media" href="{{ item.url }}" tabindex="-1" aria-hidden="true">
+    {%- if item.image -%}
+      <img src="{{ item.image | image_url: width: 240 }}" width="{{ item.image.width }}" height="{{ item.image.height }}" alt="" loading="lazy">
+    {%- endif -%}
+  </a>
+  <div class="cart-line__info">
+    {%- if brand != blank -%}<p class="cart-line__vendor">{{ brand }}</p>{%- endif -%}
+    <a class="cart-line__title" href="{{ item.url }}">{{ item.product.title }}</a>
+    {%- if size_label == blank -%}
+      {%- unless item.product.has_only_default_variant -%}<p class="small cart-line__variant">{{ item.variant.title }}</p>{%- endunless -%}
+    {%- endif -%}
+    {% render 'product-chips', product: item.product, size: size_label, hide_offers: true %}
+    {%- for p in item.properties -%}{%- unless p.last == blank or p.first contains '_' -%}<p class="small">{{ p.first }}: {{ p.last }}</p>{%- endunless -%}{%- endfor -%}
+    <div class="cart-line__row">
+      {%- if one_of_one -%}
+        <span class="cart-line__one" title="{{ 'sections.cart.one_of_one_title' | t }}">{{ 'sections.cart.one_of_one' | t }}</span>
+      {%- elsif layout == 'page' -%}
+        <input class="qty__input qty__input--solo" type="number" name="updates[{{ item.key }}]" value="{{ item.quantity }}" min="0" aria-label="{{ 'sections.cart.quantity' | t }}: {{ item.product.title | escape }}">
+      {%- else -%}
+        <div class="qty" data-qty>
+          <button type="button" class="qty__btn" data-qty-minus aria-label="{{ 'sections.cart.decrease' | t }}">{% render 'icon', name: 'minus' %}</button>
+          <input class="qty__input" type="number" value="{{ item.quantity }}" min="0" data-qty-input data-index="{{ index }}" aria-label="{{ 'sections.cart.quantity' | t }}: {{ item.product.title | escape }}">
+          <button type="button" class="qty__btn" data-qty-plus aria-label="{{ 'sections.cart.increase' | t }}">{% render 'icon', name: 'plus' %}</button>
+        </div>
+      {%- endif -%}
+      <span class="cart-line__price">
+        {%- if item.original_line_price > item.final_line_price -%}<s class="small">{{ item.original_line_price | money }}</s> {% endif -%}
+        {{ item.final_line_price | money }}
+      </span>
+    </div>
+    {%- if layout == 'page' -%}
+      <a class="cart-line__remove small" href="{{ item.url_to_remove }}">{{ 'sections.cart.remove' | t }}<span class="visually-hidden"> {{ item.product.title }}</span></a>
+    {%- else -%}
+      <button type="button" class="cart-line__remove small" data-line-remove data-index="{{ index }}">{{ 'sections.cart.remove' | t }}<span class="visually-hidden"> {{ item.product.title }}</span></button>
+    {%- endif -%}
+  </div>
+</li>

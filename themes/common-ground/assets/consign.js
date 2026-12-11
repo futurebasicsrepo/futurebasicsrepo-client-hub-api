@@ -52,7 +52,10 @@
       .catch(function () { $('[data-ticket]').innerHTML = '<p class="h3">¯\\_(ツ)_/¯</p><p>We couldn\'t find that ticket. Check the link from your email.</p>'; });
   }
 
+  function ticketErr(m) { var el = $('[data-ticket-error]'); if (!el) return; el.textContent = m || ''; el.hidden = !m; }
+
   function respond(action, amount, note) {
+    ticketErr('');
     var body = { action: action };
     if (amount) body.amount_cents = Math.round(parseFloat(amount) * 100);
     if (note) body.note = note;
@@ -60,7 +63,7 @@
     fetch(api + '/v1/public/consignments/' + encodeURIComponent(token) + '/respond', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not send'); return j; }); })
       .then(function (d) { renderTicket(d.consignment); })
-      .catch(function (e) { alert(e.message); })
+      .catch(function (e) { ticketErr(e.message || 'Something went wrong. Try again.'); })
       .then(function () { $$('[data-respond]').forEach(function (b) { b.disabled = false; }); });
   }
 
@@ -68,7 +71,7 @@
     var b = e.target.closest('[data-respond]'); if (!b) return;
     var a = b.getAttribute('data-respond');
     if (a === 'counter-toggle') { var box = $('[data-counter-box]'); box.hidden = !box.hidden; if (!box.hidden) box.querySelector('input').focus(); return; }
-    if (a === 'counter') { var amt = $('[name="counter_amount"]').value; if (!amt || Number(amt) <= 0) { alert('Enter a counter amount.'); return; } respond('counter', amt, $('[name="counter_note"]').value); return; }
+    if (a === 'counter') { var amt = $('[name="counter_amount"]').value; if (!amt || Number(amt) <= 0) { ticketErr('Enter a counter amount.'); return; } respond('counter', amt, $('[name="counter_note"]').value); return; }
     if (a === 'decline' && !confirm('Pass on this offer? You can still submit the item again later.')) return;
     respond(a);
   });

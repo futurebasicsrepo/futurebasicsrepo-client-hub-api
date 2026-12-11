@@ -64,8 +64,13 @@
         return refresh(true, true);
       })
       .catch(function (err) {
-        var msg = (err && (err.description || err.message)) || 'Could not add to bag.';
-        alert(msg);
+        /* Most pieces are one of one: a 422 usually means it's already in the bag. */
+        var id = String(formData.get('id') || '');
+        return fetch(routes.cart + '.js').then(function (r) { return r.json(); }).then(function (cart) {
+          var inBag = id && cart.items.some(function (i) { return String(i.variant_id) === id; });
+          if (inBag) return refresh(true).then(function () { say(strings.alreadyInBag || 'Already in your bag.'); });
+          toast((err && err.description) || strings.addError || 'Could not add to bag.');
+        }, function () { toast(strings.addError || 'Could not add to bag.'); });
       })
       .then(function () {
         setTimeout(function () { if (button) { button.disabled = false; button.classList.remove('is-added'); if (text) text.textContent = orig; else button.textContent = orig; } }, 1400);
@@ -73,8 +78,33 @@
   }
 
   function change(line, quantity) {
+    var problem = '';
     return fetch(routes.cartChange + '.js', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ line: line, quantity: quantity }) })
-      .then(function () { return refresh(false); });
+      .then(function (r) { if (!r.ok) return r.json().then(function (j) { problem = j.description || j.message || ''; }, function () {}); })
+      .then(function () { return refresh(false); })
+      .then(function () { if (problem) say(problem); });
+  }
+
+  /* A message pinned to the top of the drawer (survives nothing: the next refresh clears it). */
+  function say(msg) {
+    var el = drawer && $('[data-cart-msg]', drawer);
+    if (!el) { toast(msg); return; }
+    el.textContent = msg; el.hidden = false;
+  }
+
+  /* A small toast for when the drawer isn't the right place. */
+  var toastTimer;
+  function toast(msg) {
+    var el = $('[data-toast]');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'toast'; el.setAttribute('data-toast', ''); el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.remove('is-on'); void el.offsetWidth; el.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('is-on'); }, 4200);
   }
 
   /* ---- Events ---- */
@@ -100,5 +130,5 @@
     add(fd, form.querySelector('[type="submit"]'));
   });
 
-  window.themeCart = { open: open, close: close, refresh: refresh, add: add };
+  window.themeCart = { open: open, close: close, refresh: refresh, add: add, toast: toast };
 })();
