@@ -84,6 +84,7 @@
         <label class="visually-hidden" for="HeaderSearch">{{ 'general.search.title' | t }}</label>
         <input id="HeaderSearch" type="search" name="q" placeholder="{{ 'general.search.placeholder' | t }}" autocomplete="off" value="{{ search.terms | escape }}">
         <input type="hidden" name="options[prefix]" value="last">
+        <input type="hidden" name="options[unavailable_products]" value="last">
         <button type="submit" class="icon-btn" aria-label="{{ 'general.search.submit' | t }}">{% render 'icon', name: 'search' %}</button>
       </form>
       <button class="icon-btn header__search-toggle" type="button" data-search-toggle aria-label="{{ 'accessibility.open_search' | t }}">{% render 'icon', name: 'search' %}</button>

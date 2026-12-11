@@ -1,5 +1,21 @@
 {%- liquid
   assign per = section.settings.per_page
+  assign filtering = false
+  assign instock_count = 0
+  assign instock_url = ''
+  for filter in collection.filters
+    if filter.active_values.size > 0 or filter.min_value.value != blank or filter.max_value.value != blank
+      assign filtering = true
+    endif
+    if filter.param_name == 'filter.v.availability'
+      for v in filter.values
+        if v.value == '1'
+          assign instock_count = v.count
+          assign instock_url = v.url_to_add
+        endif
+      endfor
+    endif
+  endfor
 -%}
 <section class="collection section page-width" id="ProductGrid" data-collection data-section-id="{{ section.id }}">
   {%- paginate collection.products by per -%}
@@ -16,6 +32,42 @@
             <a class="btn btn--primary" href="{{ collection.url }}">{{ 'sections.collection.clear_all' | t }}</a>
           </div>
         {%- else -%}
+          {%- liquid
+            assign shelf_col = section.settings.shelf_collection
+            if shelf_col == blank
+              assign shelf_col = collections['in-stock']
+            endif
+            assign shelf_n = 0
+            assign show_shelf = false
+            if section.settings.show_shelf != false and shelf_col != blank and shelf_col.handle != collection.handle and paginate.current_page == 1 and filtering == false and instock_count > 0 and instock_count < collection.products_count
+              assign show_shelf = true
+            endif
+          -%}
+          {%- if show_shelf -%}
+            {%- capture shelf_cards -%}
+              {%- for p in shelf_col.products limit: 50 -%}
+                {%- if shelf_n >= 8 -%}{%- break -%}{%- endif -%}
+                {%- unless p.available -%}{%- continue -%}{%- endunless -%}
+                {%- unless collection.handle == 'all' -%}
+                  {%- assign p_handles = p.collections | map: 'handle' -%}
+                  {%- unless p_handles contains collection.handle -%}{%- continue -%}{%- endunless -%}
+                {%- endunless -%}
+                {%- assign shelf_n = shelf_n | plus: 1 -%}
+                {% render 'product-card', product: p, lazy: false, index: shelf_n %}
+              {%- endfor -%}
+            {%- endcapture -%}
+          {%- endif -%}
+          {%- if shelf_n > 0 -%}
+            <div class="shelf">
+              <div class="shelf__head">
+                <h2 class="shelf__title"><span class="shelf__light" aria-hidden="true"></span>{{ 'sections.collection.shelf_title' | t }}</h2>
+                <span class="shelf__count">{{ 'sections.collection.shelf_count' | t: count: instock_count }}</span>
+                <a class="shelf__all" href="{{ instock_url }}">{{ 'sections.collection.shelf_all' | t }} <span aria-hidden="true">→</span></a>
+              </div>
+              <div class="shelf__rail">{{ shelf_cards }}</div>
+              <p class="shelf__divider"><span>{{ 'sections.collection.shelf_archive' | t }}</span></p>
+            </div>
+          {%- endif -%}
           <div class="product-grid product-grid--{{ settings.grid_density }}">
             {%- for product in collection.products -%}
               {%- liquid
@@ -42,6 +94,8 @@
     { "type": "select", "id": "filter_layout", "label": "Filters", "options": [
       { "value": "sidebar", "label": "Sidebar on desktop, drawer on mobile" }, { "value": "drawer", "label": "Drawer everywhere" }
     ], "default": "sidebar" },
+    { "type": "checkbox", "id": "show_shelf", "label": "Show \"On the shelf now\" rail", "info": "Pulls in-stock pieces to the top of page one, above the sold-out archive.", "default": true },
+    { "type": "collection", "id": "shelf_collection", "label": "Shelf source", "info": "An automated collection with the condition Inventory stock is greater than 0. Leave empty to use \"in-stock\"." },
     { "type": "paragraph", "content": "Which filters appear (Brand, Type, Size, Price, In stock, Color) is set in Shopify admin → Apps → Search & Discovery → Filters." }
   ]
 }

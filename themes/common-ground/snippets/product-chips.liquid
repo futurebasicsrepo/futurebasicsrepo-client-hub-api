@@ -1,0 +1,38 @@
+{%- comment -%}
+  The small facts a resale shopper scans for: size, condition, and whether the item takes offers.
+  Condition comes from a "Condition: Brand New" / "Condition: Pre-Owned" tag (or the older plain
+  "Brand New" / "Pre-Owned" tags); offers from the custom.accepts_offers metafield.
+  Usage: {% render 'product-chips', product: product, size: size_label %}
+{%- endcomment -%}
+{%- liquid
+  assign condition = blank
+  for tag in product.tags
+    assign t = tag | downcase | strip
+    if t == 'brand new' or t == 'condition: brand new' or t == 'deadstock'
+      assign condition = 'new'
+      break
+    elsif t == 'pre-owned' or t == 'condition: pre-owned' or t == 'used'
+      assign condition = 'used'
+      break
+    endif
+  endfor
+  assign takes_offers = false
+  if product.metafields.custom.accepts_offers.value == true and product.available
+    assign takes_offers = true
+  endif
+-%}
+{%- if size != blank or condition != blank or takes_offers -%}
+  <ul class="pchips" role="list">
+    {%- if size != blank -%}
+      <li class="pchip pchip--size"><span class="visually-hidden">{{ 'products.product.size' | t }} </span>{{ size }}</li>
+    {%- endif -%}
+    {%- if condition == 'new' -%}
+      <li class="pchip pchip--ds"><abbr title="{{ 'products.product.deadstock_title' | t }}">DS</abbr></li>
+    {%- elsif condition == 'used' -%}
+      <li class="pchip pchip--used">{{ 'products.product.pre_owned' | t }}</li>
+    {%- endif -%}
+    {%- if takes_offers -%}
+      <li class="pchip pchip--offer">{{ 'products.product.takes_offers' | t }}</li>
+    {%- endif -%}
+  </ul>
+{%- endif -%}

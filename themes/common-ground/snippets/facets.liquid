@@ -20,6 +20,7 @@
     {%- if results.terms -%}
       <input type="hidden" name="q" value="{{ results.terms | escape }}">
       <input type="hidden" name="options[prefix]" value="last">
+      <input type="hidden" name="options[unavailable_products]" value="last">
     {%- endif -%}
 
     <div class="facets__bar">
@@ -28,6 +29,20 @@
         {%- if total_active > 0 -%}<span class="badge badge--count">{{ total_active }}</span>{%- endif -%}
       </button>
       <p class="facets__count" data-results-count aria-live="polite">{{ 'sections.collection.product_count' | t: count: results_count }}</p>
+      {%- for f in results.filters -%}
+        {%- if f.param_name == 'filter.v.availability' -%}
+          {%- for v in f.values -%}
+            {%- if v.value == '1' -%}
+              <a class="instock{% if v.active %} is-on{% endif %}" href="{% if v.active %}{{ v.url_to_remove }}{% else %}{{ v.url_to_add }}{% endif %}" data-facet-remove aria-current="{% if v.active %}true{% else %}false{% endif %}">
+                <span class="instock__light" aria-hidden="true"></span>
+                <span>{{ 'sections.collection.in_stock_only' | t }}</span>
+                <span class="instock__count">{{ v.count }}</span>
+                {%- if v.active -%}<span class="visually-hidden">{{ 'sections.collection.filter_on' | t }}</span>{%- endif -%}
+              </a>
+            {%- endif -%}
+          {%- endfor -%}
+        {%- endif -%}
+      {%- endfor -%}
       <label class="facets__sort">
         <span class="facets__sort-label">{{ 'sections.collection.sort_by' | t }}</span>
         <span class="select select--chrome">
@@ -57,7 +72,7 @@
           {%- endfor -%}
         {%- endif -%}
       {%- endfor -%}
-      <a class="facets__clear" href="{{ results.url | default: request.path }}{% if results.terms %}?q={{ results.terms | url_encode }}{% endif %}" data-facet-clear>{{ 'sections.collection.clear_all' | t }}</a>
+      <a class="facets__clear" href="{{ results.url | default: request.path }}{% if results.terms %}?q={{ results.terms | url_encode }}&amp;options%5Bprefix%5D=last&amp;options%5Bunavailable_products%5D=last{% endif %}" data-facet-clear>{{ 'sections.collection.clear_all' | t }}</a>
     </div>
     {%- endif -%}
 
@@ -95,6 +110,33 @@
                       assign is_size = true
                     endif
                   -%}
+                  {%- if f.param_name == 'filter.p.tag' -%}
+                    {%- comment -%} Group "Color: Black"-style tags under their prefix; plain and "Alias:" tags stay search-only. {%- endcomment -%}
+                    {%- assign groups = 'Brand,Color,Silhouette,Style,Condition' | split: ',' -%}
+                    {%- for g in groups -%}
+                      {%- assign gp = g | append: ':' | downcase -%}
+                      {%- assign glen = gp | size -%}
+                      {%- capture items -%}
+                        {%- for v in f.values -%}
+                          {%- assign vp = v.label | slice: 0, glen | downcase -%}
+                          {%- if vp == gp -%}
+                            <li>
+                              <label class="facet__option{% if v.count == 0 and v.active == false %} is-disabled{% endif %}">
+                                <input type="checkbox" name="{{ v.param_name }}" value="{{ v.value | escape }}" id="Filter-tag-{{ g }}-{{ forloop.index }}-{{ section_id }}" {% if v.active %}checked{% endif %} {% if v.count == 0 and v.active == false %}disabled{% endif %}>
+                                <span class="facet__box">{% render 'icon', name: 'check' %}</span>
+                                <span class="facet__label">{{ v.label | slice: glen, 80 | strip | escape }}</span>
+                                <span class="facet__num">{{ v.count }}</span>
+                              </label>
+                            </li>
+                          {%- endif -%}
+                        {%- endfor -%}
+                      {%- endcapture -%}
+                      {%- if items != blank -%}
+                        <p class="facet__subhead">{{ g }}</p>
+                        <ul class="facet__list">{{ items }}</ul>
+                      {%- endif -%}
+                    {%- endfor -%}
+                  {%- else -%}
                   <ul class="facet__list{% if is_size %} facet__list--grid{% endif %}">
                     {%- for v in f.values -%}
                       <li>
@@ -107,6 +149,7 @@
                       </li>
                     {%- endfor -%}
                   </ul>
+                  {%- endif -%}
                 {%- when 'price_range' -%}
                   <p class="small facet__hint">{{ 'sections.collection.max_price' | t: price: f.range_max | money }}</p>
                   <div class="facet__price">
@@ -127,7 +170,7 @@
         {%- endfor -%}
       </div>
       <div class="facets__drawer-foot">
-        <a class="btn btn--ghost" href="{{ results.url | default: request.path }}{% if results.terms %}?q={{ results.terms | url_encode }}{% endif %}" data-facet-clear>{{ 'sections.collection.clear_all' | t }}</a>
+        <a class="btn btn--ghost" href="{{ results.url | default: request.path }}{% if results.terms %}?q={{ results.terms | url_encode }}&amp;options%5Bprefix%5D=last&amp;options%5Bunavailable_products%5D=last{% endif %}" data-facet-clear>{{ 'sections.collection.clear_all' | t }}</a>
         <button type="button" class="btn btn--primary" data-facets-close>{{ 'sections.collection.apply' | t }}</button>
       </div>
     </div>

@@ -49,6 +49,7 @@
   <script>document.documentElement.className = document.documentElement.className.replace('no-js', 'js');</script>
   <script src="{{ 'motion.js' | asset_url }}" defer="defer"></script>
   <script src="{{ 'cart.js' | asset_url }}" defer="defer"></script>
+  <script src="{{ 'search-suggest.js' | asset_url }}" defer="defer"></script>
   {{ content_for_header }}
 </head>
 
@@ -94,7 +95,13 @@
         soldOut: {{ 'products.product.sold_out' | t | json }},
         unavailable: {{ 'products.product.unavailable' | t | json }},
         adding: {{ 'products.product.adding' | t | json }},
-        added: {{ 'products.product.added' | t | json }}
+        added: {{ 'products.product.added' | t | json }},
+        suggestLabel: {{ 'general.search.suggest_label' | t | json }},
+        suggestProducts: {{ 'general.search.suggest_products' | t | json }},
+        suggestTry: {{ 'general.search.suggest_try' | t | json }},
+        suggestAll: {{ 'general.search.suggest_all' | t | json }},
+        suggestEmpty: {{ 'general.search.suggest_empty' | t | json }},
+        suggestCount: {{ 'general.search.suggest_count' | t | json }}
       },
       moneyFormat: {{ shop.money_format | json }}
     };

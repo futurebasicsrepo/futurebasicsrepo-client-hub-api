@@ -54,6 +54,7 @@
     "name": "Product cards",
     "settings": [
       { "type": "checkbox", "id": "card_show_vendor", "label": "Show brand", "default": true },
+      { "type": "text", "id": "card_hide_vendors", "label": "Vendors to hide", "info": "Comma-separated. Products whose vendor is one of these (e.g. the store's own name) show no brand line unless they have a \"Brand: …\" tag.", "default": "CommonGround12, Common Ground" },
       { "type": "checkbox", "id": "card_show_size", "label": "Show size chip (first available size)", "default": true },
       { "type": "checkbox", "id": "card_quick_add", "label": "Quick add for single-variant products", "default": true },
       { "type": "text", "id": "badge_new_days", "label": "Show NEW sticker on products created within N days", "default": "14" }
