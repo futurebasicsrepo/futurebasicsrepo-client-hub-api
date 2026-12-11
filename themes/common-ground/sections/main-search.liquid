@@ -24,8 +24,8 @@
               {%- render 'search-chips', terms: section.settings.popular_searches, label: section.settings.popular_label -%}
               <div class="search__empty-actions">
                 <a class="btn btn--primary" href="{{ routes.all_products_collection_url }}">{{ 'sections.header.shop_all' | t }}</a>
-                {%- if section.settings.empty_cta_label != blank and section.settings.empty_cta_link != blank -%}
-                  <a class="btn btn--ghost" href="{{ section.settings.empty_cta_link }}">{{ section.settings.empty_cta_label }}</a>
+                {%- if section.settings.empty_cta_label != blank -%}
+                  <a class="btn btn--ghost" href="{{ section.settings.empty_cta_link | default: '/pages/contact' }}">{{ section.settings.empty_cta_label }}</a>
                 {%- endif -%}
               </div>
             </div>
@@ -68,7 +68,7 @@
     { "type": "text", "id": "popular_label", "label": "Popular searches heading", "default": "Popular right now" },
     { "type": "textarea", "id": "popular_searches", "label": "Popular searches", "info": "One per line or comma-separated. Shown before someone searches and when a search finds nothing.", "default": "Jordan, Dunk Low, Supreme, Yeezy, Vintage tee, New Balance, Hoodie, Black, Grey" },
     { "type": "text", "id": "empty_cta_label", "label": "No-results button label", "default": "Ask us to find it" },
-    { "type": "url", "id": "empty_cta_link", "label": "No-results button link", "default": "/pages/contact" }
+    { "type": "url", "id": "empty_cta_link", "label": "No-results button link", "info": "Leave empty to link to /pages/contact." }
   ]
 }
 {% endschema %}

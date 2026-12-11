@@ -3,6 +3,7 @@
   Condition comes from a "Condition: Brand New" / "Condition: Pre-Owned" tag (or the older plain
   "Brand New" / "Pre-Owned" tags); offers from the custom.accepts_offers metafield.
   Usage: {% render 'product-chips', product: product, size: size_label %}
+  Pass hide_offers: true where an offer chip makes no sense (the bag).
 {%- endcomment -%}
 {%- liquid
   assign condition = blank
@@ -17,7 +18,7 @@
     endif
   endfor
   assign takes_offers = false
-  if product.metafields.custom.accepts_offers.value == true and product.available
+  if hide_offers != true and product.metafields.custom.accepts_offers.value == true and product.available
     assign takes_offers = true
   endif
 -%}

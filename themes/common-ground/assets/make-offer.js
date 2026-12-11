@@ -75,6 +75,18 @@
   var token = new URLSearchParams(window.location.search).get('t');
   var STATE = { awaiting_payment: 'Awaiting checkout', pending_review: 'With the shop', countered: 'Counter-offer sent', accepted: 'Deal ✓', declined: 'Declined', expired: 'Expired', cancelled: 'Cancelled' };
 
+  var FOOT = {
+    awaiting_payment: 'Finish checkout to send this offer to the counter.',
+    pending_review: 'Your card is only authorized. We’ll accept, counter or pass within 24 hours.',
+    countered: 'Respond within 24 hours or this expires.',
+    accepted: 'Deal. We’ll email you when it’s on the way.',
+    declined: 'No deal this time. The hold on your card has been released.',
+    expired: 'This offer timed out. Any hold on your card has been released.',
+    cancelled: 'This offer was cancelled.'
+  };
+  var tErr = ticketRoot.querySelector('[data-ticket-error]');
+  function showErr(m) { if (!tErr) return; tErr.textContent = m; tErr.hidden = !m; }
+
   function load() {
     if (!token) { ticketRoot.querySelector('[data-offer-empty]').hidden = false; return; }
     fetch(tApi + '/v1/public/offers/' + encodeURIComponent(token)).then(function (r) { if (!r.ok) throw new Error('nf'); return r.json(); })
@@ -109,7 +121,7 @@
     } else {
       respond.hidden = true;
     }
-    ticketRoot.querySelector('[data-ticket-foot]').textContent = o.status === 'pending_review' ? 'We’ll respond within 24 hours.' : o.status === 'countered' ? 'Respond within 24 hours or this expires.' : '';
+    ticketRoot.querySelector('[data-ticket-foot]').textContent = FOOT[o.status] || '';
   }
 
   ticketRoot.addEventListener('click', function (e) {
@@ -117,7 +129,7 @@
     if (!btn) return;
     var action = btn.getAttribute('data-respond');
     if (!['accept', 'decline'].includes(action)) return;
-    btn.disabled = true;
+    btn.disabled = true; showErr('');
     fetch(tApi + '/v1/public/offers/' + encodeURIComponent(token) + '/respond', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: action })
     })
@@ -127,7 +139,7 @@
         btn.disabled = false;
         render(d.offer);
       })
-      .catch(function (err) { btn.disabled = false; alert(err.message || 'Something went wrong.'); });
+      .catch(function (err) { btn.disabled = false; showErr(err.message || 'Something went wrong. Try again.'); });
   });
 
   load();

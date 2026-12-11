@@ -61,6 +61,12 @@
     ]
   },
   {
+    "name": "Cart",
+    "settings": [
+      { "type": "number", "id": "free_shipping_threshold", "label": "Free shipping over ($)", "info": "Shows a progress meter in the bag. Keep it in step with Settings → Shipping and the announcement bar. 0 hides it.", "default": 150 }
+    ]
+  },
+  {
     "name": "Whatnot live",
     "settings": [
       { "type": "paragraph", "content": "Install the Whatnot sales channel from the Shopify App Store to sync products, inventory and orders. These settings drive the Channel 12 section, the ON AIR badge and LIVE stickers on products tagged 'whatnot'." },
