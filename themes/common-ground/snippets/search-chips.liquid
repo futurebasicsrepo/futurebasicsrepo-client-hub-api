@@ -1,0 +1,16 @@
+{%- comment -%}
+  Suggested-search chips. Usage: {% render 'search-chips', terms: section.settings.popular_searches, label: 'Popular right now' %}
+  `terms` is a comma- or newline-separated list.
+{%- endcomment -%}
+{%- assign list = terms | newline_to_br | replace: '<br />', ',' | split: ',' -%}
+{%- if list.size > 0 -%}
+  {%- if label != blank -%}<p class="kicker">{{ label }}</p>{%- endif -%}
+  <ul class="search__chips" role="list">
+    {%- for raw in list -%}
+      {%- assign term = raw | strip -%}
+      {%- if term != blank -%}
+        <li><a class="chip" href="{{ routes.search_url }}?q={{ term | url_encode }}&amp;options%5Bprefix%5D=last&amp;options%5Bunavailable_products%5D=last">{{ term }}</a></li>
+      {%- endif -%}
+    {%- endfor -%}
+  </ul>
+{%- endif -%}

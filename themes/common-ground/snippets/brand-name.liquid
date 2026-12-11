@@ -1,0 +1,36 @@
+{%- comment -%}
+  Prints the brand to show for a product: a "Brand: X" tag wins (several collab brands join with " × "),
+  otherwise the vendor, unless the vendor is one of the store's own names listed in
+  Theme settings → Product cards → "Vendors to hide".
+  Usage: {%- capture brand -%}{% render 'brand-name', product: product %}{%- endcapture -%}
+{%- endcomment -%}
+{%- liquid
+  assign brands = ''
+  for tag in product.tags
+    assign prefix = tag | slice: 0, 6 | downcase
+    if prefix == 'brand:'
+      assign b = tag | slice: 6, 80 | strip
+      if brands == ''
+        assign brands = b
+      else
+        assign brands = brands | append: ' × ' | append: b
+      endif
+    endif
+  endfor
+  if brands == '' and product.vendor != blank
+    assign v = product.vendor | downcase | strip
+    assign hidden = settings.card_hide_vendors | downcase | split: ','
+    assign show_vendor = true
+    for h in hidden
+      assign hs = h | strip
+      if hs == v
+        assign show_vendor = false
+        break
+      endif
+    endfor
+    if show_vendor
+      assign brands = product.vendor
+    endif
+  endif
+  echo brands
+-%}

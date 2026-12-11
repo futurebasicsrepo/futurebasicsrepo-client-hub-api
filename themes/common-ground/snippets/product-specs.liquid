@@ -1,0 +1,64 @@
+{%- comment -%}
+  Turns the shop's standard description format —
+    Style Number: … / Colorway: … / Year of Release: … / This Item Is Brand New / Item ID: …
+  — into a spec label. Lines it doesn't recognise are kept as notes underneath. A description
+  that doesn't use the format renders as ordinary rich text instead.
+  Usage: {% render 'product-specs', product: product %}
+{%- endcomment -%}
+{%- liquid
+  assign desc = product.description
+  assign has_format = false
+  if desc contains 'Colorway' or desc contains 'Style Number' or desc contains 'Year of Release'
+    assign has_format = true
+  endif
+-%}
+{%- if has_format -%}
+  {%- liquid
+    assign normalized = desc | replace: '<br>', '</p>' | replace: '<br/>', '</p>' | replace: '<br />', '</p>' | replace: '</div>', '</p>'
+    assign parts = normalized | split: '</p>'
+    assign item_id = blank
+    assign in_store = false
+  -%}
+  <div class="specs">
+    <dl class="specs__list">
+      {%- for part in parts -%}
+        {%- assign line = part | strip_html | replace: '&nbsp;', ' ' | strip -%}
+        {%- if line == blank -%}{%- continue -%}{%- endif -%}
+        {%- assign low = line | downcase -%}
+        {%- if line contains ':' -%}
+          {%- assign label = line | split: ':' | first | strip -%}
+          {%- assign value = line | remove_first: label | remove_first: ':' | strip -%}
+          {%- assign label_low = label | downcase -%}
+          {%- if value == blank or value == 'N/A' or value == 'n/a' -%}{%- continue -%}{%- endif -%}
+          {%- case label_low -%}
+            {%- when 'item id' -%}{%- assign item_id = value -%}
+            {%- when 'style number', 'style #', 'style', 'sku' -%}
+              <div class="specs__row"><dt>{{ 'products.product.spec_style' | t }}</dt><dd>{{ value }}</dd></div>
+            {%- when 'colorway', 'color', 'colour' -%}
+              <div class="specs__row"><dt>{{ 'products.product.spec_colorway' | t }}</dt><dd>{{ value }}</dd></div>
+            {%- when 'year of release', 'release date', 'released', 'year' -%}
+              <div class="specs__row"><dt>{{ 'products.product.spec_released' | t }}</dt><dd>{{ value }}</dd></div>
+            {%- else -%}
+              <div class="specs__row"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+          {%- endcase -%}
+        {%- elsif low contains 'brand new' -%}
+          <div class="specs__row"><dt>{{ 'products.product.spec_condition' | t }}</dt><dd>{{ 'products.product.spec_brand_new' | t }}{% if low contains 'no box' %} · {{ 'products.product.spec_no_box' | t }}{% elsif low contains 'box is damaged' or low contains 'damaged box' %} · {{ 'products.product.spec_damaged_box' | t }}{% endif %}</dd></div>
+        {%- elsif low contains 'pre-owned' or low contains 'pre owned' -%}
+          <div class="specs__row"><dt>{{ 'products.product.spec_condition' | t }}</dt><dd>{{ 'products.product.pre_owned' | t }}{% if low contains 'no box' %} · {{ 'products.product.spec_no_box' | t }}{% endif %}</dd></div>
+        {%- elsif low contains 'available in-store' or low contains 'available in store' -%}
+          {%- assign in_store = true -%}
+        {%- else -%}
+          <div class="specs__row specs__row--note"><dd>{{ line }}</dd></div>
+        {%- endif -%}
+      {%- endfor -%}
+    </dl>
+    {%- if item_id != blank or in_store -%}
+      <p class="specs__foot">
+        {%- if in_store -%}<span>{{ 'products.product.spec_in_store' | t }}</span>{%- endif -%}
+        {%- if item_id != blank -%}<span class="specs__id">{{ 'products.product.spec_item_id' | t }} {{ item_id }}</span>{%- endif -%}
+      </p>
+    {%- endif -%}
+  </div>
+{%- elsif desc != blank -%}
+  <div class="rte">{{ desc }}</div>
+{%- endif -%}

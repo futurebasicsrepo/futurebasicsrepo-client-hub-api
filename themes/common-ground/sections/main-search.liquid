@@ -1,9 +1,10 @@
 <section class="search section page-width" id="ProductGrid" data-collection data-section-id="{{ section.id }}">
-  <form action="{{ routes.search_url }}" method="get" role="search" class="search__form">
+  <form action="{{ routes.search_url }}" method="get" role="search" class="search__form" data-search>
     <label class="visually-hidden" for="SearchPage">{{ 'general.search.title' | t }}</label>
     <div class="search__row">
-      <input id="SearchPage" type="search" name="q" value="{{ search.terms | escape }}" placeholder="{{ 'general.search.placeholder' | t }}" autofocus>
+      <input id="SearchPage" type="search" name="q" value="{{ search.terms | escape }}" placeholder="{{ 'general.search.placeholder' | t }}" autocomplete="off" {% unless search.performed %}autofocus{% endunless %}>
       <input type="hidden" name="options[prefix]" value="last">
+      <input type="hidden" name="options[unavailable_products]" value="last">
       <button type="submit" class="btn btn--primary">{{ 'general.search.submit' | t }} {% render 'icon', name: 'search' %}</button>
     </div>
   </form>
@@ -17,7 +18,17 @@
         <div class="collection__results" data-results>
           <div class="loader" data-loader aria-hidden="true"><span class="loader__bar"></span></div>
           {%- if search.results_count == 0 -%}
-            <div class="empty"><p class="h3">¯\_(ツ)_/¯</p><p>{{ 'general.search.no_results' | t: terms: search.terms }}</p><a class="btn btn--primary" href="{{ routes.all_products_collection_url }}">{{ 'sections.header.shop_all' | t }}</a></div>
+            <div class="empty search__empty">
+              <p class="h3">¯\_(ツ)_/¯</p>
+              <p>{{ 'general.search.no_results' | t: terms: search.terms }}</p>
+              {%- render 'search-chips', terms: section.settings.popular_searches, label: section.settings.popular_label -%}
+              <div class="search__empty-actions">
+                <a class="btn btn--primary" href="{{ routes.all_products_collection_url }}">{{ 'sections.header.shop_all' | t }}</a>
+                {%- if section.settings.empty_cta_label != blank and section.settings.empty_cta_link != blank -%}
+                  <a class="btn btn--ghost" href="{{ section.settings.empty_cta_link }}">{{ section.settings.empty_cta_label }}</a>
+                {%- endif -%}
+              </div>
+            </div>
           {%- else -%}
             <div class="product-grid product-grid--{{ settings.grid_density }}">
               {%- for item in search.results -%}
@@ -41,14 +52,23 @@
     {%- endpaginate -%}
   {%- else -%}
     <div class="search__idle">
-      <p class="kicker">Try</p>
+      {%- render 'search-chips', terms: section.settings.popular_searches, label: section.settings.popular_label -%}
+      <p class="kicker">{{ 'general.search.browse' | t }}</p>
       <div class="search__chips">
-        {%- for c in collections limit: 12 -%}{%- unless c.handle == 'all' or c.all_products_count == 0 -%}<a class="chip" href="{{ c.url }}">{{ c.title }}</a>{%- endunless -%}{%- endfor -%}
+        {%- for c in collections limit: 12 -%}{%- unless c.handle == 'all' or c.handle == 'frontpage' or c.all_products_count == 0 -%}<a class="chip" href="{{ c.url }}">{{ c.title }}</a>{%- endunless -%}{%- endfor -%}
       </div>
     </div>
   {%- endif -%}
 </section>
 <script src="{{ 'facets.js' | asset_url }}" defer="defer"></script>
 {% schema %}
-{ "name": "Search results", "settings": [] }
+{
+  "name": "Search results",
+  "settings": [
+    { "type": "text", "id": "popular_label", "label": "Popular searches heading", "default": "Popular right now" },
+    { "type": "textarea", "id": "popular_searches", "label": "Popular searches", "info": "One per line or comma-separated. Shown before someone searches and when a search finds nothing.", "default": "Jordan, Dunk Low, Supreme, Yeezy, Vintage tee, New Balance, Hoodie, Black, Grey" },
+    { "type": "text", "id": "empty_cta_label", "label": "No-results button label", "default": "Ask us to find it" },
+    { "type": "url", "id": "empty_cta_link", "label": "No-results button link", "default": "/pages/contact" }
+  ]
+}
 {% endschema %}

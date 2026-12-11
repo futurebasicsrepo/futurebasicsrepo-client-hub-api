@@ -26,7 +26,7 @@
     if (floorHint) floorHint.textContent = 'Offers below ' + money(floorCents) + ' (' + minPercent + '% of ' + money(listPrice) + ') won’t be accepted.';
 
     root.querySelector('[data-offer-open]').addEventListener('click', function () {
-      var variantInput = document.querySelector('[data-variant-id]');
+      var variantInput = document.querySelector('input[name="id"][data-variant-id]');
       if (variantInput && variantInput.value) variantId = variantInput.value;
       dialog.showModal();
     });

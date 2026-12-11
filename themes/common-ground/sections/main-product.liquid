@@ -46,9 +46,23 @@
     </div>
 
     <div class="product__info">
-      {%- if product.vendor != blank -%}<a class="product__vendor kicker" href="{{ routes.all_products_collection_url }}?filter.p.vendor={{ product.vendor | url_encode }}">{{ product.vendor }}</a>{%- endif -%}
+      {%- capture brand -%}{% render 'brand-name', product: product %}{%- endcapture -%}
+      {%- if brand != blank -%}<a class="product__vendor kicker" href="{{ routes.search_url }}?q={{ brand | split: ' × ' | first | url_encode }}&amp;options%5Bprefix%5D=last&amp;options%5Bunavailable_products%5D=last">{{ brand }}</a>{%- endif -%}
       <h1 class="h2 product__title">{{ product.title }}</h1>
       <div class="product__price" data-price>{% render 'price', product: product, use_variant: true %}</div>
+      {%- liquid
+        assign pdp_size = blank
+        if product.has_only_default_variant
+          for tag in product.tags
+            assign tp = tag | slice: 0, 5 | downcase
+            if tp == 'size:'
+              assign pdp_size = tag | slice: 5, 20 | strip
+              break
+            endif
+          endfor
+        endif
+      -%}
+      {% render 'product-chips', product: product, size: pdp_size %}
       {%- if product.variants.size == 1 and current.inventory_management and current.inventory_quantity == 1 -%}
         <p class="product__one-left small">{{ 'products.product.one_left' | t }}</p>
       {%- endif -%}
@@ -101,15 +115,32 @@
 
       <div class="accordion">
         {%- if product.description != blank -%}
-          <details open><summary>{{ 'products.product.description' | t }} {% render 'icon', name: 'chevron' %}</summary><div class="rte">{{ product.description }}</div></details>
+          <details open><summary>{{ 'products.product.description' | t }} {% render 'icon', name: 'chevron' %}</summary>{% render 'product-specs', product: product %}</details>
         {%- endif -%}
         {%- for block in section.blocks -%}
           <details {{ block.shopify_attributes }}><summary>{{ block.settings.heading }} {% render 'icon', name: 'chevron' %}</summary><div class="rte">{{ block.settings.content }}</div></details>
         {%- endfor -%}
       </div>
-      {%- if product.tags.size > 0 -%}
+      {%- liquid
+        assign facet_tags = ''
+        for tag in product.tags
+          assign tl = tag | downcase
+          if tl contains 'color:' or tl contains 'silhouette:' or tl contains 'style:'
+            assign facet_tags = facet_tags | append: tag | append: '|'
+          endif
+        endfor
+        assign facet_list = facet_tags | split: '|'
+      -%}
+      {%- if facet_list.size > 0 -%}
+        <ul class="product__tags" role="list" aria-label="{{ 'products.product.more_like_this' | t }}">
+          {%- for tag in facet_list limit: 10 -%}
+            {%- assign value = tag | split: ':' | last | strip -%}
+            <li><a class="chip chip--sm" href="{{ routes.search_url }}?q={{ value | url_encode }}&amp;options%5Bprefix%5D=last&amp;options%5Bunavailable_products%5D=last">{{ value }}</a></li>
+          {%- endfor -%}
+        </ul>
+      {%- elsif product.tags.size > 0 -%}
         <div class="product__tags">
-          {%- for tag in product.tags limit: 8 -%}<a class="chip chip--sm" href="{{ routes.all_products_collection_url }}/{{ tag | handle }}">{{ tag }}</a>{%- endfor -%}
+          {%- for tag in product.tags limit: 8 -%}{%- unless tag contains ':' -%}<a class="chip chip--sm" href="{{ routes.all_products_collection_url }}/{{ tag | handle }}">{{ tag }}</a>{%- endunless -%}{%- endfor -%}
         </div>
       {%- endif -%}
     </div>

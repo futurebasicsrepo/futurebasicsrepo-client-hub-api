@@ -25,7 +25,10 @@
     }
 
     function selected() {
-      var opts = $$('[data-option-index]', root).map(function (fs) { var c = $('input:checked', fs); return c ? c.value : null; });
+      var fieldsets = $$('[data-option-index]', root);
+      // Single-variant products render no option pickers; the hidden id input already holds the variant.
+      if (!fieldsets.length) return variants.find(function (v) { return idInput && String(v.id) === idInput.value; }) || variants[0] || null;
+      var opts = fieldsets.map(function (fs) { var c = $('input:checked', fs); return c ? c.value : null; });
       return variants.find(function (v) { return v.options.every(function (o, i) { return o === opts[i]; }); }) || null;
     }
 

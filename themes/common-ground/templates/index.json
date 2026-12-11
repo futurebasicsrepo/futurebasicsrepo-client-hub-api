@@ -86,7 +86,7 @@
       "type": "featured-collection",
       "settings": {
         "heading": "Just walked in",
-        "collection": "all",
+        "collection": "in-stock",
         "sort": "created-descending",
         "limit": 8,
         "show_view_all": true
@@ -106,7 +106,7 @@
       "type": "featured-collection",
       "settings": {
         "heading": "Grails",
-        "collection": "all",
+        "collection": "in-stock",
         "sort": "price-descending",
         "limit": 4,
         "show_view_all": true
