@@ -71,6 +71,7 @@ import { registerLabCatalogRoutes } from './lab-catalog-routes.js';
 import { registerLabStudioRoutes } from './lab-studio-routes.js';
 import { registerLabLibraryRoutes } from './lab-library-routes.js';
 import { registerLabEmbRoutes } from './lab-emb-routes.js';
+import { registerLabImageTrialRoutes } from './lab-image-trial-routes.js';
 import { registerLabMaterialsRoutes } from './lab-materials-routes.js';
 import { photoJpeg, photoShade } from './lab-photo-tint.js';
 import { registerLabShareRoutes } from './lab-share-routes.js';
@@ -843,6 +844,8 @@ let migratedNow; const migrated = new Promise(r => { migratedNow = r; });
 registerLabLibraryRoutes(app, { pool, ...labDeps, art: labArt, log: app.log, ready: migrated });
 // a graphic's kept embroidery, and sending it (artwork, sew-out, stitch files) into a client's room: the files land in the room's All files
 registerLabEmbRoutes(app, { pool, ...labDeps, roomFile: f => addRoomFileFromBuffer(f), notifyClient: (clientId, m) => notifyClientContact(clientId, m), hubUrl: clientHubUrl });
+// image models side by side (/lab/images/trial): a new model tried beside the one in use, and the switch
+registerLabImageTrialRoutes(app, { pool, ...labDeps, log: app.log, ready: migrated });
 registerLabMaterialsRoutes(app, { pool, ...labDeps, log: app.log, ready: migrated });
 registerLabShareRoutes(app, { pool, ...labDeps, log: app.log, notifyStaff, sheetSvg: id => labFlats.sheetSvg(id) });
 registerLabTryonRoutes(app, { pool, ...labDeps, log: app.log });
@@ -985,6 +988,7 @@ app.get('/lab/lab-template-proportions.js', (_req, reply) => reply.header('cache
 // the engineering page (hard goods and electronics) runs inside Design in the same frame as the pattern; its engineering is shared (src/lab-assembly.js)
 app.get('/lab/engineer', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-engineer.html', import.meta.url), 'utf8')));
 // the engineering measured against known products (staff; src/lab-benchmark.js)
+app.get('/lab/images/trial', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-image-trial.html', import.meta.url), 'utf8')));
 app.get('/lab/engineering/benchmark', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-benchmark.html', import.meta.url), 'utf8')));
 // the flats and the picture in real use (staff; src/lab-trip-routes.js)
 app.get('/lab/trip', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-trip.html', import.meta.url), 'utf8')));

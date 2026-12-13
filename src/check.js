@@ -14,6 +14,7 @@ import { normalizeTechPack } from './techpack.js';
 import { dataUrlToImageBlock } from './ai.js';
 import { timed, trackedFetch } from './telemetry.js';
 import { googleImageConfig, geminiImage } from './google-ai.js';
+import { fileURLToPath } from 'node:url';
 
 const { parseIn } = globalThis.FBTP_UNITS;
 export const CHECK_MODEL = () => process.env.CHECK_MODEL || process.env.AI_MODEL || 'claude-opus-5-5';
@@ -96,12 +97,17 @@ export function imageConfig(env = process.env) {
   // which provider goes first for each kind of job (src/google-ai.js says why): edits with reference pictures to Google, pictures from words to OpenAI
   const pick = (want, dflt) => (want === 'google' && google.configured) || (!openai && google.configured) ? 'google' : want === 'openai' && openai ? 'openai' : dflt;
   const route = { edit: pick(env.IMAGE_EDIT_PROVIDER, google.configured ? 'google' : 'openai'), gen: pick(env.IMAGE_GEN_PROVIDER, openai ? 'openai' : 'google') };
+  // a concept's picture from words has its own choice, so it can go to Google while artwork on a clear ground stays with OpenAI:
+  // IMAGE_CONCEPT_PROVIDER, else what the team chose on the side-by-side page (the running service only), else as every picture from words
+  route.concept = pick(env.IMAGE_CONCEPT_PROVIDER || (env === process.env ? ROUTE_CHOICE.concept : ''), route.gen);
   // the newest image model, at high quality, unless the service says otherwise (IMAGE_MODEL, IMAGE_QUALITY); IMAGE_FALLBACK_MODEL is tried once if the first is refused as unknown
   if (openai) return { provider: 'openai', configured: true, model: env.IMAGE_MODEL || 'gpt-image-2.5-sunburst', quality: env.IMAGE_QUALITY || 'high', size: env.IMAGE_SIZE || '1024x1024', fallbackModel: env.IMAGE_FALLBACK_MODEL || 'gpt-image-1.5', google, route, openai: true };
-  if (google.configured) return { provider: 'google', configured: true, model: google.model, quality: env.IMAGE_QUALITY || 'high', size: env.IMAGE_SIZE || '1024x1024', google, route: { edit: 'google', gen: 'google' }, openai: false };
+  if (google.configured) return { provider: 'google', configured: true, model: google.model, quality: env.IMAGE_QUALITY || 'high', size: env.IMAGE_SIZE || '1024x1024', google, route: { edit: 'google', gen: 'google', concept: 'google' }, openai: false };
   if (env.IMAGE_FIXTURE || env.AI_FIXTURE) return { provider: 'fixture', configured: true, model: 'fixture', note: 'test placeholder, not a real image model' };
   return { provider: 'none', configured: false, model: null, note: 'no image model connected: checks compare the written spec with the photo' };
 }
+let ROUTE_CHOICE = {};
+export const setImageRouteChoice = c => { ROUTE_CHOICE = c && typeof c === 'object' ? c : {}; };
 // a real image model (not the test placeholder)
 export const realImage = cfg => cfg?.provider === 'openai' || cfg?.provider === 'google';
 
@@ -130,19 +136,36 @@ async function withFallback(cfg, run) {
 // The two ways every feature draws: a picture from words (openaiImage) and an edit of reference pictures (openaiEdit). Each goes to the provider
 // cfg.route names first, and to the other one if that fails for any reason but a missing key (a refusal on content is not retried elsewhere).
 const canGoogle = cfg => Boolean(cfg?.google?.configured), canOpenai = cfg => cfg?.openai !== false && Boolean(process.env.OPENAI_API_KEY);
-async function across(first, runGoogle, runOpenai, cfg, what) {
+async function across(first, runGoogle, runOpenai, cfg, what, info = {}) {
   const order = first === 'google' ? [['google', runGoogle], ['openai', runOpenai]] : [['openai', runOpenai], ['google', runGoogle]];
   const can = { google: canGoogle(cfg), openai: canOpenai(cfg) }, todo = order.filter(([k]) => can[k]);
   if (!todo.length) throw new Error('No image model is connected');
   let last;
   for (const [k, run] of todo) {
-    try { const out = await run(); if (k !== todo[0][0]) console.warn(JSON.stringify({ level: 'warn', msg: `image ${what}: ${todo[0][0]} failed, ${k} drew it` })); return out; }
+    try { const t0 = Date.now(), out = await run(); info.by = k; info.ms = Date.now() - t0; if (k !== todo[0][0]) console.warn(JSON.stringify({ level: 'warn', msg: `image ${what}: ${todo[0][0]} failed, ${k} drew it` })); return out; }
     catch (e) { last = e; if (e.blocked) throw e; console.warn(JSON.stringify({ level: 'warn', msg: `image ${what}: ${k} failed`, status: e.status, err: String(e.message).slice(0, 200) })); }
   }
   throw last;
 }
-export async function openaiImage(prompt, cfg) {
-  return across(cfg?.route?.gen || 'openai', () => geminiImage({ prompt, size: cfg.size, cfg: cfg.google }), () => withFallback(cfg, c => openaiImageOnce(prompt, c)), cfg, 'from words');
+// A model on trial (src/image-trial.js): each picture the service really draws is offered to it with the same words and the same reference
+// pictures, so the model on trial draws it too and the two are kept side by side. Not an edit inside a painted mask and not artwork on a
+// clear ground (those stay with OpenAI either way). The job's name is read from which file asked, so no caller has to say.
+let TRIAL = null;
+export const setImageTrial = t => { TRIAL = t || null; };
+const JOBS = { 'lab-concepts': 'Concept picture', 'lab-concept-routes': 'Concept picture', concept: 'Concept render', 'lab-views': 'On-model view', 'lab-view-routes': 'Graphic on a view', views: 'Product view', 'lab-flats-routes': 'Flats and picture', studio: 'Hero render', panels: 'Colourway', 'lab-prints': 'Print on a garment',
+  'lab-shoe-draw-routes': 'Shoe drawing', 'lab-pattern-routes': 'Pattern picture', 'lab-library-routes': 'Technique sample', 'lab-studio-routes': 'Studio AI change', 'lab-art': 'Graphic', 'lab-image-trial-routes': 'Concept picture' };
+const HERE = fileURLToPath(import.meta.url);
+export function imageJob(stack = new Error().stack) {
+  for (const line of String(stack || '').split('\n').slice(1)) { const m = /([\w-]+)\.js:\d+:\d+\)?$/.exec(line.trim()); if (!m || line.includes(HERE) || m[1] === 'check' || m[1] === 'telemetry' || /node:|node_modules/.test(line)) continue; return JOBS[m[1]] || (m[1] === 'server' ? 'Check render' : 'Picture'); }
+  return 'Picture';
+}
+const offer = (kind, job, prompt, images, cfg, info, picture) => { try { TRIAL?.offer({ kind, job, prompt, images, size: cfg?.size || '1024x1024', by: info.by, byModel: info.by === 'google' ? cfg?.google?.model : cfg?.model, ms: info.ms, picture }); } catch { /* the trial never stops the work */ } };
+// `job` (optional) names a choice of its own in cfg.route ('concept'); artwork on a clear ground stays with OpenAI, as it does for an edit
+export async function openaiImage(prompt, cfg, { job = '' } = {}) {
+  const label = TRIAL ? imageJob() : '', info = {}, clear = cfg?.background === 'transparent';
+  const out = await across(clear ? 'openai' : cfg?.route?.[job] || cfg?.route?.gen || 'openai', () => geminiImage({ prompt, size: cfg.size, cfg: cfg.google }), () => withFallback(cfg, c => openaiImageOnce(prompt, c)), cfg, 'from words', info);
+  if (!clear) offer('words', label, prompt, [], cfg, info, out);
+  return out;
 }
 // one picture from words, from the one provider named and no other (the graphic generator runs both side by side and falls back itself)
 export async function imageFrom(provider, prompt, cfg) {
@@ -168,7 +191,10 @@ export async function openaiEdit({ images, prompt, cfg, mask = null }) {
   // an edit inside a painted mask stays with OpenAI, the provider that takes a mask; transparent artwork too (Google draws on a ground)
   const first = mask || cfg?.background === 'transparent' ? 'openai' : cfg?.route?.edit || 'openai';
   const google = mask ? () => { throw Object.assign(new Error('Google takes no mask'), { status: 0 }); } : () => geminiImage({ prompt, images, size: cfg.size, cfg: cfg.google });
-  return across(first, google, () => withFallback(cfg, c => openaiEditOnce({ images, prompt, cfg: c, mask })), cfg, 'edit');
+  const label = TRIAL ? imageJob() : '', info = {};
+  const out = await across(first, google, () => withFallback(cfg, c => openaiEditOnce({ images, prompt, cfg: c, mask })), cfg, 'edit', info);
+  if (!mask && cfg?.background !== 'transparent') offer('edit', label, prompt, images, cfg, info, out);
+  return out;
 }
 // `mask` (optional) is a PNG the size of the first image: where it is transparent the model redraws, the rest it keeps
 async function openaiEditOnce({ images, prompt, cfg, mask }) {

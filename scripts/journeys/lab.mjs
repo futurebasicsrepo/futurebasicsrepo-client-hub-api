@@ -5920,4 +5920,50 @@ await journey('J328', 'A product that was not made in the Lab (a client\'s own m
   }
 });
 
+await journey('J329', 'Image models side by side: the page is the team\'s alone, starts with the trial and the switch off, will not start either without Google\'s image models connected, shows each pair with who drew it, counts what is picked by job, serves the pictures, fits a phone, and clears', async () => {
+  const T = (path, o = {}) => call('/v1/lab/image-trial' + path, { token: kyleT, ...o });
+  sql('delete from lab_image_trials'); sql(`delete from app_settings where key='imageModels'`);
+  try {
+    const cu = sql(`select id from users where client_id='${clientId}' and role<>'admin' limit 1`).split('\n')[0], clientT = cu ? await forge({ sub: cu, clientId, role: 'client', email: room.email || 'c@chaos.test' }) : null;
+    ok((await call('/v1/lab/image-trial')).status === 401 && (!clientT || (await call('/v1/lab/image-trial', { token: clientT })).status === 403) && (await fetch(`${BASE}/lab/images/trial`)).status === 200, '0. the page is served; what it reads is for the team alone (no sign-in 401, a client 403)');
+    const g0 = (await T('')).json;
+    ok(g0.trial?.on === false && g0.trial.model === 'gemini-nano-banana-3' && g0.trial.name === 'Nano Banana 3' && g0.trial.max === 40 && g0.use?.references === false && g0.use.concept === false && g0.pairs?.length === 0, '1. it starts off: no trial, nothing switched, Nano Banana 3 named as the model to try, forty pairs at most', g0.trial);
+    // this server draws with the test placeholder: Google's image models are not connected, so neither the trial nor the switch can be turned on
+    const on = await T('/settings', { body: { trial: { on: true } } }), sw = await T('/settings', { body: { use: { references: true } } }), run = await T('/run', { body: { pieces: 3 } });
+    ok(on.status === 409 && /Google/.test(on.json.error) && sw.status === 409 && run.status === 409 && (await T('')).json.use.references === false, '2. without Google\'s image models connected the trial will not start and nothing is switched', [on.status, sw.status, run.status]);
+    // two pairs as the trial keeps them: one drawn by both, one the model on trial could not draw
+    const pic = async (hex) => (await sharp({ create: { width: 900, height: 900, channels: 3, background: hex } }).jpeg({ quality: 80 }).toBuffer()).toString('base64');
+    sql(`insert into lab_image_trials(job, kind, prompt, refs, size, a_by, a_model, a_ms, a_jpeg, b_model, b_ms, b_jpeg) values('On-model view','edit','A man wearing the hoodie, front view',2,'1024x1536','google','gemini-3-pro-image-preview',21000,decode('${await pic('#8a8f98')}','base64'),'gemini-nano-banana-3',9000,decode('${await pic('#2e3f5c')}','base64'))`);
+    sql(`insert into lab_image_trials(job, kind, prompt, refs, size, a_by, a_model, a_ms, a_jpeg, b_model, b_ms, b_error, created_at) values('Concept picture','words','A heavy tee',0,'1024x1024','openai','gpt-image-2.5',30000,decode('${await pic('#c8102e')}','base64'),'gemini-nano-banana-3',400,'Your prepayment credits are depleted',now() - interval '1 minute')`);
+    const g1 = (await T('')).json, view = g1.pairs.find(p => p.job === 'On-model view'), con = g1.pairs.find(p => p.job === 'Concept picture');
+    ok(g1.pairs.length === 2 && view.a.name === 'Nano Banana Pro' && view.b.name === 'Nano Banana 3' && view.b.picture === true && view.refs === 2 && con.a.name === 'OpenAI' && con.b.picture === false && /credits/.test(con.b.error), '3. each pair says who drew which picture, and a picture that could not be drawn says why', g1.pairs.map(p => [p.job, p.a.name, p.b.name, p.b.error]));
+    ok(JSON.stringify(g1.tally) === JSON.stringify([{ job: 'Concept picture', pairs: 1, a: 0, b: 0, same: 0, open: 0, failed: 1 }, { job: 'On-model view', pairs: 1, a: 0, b: 0, same: 0, open: 1, failed: 0 }]), '   and the count by job starts with one to judge and one failed', g1.tally);
+    const pa = await fetch(`${BASE}/v1/lab/image-trial/${view.id}/a`, { headers: { authorization: `Bearer ${kyleT}` } }), pb = await fetch(`${BASE}/v1/lab/image-trial/${con.id}/b`, { headers: { authorization: `Bearer ${kyleT}` } });
+    ok(pa.status === 200 && /image\/jpeg/.test(pa.headers.get('content-type')) && (await pa.arrayBuffer()).byteLength > 1000 && pb.status === 404 && (await fetch(`${BASE}/v1/lab/image-trial/${view.id}/a`)).status === 401 && (await T(`/${view.id}/c`)).status === 404, '4. a picture is served to the team only; one that was never drawn is not there');
+    const pk = await T(`/${view.id}/pick`, { body: { pick: 'b' } }), t2 = (await T('')).json.tally.find(t => t.job === 'On-model view');
+    ok(pk.status === 200 && t2.b === 1 && t2.open === 0 && (await T(`/${view.id}/pick`, { body: { pick: 'nonsense' } })).json.pick === null, '5. a pick is counted for its job, and can be taken back', t2);
+    if (playwright) {
+      const b = await playwright.chromium.launch();
+      try {
+        const pc = await b.newContext({ ...playwright.devices['iPhone 13'] }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
+        const pp = await pc.newPage(), errs = []; pp.on('pageerror', e => errs.push(String(e)));
+        await pp.goto(`${BASE}/lab/images/trial`, { waitUntil: 'networkidle' }); await pp.waitForSelector('.pair [data-pick]');
+        // (a pair's pictures are fetched as it comes into view: the first pair now, the second once the page is scrolled to it)
+        await pp.evaluate(() => document.querySelectorAll('.pair')[0].scrollIntoView()); await pp.waitForFunction(() => [...document.querySelectorAll('.pair img[data-pic]')].filter(i => i.naturalWidth > 0).length >= 2, null, { timeout: 15000 });
+        await pp.evaluate(() => document.querySelectorAll('.pair')[1].scrollIntoView()); await pp.waitForFunction(() => [...document.querySelectorAll('.pair img[data-pic]')].filter(i => i.naturalWidth > 0).length >= 3, null, { timeout: 15000 }); await pp.evaluate(() => scrollTo(0, 0));
+        const m = await pp.evaluate(() => ({ docW: document.documentElement.scrollWidth, vw: innerWidth, pairs: document.querySelectorAll('.pair').length, say: document.querySelector('#trialSay').innerText, pill: document.querySelector('#trialPill').textContent, startOff: document.querySelector('#trialBtn').disabled, use: [...document.querySelectorAll('#use .u')].map(u => u.innerText.replace(/\s+/g, ' ')), no: document.querySelector('.pair .no')?.innerText || '', picks: document.querySelectorAll('.pair .picks').length }));
+        ok(m.docW <= m.vw && m.pairs === 2 && m.pill === 'Off' && /not connected/.test(m.say) && m.startOff && m.use.length === 2 && /Renders from reference pictures/.test(m.use[0]) && /Concept pictures from words/.test(m.use[1]) && /credits/.test(m.no) && m.picks === 1, '6. on a phone the page fits: the trial and why it cannot start here, the two switches, and the pairs with their pictures', m);
+        await pp.tap('.pair [data-pick=a]'); await pp.waitForFunction(() => document.querySelector('.pair [data-pick=a]').getAttribute('aria-pressed') === 'true');
+        const tl = await pp.evaluate(() => document.querySelector('#tally').innerText.replace(/\s+/g, ' ')), kept = sql(`select pick from lab_image_trials where id='${view.id}'`);
+        ok(kept === 'a' && /On-model view Nano Banana 3 better in 0 of 1/.test(tl), '7. a tap picks the better picture: kept, and counted at once', [kept, tl]);
+        await pp.tap('.pair [data-zoom=a]'); await pp.waitForSelector('#zoom[open]'); await pp.tap('#zB'); await pp.waitForFunction(() => document.querySelector('#zB').getAttribute('aria-pressed') === 'true' && document.querySelector('#zoomImg').naturalWidth > 0);
+        ok(true, '8. a picture opens large, and the other of the pair is one tap away');
+        if (process.env.JOURNEY_SHOT_DIR) { await pp.tap('#zX'); await pp.waitForTimeout(200); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j329-phone-top.png` }); await pp.evaluate(() => document.querySelectorAll('.pair')[0].scrollIntoView({ block: 'center' })); await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j329-phone-pair.png` }); await pp.evaluate(() => document.querySelector('#useSec').scrollIntoView({ block: 'center' })); await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j329-phone-switch.png` }); }
+        ok(!errs.length, 'no page errors', errs);
+      } finally { await b.close(); }
+    } else ok(true, 'needs a browser');
+    const del = await T('', { method: 'DELETE' }); ok(del.status === 200 && del.json.cleared === 2 && (await T('')).json.pairs.length === 0, '9. the pairs clear in one go', del.json);
+  } finally { sql('delete from lab_image_trials'); sql(`delete from app_settings where key='imageModels'`); }
+});
+
 process.exit(summary() ? 1 : 0);

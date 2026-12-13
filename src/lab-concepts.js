@@ -329,7 +329,7 @@ export async function renderConcept(concept, { cfg = imageConfig(), brandNames =
   let buf;
   if (cfg.provider === 'fixture') buf = await fixtureConceptImage(concept);
   else if (printed.length) buf = await openaiEdit({ images: printed.map(g => arts.get(g.art)), prompt: imagePrompt(concept, { brandNames, printed }), cfg: { ...cfg, size: process.env.HERO_SIZE || cfg.size || '1024x1024' } }); // the artwork goes in, printed on the piece by the image model
-  else buf = await openaiImage(imagePrompt(concept, { brandNames }), { ...cfg, size: process.env.HERO_SIZE || cfg.size || '1024x1024' });
+  else buf = await openaiImage(imagePrompt(concept, { brandNames }), { ...cfg, size: process.env.HERO_SIZE || cfg.size || '1024x1024' }, { job: 'concept' });
   const upright = await sharp(buf).rotate().resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
   return { ...(await finishConcept(upright, concept, { cfg, locate, arts })), model: cfg.model || cfg.provider };
 }

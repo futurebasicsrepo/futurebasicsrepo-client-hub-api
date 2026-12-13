@@ -1520,6 +1520,28 @@ export async function migrate() {
       started_at timestamptz not null default now(),
       finished_at timestamptz
     );
+    create table if not exists lab_image_trials ( -- a new image model beside the one in use: one row a picture drawn by both (src/image-trial.js,
+      -- src/lab-image-trial-routes.js). a is the model in use, b the model on trial; the team's pick is 'a', 'b' or 'same'
+      id uuid primary key default gen_random_uuid(),
+      job text not null default 'Picture',
+      kind text not null default 'edit',
+      prompt text not null default '',
+      refs integer not null default 0,
+      size text not null default '',
+      a_by text not null default '',
+      a_model text not null default '',
+      a_ms integer not null default 0,
+      a_jpeg bytea not null,
+      b_model text not null default '',
+      b_ms integer not null default 0,
+      b_jpeg bytea,
+      b_error text not null default '',
+      pick text,
+      picked_by uuid references users(id) on delete set null,
+      picked_at timestamptz,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists lab_image_trials_at on lab_image_trials(created_at desc);
     create table if not exists lab_trip_events ( -- what the flats and the picture lose between them in real use (src/lab-trip-routes.js): a picture
       -- drawn from the flats and checked ('check', insist: what a Draw it again asked for), a picture read into flats ('read'), and what was
       -- taken off the flats by hand after that read ('correction'); ref ties a read and its correction to the picture read

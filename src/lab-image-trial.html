@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Image models</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/cue.css">
+<style>
+@import url('/fonts/fonts.css');
+:root{--ink:#141416;--paper:#fff;--fog:#f5f5f2;--dim:#727278;--line:rgba(20,20,22,.14);--cue:#4bff9a;--ok:#17603a;--bad:#a02a20;--warn:#8a5a00}
+*{box-sizing:border-box}html{background:var(--fog)}
+body{margin:0;color:var(--ink);font:400 14px/1.45 'Space Grotesk',system-ui,sans-serif;background:var(--fog);min-height:100vh}
+button,select{font:inherit;color:inherit}.hidden{display:none!important}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--ink);background:#fff;border-radius:999px;padding:7px 14px;cursor:pointer;font-weight:600;min-height:38px;font-size:13px}
+.btn.go{background:var(--cue);border-color:var(--cue)}.btn.q{border-color:var(--line)}.btn[disabled]{opacity:.45;pointer-events:none}
+.mono{font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+main{max-width:1100px;margin:0 auto;padding:20px clamp(14px,3vw,32px) 80px;display:grid;gap:16px}main>*{min-width:0}
+body>header{height:72px;padding:0 clamp(16px,4vw,48px);display:flex;align-items:center;justify-content:space-between;gap:14px;position:sticky;top:0;z-index:20}
+.wordmark{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;text-transform:uppercase;letter-spacing:.08em}.brand-logo{display:block;width:200px;max-width:34vw;height:auto;max-height:30px}.brand-suffix{font:500 10px 'IBM Plex Mono',monospace;white-space:nowrap}
+.pagehead h1{margin:0;font-size:26px;letter-spacing:-.01em;text-wrap:balance}.pagehead p{margin:4px 0 0;color:var(--dim);max-width:66ch}
+.panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:grid;gap:12px}.panel h2{margin:0;font-size:16px}.panel p{margin:0}
+.note{color:var(--dim);font-size:13px}.err{color:var(--bad)}.warn{color:var(--warn)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;border:1px solid var(--line);white-space:nowrap}
+.pill.on{color:var(--ok);border-color:rgba(23,96,58,.35);background:rgba(23,96,58,.06)}.pill.off{color:var(--dim)}.pill.bad{color:var(--bad);border-color:rgba(160,42,32,.35);background:rgba(160,42,32,.06)}
+/* what draws now, and the switch: one line a kind of picture */
+.use{display:grid;gap:10px}.use .u{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+@media(max-width:520px){.use .u{grid-template-columns:1fr}.use .u .btn{justify-self:start}}
+.use .u b{font-size:14px}.use .u small{display:block;color:var(--dim);font-size:12.5px}.use .u .st{grid-column:1/-1;font-size:12.5px}
+/* the tally: one line a job */
+.tally{display:grid;gap:8px}.tl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;font-size:13px}.tl b{font-weight:600}.tl .n{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{grid-column:1/-1;display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--fog)}.bar i{display:block;height:100%}.bar .a{background:#141416}.bar .s{background:#b9b9b3}.bar .b{background:var(--cue)}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--dim)}.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+/* the pairs */
+.filters{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.filters::-webkit-scrollbar{display:none}.filters button{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-weight:600;font-size:12.5px;cursor:pointer;min-height:34px}.filters button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.pairs{display:grid;gap:14px}
+.pair{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;display:grid;gap:10px}
+.pair .ph{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}.pair .ph b{font-size:14px}.pair .ph span{color:var(--dim);font-size:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.side{display:grid;gap:6px;min-width:0}.side .pic{position:relative;aspect-ratio:1;background:var(--fog);border-radius:12px;overflow:hidden;border:2px solid transparent;cursor:zoom-in;padding:0;display:block;width:100%}
+.side .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}.side .pic .no{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font-size:12.5px;color:var(--bad)}
+.side.won .pic{border-color:var(--ok)}
+.side .cap{font-size:12px;color:var(--dim);display:flex;justify-content:space-between;gap:6px}.side .cap b{color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picks{display:grid;grid-template-columns:1fr auto 1fr;gap:8px}.picks button{min-height:42px;border:1px solid var(--line);background:#fff;border-radius:12px;font-weight:600;font-size:13px;cursor:pointer;padding:6px 8px}.picks button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.pair details{font-size:12.5px;color:var(--dim)}.pair details summary{cursor:pointer}.pair details p{margin:6px 0 0;white-space:pre-wrap;word-break:break-word}
+@media(min-width:900px){.pairs{grid-template-columns:1fr 1fr}}
+/* a picture, large: the two of a pair, swapped with a tap */
+#zoom{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:rgba(18,18,20,.94);color:#f4f4f2}#zoom::backdrop{background:transparent}
+#zoom .zi{position:absolute;inset:0 0 64px 0;display:grid;place-items:center;overflow:auto}#zoom img{max-width:100%;max-height:100%;display:block}
+#zoom .zb{position:absolute;left:0;right:0;bottom:0;height:64px;padding:0 12px calc(env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;justify-content:center}
+#zoom .zb button{min-height:42px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:none;color:#fff;padding:6px 16px;font-weight:600;font-size:13px;cursor:pointer}#zoom .zb button[aria-pressed=true]{background:#fff;color:#141416}
+</style>
+</head>
+<body>
+<header><a class="wordmark" href="/home" aria-label="My day"><img class="brand-logo" src="https://thefuturebasics.com/cdn/shop/files/future_basics_true_vector_fixed.svg?v=1775278873&amp;width=360" alt="Future Basics"><span class="brand-suffix">/ Sites &amp; health</span></a></header>
+<main>
+  <div class="pagehead"><span class="mono">Design Lab · Image models</span><h1>Image models, side by side</h1>
+    <p>Try a new image model beside the one in use, on your own pieces. While the trial is on, every picture the Lab draws is drawn a second time by the new model, from the same words and the same reference pictures. Pick the better one in each pair, then switch the new model on here.</p></div>
+  <div class="note" id="status" role="status">Loading…</div>
+
+  <section class="panel hidden" id="trialSec" aria-labelledby="trialH">
+    <div class="row" style="justify-content:space-between"><h2 id="trialH">The trial</h2><span class="pill off" id="trialPill">Off</span></div>
+    <p class="note" id="trialSay"></p>
+    <div class="row"><button class="btn go" id="trialBtn" type="button">Start the trial</button><button class="btn" id="runBtn" type="button">Draw my 10 latest pieces</button><button class="btn q" id="clearBtn" type="button">Clear the pairs</button></div>
+    <p class="note" id="trialMsg" role="status"></p>
+  </section>
+
+  <section class="panel hidden" id="tallySec" aria-labelledby="tallyH">
+    <h2 id="tallyH">What you picked</h2>
+    <div class="key"><span><i style="background:#141416"></i><span id="keyA">In use</span></span><span><i style="background:#b9b9b3"></i>No difference</span><span><i style="background:#4bff9a"></i><span id="keyB">On trial</span></span></div>
+    <div class="tally" id="tally"></div>
+    <p class="note">Decided? <a href="#useSec">Go to the switch</a>, under the pairs.</p>
+  </section>
+
+  <section class="hidden" id="pairsSec" aria-label="The pairs" style="display:grid;gap:12px">
+    <div class="filters" id="filters" role="group" aria-label="Which pictures"></div>
+    <div class="pairs" id="pairs"></div>
+  </section>
+  <section class="panel hidden" id="useSec" aria-labelledby="useH">
+    <h2 id="useH">What draws</h2>
+    <p class="note">The switch. It takes effect at once, for everyone, and can be turned back the same way. If the new model fails on a picture, the other model draws it.</p>
+    <div class="use" id="use"></div>
+    <p class="note" id="useMsg" role="status"></p>
+  </section>
+
+</main>
+<dialog id="zoom" aria-label="The picture, large"><div class="zi"><img id="zoomImg" alt=""></div><div class="zb"><button type="button" id="zA" aria-pressed="true">In use</button><button type="button" id="zB" aria-pressed="false">On trial</button><button type="button" id="zX">Close</button></div></dialog>
+<script>
+const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const TOKEN=()=>{try{return localStorage.getItem('fb.admin.token')||''}catch{return ''}};
+async function api(path,o={}){const r=await fetch(path,{method:o.method||(o.body?'POST':'GET'),headers:{Authorization:'Bearer '+TOKEN(),...(o.body?{'Content-Type':'application/json'}:{})},body:o.body?JSON.stringify(o.body):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong');return j}
+let D=null,FILTER='all',TIMER=null;const PICS=new Map();
+// a picture needs the sign-in, so it is fetched and shown from memory; only when its pair comes into view
+async function picUrl(id,side){const k=id+side;if(!PICS.has(k))PICS.set(k,fetch(`/v1/lab/image-trial/${id}/${side}`,{headers:{Authorization:'Bearer '+TOKEN()}}).then(r=>r.ok?r.blob():Promise.reject()).then(b=>URL.createObjectURL(b)).catch(()=>{PICS.delete(k);return ''}));return PICS.get(k)}
+const seen=new IntersectionObserver(es=>{for(const e of es){if(!e.isIntersecting)continue;seen.unobserve(e.target);for(const im of e.target.querySelectorAll('img[data-pic]'))picUrl(im.dataset.id,im.dataset.pic).then(u=>{if(u)im.src=u})}},{rootMargin:'300px'});
+const secs=ms=>ms?`${(ms/1000).toFixed(ms<10000?1:0)} s`:'';
+function paintTrial(){const t=D.trial,n=D.now;$('#trialSec').classList.remove('hidden');
+  $('#trialPill').textContent=t.on?'On':'Off';$('#trialPill').className='pill '+(t.on?'on':'off');
+  $('#trialSay').innerHTML=!n.google?`<span class="err">Google's image models are not connected: the service has no Google AI key.</span>`:
+    `<b>${esc(t.name)}</b> is on trial. ${t.on?`Every picture the Lab draws is also drawn by it: <b>${t.left}</b> of ${t.max} pairs left, then the trial stops by itself.`:`${t.kept} ${t.kept===1?'pair':'pairs'} made${t.left?`, ${t.left} left`:''}. While it is on, each picture costs one more picture on the Google account.`}${t.note?` <span class="warn">${esc(t.note)}</span>`:''}`;
+  $('#trialBtn').textContent=t.on?'Stop the trial':'Start the trial';$('#trialBtn').className='btn '+(t.on?'':'go');$('#trialBtn').disabled=!n.google;
+  $('#runBtn').disabled=!t.on||t.running;$('#runBtn').textContent=t.running?`Drawing… ${t.ran?.done||0} of ${t.ran?.pieces||0} pieces`:'Draw my 10 latest pieces';
+  $('#clearBtn').classList.toggle('hidden',!t.kept)}
+function paintUse(){const n=D.now,u=D.use,name=D.models.trial.name;$('#useSec').classList.remove('hidden');
+  const line=(k,title,what,cur,pinned)=>`<div class="u"><div><b>${title}</b><small>${what}</small></div><button class="btn ${u[k]?'':'go'}" type="button" data-use="${k}" ${pinned||!n.google?'disabled':''}>${u[k]?`Go back`:`Use ${esc(name)}`}</button>
+    <div class="st">Now: <b>${esc(cur.name)}</b>${pinned?' <span class="warn">(set in the service\'s own settings, so it cannot be changed here)</span>':''}</div></div>`;
+  $('#use').innerHTML=line('references','Renders from reference pictures','Hero renders, on-model views and turns, colourways, the picture drawn from the flats, a concept with its artwork printed on it',n.references,n.pinned.references)
+    +line('concept','Concept pictures from words','A new concept\'s first picture, drawn from its description alone',n.concept,n.pinned.concept)}
+function paintTally(){const t=D.tally;$('#tallySec').classList.toggle('hidden',!t.length);$('#keyA').textContent='In use';$('#keyB').textContent=D.models.trial.name;
+  $('#tally').innerHTML=t.map(x=>{const j=x.a+x.b+x.same,w=v=>j?(v/j*100).toFixed(1):0;
+    return `<div class="tl"><b>${esc(x.job)}</b><span class="n">${j?`${esc(D.models.trial.name)} better in ${x.b} of ${j}`:'not judged yet'}${x.open?` · ${x.open} to judge`:''}${x.failed?` · ${x.failed} failed`:''}</span><div class="bar" role="img" aria-label="${x.a} in use, ${x.same} no difference, ${x.b} on trial"><i class="a" style="width:${w(x.a)}%"></i><i class="s" style="width:${w(x.same)}%"></i><i class="b" style="width:${w(x.b)}%"></i></div></div>`}).join('')}
+function paintPairs(){const ps=D.pairs,jobs=[...new Set(ps.map(p=>p.job))];$('#pairsSec').classList.toggle('hidden',!ps.length);
+  const open=ps.filter(p=>!p.pick&&!p.b.error).length;
+  $('#filters').innerHTML=[['all',`All ${ps.length}`],['open',`To judge ${open}`],...jobs.map(j=>[j,j])].map(([k,l])=>`<button type="button" data-f="${esc(k)}" aria-pressed="${FILTER===k}">${esc(l)}</button>`).join('');
+  const show=ps.filter(p=>FILTER==='all'||(FILTER==='open'?!p.pick&&!p.b.error:p.job===FILTER));
+  $('#pairs').innerHTML=show.map(p=>`<article class="pair" data-id="${p.id}">
+    <div class="ph"><b>${esc(p.job)}</b><span>${p.kind==='words'?'from words':`from ${p.refs} reference ${p.refs===1?'picture':'pictures'}`} · ${new Date(p.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</span></div>
+    <div class="two">
+      <div class="side ${p.pick==='a'?'won':''}"><button type="button" class="pic" data-zoom="a" aria-label="The picture by ${esc(p.a.name)}, large"><img alt="Drawn by ${esc(p.a.name)}" data-id="${p.id}" data-pic="a"></button><div class="cap"><b>${esc(p.a.name)}</b><span>${secs(p.a.ms)}</span></div></div>
+      <div class="side ${p.pick==='b'?'won':''}">${p.b.picture?`<button type="button" class="pic" data-zoom="b" aria-label="The picture by ${esc(p.b.name)}, large"><img alt="Drawn by ${esc(p.b.name)}" data-id="${p.id}" data-pic="b"></button>`:`<div class="pic" style="cursor:default"><span class="no">${esc(p.b.error||'No picture')}</span></div>`}<div class="cap"><b>${esc(p.b.name)}</b><span>${secs(p.b.ms)}</span></div></div>
+    </div>
+    ${p.b.picture?`<div class="picks" role="group" aria-label="Which is better"><button type="button" data-pick="a" aria-pressed="${p.pick==='a'}">${esc(p.a.name)}</button><button type="button" data-pick="same" aria-pressed="${p.pick==='same'}">Same</button><button type="button" data-pick="b" aria-pressed="${p.pick==='b'}">${esc(p.b.name)}</button></div>`:''}
+    <details><summary>What was asked</summary><p>${esc(p.prompt)}</p></details></article>`).join('')||'<p class="note">Nothing here.</p>';
+  for(const a of document.querySelectorAll('.pair'))seen.observe(a)}
+function paint(){$('#status').textContent='';paintTrial();paintTally();paintUse();paintPairs();
+  clearTimeout(TIMER);if(D.trial.on||D.trial.running)TIMER=setTimeout(()=>load(true),D.trial.running?5000:15000)}
+async function load(quiet){try{const had=D?D.pairs.length:-1;D=await api('/v1/lab/image-trial');if(quiet&&had===D.pairs.length){paintTrial();clearTimeout(TIMER);if(D.trial.on||D.trial.running)TIMER=setTimeout(()=>load(true),D.trial.running?5000:15000);return}paint()}
+  catch(e){if(!quiet)$('#status').innerHTML=`<span class="err">${esc(/access|sign|token|auth/i.test(e.message)?e.message:'This page could not be loaded: '+e.message)}</span>`}}
+$('#trialBtn').onclick=async()=>{const b=$('#trialBtn');b.disabled=true;$('#trialMsg').textContent='';try{await api('/v1/lab/image-trial/settings',{body:{trial:{on:!D.trial.on}}});await load()}catch(e){$('#trialMsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;b.disabled=false}};
+$('#runBtn').onclick=async()=>{const b=$('#runBtn');b.disabled=true;$('#trialMsg').textContent='';try{const r=await api('/v1/lab/image-trial/run',{body:{pieces:10}});$('#trialMsg').textContent=`Drawing a concept picture and a front view for ${r.pieces} ${r.pieces===1?'piece':'pieces'}, each by both models. Nothing on the pieces changes. The pairs appear below as they finish; this takes a few minutes.`;await load()}catch(e){$('#trialMsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;b.disabled=false}};
+$('#clearBtn').onclick=async()=>{if(!confirm(`Delete all ${D.trial.kept} pairs and what was picked?`))return;try{await api('/v1/lab/image-trial',{method:'DELETE'});for(const u of PICS.values())u.then(x=>x&&URL.revokeObjectURL(x));PICS.clear();FILTER='all';await load()}catch(e){$('#trialMsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
+$('#use').addEventListener('click',async e=>{const b=e.target.closest('[data-use]');if(!b)return;const k=b.dataset.use,on=!D.use[k],name=D.models.trial.name;
+  if(on&&!confirm(`Use ${name} for ${k==='concept'?'concept pictures from words':'renders from reference pictures'}? It takes effect now, for everyone.`))return;
+  b.disabled=true;$('#useMsg').textContent='';try{await api('/v1/lab/image-trial/settings',{body:{use:{[k]:on}}});await load();$('#useMsg').textContent=on?`${name} draws them from now on.`:'Back to the model before.'}catch(x){$('#useMsg').innerHTML=`<span class="err">${esc(x.message)}</span>`;b.disabled=false}});
+$('#filters').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;FILTER=b.dataset.f;paintPairs()});
+let Z=null;
+async function zoomShow(side){if(!Z)return;Z.side=side;$('#zoomImg').src=await picUrl(Z.id,side)||'';$('#zA').setAttribute('aria-pressed',String(side==='a'));$('#zB').setAttribute('aria-pressed',String(side==='b'))}
+$('#pairs').addEventListener('click',async e=>{const art=e.target.closest('.pair');if(!art)return;const p=D.pairs.find(x=>x.id===art.dataset.id);if(!p)return;
+  const z=e.target.closest('[data-zoom]');if(z){Z={id:p.id,side:z.dataset.zoom};$('#zA').textContent=p.a.name;$('#zB').textContent=p.b.name;$('#zB').classList.toggle('hidden',!p.b.picture);$('#zoom').showModal();zoomShow(Z.side);return}
+  const b=e.target.closest('[data-pick]');if(!b)return;const pick=p.pick===b.dataset.pick?null:b.dataset.pick;
+  try{await api(`/v1/lab/image-trial/${p.id}/pick`,{body:{pick}});p.pick=pick;D.tally=tallyOf(D.pairs);paintTally();paintPairs()}catch(x){$('#status').innerHTML=`<span class="err">${esc(x.message)}</span>`}});
+// the same count the service makes (src/image-trial.js trialTally), so a pick shows at once
+function tallyOf(ps){const by=new Map();for(const p of ps){const t=by.get(p.job)||{job:p.job,pairs:0,a:0,b:0,same:0,open:0,failed:0};t.pairs++;if(p.b.error)t.failed++;else if(p.pick)t[p.pick]++;else t.open++;by.set(p.job,t)}return [...by.values()].sort((x,y)=>y.pairs-x.pairs||x.job.localeCompare(y.job))}
+$('#zA').onclick=()=>zoomShow('a');$('#zB').onclick=()=>zoomShow('b');$('#zX').onclick=()=>$('#zoom').close();$('#zoomImg').onclick=()=>zoomShow(Z?.side==='a'&&!$('#zB').classList.contains('hidden')?'b':'a');
+load();
+</script>
+<script src="/console-nav.js" defer></script>
+</body>
+</html>

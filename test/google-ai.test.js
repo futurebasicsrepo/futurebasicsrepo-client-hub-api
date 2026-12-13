@@ -53,7 +53,7 @@ test('which provider draws what: edits to Google first, words to OpenAI; one key
   assert.deepEqual([both.provider, both.route.edit, both.route.gen], ['openai', 'google', 'openai']);
   assert.deepEqual(imageConfig({ OPENAI_API_KEY: 'sk', google_ai_studio: KEY, IMAGE_EDIT_PROVIDER: 'openai' }).route.edit, 'openai', 'the service can say otherwise');
   const g = imageConfig({ google_ai_studio: KEY }); assert.deepEqual([g.provider, g.configured, g.route.edit, g.route.gen], ['google', true, 'google', 'google']);
-  assert.deepEqual(imageConfig({ OPENAI_API_KEY: 'sk' }).route, { edit: 'openai', gen: 'openai' });
+  assert.deepEqual(imageConfig({ OPENAI_API_KEY: 'sk' }).route, { edit: 'openai', gen: 'openai', concept: 'openai' });
 });
 
 test('an edit that Google cannot draw is drawn by OpenAI; a masked edit goes to OpenAI', async () => {
