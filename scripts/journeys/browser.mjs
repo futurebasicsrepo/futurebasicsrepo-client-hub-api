@@ -2655,5 +2655,49 @@ await journey('J323', "A client accepts a quote by signing it with a finger: on 
   } finally { await st.ctx.close(); }
 });
 
+await journey('J330', 'A product made without a photo gets one later: its card in the console has a "+ Add photo" tile; the photo becomes the tech pack\'s front view and the card shows it; with no tech pack yet the assistant drafts one from it; a pack already there is not drafted over; and it is staff only', async () => {
+  const r = await room('330'), W = 'http://work.localhost:3123', cid = r.clientId || sql(`select client_id from users where lower(email)='${r.email}'`);
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='${r.email}'`), clientId: cid, role: 'admin' });
+  const A = (path, o = {}) => call(path, { token: admin, ...o }), products = async () => (await A(`/v1/admin/clients/${cid}`)).json.products || [], pack = async id => (await A(`/v1/admin/products/${id}/tech-pack`)).json.techPack;
+  const settle = async id => { for (let i = 0; i < 80; i++) { const p = await pack(id); if (p && p.aiStatus !== 'pending') return p; await sleep(250); } return pack(id); };
+  // a product with nothing to draft from: no photo, no description. It has no tech pack and no picture
+  const bare = await A(`/v1/admin/clients/${cid}/products`, { body: { title: `No photo backpack ${stamp}`, projectId: r.projectId } }), bid = bare.json.id;
+  const b0 = (await products()).find(p => p.id === bid);
+  ok(bid && bare.json.autoDraft?.ai === 'nothing-to-draft-from' && b0 && !b0.rendering_url && !b0.shopify_image_url && !(await pack(bid)), '0. a product made with no photo and no words has no tech pack and no picture', [bare.status, bare.json.autoDraft, b0?.rendering_url]);
+  ok((await call(`/v1/admin/products/${bid}/photo`, { body: { image: runner } })).status === 401 && (await call(`/v1/admin/products/${bid}/photo`, { token: r.token, body: { image: runner } })).status === 403, '1. adding a photo is for staff: signed out 401, the client 403');
+  const junk = await A(`/v1/admin/products/${bid}/photo`, { body: { image: 'data:image/png;base64,AAAA' } }), none = await A(`/v1/admin/products/00000000-0000-4000-8000-000000000000/photo`, { body: { image: runner } });
+  ok(junk.status === 400 && /could not be opened/.test(junk.json.error) && none.status === 404 && !(await pack(bid)), '   a file that is not a picture is refused in words, and nothing is made', [junk.status, junk.json.error, none.status]);
+  // in the console: the empty tile is where the photo goes
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, admin);
+  const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(e.message));
+  try {
+    // (the room, then its project: the product cards are on the project's page)
+    await page.goto(`${W}/admin`, { waitUntil: 'networkidle' }); await page.evaluate(async ([c, p]) => { await openClient(c); location.hash = 'project=' + p; }, [cid, r.projectId]); await page.waitForSelector(`#wp-${bid} label.project-product-image.add`, { timeout: 15000 });
+    const tile = await page.$eval(`#wp-${bid} label.project-product-image.add`, e => ({ text: e.innerText.replace(/\s+/g, ' ').trim(), h: Math.round(e.getBoundingClientRect().height), accept: e.querySelector('input').accept }));
+    ok(/\+ Add photo/.test(tile.text) && tile.h >= 150 && /image\/jpeg/.test(tile.accept), '2. the card with no picture has a "+ Add photo" tile where the picture goes', tile);
+    if (process.env.JOURNEY_SHOT_DIR) { await page.evaluate(id => document.getElementById('wp-' + id).scrollIntoView(), bid); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j330-card-before.png` }); }
+    await page.setInputFiles(`#wp-${bid} label.project-product-image.add input`, `${FX}/ig-screenshot.png`);
+    await page.waitForSelector(`#wp-${bid} img.project-product-image`, { timeout: 20000 });
+    // (the picture's address is the hub's own, which this test page is not served from, and the card loads it lazily: that it is served is checked below)
+    const shown = await page.$eval(`#wp-${bid} img.project-product-image`, i => ({ src: i.getAttribute('src') })), said = await page.evaluate(() => document.getElementById('toast')?.textContent || '');
+    ok(/\/r\/[0-9a-f-]{36}\/[0-9a-f]{32}\.jpg$/.test(shown.src) && !(await page.$(`#wp-${bid} label.project-product-image.add`)) && /Photo added/.test(said), '3. a photo chosen there is on the card as soon as it is added, and the tile is gone', [shown, said]);
+    if (process.env.JOURNEY_SHOT_DIR) { await page.evaluate(id => document.getElementById('wp-' + id).scrollIntoView(), bid); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j330-card-after.png` }); }
+    ok(!errs.length, 'no page errors', errs);
+  } finally { await ctx.close(); }
+  const bp = await settle(bid), b1 = (await products()).find(p => p.id === bid);
+  ok(bp && bp.data.sketches[0]?.image && bp.data.sketches[0].view === 'front' && b1.rendering_url && (await fetch(b1.rendering_url.replace(/^https?:\/\/[^/]+/, BASE))).status === 200, '4. it is the front view of a tech pack started from it, and the card\'s picture is served', [bp?.data.sketches[0]?.view, b1?.rendering_url]);
+  ok(bp.aiStatus === 'done' && /photo/i.test(sql(`select summary from activities where product_id='${bid}' and type='tech-pack' order by created_at desc limit 1`)), '   with no tech pack before, the assistant drafted one from the photo, as when a product is made with a photo', [bp.aiStatus]);
+  // a product whose pack the assistant already drafted from its words: the photo goes on it and nothing is drafted again
+  const worded = await A(`/v1/admin/clients/${cid}/products`, { body: { title: `Worded tote ${stamp}`, projectId: r.projectId, descriptionHtml: '<p>A heavy canvas tote with long handles and an inside pocket.</p>' } }), wid = worded.json.id, w0 = await settle(wid);
+  w0.data.colorways = [{ name: 'Kept by hand' }]; await A(`/v1/admin/products/${wid}/tech-pack`, { method: 'PUT', body: { data: w0.data } });
+  const add = await A(`/v1/admin/products/${wid}/photo`, { body: { image: runner } }), w1 = await pack(wid), wc = (await products()).find(p => p.id === wid);
+  ok(worded.json.autoDraft?.ai === 'pending' && add.status === 200 && add.json.drafting === false && add.json.shown === true && w1.aiStatus !== 'pending' && w1.data.sketches[0]?.image && w1.data.colorways[0]?.name === 'Kept by hand' && wc.rendering_url, '5. a tech pack already there takes the photo on its front view and is not drafted again: what was put in by hand is kept', [worded.json.autoDraft, add.json, w1.aiStatus, w1.data.colorways]);
+  // a published pack: the photo waits in the draft, and the answer says the card shows it after the next version
+  const pubd = await A(`/v1/admin/clients/${cid}/products`, { body: { title: `Published mug ${stamp}`, projectId: r.projectId, descriptionHtml: '<p>A stoneware mug with a speckled glaze.</p>' } }), pid = pubd.json.id; await settle(pid);
+  sql(`update tech_packs set published_data=data, published_at=now(), version=1 where product_id='${pid}'`);
+  const padd = await A(`/v1/admin/products/${pid}/photo`, { body: { image: runner } }), pc = (await products()).find(p => p.id === pid);
+  ok(padd.status === 200 && padd.json.shown === false && !pc.rendering_url && (await pack(pid)).data.sketches[0]?.image, '6. on a published pack the photo goes into the draft, and the card waits for the next version', [padd.json, pc?.rendering_url]);
+});
+
 await browser.close();
 const bad = summary(); process.exit(bad ? 1 : 0);

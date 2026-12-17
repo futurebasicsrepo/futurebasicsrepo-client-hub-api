@@ -38,10 +38,22 @@ export async function checkGoogleKey(env = process.env, fetchImpl = fetch) {
   catch (e) { return { ok: false, status: 0, error: String(e.message).slice(0, 120) }; }
 }
 export const GEMINI_ORIGIN = (env = process.env) => env.GEMINI_API_ORIGIN || 'https://generativelanguage.googleapis.com';
+// Google's image models by the names the team uses. Nano Banana Pro is the one in use; Nano Banana 3 (December 2026) is the one on trial.
+export const PRO_IMAGE = 'gemini-3-pro-image-preview', NANO_BANANA_3 = 'gemini-nano-banana-3';
+export const imageModelName = m => (m === NANO_BANANA_3 ? 'Nano Banana 3' : /gemini-3-pro-image/.test(String(m)) ? 'Nano Banana Pro' : /gemini-2\.5-flash-image/.test(String(m)) ? 'Nano Banana' : /^gpt-image/.test(String(m)) ? 'OpenAI' : String(m || ''));
+// Which Google model draws: GEMINI_IMAGE_MODEL when the service sets it; else the one the team chose on the side-by-side page
+// (src/lab-image-trial-routes.js, kept in app_settings and handed here when the service starts and when it changes); else Nano Banana Pro.
+// The choice applies to the running service only (env === process.env), never to a config built from another env, as the tests do.
+let CHOSEN = {};
+export const setGoogleImageChoice = c => { CHOSEN = c && typeof c === 'object' ? c : {}; };
 export function googleImageConfig(env = process.env) {
   const k = googleKey(env); if (!k) return { configured: false };
-  return { configured: true, keyFrom: k.from, model: env.GEMINI_IMAGE_MODEL || 'gemini-3-pro-image-preview', fallbackModel: env.GEMINI_IMAGE_FALLBACK_MODEL || 'gemini-2.5-flash-image', imageSize: env.GEMINI_IMAGE_SIZE || '2K' };
+  const model = env.GEMINI_IMAGE_MODEL || (env === process.env && CHOSEN.model) || PRO_IMAGE;
+  // a name this key does not know yet falls back once to the model before it: Nano Banana Pro for anything newer, the older model for Pro
+  return { configured: true, keyFrom: k.from, model, pinned: Boolean(env.GEMINI_IMAGE_MODEL), fallbackModel: env.GEMINI_IMAGE_FALLBACK_MODEL || (model === PRO_IMAGE ? 'gemini-2.5-flash-image' : PRO_IMAGE), imageSize: env.GEMINI_IMAGE_SIZE || '2K' };
 }
+// the models that take a size (1K, 2K, 4K): Gemini 3's image models and the Nano Banana line. Without it they draw at 1K.
+export const takesImageSize = model => /gemini-3|nano-banana/.test(String(model));
 
 // the size the rest of the service asks for ("1024x1536"), as the aspect ratio Google takes
 export function aspectOf(size = '1024x1024') {
@@ -56,7 +68,7 @@ export async function geminiImage({ prompt, images = [], size = '1024x1024', cfg
   const k = googleKey(env); if (!k || !cfg.configured) throw Object.assign(new Error('No Google AI key is set'), { status: 0 });
   const once = async model => {
     const parts = [{ text: prompt }, ...images.slice(0, 6).map(b => ({ inline_data: { mime_type: mimeOf(b), data: Buffer.from(b).toString('base64') } }))];
-    const imageConfig = { aspectRatio: aspectOf(size), ...(/gemini-3/.test(model) && cfg.imageSize ? { imageSize: cfg.imageSize } : {}) };
+    const imageConfig = { aspectRatio: aspectOf(size), ...(takesImageSize(model) && cfg.imageSize ? { imageSize: cfg.imageSize } : {}) };
     const res = await fetchImpl('imagegen', `${GEMINI_ORIGIN(env)}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', headers: { 'x-goog-api-key': k.key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig } }), signal: AbortSignal.timeout(180000)
