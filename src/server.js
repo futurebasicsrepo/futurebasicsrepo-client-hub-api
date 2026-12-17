@@ -1421,6 +1421,32 @@ app.post('/v1/admin/clients/:id/products',{preHandler:[authenticate,adminOnly]},
   if(projectId&&!project)return reply.code(400).send({error:'Select a valid project'});
   return createClientProduct({clientId:req.params.id,projectId:project?.id||null,title,handle,shopifyProductId,descriptionHtml,vendor,productType,templateSuffix,referencePhotos,actorId:req.auth.sub});
 });
+// A photo added to a product after it was made (the "+ Add photo" tile on a product's card in the console, shown while the card has no
+// picture). It becomes the front view of the product's tech pack, which is where the card's picture comes from when there is no Shopify image.
+//   no tech pack yet: as when a product is made with a photo, the pack is started from it and the assistant drafts it (when the assistant is on)
+//   a tech pack already there (drafted from the brief, made by hand, a client's): the photo goes on its front view and nothing else changes,
+//   so nobody's work is drafted over. A published pack shows the photo on the card once its next version is published (shown: false).
+app.post('/v1/admin/products/:id/photo',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
+  const p=/^[0-9a-f-]{36}$/i.test(String(req.params.id||''))?(await pool.query('select * from products where id=$1',[req.params.id])).rows[0]:null;
+  if(!p)return reply.code(404).send({error:'Product not found'});
+  const prep=await preparePhotos([req.body?.image]);
+  if(prep.bad||!prep.photos.length)return reply.code(400).send({error:'That picture could not be opened — re-save it as a JPG or PNG'});
+  const photo=prep.photos[0],sketch={id:`photo-${Date.now().toString(36)}-1`,view:'front',label:'Reference photo',image:photo,garmentWidthIn:null,callouts:[]};
+  let pack=(await pool.query('select * from tech_packs where product_id=$1',[p.id])).rows[0],drafting=false;
+  if(!pack){
+    const d=await autoDraftProduct(p,{photos:[photo],actorId:req.auth.sub,reason:'photo-added'}).catch(e=>{app.log.warn({err:e.message,productId:p.id},'draft from an added photo failed');return {ai:'error'}});
+    drafting=d.ai==='pending';
+    pack=(await pool.query('select * from tech_packs where product_id=$1',[p.id])).rows[0];
+    // the assistant is off (or could not start): the pack is started from the photo all the same, to be filled in by hand
+    if(!pack)pack=(await pool.query(`insert into tech_packs(product_id,client_id,status,data,created_by,initiated_by,source,billing) values($1,$2,'draft',$3,$4,'brand','photo','admin') returning *`,[p.id,p.client_id,normalizeTechPack({...seedTechPack({product:p}),sketches:[sketch]}),req.auth.sub])).rows[0];
+  }else{
+    const data=normalizeTechPack(pack.data);
+    if(data.sketches[0]&&!data.sketches[0].image)data.sketches[0]={...data.sketches[0],image:photo};else data.sketches=[sketch,...data.sketches].slice(0,12);
+    pack=(await pool.query('update tech_packs set data=$2,updated_at=now() where id=$1 returning *',[pack.id,data])).rows[0];
+  }
+  if(!drafting)await pool.query(`insert into activities(client_id,product_id,actor_id,type,summary,metadata) values($1,$2,$3,'tech-pack',$4,$5)`,[p.client_id,p.id,req.auth.sub,`Photo added to ${p.title}`,{techPackId:pack.id,photoAdded:true}]).catch(()=>{});
+  return {ok:true,techPackId:pack.id,drafting,shown:!pack.published_data};
+});
 // The Design Lab's artwork (the logo, the woven label, each graphic) goes into the new product's tech pack as artwork, where the Art tab shows it. → how many files were added
 // A product made from a Design Lab concept always gets a pack to carry its artwork and flats, even while the assistant is off (it would otherwise
 // make none, and the files would be lost)
