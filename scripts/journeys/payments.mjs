@@ -1,7 +1,8 @@
 // The payment sync, end to end against a stand-in store (shopify-mock.mjs): a tech pack paid for in the store reaches the ledger, the
 // client's card and the pack itself without anyone pressing a button, and the Platform page tells the truth about it, including when it breaks.
 import { createRequire } from 'node:module';
-import { journey, ok, summary, api, jpeg, sleep, forge, sql, stamp, waitAi } from './lib.mjs';
+import { journey, ok, summary, api, jpeg, sleep, forge, sql, stamp, waitAi, S } from './lib.mjs';
+import { readFileSync } from 'node:fs';
 const BASE = 'http://127.0.0.1:3127', MOCK = 'http://127.0.0.1:3126', call = api(BASE), runner = jpeg();
 const mock = async (path, body) => (await fetch(MOCK + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
 const email = `pay-${stamp}@chaos.test`;
@@ -541,12 +542,16 @@ await journey('J333', 'Through Shopify the terms are the same as on our pay page
   ok(inv(id)[0] === '1:sent:shopify:shopify:335000' && sql(`select count(*) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${id}'`) === '0', '3. an order with the money still owing is not a payment: the invoice stays open');
   await mock('/__mock/draft-paid', { id: d1[0], financial: 'PAID' }); await sync(); await sync();
   ok(inv(id)[0] === '1:paid:shopify:shopify:335000' && sql(`select count(*)||':'||sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${id}'`) === '1:335000', '   paid in the store, the deposit is on its invoice in Money once, however often it is checked', inv(id));
+  // (this server sends no email: what it would have sent is in its log)
+  const receipts = () => readFileSync(`${S}/server-j-d.log`, 'utf8').split('\n').filter(l => /hub email not sent/.test(l) && l.includes(me) && /Receipt for invoice/.test(l));
+  ok(receipts().length === 1 && /\$3,350\.00 paid in full/.test(receipts()[0]), '   the client is sent our own receipt for it, once, as a payment on our pay page is', receipts());
 
   // ---- the balance, before it ships ----
   const del = await K(`/${id}/delivered`, { body: {} }), d2 = draftOf(id, 2), bal = (await drafts()).find(d => d.id === d2[0]);
   ok(del.status === 200 && del.json.asked?.length === 1 && del.json.asked[0].channel === 'shopify' && inv(id)[1] === '2:sent:shopify:shopify:335000' && bal && bal.amount === 3350 && d2[0] !== d1[0], '4. recording production ready to ship makes a second Shopify checkout, for the balance of $3,350.00', [del.json.asked, bal]);
   await mock('/__mock/draft-paid', { id: d2[0] }); await sync();
   ok(inv(id).every(x => /:paid:shopify:shopify:335000$/.test(x)) && sql(`select sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${id}'`) === '670000', '   paid too, the two payments come to the quote\'s $6,700.00', inv(id));
+  ok(receipts().length === 2, '   and a receipt for the balance', receipts().length);
 
   // ---- agreements from quotes switched off: the quote is paid in full through one Shopify link, as before ----
   await K('/settings', { method: 'PUT', body: { quoteContract: false } });

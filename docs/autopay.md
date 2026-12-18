@@ -20,7 +20,9 @@ Nothing changes for contracts without automatic payments, or while this is off: 
 
 ## Rules
 
-- A payment is taken only on its due date, for exactly its amount. Payments due on delivery wait until a signer presses **Record delivery** (or the contract has a completion date).
+- A payment is taken only on its due date, for exactly its amount. Payments due on delivery wait until a signer presses **Record delivery** (or the contract has a completion date). On a product contract they always wait for the signer to record the event (**Record final sample approval**, or **Record production ready to ship**): the estimated date in the timeline is never used, so a card is not charged before the goods are ready.
+- Recording that event takes the payment at once, not at the next hourly run. The client is first emailed **Payment being taken**, naming the amount and the card or account, since a payment on an event has no date to warn of a few days ahead; the receipt follows as for any payment. The signer sees in the console whether it went through.
+- The hourly job runs when either QuickBooks Payments or Stripe is set up.
 - A card is answered at once. A bank debit is **pending** until the bank settles it (a few days); the job asks again each hour. Nothing is booked or receipted until it settles.
 - A declined payment is retried **once, three days later**. After the second decline it stops: the client is emailed the invoice pay link and a way to update their details, staff are told, and a signer can press **Charge now** after the client updates their details.
 - Every attempt has its own fixed Request-Id, so running the job twice, or two servers at once, can never take the money twice. Nothing is charged while the invoice is already paid.

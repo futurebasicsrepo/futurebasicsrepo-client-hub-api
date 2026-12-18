@@ -416,7 +416,14 @@ export function registerMoneyRoutes(app, d) {
         const d = await shopifyDraftStatus(r.shopify_draft_id); if (!d?.paid) continue;
         const ref = `shopify:${r.shopify_draft_id}`; if ((await pool.query('select 1 from money_payments where invoice_id=$1 and reference=$2', [r.id, ref])).rowCount) continue;
         const owed = rawOwed(r), amount = d.amountCents && d.amountCents > 0 ? Math.min(d.amountCents, owed) : owed;
-        await recordPayment(r, { amountCents: amount, paidOn: iso(d.paidAt) || today(), method: 'shopify', reference: ref, note: `Paid through the Shopify link${d.orderName ? ` (${d.orderName})` : ''}`, source: 'shopify', by: null }); added++;
+        const paidOn = iso(d.paidAt) || today();
+        await recordPayment(r, { amountCents: amount, paidOn, method: 'shopify', reference: ref, note: `Paid through the Shopify link${d.orderName ? ` (${d.orderName})` : ''}`, source: 'shopify', by: null }); added++;
+        // the client's receipt with its PDF, as a payment on our pay page gets one: Shopify's own order email has neither our letterhead nor the invoice.
+        // Only for a payment from the last few days, so a link paid long ago and found late does not mail a receipt out of the blue.
+        if (sendHubEmail && paidOn >= iso(new Date(Date.now() - 4 * 86400000))) try {
+          const rc = await receiptFor(r.id, { relabel: { [ref]: d.orderName ? `Shopify order ${d.orderName}` : 'Shopify checkout' } });
+          if (rc && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rc.to)) { const sent = await sendHubEmail({ to: rc.to, subject: rc.email.subject, html: hubEmailShell('Payment received', rc.email.body), attachments: [{ filename: rc.email.filename, content: rc.pdf }] }).catch(() => false); if (sent) await receiptSent(r.id, rc.to); }
+        } catch (e) { log.warn?.({ money: true, err: String(e.message).slice(0, 200) }, 'the receipt for a Shopify payment was not sent'); }
       } catch (e) { log.warn?.({ err: e.message, invoiceId: r.id }, 'Shopify payment link not checked'); }
     }
     return { checked: rows.length, added };
