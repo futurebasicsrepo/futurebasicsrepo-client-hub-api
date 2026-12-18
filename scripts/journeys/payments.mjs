@@ -560,4 +560,68 @@ await journey('J333', 'Through Shopify the terms are the same as on our pay page
   const back = await K('/settings', { method: 'PUT', body: { quoteContract: true } }); ok(back.json.settings?.quoteContract === true, '   and switched back on');
 });
 
+await journey('J336', 'Shopify prices: staff connect the store the hub hosts for a room, and send each product\'s wholesale price from the hub to the same product in that store, matched by title the first time and remembered after, on every variant, at the tier they choose', async () => {
+  const { createHmac } = await import('node:crypto'), APP = 'journey-app-secret', SHOP = `j336-${stamp}.myshopify.com`.toLowerCase(), CODE = `goodj336${stamp}`.replace(/[^a-z0-9]/gi, ''), TOKEN = `mock-merchant-${CODE}`;
+  const r = await call('/v1/public/start', { body: { email: `j336-${stamp}@chaos.test`, name: 'Ola Ouster', title: 'Seed tee', photos: [runner] } }), cid = r.json.client.id, ctok = r.json.token;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j336-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o });
+  const pid = sql(`insert into projects(client_id,name,status,kind) values('${cid}','Merch Drop ${stamp}','active','product') returning id`).split('\n')[0];
+  const make = (title, tiers) => { const id = sql(`insert into products(client_id,project_id,title,status,current_stage) values('${cid}','${pid}','${title.replace(/'/g, "''")}','brief','brief') returning id`).split('\n')[0];
+    for (const [q, c] of tiers) sql(`insert into price_tiers(product_id,min_quantity,unit_cost_cents,wholesale_cents,srp_cents) values('${id}',${q},${Math.round(c * 0.5)},${c},${c * 2})`); return id; };
+  const tee = make('T-Shirt “Infrared”', [[100, 2150], [250, 1800]]), cap = make('Cap — Tan', [[100, 1200]]), mug = make('Mug', []), book = make('Notebook', [[50, 900]]);
+  const SP = (q = '') => A(`/v1/admin/clients/${cid}/store-prices?projectId=${pid}${q}`), send = body => A(`/v1/admin/clients/${cid}/store-prices`, { body });
+  ok((await call(`/v1/admin/clients/${cid}/store-prices`)).status === 401 && (await call(`/v1/admin/clients/${cid}/store-prices`, { token: ctok })).status === 403 && (await call(`/v1/admin/clients/${cid}/store-prices`, { token: ctok, body: { items: [] } })).status === 403, '1. Shopify prices are for staff: signed out 401, the client 403');
+  const none = await SP(); ok(none.status === 200 && none.json.needsStore === true && none.json.store === null, '2. with no store connected, it says to connect one', none.json);
+  // staff connect the store for the room: Shopify's own install, and back to the room in the console
+  const go = await A(`/v1/admin/clients/${cid}/shopify/connect`, { body: { shop: SHOP } }), u = go.json.url ? new URL(go.json.url) : null, state = u && u.searchParams.get('state');
+  ok(go.status === 200 && u.host === SHOP && /write_products/.test(u.searchParams.get('scope')) && state, '3. staff start the install on the store\'s own authorize page', go.json);
+  ok((await call(`/v1/admin/clients/${cid}/shopify/connect`, { token: ctok, body: { shop: SHOP } })).status === 403 && (await A(`/v1/admin/clients/${cid}/shopify/connect`, { body: { shop: 'evil.com' } })).status === 422, '   the client cannot start it from the staff route, and a bad address is refused');
+  const q = { code: CODE, shop: SHOP, state, timestamp: String(Math.floor(Date.now() / 1000)) }, hmac = createHmac('sha256', APP).update(Object.keys(q).sort().map(k => `${k}=${q[k]}`).join('&')).digest('hex');
+  const back = await fetch(`${BASE}/v1/shopify/callback?${new URLSearchParams({ ...q, hmac })}`, { redirect: 'manual' }), loc = back.headers.get('location') || '';
+  ok(back.status === 302 && loc.includes(`/clients/${cid}?shopify=connected`) && sql(`select status from client_shopify_stores where client_id='${cid}' and shop='${SHOP}'`) === 'connected', '   Shopify\'s signed callback connects it to the room and brings staff back to the room in the console', loc);
+  // what is already in the store, made in its own admin
+  const seeded = (await (await fetch(`${MOCK}/__mock/merchant-seed`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: TOKEN, products: [
+    { title: 'T-Shirt "Infrared"', prices: ['24.00', '24.00', '24.00'] }, { title: 'Cap - Tan', prices: ['24.00'] }, { title: 'Notebook', prices: ['24.00'] }, { title: 'Notebook', prices: ['24.00'] }, { title: 'Desk mug', prices: ['24.00'] }] }) })).json()).ids;
+  const [sTee, sCap, sBook1, sBook2] = seeded, storeNow = async () => Object.fromEntries((await (await fetch(`${MOCK}/__mock/products?token=${TOKEN}`)).json()).products.map(p => [p.id, p.variants.map(v => v.price).join(',')]));
+  const view = await SP(), by = Object.fromEntries((view.json.products || []).map(p => [p.productId, p]));
+  ok(view.status === 200 && view.json.store?.shop === SHOP && view.json.storeProducts.length === 5, '4. the room\'s products are shown beside the store\'s five', view.json.store);
+  ok(by[tee].store?.id === sTee && by[tee].matchedBy === 'title' && by[tee].wholesaleCents === 2150 && by[tee].tierQuantity === 100 && by[tee].store.price.minCents === 2400 && by[tee].upToDate === false && by[tee].tiers.length === 2,
+    '   the tee is matched by its title (quotes and case aside), at its first tier\'s $21.50 against $24.00 in the store', by[tee]);
+  ok(by[cap].store?.id === sCap && by[mug].wholesaleCents === null && by[mug].store === null && by[book].store === null && by[book].matchedBy === null, '   the cap matches; a product with no wholesale price, and one whose title two store products share, are not guessed', [by[mug], by[book].store]);
+  // send: the tee at its 250+ tier, the cap, the notebook to the second "Notebook", and the mug (no price)
+  const s1 = await send({ items: [{ productId: tee, shopifyProductId: sTee, tierQuantity: 250 }, { productId: cap, shopifyProductId: sCap }, { productId: book, shopifyProductId: sBook2 }, { productId: mug, shopifyProductId: seeded[4] }] });
+  const res = Object.fromEntries(s1.json.results.map(x => [x.productId, x])), st1 = await storeNow();
+  ok(s1.status === 200 && s1.json.sent === 3 && res[tee].cents === 1800 && res[tee].changed === 3 && res[cap].cents === 1200 && res[book].cents === 900 && res[mug].ok === false && /wholesale price/i.test(res[mug].error), '5. three prices are sent; the product with no wholesale price is refused in words', s1.json.results);
+  ok(st1[sTee] === '18.00,18.00,18.00' && st1[sCap] === '12.00' && st1[sBook2] === '9.00' && st1[sBook1] === '24.00' && st1[seeded[4]] === '24.00', '   in the store every variant of each is at its wholesale price, and nothing else changed', st1);
+  const again = Object.fromEntries((await SP()).json.products.map(p => [p.productId, p]));
+  ok(again[tee].matchedBy === 'link' && again[tee].tierQuantity === 250 && again[tee].upToDate && again[book].store?.id === sBook2 && again[book].matchedBy === 'link' && again[book].lastSent?.cents === 900, '6. read again: the links and the chosen tier are remembered, and they are up to date', [again[tee], again[book]]);
+  // the merchant changes a price in their own admin: it shows, and sending again changes only that variant
+  await fetch(`${MOCK}/__mock/product-edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: sCap, price: '30.00' }) });
+  const drift = Object.fromEntries((await SP()).json.products.map(p => [p.productId, p]));
+  const s2 = await send({ items: [{ productId: cap, shopifyProductId: sCap }, { productId: tee, shopifyProductId: sTee, tierQuantity: 250 }] }), r2 = Object.fromEntries(s2.json.results.map(x => [x.productId, x]));
+  ok(drift[cap].upToDate === false && drift[cap].store.price.minCents === 3000 && r2[cap].changed === 1 && r2[tee].changed === 0 && (await storeNow())[sCap] === '12.00', '7. a price changed in the store shows as out of date, and sending again changes only what differs', [drift[cap].store.price, r2]);
+  const dup = await send({ items: [{ productId: cap, shopifyProductId: sCap }, { productId: book, shopifyProductId: sCap }] }), taken = await send({ items: [{ productId: tee, shopifyProductId: sCap }] });
+  ok(dup.json.results[1].ok === false && /same store product/.test(dup.json.results[1].error) && taken.json.results[0].ok === false && /already Cap/.test(taken.json.results[0].error) && (await storeNow())[sCap] === '12.00', '8. two hub products cannot go to the same store product, and one already linked to the cap stays the cap\'s', [dup.json.results, taken.json.results]);
+  const swap = await send({ items: [{ productId: book, shopifyProductId: sBook1 }] }); ok(swap.json.sent === 1 && Object.fromEntries((await SP()).json.products.map(p => [p.productId, p]))[book].store.id === sBook1, '   a product can be moved to another store product, which is then its link');
+  ok((await send({ items: [{ productId: tee, shopifyProductId: 'gid://shopify/Product/999999999' }] })).json.results[0].error === 'That product is no longer in the store' && (await send({ items: [] })).status === 400, '   a store product that is gone, or nothing ticked, is said plainly');
+  ok(Number(sql(`select count(*) from activities where client_id='${cid}' and summary like 'Wholesale price %'`)) >= 4, '9. each price sent is in the room\'s activity');
+  // in the console, on a phone: the project's More menu opens Shopify prices
+  if (!playwright) { ok(true, 'skipped: Playwright is not available'); return; }
+  await fetch(`${MOCK}/__mock/product-edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: sTee, price: '25.00' }) });
+  const browser = await playwright.chromium.launch(), ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, admin);
+  const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(e.message));
+  try {
+    await page.goto('http://work.localhost:3127/admin', { waitUntil: 'networkidle' }); await page.evaluate(async ([c, p]) => { await openClient(c); location.hash = 'project=' + p; }, [cid, pid]);
+    await page.waitForFunction(() => [...document.querySelectorAll('button,[role=menuitem]')].some(b => /Shopify prices/.test(b.textContent)), null, { timeout: 15000 }).catch(() => {});
+    await page.evaluate(([c, p]) => storePrices(c, p), [cid, pid]); await page.waitForSelector('#spModal .sp-row[data-product]', { timeout: 15000 });
+    const rows = await page.$$eval('#spModal .sp-row[data-product]', rs => rs.map(r => ({ title: r.querySelector('b').textContent, text: [...r.children].filter(c => !c.querySelector('select[data-store]')).map(c => c.innerText).join(' ').replace(/\s+/g, ' '), on: r.querySelector('[data-pick]').checked, store: r.querySelector('[data-store]').value })));
+    const teeRow = rows.find(x => /Infrared/.test(x.title)), mugRow = rows.find(x => x.title === 'Mug');
+    ok(rows.length === 4 && teeRow.on && teeRow.store === sTee && /\$25\.00/.test(teeRow.text) && /Will change/.test(teeRow.text) && !mugRow.on && /No wholesale price/.test(mugRow.text), '10. on a phone the dialog lists the products: the tee ticked to change from $25.00, the mug without a price', rows);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1); ok(wide, '   and nothing runs off the screen sideways');
+    if (process.env.JOURNEY_SHOT_DIR) { await page.waitForTimeout(700); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j336-shopify-prices.png` }); } // (after the dialog's fade-in)
+    await page.click('#spGo'); await page.waitForFunction(() => /sent to/.test(document.getElementById('toast')?.textContent || ''), null, { timeout: 15000 });
+    ok((await storeNow())[sTee] === '18.00,18.00,18.00' && !errs.length, '11. Send prices puts it back to $18.00 in the store, with no page errors', errs);
+  } finally { await ctx.close(); await browser.close(); }
+});
+
 summary(); process.exit(bad ? 1 : 0);

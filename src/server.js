@@ -57,6 +57,7 @@ import { registerSalesAutomationRoutes, seedAutomations } from './sales-automati
 import { processRuns } from './sales-automations-engine.js';
 import { registerChatRoutes } from './chat-routes.js';
 import { registerCommerceRoutes } from './commerce-routes.js';
+import { registerStorePriceRoutes } from './store-price-routes.js';
 import { registerHomeRoutes } from './home-routes.js';
 import { cleanProject, softwareView, STAGE_KEYS, PROJECT_KINDS, newBuildFor } from './software.js';
 import { registerPressRoutes, seedPress } from './press-routes.js';
@@ -3421,16 +3422,23 @@ app.get('/v1/shopify/stores',{preHandler:authenticate},async(req,reply)=>{
   if(!req.auth.clientId)return reply.code(404).send({error:'No client room on this session'});
   return {ready:appConfig(process.env).ready&&tokenSeal.ready,scopes:appConfig(process.env).scopes,stores:(await liveStores(req.auth.clientId)).map(storeView)};
 });
-app.post('/v1/shopify/connect',{preHandler:authenticate},async(req,reply)=>{
-  if(!req.auth.clientId)return reply.code(404).send({error:'No client room on this session'});
-  const cfg=appConfig(process.env);if(!cfg.ready||!tokenSeal.ready)return reply.code(503).send({error:'Connecting a store is not set up on this server yet'});
-  const shop=shopDomain(req.body?.shop);if(!shop)return reply.code(422).send({error:'Enter your store address, like my-store.myshopify.com'});
-  const mine=(await liveStores(req.auth.clientId)).filter(x=>x.status==='connected').length;if(mine>=5)return reply.code(409).send({error:'Five stores is the limit for one room'});
+// The start of an install, for the client (their own room) or for staff connecting a store for a room (back: where the callback returns them).
+async function shopifyConnectStart(req,clientId,back=null){
+  const cfg=appConfig(process.env);if(!cfg.ready||!tokenSeal.ready)return {error:'Connecting a store is not set up on this server yet',status:503};
+  const shop=shopDomain(req.body?.shop);if(!shop)return {error:'Enter the store address, like my-store.myshopify.com',status:422};
+  const mine=(await liveStores(clientId)).filter(x=>x.status==='connected').length;if(mine>=5)return {error:'Five stores is the limit for one room',status:409};
   const state=newState();await pool.query(`delete from shopify_oauth_states where expires_at<now()-interval '1 day'`).catch(()=>{});
-  await pool.query(`insert into shopify_oauth_states(state,client_id,user_id,shop,expires_at) values($1,$2,$3,$4,now()+($5||' minutes')::interval)`,[state,req.auth.clientId,req.auth.sub,shop,String(SHOPIFY_STATE_MINUTES)]);
+  await pool.query(`insert into shopify_oauth_states(state,client_id,user_id,shop,expires_at,back_to) values($1,$2,$3,$4,now()+($5||' minutes')::interval,$6)`,[state,clientId,req.auth.sub,shop,String(SHOPIFY_STATE_MINUTES),back]);
   const redirectUri=process.env.SHOPIFY_APP_REDIRECT_URI||`${req.protocol}://${req.headers.host}/v1/shopify/callback`;
   return {url:authorizeUrl({shop,clientId:cfg.clientId,scopes:cfg.scopes,redirectUri,state}),shop};
+}
+app.post('/v1/shopify/connect',{preHandler:authenticate},async(req,reply)=>{
+  if(!req.auth.clientId)return reply.code(404).send({error:'No client room on this session'});
+  const out=await shopifyConnectStart(req,req.auth.clientId);if(out.error)return reply.code(out.status).send({error:out.error.replace('Enter the store','Enter your store')});
+  return out;
 });
+// Staff send a room's wholesale prices to the client's store (src/store-price-routes.js), and can connect that store for the room
+registerStorePriceRoutes(app,{pool,authenticate,adminOnly,storeExec,liveStores,storeView,log:app.log,connectStart:(req,cid)=>shopifyConnectStart(req,cid,`${workHubUrl}/clients/${cid}`)});
 app.get('/v1/shopify/callback',async(req,reply)=>{
   const q=req.query||{},cfg=appConfig(process.env),back=(reason,extra={})=>reply.redirect(hubShopifyUrl({shopify:reason,...extra}));
   if(!cfg.ready||!tokenSeal.ready)return back('error',{why:'not-set-up'});
@@ -3438,12 +3446,14 @@ app.get('/v1/shopify/callback',async(req,reply)=>{
   const shop=shopDomain(q.shop);if(!shop||shop!==String(q.shop||'').toLowerCase())return back('error',{why:'bad-shop'});
   const stamp=Number(q.timestamp);if(Number.isFinite(stamp)&&Math.abs(Date.now()/1000-stamp)>3600)return back('error',{why:'expired'});
   // used once: the update only matches a state that is unused, unexpired and for this shop
-  const st=(await pool.query(`update shopify_oauth_states set used_at=now() where state=$1 and used_at is null and expires_at>now() and shop=$2 returning client_id,user_id`,[String(q.state||''),shop])).rows[0];
+  const st=(await pool.query(`update shopify_oauth_states set used_at=now() where state=$1 and used_at is null and expires_at>now() and shop=$2 returning client_id,user_id,back_to`,[String(q.state||''),shop])).rows[0];
   if(!st)return back('error',{why:'state'});
-  if(!q.code)return back('error',{why:'declined'});
-  let got;try{got=await exchangeCode({shop,code:String(q.code),clientId:cfg.clientId,secret:cfg.secret,origin:merchantOrigin(shop)})}catch(e){app.log.warn({err:e.message,shop},'shopify install: code not accepted');return back('error',{why:'code'})}
+  // staff who connected it for a room go back to that room in the console (an address we stored, never one from the query)
+  const done=(reason,extra={})=>st.back_to?reply.redirect(`${st.back_to}?${new URLSearchParams({shopify:reason,...extra})}`):back(reason,extra);
+  if(!q.code)return done('error',{why:'declined'});
+  let got;try{got=await exchangeCode({shop,code:String(q.code),clientId:cfg.clientId,secret:cfg.secret,origin:merchantOrigin(shop)})}catch(e){app.log.warn({err:e.message,shop},'shopify install: code not accepted');return done('error',{why:'code'})}
   const need=['read_products','write_products'],granted=got.scope.split(',').map(x=>x.trim());
-  if(need.some(x=>!granted.includes(x)&&!granted.includes(x.replace('read_','write_'))))return back('error',{why:'scopes'});
+  if(need.some(x=>!granted.includes(x)&&!granted.includes(x.replace('read_','write_'))))return done('error',{why:'scopes'});
   const exec=merchantExec({shop,token:got.token,origin:merchantOrigin(shop),version:process.env.SHOPIFY_API_VERSION||'2026-07'});
   let info={name:shop,currency:''};try{const d=await exec(SHOP_INFO_QUERY);info={name:d.shop?.name||shop,currency:d.shop?.currencyCode||''}}catch(e){app.log.warn({err:e.message,shop},'shopify install: shop info not read')}
   const sealed=tokenSeal.seal(got.token);
@@ -3453,7 +3463,7 @@ app.get('/v1/shopify/callback',async(req,reply)=>{
   try{const uri=process.env.SHOPIFY_WEBHOOK_URL||`${req.protocol}://${req.headers.host}/shopify/webhooks`;const w=(await exec(UNINSTALL_WEBHOOK,{uri})).webhookSubscriptionCreate;
     await pool.query('update client_shopify_stores set webhook_ok=$2 where id=$1',[row.id,!(w.userErrors||[]).length||(w.userErrors||[]).some(e=>/already|taken/i.test(e.message))])}catch(e){app.log.warn({err:e.message,shop},'shopify install: uninstall webhook not registered')}
   await pool.query(`insert into activities(client_id,actor_id,type,summary,metadata) values($1,$2,'integration',$3,$4)`,[st.client_id,st.user_id,`Connected the Shopify store ${shop}`,{storeId:row.id,shop}]).catch(()=>{});
-  return back('connected',{shop});
+  return done('connected',{shop});
 });
 app.delete('/v1/shopify/stores/:id',{preHandler:authenticate},async(req,reply)=>{
   if(!req.auth.clientId||!UUID_RE.test(String(req.params.id)))return reply.code(404).send({error:'Store not found'});
