@@ -32,7 +32,7 @@ http.createServer(async (req, res) => {
       attrs: x.productId ? [{ key: 'Product', value: x.productTitle || 'Layer runner' }, { key: 'Tech pack', value: `http://127.0.0.1:${x.hubPort || 3127}/tech-packs/${x.productId}` }] : [] };
     orders.push(o); return send(res, 201, shape(o));
   }
-  if (url === '/__mock/draft-paid' && req.method === 'POST') { const x = JSON.parse(body || '{}'), d = [...drafts.values()].find(y => y.id === x.id || y.name === x.name); if (!d) return send(res, 404, { error: 'no such draft' }); d.paid = x.paid !== false; d.updatedAt = new Date().toISOString(); return send(res, 200, d); }
+  if (url === '/__mock/draft-paid' && req.method === 'POST') { const x = JSON.parse(body || '{}'), d = [...drafts.values()].find(y => y.id === x.id || y.name === x.name); if (!d) return send(res, 404, { error: 'no such draft' }); d.paid = x.paid !== false; d.financial = x.financial || 'PAID'; d.paidAt = x.paidAt || new Date().toISOString(); d.updatedAt = new Date().toISOString(); return send(res, 200, d); } // financial: 'PENDING' completes the draft with the money still owing
   if (url === '/__mock/payouts' && req.method === 'POST') { // the store's Shopify Payments: { payouts: [..], deny: bool, noAccount: bool }
     const x = JSON.parse(body || '{}'); if (x.payouts) state.payouts = x.payouts; if ('deny' in x) state.denyPayouts = x.deny === true; if ('noAccount' in x) state.noPayoutsAccount = x.noAccount === true; return send(res, 200, { payouts: (state.payouts || []).length });
   }
@@ -58,7 +58,7 @@ http.createServer(async (req, res) => {
   if (name === 'SyncDraftOrderStatus') {
     const d = drafts.get(variables.id); if (!d) return send(res, 200, { data: { draftOrder: null } });
     const total = { shopMoney: { amount: d.amount.toFixed(2), currencyCode: 'USD' } };
-    return send(res, 200, { data: { draftOrder: { id: d.id, name: d.name, invoiceUrl: d.invoiceUrl, status: d.paid ? 'COMPLETED' : 'OPEN', updatedAt: d.updatedAt, totalPriceSet: total, order: d.paid ? { id: `gid://shopify/Order/${d.id.split('/').pop()}`, name: `#P${d.id.split('/').pop()}`, displayFinancialStatus: 'PAID', displayFulfillmentStatus: 'UNFULFILLED', totalPriceSet: total } : null } } });
+    return send(res, 200, { data: { draftOrder: { id: d.id, name: d.name, invoiceUrl: d.invoiceUrl, status: d.paid ? 'COMPLETED' : 'OPEN', updatedAt: d.updatedAt, totalPriceSet: total, order: d.paid ? { id: `gid://shopify/Order/${d.id.split('/').pop()}`, name: `#P${d.id.split('/').pop()}`, processedAt: d.paidAt || d.updatedAt, displayFinancialStatus: d.financial || 'PAID', displayFulfillmentStatus: 'UNFULFILLED', totalPriceSet: total } : null } } });
   }
   if (name === 'MoneyPayouts') {
     if (state.denyPayouts) return send(res, 200, { data: { shopifyPaymentsAccount: null }, errors: [{ message: 'Access denied for shopifyPaymentsAccount field. Required access: the `read_shopify_payments` or the `read_shopify_payments_accounts` access scope.' }] });

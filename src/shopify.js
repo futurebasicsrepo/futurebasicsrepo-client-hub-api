@@ -114,7 +114,7 @@ export const DRAFT_ORDER_STATUS = `query SyncDraftOrderStatus($id: ID!) {
   draftOrder(id: $id) {
     id name invoiceUrl status updatedAt
     totalPriceSet { shopMoney { amount currencyCode } }
-    order { id name displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } }
+    order { id name processedAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } }
   }
 }`;
 
