@@ -473,4 +473,40 @@ await journey('J155', 'Shopify Payments payouts: read into Money (sales, fees an
   await mock('/__mock/payouts', { noAccount: false, payouts: [] });
 });
 
+await journey('J331', 'An invoice paid in Shopify is marked paid on the hub by the invoice check, with no one pressing sync: an accepted quote\'s invoice and a project invoice that was never sent, not only a sample deposit; it is paid on the day the store says, said once on the room\'s activity, and a draft completed with the money still owing is not paid', async () => {
+  const mail = `inv-${stamp}@chaos.test`, room = await call('/v1/public/start', { body: { email: mail, name: 'Invoice Payer', title: 'Agent beanie', photos: [runner] } }), cid = room.json.client.id;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='${mail}'`), clientId: cid, role: 'admin' }), adm = (path, o = {}) => call(path, { token: admin, ...o });
+  // invoices as the hub makes them (an accepted quote's is 'due' at once; a project's combined invoice is 'draft' until it is sent), each with its own draft order in the store
+  const draft = async amount => (await (await fetch(`${MOCK}/admin/api/2025-10/graphql.json`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-shopify-access-token': 'journey' }, body: JSON.stringify({ query: 'mutation CreateClientDraftOrder($input: DraftOrderInput!) { draftOrderCreate(input: $input) { draftOrder { id } } }', variables: { input: { lineItems: [{ title: 'Invoice', originalUnitPriceWithCurrency: { amount, currencyCode: 'USD' } }] } } }) })).json()).data.draftOrderCreate.draftOrder;
+  const mk = async (number, status, dollars, kind = 'invoice') => { const d = await draft(dollars); return { d, number, id: sql(`insert into invoices(client_id,number,amount_cents,currency,status,external_url,kind,shopify_draft_order_id) values('${cid}','${number}',${dollars * 100},'USD','${status}','${d.invoiceUrl}','${kind}','${d.id}') returning id`).split('\n')[0] }; };
+  const row = id => { const [status, paidAt, order, financial, checked] = sql(`select status, coalesce(to_char(paid_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI'),''), coalesce(shopify_order_id,''), coalesce(shopify_financial_status,''), (shopify_checked_at is not null)::text from invoices where id='${id}'`).split('|'); return { status, paidAt, order, financial, checked }; };
+  const said = number => Number(sql(`select count(*) from activities where client_id='${cid}' and summary like 'Invoice ${number} paid in Shopify%'`));
+  const quote = await mk(`#Q${stamp}`, 'due', 6700), project = await mk(`#P${stamp}`, 'draft', 1250), owing = await mk(`#T${stamp}`, 'due', 900), voided = await mk(`#V${stamp}`, 'void', 50);
+  ok((await call('/v1/admin/invoices/shopify-check', { body: {} })).status === 401 && (await call('/v1/admin/invoices/shopify-check', { token: room.json.token, body: {} })).status === 403, '0. the check is the staff\'s to run by hand (it runs by itself every five minutes)');
+  // nothing paid yet: the check reads each open invoice and changes none
+  const c0 = await adm('/v1/admin/invoices/shopify-check', { body: {} }), q0 = row(quote.id), v0 = row(voided.id);
+  ok(c0.status === 200 && c0.json.checked >= 3 && q0.status === 'due' && q0.checked === 'true' && row(project.id).status === 'draft' && v0.checked === 'false', '1. unpaid invoices are read and left as they are; a void one is not read at all', [c0.json, q0, v0]);
+  // the client pays the quote's invoice in the store's checkout
+  await mock('/__mock/draft-paid', { id: quote.d.id, paidAt: '2026-12-09T18:50:00Z' }); await mock('/__mock/draft-paid', { id: voided.d.id });
+  await adm('/v1/admin/invoices/shopify-check', { body: {} }); const q1 = row(quote.id);
+  ok(q1.status === 'paid' && q1.financial === 'PAID' && /^gid:\/\/shopify\/Order\//.test(q1.order), '2. an accepted quote\'s invoice paid in the store is paid on the hub, with its order', q1);
+  ok(q1.paidAt === '2026-12-09T18:50' && said(quote.number) === 1, '   on the day the store says it was paid, and the room\'s activity says so once', [q1.paidAt, said(quote.number)]);
+  ok(row(voided.id).status === 'void' && row(project.id).status === 'draft', '   a void invoice stays void, and an unpaid one stays open');
+  const inRoom = (await adm(`/v1/admin/clients/${cid}`)).json, seen = JSON.stringify(inRoom).includes(quote.number) ? (inRoom.invoices || []).find(i => i.number === quote.number) : null;
+  ok(!seen || seen.status === 'paid', '   and the room\'s invoices show it paid', seen && seen.status);
+  await adm('/v1/admin/invoices/shopify-check', { body: {} }); ok(said(quote.number) === 1 && row(quote.id).paidAt === '2026-12-09T18:50', '3. checking again changes nothing: it is not counted or said twice');
+  // a project invoice that was never sent from the hub, paid from its link
+  await mock('/__mock/draft-paid', { id: project.d.id }); await adm('/v1/admin/invoices/shopify-check', { body: {} });
+  ok(row(project.id).status === 'paid' && said(project.number) === 1, '4. a project invoice still in draft on the hub is paid too, once its checkout is paid', row(project.id));
+  // a draft made into an order with the money still owing (payment terms, a transfer not yet in): not paid until the store says PAID
+  await mock('/__mock/draft-paid', { id: owing.d.id, financial: 'PENDING' }); await adm('/v1/admin/invoices/shopify-check', { body: {} }); const o1 = row(owing.id);
+  ok(o1.status === 'due' && o1.financial === 'PENDING' && said(owing.number) === 0, '5. an order with the money still owing is not paid: the invoice stays due and shows the store\'s status', o1);
+  await mock('/__mock/draft-paid', { id: owing.d.id, financial: 'PAID' }); await adm('/v1/admin/invoices/shopify-check', { body: {} });
+  ok(row(owing.id).status === 'paid', '   and is paid once the store says it is', row(owing.id));
+  // a sample deposit is still found the same way
+  const pid = sql(`select id from products where client_id='${cid}' limit 1`).split('\n')[0], dep = await mk(`#S${stamp}`, 'due', 300, 'deposit'); if (pid) sql(`update invoices set product_id='${pid}' where id='${dep.id}'`);
+  await mock('/__mock/draft-paid', { id: dep.d.id }); await adm('/v1/admin/invoices/shopify-check', { body: {} });
+  ok(row(dep.id).status === 'paid', '6. a sample deposit is still found by the same check', row(dep.id));
+});
+
 summary(); process.exit(bad ? 1 : 0);

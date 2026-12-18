@@ -187,7 +187,7 @@ export const FLOWS = {
     ['pg','Queries run against the person\'s own scope. The reply leaves with security headers and noindex.']]},
   jobs:{name:'What runs on its own',lede:'Background jobs run inside the service on timers; Platform health lists each one and warns if one stops.',steps:[
     ['health','Jobs are tracked with runs, failures and last result; a job three times late shows a warning.'],
-    ['shopify','Shopify payment sync, every 5 minutes, plus a check for locked packs and sample deposits.'],
+    ['shopify','Shopify payment sync, every 5 minutes, plus a check for locked packs and for invoices and sample deposits paid in the store.'],
     ['qbo','QuickBooks payments every 30 minutes; automatic payments every hour.'],
     ['intel','Sales intelligence every 15 minutes; lead search schedules every 3 hours.'],
     ['sales','Follow-up and photo follow-up emails every 15 minutes; every hour, quotes and contracts that are out of step with their deal are tied back to Sales.'],

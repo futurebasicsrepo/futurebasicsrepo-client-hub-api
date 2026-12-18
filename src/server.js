@@ -2311,17 +2311,40 @@ app.patch('/v1/admin/invoices/:id',{preHandler:[authenticate,adminOnly]},async(r
   await pool.query(`insert into activities(client_id,product_id,actor_id,type,summary) values($1,$2,$3,'commerce',$4)`,[row.client_id,row.product_id,req.auth.sub,`Invoice ${row.number} marked ${status}`]);
   return row;
 });
-// Every few minutes: due deposits with a Shopify draft order are checked, so a paid deposit moves the product without anyone syncing.
-async function runDepositSweep(){
-  if(!shopifyConfigured())return 0;
-  const due=(await pool.query(`select * from invoices where kind='deposit' and status='due' and shopify_draft_order_id is not null order by created_at limit 25`)).rows;let paid=0;
-  for(const inv of due){
-    try{const draft=(await shopifyGraphql(DRAFT_ORDER_STATUS,{id:inv.shopify_draft_order_id})).draftOrder;if(!draft)continue;
-      if(draft.order?.displayFinancialStatus==='PAID'||draft.status==='COMPLETED'){await setInvoiceStatus(inv.id,'paid');paid++}}
-    catch(e){app.log.warn({err:e.message,invoiceId:inv.id},'deposit status not checked')}
+// Every few minutes: every invoice that has a Shopify draft order and is not settled is checked against the store, so a payment made there
+// reaches the hub without anyone pressing sync: an accepted quote's invoice, a project's combined invoice and a sample deposit alike. It used
+// to be deposits only, so any other invoice stayed "due" after the client paid it until someone ran the manual sync (Tools for Humanity's
+// quote invoice, December 2026).
+//   paid: the draft order's order is PAID in the store. A draft completed with money still owing (payment terms, a transfer not yet in) is
+//         not paid; with no order to read, a COMPLETED draft is taken as paid, as before.
+//   order: the least recently checked first (shopify_checked_at), so a long list of open invoices never keeps a new one waiting.
+//   paid_at is the day the order was paid in the store, not the minute the check found it. A deposit landing starts the sample (depositPaid).
+const draftOrderPaid=draft=>{const f=draft?.order?.displayFinancialStatus||null;return f?f==='PAID':draft?.status==='COMPLETED'};
+async function runInvoiceSweep({limit=40}={}){
+  if(!shopifyConfigured())return {checked:0,paid:0};
+  const open=(await pool.query(`select * from invoices where status in ('draft','due') and shopify_draft_order_id is not null order by shopify_checked_at nulls first, created_at limit $1`,[limit])).rows;let paid=0;
+  for(const inv of open){
+    try{
+      const draft=(await shopifyGraphql(DRAFT_ORDER_STATUS,{id:inv.shopify_draft_order_id})).draftOrder;
+      if(!draft){await pool.query('update invoices set shopify_checked_at=now() where id=$1',[inv.id]);continue}
+      const financial=draft.order?.displayFinancialStatus||null;
+      await pool.query(`update invoices set external_url=coalesce($2,external_url),shopify_draft_order_status=$3,shopify_order_id=coalesce($4,shopify_order_id),shopify_financial_status=$5,shopify_checked_at=now() where id=$1`,
+        [inv.id,draft.invoiceUrl||null,draft.status||null,draft.order?.id||null,financial]);
+      if(!draftOrderPaid(draft))continue;
+      await setInvoiceStatus(inv.id,'paid');paid++;
+      if(draft.order?.processedAt)await pool.query('update invoices set paid_at=$2 where id=$1',[inv.id,draft.order.processedAt]);
+      if(inv.kind!=='deposit')await pool.query(`insert into activities(client_id,product_id,type,summary,metadata) values($1,$2,'commerce',$3,$4)`,
+        [inv.client_id,inv.product_id,`Invoice ${inv.number} paid in Shopify${draft.order?.name?` (order ${draft.order.name})`:''}, found by the invoice check`,{invoiceId:inv.id,orderId:draft.order?.id||null,amountCents:inv.amount_cents}]).catch(()=>{});
+    }catch(e){app.log.warn({err:e.message,invoiceId:inv.id},'invoice status not checked')}
   }
-  return paid;
+  if(paid)app.log.info({checked:open.length,paid},'invoice check');
+  return {checked:open.length,paid};
 }
+// the same check, now (the console and the journeys): { checked, paid }
+app.post('/v1/admin/invoices/shopify-check',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
+  if(!shopifyConfigured())return reply.code(503).send({error:'Shopify is not connected'});
+  return {ok:true,...(await runInvoiceSweep({limit:100}))};
+});
 app.post('/v1/admin/products/:id/shopify-draft-order',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
   const row=(await pool.query(`select q.*,p.title product_title,p.shopify_variant_id,p.client_id,p.project_id,c.name client_name,c.shopify_customer_id
     from quotes q join products p on p.id=q.product_id join clients c on c.id=p.client_id where q.id=$1 and p.id=$2`,[req.body?.quoteId,req.params.id])).rows[0];
@@ -6890,7 +6913,7 @@ async function backfillCardsFromTechPacks(){
 jobEvery('Product cards from tech packs', 24 * 60 * 60 * 1000, backfillCardsFromTechPacks, { delay: 20 * 1000 });
 // PAYMENT_SWEEP=off is for the journeys only: their servers share one database with different payment gates, and a server with the gate off would start other servers' locked packs
 if (process.env.PAYMENT_SWEEP !== 'off') jobEvery('Payment check for locked packs', 5 * 60 * 1000, runPaymentSweep); else declareJob('Payment check for locked packs', 5 * 60 * 1000, 'switched off (PAYMENT_SWEEP=off)');
-if (shopifyConfigured()) jobEvery('Sample deposits', 5 * 60 * 1000, runDepositSweep, { delay: 35 * 1000 }); else declareJob('Sample deposits', 5 * 60 * 1000, 'Shopify is not connected: staff mark deposits paid in the console');
+if (shopifyConfigured()) jobEvery('Invoices paid in Shopify', 5 * 60 * 1000, () => runInvoiceSweep().then(r => r.paid), { delay: 35 * 1000 }); else declareJob('Invoices paid in Shopify', 5 * 60 * 1000, 'Shopify is not connected: staff mark invoices and deposits paid in the console');
 offerJob();
 // which image and video models are connected, said once at start (names of the variables only, never their values)
 { const ic = imageConfig(process.env), problem = googleKeyProblem(process.env); app.log.info({ images: ic.provider, route: ic.route || null, googleKeyFrom: ic.google?.keyFrom || null, googleImageModel: ic.google?.model || null, ...(problem ? { googleKeyProblem: problem } : {}) }, 'image models');
