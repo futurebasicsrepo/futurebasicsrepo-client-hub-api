@@ -12,6 +12,9 @@ export const STATUSES = ['draft', 'sent', 'signed_by_client', 'executed', 'decli
 export const PLAN_TYPES = { full: 'Pay in full', split: 'Deposit and balance', monthly: 'Monthly payments', milestones: 'By milestone' };
 export const METHODS = { invoice: 'Pay each invoice', ach: 'ACH bank debit on file', card: 'Card on file', either: 'ACH or card on file (client chooses)' };
 export const EVENTS = { signing: 'On signing', delivery: 'On delivery' };
+// Where a payment that is not taken automatically is paid (plan.gateway): our own pay page (Stripe) or a Shopify checkout. Every payment in the
+// schedule goes through the same one, and both land on the same invoice in Money. It is not part of the wording, so it is not in the fingerprint.
+export const GATEWAYS = { stripe: 'Our pay page (Stripe): Apple Pay, a card or the bank', shopify: 'Shopify checkout' };
 // What a payment that waits for the work to be done is called. For digital work it is delivery. For a physical product the contract chooses
 // (plan.balanceOn): the approved final sample (the default), or the production order being ready to ship, so the balance is paid before it ships.
 // Either way it is the one moment staff record on the contract (delivered_on), and the payments that wait for it fall due that day.
@@ -101,7 +104,7 @@ const perUnitFee = (fee, settings = {}) => {
   if (rule?.known) return `${start} ${rule.words} Import duties and anything not listed are not included unless the scope says otherwise.`;
   return PER_UNIT_FEE;
 };
-export function buildPlan({ type = 'full', totalCents, depositCents = null, depositPct = null, months = 0, firstDueOn = null, deliveryOn = null, milestones = [], method = 'invoice', autopay = false, note = '', balanceOn = null } = {}) {
+export function buildPlan({ type = 'full', totalCents, depositCents = null, depositPct = null, months = 0, firstDueOn = null, deliveryOn = null, milestones = [], method = 'invoice', autopay = false, note = '', balanceOn = null, gateway = null } = {}) {
   const total = Math.round(Number(totalCents));
   if (!Number.isFinite(total) || total <= 0) return { error: 'Set the fixed fee first' };
   if (!PLAN_TYPES[type]) return { error: 'Choose how the fee is paid' };
@@ -130,7 +133,7 @@ export function buildPlan({ type = 'full', totalCents, depositCents = null, depo
       return { label: line(m.label, 80) || `Milestone ${i + 1}`, amountCents: amt, dueOn: isDate(m.dueOn) ? m.dueOn : null, event: isDate(m.dueOn) ? null : (EVENTS[m.event] ? m.event : 'delivery') };
     });
   }
-  const plan = { type, method: METHODS[method] ? method : 'invoice', autopay: !!autopay, installments, note: clip(note, 600), ...(BALANCE_ON[balanceOn] ? { balanceOn } : {}) };
+  const plan = { type, method: METHODS[method] ? method : 'invoice', autopay: !!autopay, installments, note: clip(note, 600), ...(BALANCE_ON[balanceOn] ? { balanceOn } : {}), ...(GATEWAYS[gateway] ? { gateway } : {}) };
   const bad = checkPlan(plan, total); return bad ? { error: bad } : { plan };
 }
 
@@ -348,7 +351,7 @@ export function cleanContent(input, { settings = {}, lenient = false } = {}) {
   const tl = i.timeline || {};
   const timeline = { effectiveOn: isDate(tl.effectiveOn) ? tl.effectiveOn : todayISO(), startOn: isDate(tl.startOn) ? tl.startOn : '', completionOn: isDate(tl.completionOn) ? tl.completionOn : '' };
   if (timeline.startOn && timeline.completionOn && timeline.completionOn < timeline.startOn) errors.push('The estimated completion is before the start');
-  const plan = i.plan ? { type: i.plan.type, ...(i.plan.unset === true ? { unset: true } : {}), ...(kind === 'product' && BALANCE_ON[i.plan.balanceOn] ? { balanceOn: i.plan.balanceOn } : {}), method: i.plan.method, autopay: !!i.plan.autopay, note: clip(i.plan.note, 600), installments: (Array.isArray(i.plan.installments) ? i.plan.installments : []).map(p => ({ label: line(p.label, 80), amountCents: Math.round(Number(p.amountCents)), dueOn: isDate(p.dueOn) ? p.dueOn : null, event: p.event && EVENTS[p.event] ? p.event : null })) } : null;
+  const plan = i.plan ? { type: i.plan.type, ...(i.plan.unset === true ? { unset: true } : {}), ...(kind === 'product' && BALANCE_ON[i.plan.balanceOn] ? { balanceOn: i.plan.balanceOn } : {}), ...(GATEWAYS[i.plan.gateway] ? { gateway: i.plan.gateway } : {}), method: i.plan.method, autopay: !!i.plan.autopay, note: clip(i.plan.note, 600), installments: (Array.isArray(i.plan.installments) ? i.plan.installments : []).map(p => ({ label: line(p.label, 80), amountCents: Math.round(Number(p.amountCents)), dueOn: isDate(p.dueOn) ? p.dueOn : null, event: p.event && EVENTS[p.event] ? p.event : null })) } : null;
   if (plan && Number.isFinite(total) && total > 0) { const bad = checkPlan(plan, total); if (bad) errors.push(bad); } else if (!plan) errors.push('Choose how the fee is paid');
   const hosting = { included: !isProduct(kind) && !!i.hosting?.included, monthlyCents: Math.max(0, Math.round(Number(i.hosting?.monthlyCents) || 0)), note: clip(i.hosting?.note, 600) };
   if (hosting.included && hosting.monthlyCents <= 0) errors.push('Hosting is included: set its monthly price, or turn it off');

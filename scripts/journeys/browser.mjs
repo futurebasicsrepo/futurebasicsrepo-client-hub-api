@@ -2699,5 +2699,49 @@ await journey('J330', 'A product made without a photo gets one later: its card i
   ok(padd.status === 200 && padd.json.shown === false && !pc.rendering_url && (await pack(pid)).data.sketches[0]?.image, '6. on a published pack the photo goes into the draft, and the card waits for the next version', [padd.json, pc?.rendering_url]);
 });
 
+await journey('J334', 'A product card\'s picture can be changed: "Change photo" on the card shows a new photo ahead of its Shopify image, in the console and the client\'s room, without changing the Shopify image or the tech pack; Remove goes back; and it is staff only', async () => {
+  const r = await room('334'), W = 'http://work.localhost:3123', cid = r.clientId || sql(`select client_id from users where lower(email)='${r.email}'`);
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='${r.email}'`), clientId: cid, role: 'admin' });
+  const A = (path, o = {}) => call(path, { token: admin, ...o }), products = async () => (await A(`/v1/admin/clients/${cid}`)).json.products || [];
+  // a product with a Shopify image (as a linked product has after a sync) and no tech pack
+  const made = await A(`/v1/admin/clients/${cid}/products`, { body: { title: `Store tee ${stamp}`, projectId: r.projectId } }), id = made.json.id, shop = 'https://cdn.shopify.test/files/store-tee.jpg';
+  sql(`update products set shopify_image_url='${shop}' where id='${id}'`);
+  ok(id && (await products()).find(p => p.id === id)?.shopify_image_url === shop && !(await products()).find(p => p.id === id)?.photo_url, '0. a product whose card shows its Shopify image, with no card photo of its own');
+  ok((await call(`/v1/admin/products/${id}/card-photo`, { body: { image: runner } })).status === 401 && (await call(`/v1/admin/products/${id}/card-photo`, { token: r.token, body: { image: runner } })).status === 403
+    && (await call(`/v1/admin/products/${id}/card-photo`, { method: 'DELETE', token: r.token })).status === 403, '1. changing or removing a card photo is for staff: signed out 401, the client 403');
+  const junk = await A(`/v1/admin/products/${id}/card-photo`, { body: { image: 'data:image/png;base64,AAAA' } }), none = await A(`/v1/admin/products/00000000-0000-4000-8000-000000000000/card-photo`, { body: { image: runner } });
+  ok(junk.status === 400 && /could not be opened/.test(junk.json.error) && none.status === 404 && sql(`select count(*) from product_card_photos where product_id='${id}'`) === '0', '   a file that is not a picture is refused in words, and nothing is kept', [junk.status, none.status]);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, admin);
+  const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(e.message));
+  try {
+    await page.goto(`${W}/admin`, { waitUntil: 'networkidle' }); await page.evaluate(async ([c, p]) => { await openClient(c); location.hash = 'project=' + p; }, [cid, r.projectId]); await page.waitForSelector(`#wp-${id} .pp-pic`, { timeout: 15000 });
+    const before = await page.$eval(`#wp-${id} .pp-pic`, e => ({ src: e.querySelector('img').getAttribute('src'), btns: [...e.querySelectorAll('.pp-pic-btn')].map(b => b.innerText.trim()), accept: e.querySelector('input').accept, h: Math.round(e.querySelector('.pp-pic-btn').getBoundingClientRect().height) }));
+    ok(before.src === shop && before.btns.join('|') === 'Change photo' && /image\/jpeg/.test(before.accept) && before.h >= 32, '2. the card shows its Shopify image with a Change photo button on the picture (no Remove yet), big enough to tap', before);
+    if (process.env.JOURNEY_SHOT_DIR) { await page.evaluate(i => document.getElementById('wp-' + i).scrollIntoView(), id); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j334-card-before.png` }); }
+    await page.setInputFiles(`#wp-${id} .pp-pic input`, `${FX}/ig-screenshot.png`);
+    await page.waitForFunction(i => /\/cp\//.test(document.querySelector(`#wp-${i} .pp-pic img`)?.getAttribute('src') || ''), id, { timeout: 20000 });
+    const after = await page.$eval(`#wp-${id} .pp-pic`, e => ({ src: e.querySelector('img').getAttribute('src'), btns: [...e.querySelectorAll('.pp-pic-btn')].map(b => b.innerText.trim()) })), said = await page.evaluate(() => document.getElementById('toast')?.textContent || '');
+    ok(/\/cp\/[0-9a-f-]{36}\/[0-9a-f]{32}\.jpg\?v=/.test(after.src) && after.btns.join('|') === 'Change photo|Remove' && /Photo changed/.test(said), '3. a photo chosen there is on the card at once, ahead of the Shopify image, with Remove beside Change photo', [after, said]);
+    if (process.env.JOURNEY_SHOT_DIR) { await page.evaluate(i => document.getElementById('wp-' + i).scrollIntoView(), id); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j334-card-after.png` }); }
+    const got = await fetch(after.src.replace(/^https?:\/\/[^/]+/, BASE)), wrong = await fetch(after.src.replace(/^https?:\/\/[^/]+/, BASE).replace(/\/[0-9a-f]{32}\.jpg/, '/' + '0'.repeat(32) + '.jpg'));
+    ok(got.status === 200 && /image\/jpeg/.test(got.headers.get('content-type')) && wrong.status === 404, '4. the photo is served at its signed address, and a wrong signature finds nothing', [got.status, wrong.status]);
+    ok(sql(`select shopify_image_url from products where id='${id}'`) === shop && sql(`select count(*) from tech_packs where product_id='${id}'`) === '0', '5. the Shopify image and the tech pack are not changed (it has none, and none was made)');
+    const dash = await call('/v1/dashboard', { token: r.token }), mine = (dash.json.products || []).find(p => p.id === id);
+    ok(mine && /\/cp\//.test(mine.photo_url || '') && mine.shopify_image_url === shop, '6. the client\'s room has the same photo for the product', [mine?.photo_url]);
+    // a second photo gets a new address, so nobody sees the old one from a cache
+    const again = await A(`/v1/admin/products/${id}/card-photo`, { body: { image: runner } });
+    ok(again.status === 200 && again.json.photoUrl !== after.src && (await products()).find(p => p.id === id)?.photo_url === again.json.photoUrl, '7. changing it again replaces it, under a new address', [again.json.photoUrl, after.src]);
+    await page.evaluate(([c, p]) => openClient(c).then(() => { location.hash = 'project=' + p; }), [cid, r.projectId]); await page.waitForSelector(`#wp-${id} .pp-pic button.pp-pic-btn`, { timeout: 15000 });
+    await page.click(`#wp-${id} .pp-pic button.pp-pic-btn`);
+    await page.waitForFunction(([i, s]) => document.querySelector(`#wp-${i} .pp-pic img`)?.getAttribute('src') === s, [id, shop], { timeout: 15000 });
+    const back = await page.$eval(`#wp-${id} .pp-pic`, e => [...e.querySelectorAll('.pp-pic-btn')].map(b => b.innerText.trim()).join('|'));
+    ok(back === 'Change photo' && sql(`select count(*) from product_card_photos where product_id='${id}'`) === '0' && !(await products()).find(p => p.id === id)?.photo_url, '8. Remove takes it away and the card goes back to the Shopify image', back);
+    ok(/Card photo changed/.test(sql(`select string_agg(summary,' | ') from activities where product_id='${id}'`)) && /Card photo removed/.test(sql(`select string_agg(summary,' | ') from activities where product_id='${id}'`)), '   each change is in the product\'s activity');
+    ok(!errs.length, 'no page errors', errs);
+  } finally { await ctx.close(); }
+  const gone = await A(`/v1/admin/products/${id}/card-photo`, { method: 'DELETE' });
+  ok(gone.status === 200 && gone.json.removed === false, '9. removing when there is none says so and changes nothing', gone.json);
+});
+
 await browser.close();
 const bad = summary(); process.exit(bad ? 1 : 0);

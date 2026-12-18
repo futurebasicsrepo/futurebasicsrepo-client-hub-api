@@ -1,5 +1,5 @@
 // Quotes across several products (an order: "50 olive hats, 100 multitools, 100 long sleeves in these sizes"): built by staff from the products
-// in a client's room, sent to the client, tracked as a deal in Sales, and turned into a payment link when the client accepts. Plain functions;
+// in a client's room, sent to the client, tracked as a deal in Sales, and turned into its agreement when the client accepts (the payment link comes from the agreement). Plain functions;
 // the routes are in src/order-quote-routes.js.
 
 const clean = v => String(v ?? '').replace(/\s+/g, ' ').trim();

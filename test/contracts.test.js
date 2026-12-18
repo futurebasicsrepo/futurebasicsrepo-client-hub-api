@@ -77,6 +77,17 @@ test('the hash changes with a single word, links are long and only their hash is
   assert.equal(nextNumber([], 2026), 'FB-C-2026-001'); assert.equal(nextNumber(['FB-C-2026-001', 'FB-C-2026-009', 'FB-C-2025-044'], 2026), 'FB-C-2026-010'); assert.equal(nextNumber(['FB-C-2026-009'], 2027), 'FB-C-2027-001');
 });
 
+test('where a contract is paid (our pay page or a Shopify checkout) is kept on the plan, is not part of the wording, and an unknown one is dropped', () => {
+  const pay = g => cleanContent(withPlan({ ...base(), kind: 'product' }, { type: 'split', depositPct: 50, balanceOn: 'ship', gateway: g })).value;
+  const stripe = pay('stripe'), shopify = pay('shopify'), none = pay(null);
+  assert.equal(stripe.plan.gateway, 'stripe'); assert.equal(shopify.plan.gateway, 'shopify'); assert.equal('gateway' in none.plan, false); assert.equal('gateway' in pay('paypal').plan, false);
+  // the same terms on either: half on signing, half before production ships
+  for (const c of [stripe, shopify, none]) { assert.deepEqual(c.plan.installments.map(p => p.amountCents), [600_000, 600_000]); assert.equal(c.plan.balanceOn, 'ship'); assert.match(planWords(c.plan, 'USD', 'product'), /\$6,000\.00 on signing, \$6,000\.00 before production ships/); }
+  // the gateway is how the money moves, not what was agreed: the fingerprint of what is signed is the same on either
+  assert.equal(docHash(renderContract(stripe)), docHash(renderContract(shopify))); assert.equal(docHash(renderContract(stripe)), docHash(renderContract(none)));
+  assert.equal(JSON.stringify(renderContract(shopify)).includes('shopify'), false);
+});
+
 test('signing needs a name and both consents; automatic payments need their own, and the choice of ACH or card is recorded', () => {
   const plain = cleanContent(withPlan(base(), { type: 'full' })).value, auto = cleanContent(withPlan(base(), { type: 'monthly', months: 4, firstDueOn: '2026-12-01', method: 'either', autopay: true })).value;
   assert.match(checkSignature({ name: 'O', agree: true, esign: true }, plain).error, /full name/);

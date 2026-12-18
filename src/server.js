@@ -172,10 +172,15 @@ const factoryPageToken = (supplierId, epoch) => createHash('sha256').update(`fac
 const factoryShareToken = shareId => createHash('sha256').update(`factory-share:${shareId}:${Buffer.from(secret).toString('hex')}`).digest('hex').slice(0, 32);
 const inviteCode = id => createHash('sha256').update(`pack-invite:${id}:${Buffer.from(secret).toString('hex')}`).digest('hex').slice(0, 14);
 const renderingUrl = id => `${clientHubUrl}/r/${id}/${renderingSig(id)}.jpg`;
-const withRendering = row => row ? { ...row, rendering_url: row.has_rendering ? renderingUrl(row.id) : null } : row;
+// A product's card photo (staff press "Change photo" on its card): its own signed address, with the time it was set so a new one is fetched at once.
+const cardPhotoSig = id => renderingSig(`card:${id}`);
+const cardPhotoUrl = (id, at) => `${clientHubUrl}/cp/${id}/${cardPhotoSig(id)}.jpg?v=${new Date(at).getTime().toString(36)}`;
+// photo_url (a card photo) comes before the Shopify image and the tech pack's picture wherever a product's picture is shown
+const withRendering = row => row ? { ...row, rendering_url: row.has_rendering ? renderingUrl(row.id) : null, photo_url: row.card_photo_at ? cardPhotoUrl(row.id, row.card_photo_at) : null } : row;
 // A pack has a cover image when it carries a colour rendering, or — for photo-start drafts — the uploaded reference photo in its first view.
 const PACK_HAS_IMAGE_SQL = tp => `(coalesce(jsonb_array_length(coalesce(${tp}.published_data,${tp}.data)->'renderings'),0)>0 or coalesce(coalesce(${tp}.published_data,${tp}.data)->'sketches'->0->>'image','')<>'')`;
-const HAS_RENDERING_SQL = `coalesce((select ${PACK_HAS_IMAGE_SQL('tp')} from tech_packs tp where tp.product_id=p.id),false) has_rendering`;
+const HAS_RENDERING_SQL = `coalesce((select ${PACK_HAS_IMAGE_SQL('tp')} from tech_packs tp where tp.product_id=p.id),false) has_rendering,
+  (select cp.updated_at from product_card_photos cp where cp.product_id=p.id) card_photo_at`;
 const startProjectUrl = process.env.START_PROJECT_URL || 'https://thefuturebasics.com/pages/contact';
 const intakeNotificationEmail = process.env.INTAKE_NOTIFICATION_EMAIL || 'kyle@thefuturebasics.com';
 const googleClientId = process.env.GOOGLE_CLIENT_ID || '';
@@ -868,7 +873,9 @@ registerTeamChatRoutes(app, { pool, authenticate, notifyStaff, sendHubEmail, hub
 registerWorkspaceRoutes(app, { pool, authenticate, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, log: app.log });
 registerRoomSitesRoutes(app, { pool, authenticate, adminOnly, notifyStaff, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, workHubUrl, log: app.log });
 registerProductSheetRoutes(app, { pool, authenticate, adminOnly, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
-const orderQuoteDeals=registerOrderQuoteRoutes(app, { signatures: { inkFromDrawing: (...a) => signatures.inkFromDrawing(...a) }, pool, authenticate, adminOnly, sendHubEmail, hubEmailShell, emailEscape, notifyRoomStaff, clientHubUrl, workHubUrl, shopifyReady: shopifyConfigured, log: app.log, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
+const orderQuoteDeals=registerOrderQuoteRoutes(app, { signatures: { inkFromDrawing: (...a) => signatures.inkFromDrawing(...a) }, pool, authenticate, adminOnly, sendHubEmail, hubEmailShell, emailEscape, notifyRoomStaff, clientHubUrl, workHubUrl, shopifyReady: shopifyConfigured, log: app.log, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl,
+  // an accepted quote draws up its agreement, and the payment link comes from that (contracts-routes.js fromAcceptedQuote; registered below)
+  contractFromQuote: (q, o) => contracts.fromAcceptedQuote(q, o), quoteMakesAgreement: async () => (await getSetting('contractSettings').catch(() => null))?.quoteContract !== false });
 registerLabSelfServeRoutes(app, { pool, authenticate, adminOnly, lab: labAccess, clientHubUrl, workHubUrl, notifyStaff, notifyClientContact, sendHubEmail, hubEmailShell, replyTo: intakeNotificationEmail, forgetUser, clientForEmail, log: app.log });
 const money=registerMoneyRoutes(app, { pool, authenticate, adminOnly, getSetting, setSetting, tokenSeal: sealer(process.env), stateSecret: process.env.JWT_SECRET || 'dev', workUrl: workHubUrl, publicUrl: clientHubUrl, log: app.log,
   // product development is paid through a Shopify checkout (a draft order for the amount due), see money-routes.js
@@ -889,8 +896,9 @@ const money=registerMoneyRoutes(app, { pool, authenticate, adminOnly, getSetting
   shopifyDraftStatus: async id => {
     if (!shopifyConfigured()) return null;
     const d = (await shopifyGraphql(DRAFT_ORDER_STATUS, { id })).draftOrder; if (!d) return null;
-    const o = d.order, paid = o?.displayFinancialStatus === 'PAID' || d.status === 'COMPLETED';
-    return { paid, amountCents: Math.round(Number((o || d).totalPriceSet?.shopMoney?.amount || 0) * 100), paidAt: d.updatedAt, orderName: o?.name || d.name };
+    // paid is the order being PAID: a draft made into an order with the money still owing is not paid yet (with no order to read, a completed draft counts)
+    const o = d.order, paid = draftOrderPaid(d);
+    return { paid, amountCents: Math.round(Number((o || d).totalPriceSet?.shopMoney?.amount || 0) * 100), paidAt: o?.processedAt || d.updatedAt, orderName: o?.name || d.name };
   } });
 // Contracts for digital work: built from a deal, signed from a private link (see contracts-routes.js, docs/contracts.md)
 const signatures=registerSignatureRoutes(app,{pool,authenticate,adminOnly,log:app.log});
@@ -1446,6 +1454,35 @@ app.post('/v1/admin/products/:id/photo',{preHandler:[authenticate,adminOnly]},as
   }
   if(!drafting)await pool.query(`insert into activities(client_id,product_id,actor_id,type,summary,metadata) values($1,$2,$3,'tech-pack',$4,$5)`,[p.client_id,p.id,req.auth.sub,`Photo added to ${p.title}`,{techPackId:pack.id,photoAdded:true}]).catch(()=>{});
   return {ok:true,techPackId:pack.id,drafting,shown:!pack.published_data};
+});
+// A product's card photo ("Change photo" on the picture of its card in the console). It is shown for the product in the console and the client's
+// room ahead of its Shopify image and its tech pack's picture, and changes neither: the store keeps its image, the pack keeps its views. It shows
+// at once, published pack or not. Remove takes it away and the card goes back to the Shopify image or the pack's picture (or the "+ Add photo" tile).
+app.post('/v1/admin/products/:id/card-photo',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
+  const p=/^[0-9a-f-]{36}$/i.test(String(req.params.id||''))?(await pool.query('select id,client_id,title from products where id=$1',[req.params.id])).rows[0]:null;
+  if(!p)return reply.code(404).send({error:'Product not found'});
+  const prep=await preparePhotos([req.body?.image]);
+  if(prep.bad||!prep.photos.length)return reply.code(400).send({error:'That picture could not be opened — re-save it as a JPG or PNG'});
+  let jpg;try{jpg=await sharp(Buffer.from(PHOTO_RE.exec(prep.photos[0])[2].replace(/\s/g,''),'base64')).rotate().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).flatten({background:'#ffffff'}).jpeg({quality:86}).toBuffer()}
+  catch{return reply.code(400).send({error:'That picture could not be opened — re-save it as a JPG or PNG'})}
+  const row=(await pool.query(`insert into product_card_photos(product_id,image,updated_by) values($1,$2,$3) on conflict(product_id) do update set image=excluded.image,updated_by=excluded.updated_by,updated_at=clock_timestamp() returning updated_at`,[p.id,jpg,req.auth.sub])).rows[0];
+  await pool.query(`insert into activities(client_id,product_id,actor_id,type,summary,metadata) values($1,$2,$3,'product',$4,$5)`,[p.client_id,p.id,req.auth.sub,`Card photo changed on ${p.title}`,{cardPhoto:true}]).catch(()=>{});
+  return {ok:true,photoUrl:cardPhotoUrl(p.id,row.updated_at)};
+});
+app.delete('/v1/admin/products/:id/card-photo',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
+  const p=/^[0-9a-f-]{36}$/i.test(String(req.params.id||''))?(await pool.query('select id,client_id,title from products where id=$1',[req.params.id])).rows[0]:null;
+  if(!p)return reply.code(404).send({error:'Product not found'});
+  const gone=(await pool.query('delete from product_card_photos where product_id=$1',[p.id])).rowCount;
+  if(gone)await pool.query(`insert into activities(client_id,product_id,actor_id,type,summary,metadata) values($1,$2,$3,'product',$4,$5)`,[p.client_id,p.id,req.auth.sub,`Card photo removed from ${p.title}`,{cardPhoto:false}]).catch(()=>{});
+  return {ok:true,removed:gone>0};
+});
+app.get('/cp/:id/:sig',async(req,reply)=>{
+  const id=String(req.params.id),sig=String(req.params.sig).replace(/\.jpe?g$/i,'');
+  if(!/^[0-9a-f-]{36}$/i.test(id)||sig!==cardPhotoSig(id))return reply.code(404).send({error:'Not found'});
+  const row=(await pool.query('select image from product_card_photos where product_id=$1',[id])).rows[0];
+  if(!row)return reply.code(404).send({error:'No photo'});
+  // each photo has its own address (?v=), so a copy can be kept; a removed or changed photo is asked for under a new one
+  return reply.header('cache-control','public, max-age=86400').type('image/jpeg').send(row.image);
 });
 // The Design Lab's artwork (the logo, the woven label, each graphic) goes into the new product's tech pack as artwork, where the Art tab shows it. → how many files were added
 // A product made from a Design Lab concept always gets a pack to carry its artwork and flats, even while the assistant is off (it would otherwise
@@ -6880,7 +6917,7 @@ app.get('/v1/admin/sites',{preHandler:[authenticate,adminOnly]},async()=>{
   return {sites:rows.map(r=>siteView(r,r.up30))};
 });
 app.post('/v1/admin/sites/check',{preHandler:[authenticate,adminOnly]},async()=>({ok:true,...(await runSites())}));
-jobEvery('Money Shopify links', 30 * 60 * 1000, async()=>{const r=await money.syncShopifyLinks();return r.added||0}, { delay: 75 * 1000 });
+jobEvery('Money Shopify links', 5 * 60 * 1000, async()=>{const r=await money.syncShopifyLinks();return r.added||0}, { delay: 75 * 1000 });
 {const qc=qbConfigOf(process.env);if(qc.ready&&qc.payments)jobEvery('Automatic payments', Number(process.env.AUTOPAY_EVERY_MS)||60 * 60 * 1000, async()=>{const r=await contracts.autopay.run();return (r.charged||0)+(r.polled||0)+(r.booked||0)}, { delay: process.env.AUTOPAY_DELAY_MS!==undefined?Number(process.env.AUTOPAY_DELAY_MS):60 * 1000 }); else declareJob('Automatic payments', 60 * 60 * 1000, qc.ready?'Payments are not switched on: set QUICKBOOKS_PAYMENTS=on, then connect QuickBooks again':'QuickBooks keys are not set');}
 if(qbConfigOf(process.env).ready)jobEvery('QuickBooks payments', 30 * 60 * 1000, async()=>{const r=await money.syncQuickBooks();return r.added||0}, { delay: 45 * 1000 }); else declareJob('QuickBooks payments', 30 * 60 * 1000, 'QuickBooks keys are not set');
 if(process.env.INTEL_AUTO!=='off')jobEvery('Sales intelligence', 15 * 60 * 1000, async()=>{const st=await intelSettings(getSetting),d={env:process.env,fetchImpl:(u,o)=>fetch(u,o),settings:st,log:app.log},w=await intelRunDue(pool,d),r=await intelScore(pool,d,{limit:40});await intelPurge(pool,st.retentionDays).catch(()=>{});const rm=await intelRooms(pool,d).catch(e=>{app.log.warn({err:e.message},'room opportunities run failed');return{added:0,read:0}});return w.reduce((n,x)=>n+(x.added||0),0)+r.read+rm.added+rm.read}, { delay: 3 * 60 * 1000 }); else declareJob('Sales intelligence', 15 * 60 * 1000, 'switched off (INTEL_AUTO=off)');

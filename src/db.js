@@ -820,6 +820,13 @@ export async function migrate() {
     alter table products add column if not exists project_id uuid references projects(id) on delete set null;
     alter table products add column if not exists waiting_on text;
     alter table requests add column if not exists product_id uuid references products(id);
+    -- a product's card photo, set by staff with "Change photo" on its card: shown ahead of the Shopify image and the tech pack's picture (JPEG bytes)
+    create table if not exists product_card_photos (
+      product_id uuid primary key references products(id) on delete cascade,
+      image bytea not null,
+      updated_by uuid references users(id) on delete set null,
+      updated_at timestamptz not null default now()
+    );
     create table if not exists product_briefs (
       product_id uuid primary key references products(id) on delete cascade,
       objective text,
