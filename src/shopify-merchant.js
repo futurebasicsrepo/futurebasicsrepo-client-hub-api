@@ -7,7 +7,8 @@
 //   3. The token is sealed (AES-256-GCM) before it touches the database. A copy of the database does not hand out access to anyone's store.
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-export const SHOPIFY_APP_SCOPES = ['read_products', 'write_products'];
+// orders: a store the hub hosts counts its orders against each product's minimum run, and refunds a product that is not made (store-runs.js)
+export const SHOPIFY_APP_SCOPES = ['read_products', 'write_products', 'read_orders', 'write_orders'];
 const SHOP = /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/;
 const b64 = buf => Buffer.from(buf).toString('base64url');
 const safeEqual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };

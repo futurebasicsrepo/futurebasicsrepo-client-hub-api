@@ -20,6 +20,22 @@ When Future Basics runs a client's store for them (Ouster's employee store, say)
 
 Journey J336 covers it, against the stand-in store.
 
+## Minimum runs in a store the hub hosts
+
+Employees order one or two items each, but a product is only made once enough units are ordered in total across every order: its minimum run. Staff run this from a product project's **More** menu, **Ordering window** (`src/store-runs.js`, `src/store-run-routes.js`).
+
+- **The minimum.** Each store product's **Minimum run** field in Shopify (the `custom.minimum_run` metafield). With none set, the quantity of the hub price tier its price was sent from. A product with neither is not tracked.
+- **The window.** Staff set when ordering opens and closes (60 days at most). One window is open per store at a time. Employees order and pay at checkout as normal; nothing changes for them.
+- **The count.** Units ordered per product in the window, read live from the store's orders. Cancelled orders and units already refunded or removed do not count.
+- **Closing.** **Close ordering now**, or after the window ends. The totals are kept, and orders after it closes do not change them.
+- **A product that fell short.** Staff decide each one:
+  - **Make it**: a draft invoice to the client in Money for the units short, at the store's price. Only Money staff can do this.
+  - **Cancel and refund**: the product is refunded on every order in the window that has it, the money going back the way it came, and Shopify emails each customer. A refund Shopify refuses is shown, and the product can be decided again; orders already refunded are not refunded twice.
+- **Scopes.** Counting needs `read_orders` and refunding `write_orders`, so the app now asks for both. A store connected before has to be connected again to grant them.
+- **What is kept.** The window, its totals and each decision (`store_runs`, `store_run_decisions`), all in the room's activity.
+
+Journey J337 covers it, against the stand-in store.
+
 ## What the tech pack hands to Shopify, field by field
 
 | Shopify | From the pack | Ready? |
