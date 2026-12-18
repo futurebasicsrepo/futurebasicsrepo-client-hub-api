@@ -7,7 +7,7 @@
 //   * Taking a payment and putting it in the books are separate steps: a payment that was taken is never lost if QuickBooks is busy, it is booked on the next run.
 //   * Every attempt has its own fixed Request-Id, so running twice never charges twice, and nothing is charged while the invoice is already paid.
 import { randomUUID } from 'node:crypto';
-import { schedule, dollars, longDate, todayISO, addDays, signToken } from './contracts.js';
+import { schedule, dollars, longDate, todayISO, addDays, signToken, isProduct, dueWords } from './contracts.js';
 import { ensureCustomer } from './quickbooks.js';
 
 export const MAX_ATTEMPTS = 2, RETRY_DAYS = 3, NOTICE_DAYS = 3, REMIND_DAYS = 3, REMIND_MAX = 3, LOCK = 7732;
@@ -42,7 +42,9 @@ export function createAutopay(d) {
   const linkOf = r => `${publicUrl}/sign/${signToken(secret, r.id, r.token_version)}`;
   const email = (r, subject, title, body, attachments) => sendHubEmail({ to: r.content.client.signerEmail, subject, html: hubEmailShell(title, `<p>Hi ${emailEscape(first(r.content.client.signerName))},</p>${body}`), ...(attachments ? { attachments } : {}) }).catch(() => false);
   const signedOn = r => iso(r.client_signature?.at || r.executed_at) || todayISO();
-  const sched = r => schedule(r.content.plan, { signedOn: signedOn(r), deliveryOn: iso(r.delivered_on) || r.content.timeline?.completionOn || null }).map((p, i) => ({ ...p, seq: i + 1 }));
+  // On a product contract, what falls due on an event (the final sample approved, production ready to ship) waits for staff to record it: the estimated
+  // date in the timeline is only an estimate, and the card is never charged before the goods are ready. Other contracts fall due on the estimate as before.
+  const sched = r => schedule(r.content.plan, { signedOn: signedOn(r), deliveryOn: iso(r.delivered_on) || (isProduct(r.content.kind) ? null : r.content.timeline?.completionOn) || null }).map((p, i) => ({ ...p, seq: i + 1 }));
   const activeMethod = async id => (await pool.query(`select * from contract_payment_methods where contract_id=$1 and status='active'`, [id])).rows[0] || null;
 
   // Which processor takes new details: QuickBooks Payments (the default) or Stripe. Set in Contracts, Settings (or AUTOPAY_PROCESSOR=stripe on the service). Details already on file stay with the processor that holds them.
@@ -312,6 +314,25 @@ export function createAutopay(d) {
     } finally { await lock.query('select pg_advisory_unlock($1)', [LOCK]).catch(() => {}); lock.release(); }
   }
   const runFor = id => run({ only: id });
+  // Staff recorded the event a payment waits on (production ready to ship): the client is told the payment is being taken from the details on file,
+  // since it had no date to warn of a few days ahead, and it is taken now rather than at the next hourly run. Without details on file, or while
+  // paused, the run does what it always does (asks for the details; takes nothing). → the run's result, with noticed: the payments the client was told of
+  async function takeOnEvent(r, today = todayISO()) {
+    if (!r?.content?.plan?.autopay || r.status !== 'executed') return null;
+    const m = await activeMethod(r.id), s = sched(r), noticed = [];
+    if (m && !r.autopay_paused_at) {
+      const charges = (await pool.query('select * from contract_charges where contract_id=$1 order by seq, attempt', [r.id])).rows;
+      for (const p of planDue({ sched: s, charges, today, hasMethod: true })) {
+        const x = s[p.seq - 1]; if (p.action !== 'charge' || p.attempt !== 1 || x.event !== 'delivery') continue;
+        if ((await pool.query(`select 1 from contract_events where contract_id=$1 and kind='autopay_upcoming' and meta->>'seq'=$2`, [r.id, String(p.seq)])).rowCount) continue;
+        await ev(r.id, 'autopay_upcoming', { detail: `payment ${p.seq} taken as it fell due`, meta: { seq: p.seq } });
+        const w = dueWords(r.content.kind, r.content.plan);
+        await email(r, `Payment being taken: ${dollars(x.amountCents, r.currency)} for ${r.content.title}`, 'Payment being taken', `<p>${emailEscape(w.done)} for <b>${emailEscape(r.content.title)}</b>. As set out in agreement ${emailEscape(r.number)}, the ${emailEscape(x.label.toLowerCase())} of <b>${emailEscape(dollars(x.amountCents, r.currency))}</b> is due ${emailEscape(w.when)}, and we are taking it now from your ${emailEscape(m.label)}.</p><p>Your receipt follows by email as soon as it goes through. Questions? Just reply to this email.</p>`).catch(() => false);
+        noticed.push({ seq: p.seq, amountCents: x.amountCents });
+      }
+    }
+    return { ...(await run({ only: r.id, today })), noticed };
+  }
 
   // A signer takes one payment now: only one that has fallen due (or a failed one, after the client updated their details).
   async function chargeNow(r, seq, { today = todayISO() } = {}) {
@@ -325,5 +346,5 @@ export function createAutopay(d) {
     const res = await attempt(r, seq, Number(prior) + 1, 'staff', today); return res.tried ? { ok: true, result: res.tried } : { error: res.skipped, status: 409 };
   }
 
-  return { saveMethod, startStripeSetup, completeStripePage, completeStripeIntent, stripeEvent, chosen, run, runFor, chargeNow, overview, readiness, activeMethod, askForDetails, sched, linkOf };
+  return { saveMethod, startStripeSetup, completeStripePage, completeStripeIntent, stripeEvent, chosen, run, runFor, takeOnEvent, chargeNow, overview, readiness, activeMethod, askForDetails, sched, linkOf };
 }

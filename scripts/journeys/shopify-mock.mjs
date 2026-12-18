@@ -37,6 +37,10 @@ http.createServer(async (req, res) => {
     const x = JSON.parse(body || '{}'); if (x.payouts) state.payouts = x.payouts; if ('deny' in x) state.denyPayouts = x.deny === true; if ('noAccount' in x) state.noPayoutsAccount = x.noAccount === true; return send(res, 200, { payouts: (state.payouts || []).length });
   }
   if (url === '/__mock/drafts') return send(res, 200, { drafts: [...drafts.values()] });
+  // products already in a merchant's store (made in its own admin): { token, products: [{ title, prices: ['24.00', ..] }] } → their ids
+  if (url === '/__mock/merchant-seed' && req.method === 'POST') { const x = JSON.parse(body || '{}'), M = pmap(x.token), made = [];
+    for (const q of x.products || []) { const id = `gid://shopify/Product/${++state.n}`; M.set(id, { id, title: q.title, handle: String(q.title).toLowerCase().replace(/[^a-z0-9]+/g, '-'), status: q.status || 'ACTIVE', variants: (q.prices || ['1.00']).map(pr => ({ id: `gid://shopify/ProductVariant/${++state.n}`, price: pr, selectedOptions: [], inventoryItem: {} })) }); made.push(id); }
+    return send(res, 201, { ids: made }); }
   if (url === '/__mock/fail' && req.method === 'POST') { state.failing = JSON.parse(body || '{}').on === true; return send(res, 200, { failing: state.failing }); }
   if (url === '/__mock/state') return send(res, 200, { orders: orders.length, failing: state.failing });
   if (url === '/__mock/products') { const tok = new URL(req.url, 'http://x').searchParams.get('token') || ''; return send(res, 200, { products: [...(tok ? pmap(tok) : products).values()] }); }
@@ -84,6 +88,12 @@ http.createServer(async (req, res) => {
     const email = (String(variables.query || '').match(/"([^"]+)"/) || [])[1] || '', hit = orders.find(o => o.email === email.toLowerCase());
     return send(res, 200, { data: { customers: { nodes: hit ? [{ id: hit.customerId, email: hit.email, displayName: hit.email }] : [] } } });
   }
+  // ---- a store's products and their prices: what Shopify prices (store-prices.js) reads and sets ----
+  if (name === 'StorePricesProducts') return send(res, 200, { data: { products: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [...P.values()].map(p => ({ id: p.id, title: p.title, handle: p.handle, status: p.status, variants: { nodes: p.variants.map(v => ({ id: v.id, price: v.price })) } })) } } });
+  if (name === 'StorePricesProduct') { const p = P.get(variables.id); return send(res, 200, { data: { product: p ? { id: p.id, title: p.title, variants: { nodes: p.variants.map(v => ({ id: v.id, price: v.price })) } } : null } }); }
+  if (name === 'StorePricesVariantsUpdate') { const p = P.get(variables.productId); if (!p) return send(res, 200, { data: { productVariantsBulkUpdate: { productVariants: null, userErrors: [{ field: ['productId'], message: 'Product does not exist' }] } } });
+    state.priceCalls = (state.priceCalls || 0) + 1; for (const v of variables.variants) { const t = p.variants.find(y => y.id === v.id); if (t) t.price = v.price; }
+    return send(res, 200, { data: { productVariantsBulkUpdate: { productVariants: p.variants.map(v => ({ id: v.id, price: v.price })), userErrors: [] } } }); }
   // ---- products: the parts the tech pack export uses ----
   const vOut = v => ({ id: v.id, sku: v.sku, selectedOptions: v.selectedOptions });
   const optsOf = vals => (vals || []).map(o => ({ name: o.optionName, value: o.name }));

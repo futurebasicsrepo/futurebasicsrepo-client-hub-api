@@ -620,7 +620,10 @@ export function registerContractRoutes(app, d) {
     // what falls due with it (the balance before production ships, say) is asked for now, through the same gateway as the deposit
     const now = await one(r.id), c = now.content, owed = now.invoices_at && on <= todayISO() ? await askForPayment(now).catch(() => []) : [];
     if (owed.length) await sendHubEmail({ to: c.client.signerEmail, subject: `Payment due: ${c.title} (${r.number})`, html: hubEmailShell(`Payment due: ${c.title}`, `<p>Hi ${emailEscape(firstName(c.client.signerName))},</p><p><b>${emailEscape(c.title)}</b> (${emailEscape(r.number)}): ${emailEscape(dueWords(c.kind, c.plan).done.toLowerCase())}. The payment due ${emailEscape(dueWords(c.kind, c.plan).when)} is due now.</p>${payHtml(owed, c.fee.currency)}<p style="font-size:12px;color:#717177">Questions? Just reply to this email.</p>`) }).catch(() => {});
-    return { ...(await detail(await one(r.id))), asked: owed.map(o => ({ number: o.number, amountCents: o.amountCents, channel: o.channel })) };
+    // with automatic payments, what falls due is taken now from the details on file (the client is told first), not at the next hourly run
+    const ap = autopay && c.plan.autopay && on <= todayISO() ? await autopay.takeOnEvent(now).catch(e => { log.warn?.({ contracts: true, err: String(e.message).slice(0, 200) }, 'the payment due on the recorded event could not be taken'); return { error: e.message }; }) : null;
+    const after = ap ? await one(r.id) : null, charged = after ? (await autopay.overview(after)).installments.filter(i => (ap.noticed || []).some(n => n.seq === i.seq)) : [];
+    return { ...(await detail(await one(r.id))), asked: owed.map(o => ({ number: o.number, amountCents: o.amountCents, channel: o.channel })), ...(ap ? { autopay: { taken: charged.filter(i => ['paid', 'pending'].includes(i.state)).map(i => ({ seq: i.seq, amountCents: i.amountCents, state: i.state })), notTaken: charged.filter(i => !['paid', 'pending'].includes(i.state)).map(i => ({ seq: i.seq, amountCents: i.amountCents, state: i.state })), locked: !!ap.locked, error: ap.error || null } } : {}) };
   });
   // Run the payments job now (the job runs by itself every hour). `today` is honoured only on the journey servers.
   app.post('/v1/contracts/autopay/run', { preHandler: [...pre, signerOnly] }, async (req, reply) => {

@@ -2191,6 +2191,19 @@ export async function migrate() {
       created_at timestamptz not null default now()
     );
     alter table shopify_exports add column if not exists store_id uuid references client_shopify_stores(id) on delete set null;
+    -- staff who connect a store for a room are sent back to the room in the console
+    alter table shopify_oauth_states add column if not exists back_to text;
+    -- which product in a client's store a hub product is, and the wholesale price last sent to it (src/store-prices.js)
+    create table if not exists product_store_links (
+      product_id uuid not null references products(id) on delete cascade,
+      store_id uuid not null references client_shopify_stores(id) on delete cascade,
+      shopify_product_id text not null,
+      tier_quantity integer,
+      price_cents integer,
+      pushed_at timestamptz,
+      pushed_by uuid references users(id) on delete set null,
+      primary key (product_id, store_id)
+    );
     -- Software development in a client's room (see src/software.js): a project is a product project or a software project, and a software project is tied to a build
     alter table projects add column if not exists kind text not null default 'product';
     alter table projects add column if not exists build_id uuid references builds(id) on delete set null;

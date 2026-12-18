@@ -8,6 +8,18 @@ What exists, what the tech pack can already hand to Shopify, what it cannot yet,
 - Products, customers, paid orders and draft orders sync from the store; payments for tech packs are read from Shopify orders.
 - The tech pack has a clean, versioned, signed record of the product: sizes, colourways with Pantone, bill of materials, measurements, construction, artwork and placements, labels, packaging, care, and (new) a style number and a change list between versions.
 
+## Wholesale prices to a store the hub hosts
+
+When Future Basics runs a client's store for them (Ouster's employee store, say), staff send the room's wholesale prices to it from the work console: a product project's **More** menu, **Shopify prices** (`src/store-prices.js`, `src/store-price-routes.js`).
+
+- **The store.** It is the room's connected store (`client_shopify_stores`). Staff can connect it for the room from the same dialog: the usual Shopify install, which brings them back to the room in the console. The client can still connect it from their hub.
+- **Which product it goes to.** Each hub product is linked to one product in the store (`product_store_links`). The first time it is matched by title (case, quotes and punctuation aside), and only when exactly one store product has that title. Staff can pick another, and the choice is kept. A store product linked to one hub product is not taken by another unless that one is moved elsewhere in the same send.
+- **The price.** The wholesale price of one of the product's price tiers: the first (lowest quantity) unless staff choose another, and the choice is kept. It is set on every variant, and only variants not already at that price are changed.
+- **What shows.** Each product's wholesale price, the store product, its price there now (a range when variants differ) and whether it is up to date. A price changed in the store's own admin shows as out of date.
+- **What is kept.** The link, the tier, the price last sent and when; each send is in the room's activity. The tech pack export (below) still leaves a price the merchant changed alone: only this sends prices on purpose.
+
+Journey J336 covers it, against the stand-in store.
+
 ## What the tech pack hands to Shopify, field by field
 
 | Shopify | From the pack | Ready? |

@@ -453,6 +453,32 @@ try {
     ok(!stm.seen.some(x => /4111|4242424242424242|11000000333456781|322079353/.test(x.raw)), 'no card or bank number ever reached us or Stripe through us');
     const back = await K('/autopay/processor', { method: 'PUT', body: { processor: 'quickbooks' } }); ok(back.status === 200 && back.json.payments.processor === 'quickbooks', 'and staff can switch back to QuickBooks Payments');
   });
+
+  await journey('J335', 'A card on file pays a product order\'s balance when staff record production ready to ship: never before, not even past the estimated ship date; then the client is told it is being taken, it is taken at once (not at the next hourly run), and the receipt follows', async () => {
+    await K('/autopay/processor', { method: 'PUT', body: { processor: 'stripe' } });
+    const SIGNER7 = `pay7-${stamp}@salon.test`, plan = buildPlan({ type: 'split', totalCents: 300000, depositPct: 50, method: 'card', autopay: true, balanceOn: 'ship' }).plan;
+    // the estimated ship date is already past: an estimate is not the event the client agreed to pay on
+    const H = await make('H', SIGNER7, plan, { kind: 'product', scope: ['500 knit beanies, embroidered'], timeline: { effectiveOn: '2026-11-01', startOn: '2026-11-03', completionOn: '2026-12-01' } });
+    ok(H.token && sql(`select (content->>'kind')||'|'||(content->'plan'->>'balanceOn')||'|'||(content->'plan'->>'autopay') from contracts where id='${H.id}'`) === 'product|ship|true', '0. a product agreement with automatic payments by card: half on signing, half before production ships', H);
+    ok((await P(H.token, '/sign', { body: sign() })).status === 200 && (await K(`/${H.id}/countersign`, { body: {} })).status === 200, '1. signed by both, the client authorizing automatic payments');
+    const sid = (await P(H.token, '/payment-session', { body: { agree: true, kind: 'card' } })).json.url.split('/pay/')[1]; stripeFinish(sid, 'pm_card_ok');
+    ok((await P(H.token, '/payment-session/complete', { body: { sessionId: sid } })).status === 200, '   the card is put on file');
+    const intents = () => Object.values(stm.intents).filter(x => x.meta?.contract === H.number);
+    ok(intents().length === 1 && intents()[0].amount === 150000 && intents()[0].meta.seq === '1', '2. the $1,500.00 deposit is taken at once', intents().map(x => [x.amount, x.meta.seq]));
+    await run(today); await run('2027-03-01');
+    const ov = (await K(`/${H.id}`)).json.autopay;
+    ok(intents().length === 1 && ov.installments[1].state === 'waiting', '3. the balance is not taken by the hourly run, even months past the estimated ship date: it waits for staff to record it', ov.installments.map(i => i.state));
+    const before = (await outbox(SIGNER7)).length, del = await K(`/${H.id}/delivered`, { body: {} });
+    const bal = intents().find(x => x.meta.seq === '2'), mail = (await outbox(SIGNER7)).slice(before); // (oldest first)
+    ok(del.status === 200 && bal && bal.amount === 150000 && bal.status === 'succeeded' && del.json.autopay?.taken?.[0]?.amountCents === 150000 && del.json.autopay.taken[0].state === 'paid', '4. recording production ready to ship takes the $1,500.00 balance from the card at once, and staff are told it was taken', del.json.autopay);
+    const told = mail.find(e => /^Payment being taken: \$1,500\.00/.test(e.subject));
+    ok(told && /Production ready to ship/.test(told.text) && /Apple Pay · Visa ending 4242/.test(told.text) && /balance of \$1,500\.00/.test(told.text), '5. the client is told it is being taken and from which card, since it had no date to warn of in advance', told?.text);
+    ok(mail.some(e => /Receipt: \$1,500\.00/.test(e.subject) && receiptPdfOn(e)), '   and gets the receipt with its PDF', mail.map(e => e.subject));
+    ok(!mail.some(e => /Payment due/.test(e.subject)), '   and no pay link: the card on file pays it', mail.map(e => e.subject));
+    const again = await K(`/${H.id}/delivered`, { body: {} }); await run(today);
+    ok(intents().length === 2 && (await outbox(SIGNER7)).filter(e => /^Payment being taken/.test(e.subject)).length === 1, '6. recording it again, or the next run, takes nothing more and says nothing more', [again.status, intents().length]);
+    await K('/autopay/processor', { method: 'PUT', body: { processor: 'quickbooks' } });
+  });
   await journey('J322', 'An invoice paid on our own pay page: staff choose Stripe when they make it, the client sees the invoice with Apple Pay first and pays by card or bank, and the payment is recorded once, put in QuickBooks, and receipted with its PDF', async () => {
     const M = (path, o = {}) => call('/v1/money' + path, { token: kyle, ...o }), PI = (token, path = '', o = {}) => call(`/v1/public/invoices/${token}${path}`, o);
     const me = (await M('/me')).json; ok(me.payWith?.stripe === true, 'Money knows Stripe is set up for invoices', me);
