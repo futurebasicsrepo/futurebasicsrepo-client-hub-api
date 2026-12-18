@@ -26,6 +26,9 @@
 //   POST /v1/contracts/:id/close { note? }  signers only: close it out: settled outside the signing flow (paid, never signed) or done and paid;
 //                                           the deal is won at its value       POST /v1/contracts/:id/reopen   back to the status it was closed from
 //
+//   From an accepted order quote (order-quote-routes.js calls fromAcceptedQuote): the agreement is drawn up from the quote at once, 50% on signing and
+//   the balance before production ships, and sent to the person who accepted, so the payment link comes from the agreement and not from the quote.
+//
 //   The client (no sign-in: the link is the key)
 //   GET  /v1/public/contracts/:token        the agreement as the client sees it      GET .../pdf
 //   POST /v1/public/contracts/:token/sign { name, title, agree, esign, autopay?, method?, ink? (the signature drawn with a finger, a PNG data URL) }      POST .../decline { reason }
@@ -34,7 +37,7 @@
 // was made from), sending moves it to Proposal, signing by both wins it, and declining, expiring or voiding loses it unless something else on it is live.
 import { addressLine } from './onboarding.js';
 import { invoiceOf, sizesWords } from './order-quotes.js';
-import { cleanTaxRate, taxOf, taxableOf, unitsTotal, taxRule, stateOf, localOf, US_STATES, REGISTERED_STATES, PA_LOCAL, cleanUnits, cleanContent, renderContract, sendProblems, docHash, signToken, readToken, nextNumber, checkSignature, buildPlan, planWords, dueWords, schedule, defaultSections, dollars, longDate, todayISO, addDays, KINDS, TERMS, isProduct, defaultProduct, PRODUCT_CATEGORIES, INCOTERMS, PRODUCTION_MODES } from './contracts.js';
+import { cleanTaxRate, taxOf, taxableOf, unitsTotal, taxRule, stateOf, localOf, US_STATES, REGISTERED_STATES, PA_LOCAL, cleanUnits, cleanContent, renderContract, sendProblems, docHash, signToken, readToken, nextNumber, checkSignature, buildPlan, planWords, dueWords, schedule, defaultSections, dollars, longDate, todayISO, addDays, KINDS, TERMS, isProduct, defaultProduct, PRODUCT_CATEGORIES, INCOTERMS, PRODUCTION_MODES, GATEWAYS } from './contracts.js';
 import { contractPdf } from './contract-pdf.js';
 import { pdfName, disposition } from './pdf-name.js';
 import { markUrl } from './signatures.js';
@@ -69,9 +72,14 @@ export function registerContractRoutes(app, d) {
   const ev = (id, kind, { actor = '', detail = '', meta = {}, ip = '' } = {}) => pool.query('insert into contract_events(contract_id,kind,actor,detail,meta,ip) values($1,$2,$3,$4,$5::jsonb,$6)', [id, kind, actor, detail, JSON.stringify(meta), ip]).catch(e => log.warn?.({ err: e.message }, 'contract event not kept'));
 
   // taxRatePct: the sales tax a contract priced per unit (goods) starts with; each contract can change it
-  const DEFAULTS = { providerName: 'Future Basics', providerAddress: '', signerName: '', signerTitle: '', governingLaw: '', taxRatePct: 6 };
+  // payGateway: where an agreement made from a quote is paid, and what a new one starts with (GATEWAYS; '' = our pay page when Stripe is set up).
+  // quoteContract: an accepted quote makes its agreement at once. quoteAutoSign: that agreement goes out already signed for Future Basics, as the
+  // signer who switched it on (quoteAutoSignBy), so it is final the moment the client signs and the deposit is asked for there and then.
+  const DEFAULTS = { providerName: 'Future Basics', providerAddress: '', signerName: '', signerTitle: '', governingLaw: '', taxRatePct: 6, payGateway: '', quoteContract: true, quoteAutoSign: false, quoteAutoSignBy: null };
   const settings = async () => ({ ...DEFAULTS, ...((await getSetting('contractSettings').catch(() => null)) || {}) });
-  const cleanSettings = i => ({ providerName: clip(i?.providerName, 120) || DEFAULTS.providerName, providerAddress: String(i?.providerAddress ?? '').trim().slice(0, 300), signerName: clip(i?.signerName, 120), signerTitle: clip(i?.signerTitle, 120), governingLaw: clip(i?.governingLaw, 120), taxRatePct: i?.taxRatePct === undefined || i?.taxRatePct === '' ? DEFAULTS.taxRatePct : cleanTaxRate(i.taxRatePct) });
+  const cleanSettings = i => ({ providerName: clip(i?.providerName, 120) || DEFAULTS.providerName, providerAddress: String(i?.providerAddress ?? '').trim().slice(0, 300), signerName: clip(i?.signerName, 120), signerTitle: clip(i?.signerTitle, 120), governingLaw: clip(i?.governingLaw, 120), taxRatePct: i?.taxRatePct === undefined || i?.taxRatePct === '' ? DEFAULTS.taxRatePct : cleanTaxRate(i.taxRatePct),
+    payGateway: GATEWAYS[i?.payGateway] ? i.payGateway : '', quoteContract: i?.quoteContract !== false, quoteAutoSign: i?.quoteAutoSign === true,
+    quoteAutoSignBy: i?.quoteAutoSign === true && i?.quoteAutoSignBy?.email ? { id: UUID.test(String(i.quoteAutoSignBy.id || '')) ? i.quoteAutoSignBy.id : null, email: clip(i.quoteAutoSignBy.email, 200).toLowerCase(), name: clip(i.quoteAutoSignBy.name, 120) } : null });
 
   const one = async id => (await pool.query('select c.*, d.title deal_title, p.name project_name from contracts c left join sales_deals d on d.id=c.deal_id left join projects p on p.id=c.project_id where c.id=$1', [id])).rows[0];
   // Automatic payments (autopay.js). Without the Money routes (no QuickBooks) there is nothing to charge through, and the contract simply says so.
@@ -167,14 +175,15 @@ export function registerContractRoutes(app, d) {
     const onFile = await accountAddress({ clientId: client?.id || null, projectId: project?.id || null, signerEmail: deal?.contact_email || client?.contact_email || '', company });
     const priced = quote ? quotePricing(quote, st, onFile.address) : null;
     const total = priced ? priced.fee.totalCents : deal ? Number(deal.value_cents) : 0, kind = quote ? 'product' : project ? (project.kind === 'software' ? 'app' : 'product') : kindFrom(`${title} ${projectName}`);
-    const plan = total > 0 ? buildPlan({ type: 'split', totalCents: total, depositPct: 50 }).plan : null;
+    // an order (a quote): half on signing and the rest before production ships, the same on either gateway; development work keeps final sample approval
+    const plan = total > 0 ? buildPlan({ type: 'split', totalCents: total, depositPct: 50, ...(quote ? { balanceOn: 'ship' } : {}), gateway: st.payGateway || null }).plan : null;
     const content = { title, kind, provider: { name: st.providerName, address: st.providerAddress, signerName: st.signerName, signerTitle: st.signerTitle }, client: { company, address: onFile.address, signerName: deal?.contact_name || client?.contact_name || '', signerTitle: deal?.contact_title || '', signerEmail: deal?.contact_email || client?.contact_email || '' },
       project: { name: projectName }, scope: priced ? priced.scope : [title ? `Deliver: ${title}` : ''].filter(Boolean), notIncluded: [], timeline: { effectiveOn: todayISO(), startOn: '', completionOn: '' }, fee: priced ? priced.fee : { totalCents: total, currency: 'USD' }, plan, hosting: { included: false, monthlyCents: 0, note: '' }, terms: { ...TERMS, governingLaw: st.governingLaw }, sections: defaultSections(kind), ...(isProduct(kind) ? { product: defaultProduct() } : {}) };
     return { content, dealId: deal?.id || null, projectId: project?.id || null, clientId: project?.client_id || quote?.client_id || null, contactId: deal?.contact_id || null, addressFrom: ADDRESS_FROM[onFile.source] || '', quote: quote ? { id: quote.id, number: quote.number, status: quote.status } : null };
   }
 
   // Which payment processor takes new card and bank details (QuickBooks Payments or Stripe), and whether each is ready. Only the signers can change it.
-  const paymentsView = async () => ({ processor: autopay ? await autopay.chosen() : 'quickbooks', stripe: { configured: stripe.configured(), live: stripe.live(), embedded: stripe.embedded(), webhook: Boolean(stripe.webhookSecret()), webhookUrl: `${publicUrl}/v1/stripe/webhook` }, quickbooks: { ready: autopay ? (await autopay.readiness('quickbooks')).ready : false } });
+  const paymentsView = async () => ({ gateways: { stripe: gatewayReady('stripe'), shopify: gatewayReady('shopify') }, processor: autopay ? await autopay.chosen() : 'quickbooks', stripe: { configured: stripe.configured(), live: stripe.live(), embedded: stripe.embedded(), webhook: Boolean(stripe.webhookSecret()), webhookUrl: `${publicUrl}/v1/stripe/webhook` }, quickbooks: { ready: autopay ? (await autopay.readiness('quickbooks')).ready : false } });
   app.get('/v1/contracts/settings', { preHandler: pre }, async () => ({ settings: await settings(), payments: await paymentsView(), tax: { states: US_STATES, registered: REGISTERED_STATES, local: PA_LOCAL } }));
   // the state (and Pennsylvania local tax) of a delivery address, as the sales tax reads it
   app.get('/v1/contracts/delivery', { preHandler: pre }, async (req) => { const a = clip(req.query?.address, 300); return { state: stateOf(a), local: localOf(a) }; });
@@ -186,7 +195,13 @@ export function registerContractRoutes(app, d) {
     await setSetting('autopayProcessor', { processor, by: req.signer.email, at: new Date().toISOString() });
     return { payments: await paymentsView() };
   });
-  app.put('/v1/contracts/settings', { preHandler: pre }, async (req) => { const v = cleanSettings({ ...(await settings()), ...(req.body || {}) }); await setSetting('contractSettings', v); return { settings: v }; });
+  app.put('/v1/contracts/settings', { preHandler: pre }, async (req) => {
+    const cur = await settings(), u = await userOf(req), b = { ...(req.body || {}) }, signer = Boolean(u && moneyAllowed(u.email, env));
+    // signing for Future Basics automatically is a signer's to switch on or off, and it signs as the signer who switched it on
+    if (!signer) b.quoteAutoSign = cur.quoteAutoSign;
+    b.quoteAutoSignBy = b.quoteAutoSign === true ? (cur.quoteAutoSign && cur.quoteAutoSignBy?.email ? cur.quoteAutoSignBy : { id: u?.id, email: u?.email || '', name: u?.name || '' }) : null;
+    const v = cleanSettings({ ...cur, ...b }); await setSetting('contractSettings', v); return { settings: v };
+  });
 
   app.get('/v1/contracts/sources', { preHandler: pre }, async () => {
     const deals = (await pool.query(`select d.id, d.title, d.stage, d.value_cents, d.project_id, coalesce(co.name, co2.name, '') company, ct.name contact_name from sales_deals d left join sales_contacts ct on ct.id=d.contact_id left join sales_companies co on co.id=d.company_id left join sales_companies co2 on co2.id=ct.company_id where d.stage in ('meeting','proposal','won') order by d.updated_at desc limit 80`)).rows;
@@ -220,7 +235,7 @@ export function registerContractRoutes(app, d) {
 
   app.post('/v1/contracts/plan', { preHandler: pre }, async (req, reply) => {
     const b = req.body || {}, total = Math.round(Number(b.totalCents));
-    const r = buildPlan({ type: b.type, totalCents: total, depositPct: b.depositPct === '' ? null : b.depositPct, depositCents: b.depositCents === '' ? null : b.depositCents, months: b.months, firstDueOn: b.firstDueOn || null, deliveryOn: b.deliveryOn || null, milestones: Array.isArray(b.milestones) ? b.milestones : [], method: b.method, autopay: b.autopay === true, note: b.note, balanceOn: b.kind === 'product' ? b.balanceOn : null });
+    const r = buildPlan({ type: b.type, totalCents: total, depositPct: b.depositPct === '' ? null : b.depositPct, depositCents: b.depositCents === '' ? null : b.depositCents, months: b.months, firstDueOn: b.firstDueOn || null, deliveryOn: b.deliveryOn || null, milestones: Array.isArray(b.milestones) ? b.milestones : [], method: b.method, autopay: b.autopay === true, note: b.note, balanceOn: b.kind === 'product' ? b.balanceOn : null, gateway: b.gateway });
     if (r.error) return bad(reply, r.error); return { plan: r.plan, summary: planWords(r.plan, 'USD', KINDS[b.kind] ? b.kind : '') };
   });
 
@@ -285,16 +300,61 @@ export function registerContractRoutes(app, d) {
       await syncContractDeal(pool, await one(existing.id), { actorId: actorId(req), log });
       return existing.id;
     }
+    return await create(c.value, { dealId, projectId, clientId, contactId, quoteId, by: actorId(req), actor: (await userOf(req))?.email || '' }) || bad(reply, 'Could not number the contract. Try again.', 409);
+  }
+  // a new draft under the next number (two made at once: the second takes the number after). → its id, or null when no number could be had
+  async function create(value, { dealId = null, projectId = null, clientId = null, contactId = null, quoteId = null, by = null, actor = '' } = {}) {
     const year = new Date().getUTCFullYear();
     for (let tries = 0; tries < 5; tries++) {
       const number = nextNumber((await pool.query('select number from contracts')).rows.map(r => r.number), year);
       try {
-        const id = (await pool.query(`insert into contracts(number,kind,title,content,total_cents,currency,deal_id,project_id,client_id,contact_id,created_by,quote_id) values($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12) returning id`, [number, c.value.kind, c.value.title, JSON.stringify(c.value), c.value.fee.totalCents, c.value.fee.currency, dealId, projectId, clientId, contactId, actorId(req), quoteId])).rows[0].id;
-        await ev(id, 'created', { actor: (await userOf(req))?.email || '', detail: number });
-        await syncContractDeal(pool, await one(id), { actorId: actorId(req), log }); return id;
+        const id = (await pool.query(`insert into contracts(number,kind,title,content,total_cents,currency,deal_id,project_id,client_id,contact_id,created_by,quote_id) values($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12) returning id`, [number, value.kind, value.title, JSON.stringify(value), value.fee.totalCents, value.fee.currency, dealId, projectId, clientId, contactId, by, quoteId])).rows[0].id;
+        await ev(id, 'created', { actor, detail: number });
+        await syncContractDeal(pool, await one(id), { actorId: by, log }); return id;
       } catch (e) { if (e.code !== '23505') throw e; }
     }
-    return bad(reply, 'Could not number the contract. Try again.', 409);
+    return null;
+  }
+
+  // ---- an accepted quote becomes an agreement at once -------------------------------------------------------------------------------------------
+  // The client accepted an order quote in their hub (order-quote-routes.js). The agreement is drawn up from it there and then: priced per unit from
+  // the quote, half on signing and the balance before production ships, paid through the house gateway (Settings), with the person who accepted as
+  // its signer. With nothing missing it is sent to them at once, so the next thing they do is sign it, and the deposit is asked for when both have
+  // signed (at once when Settings signs for Future Basics automatically). With something missing (no address on file, no state for the sales tax)
+  // it stays a draft and says what to fill in. A quote that already has an agreement keeps that one.
+  // → { off: true } when Settings says quotes make no agreement, { error }, or { id, number, status, link, problems, made, signedForUs }
+  async function fromAcceptedQuote(q, { signer = {} } = {}) {
+    const st = await settings(); if (st.quoteContract === false) return { off: true };
+    const had = (await pool.query(`select id from contracts where quote_id=$1 and status<>'void' order by created_at desc limit 1`, [q.id])).rows[0];
+    const same = (a, b) => Boolean(a) && String(a).trim().toLowerCase() === String(b || '').trim().toLowerCase();
+    // one made by hand before they accepted is kept; its signing link goes only to the person it was sent to
+    if (had) { const r = await one(had.id); return { id: r.id, number: r.number, status: r.status, link: r.status === 'sent' && same(signer.email, r.content?.client?.signerEmail) ? linkOf(r) : null, problems: [], made: false }; }
+    const d = await draftFrom({ quoteId: q.id }, st); if (!d) return { error: 'The quote could not be read' };
+    const content = d.content, actor = `quote ${q.number} accepted`;
+    // the person who accepted signs it: the name they signed the quote with, their own email (a title on file belongs to whoever was there before)
+    if (signer.email && !same(signer.email, content.client.signerEmail)) content.client.signerTitle = '';
+    if (signer.name) content.client.signerName = clip(signer.name, 120);
+    if (signer.email) content.client.signerEmail = String(signer.email).trim().toLowerCase();
+    if (content.plan && !content.plan.gateway) { const g = ['stripe', 'shopify'].find(gatewayReady); if (g) content.plan.gateway = g; }
+    const id = await create(cleanContent(content, { settings: st, lenient: true }).value, { dealId: d.dealId, projectId: d.projectId, clientId: d.clientId || q.client_id, contactId: d.contactId, quoteId: q.id, actor });
+    if (!id) return { error: 'The agreement could not be numbered' };
+    let r = await one(id);
+    const c = cleanContent(r.content, { settings: st }), problems = c.error ? c.errors : sendProblems(c.value, st);
+    if (!problems.length && !c.value.client.signerEmail) problems.push('Add the email of the person who signs for the client');
+    if (problems.length) return { id, number: r.number, status: 'draft', link: null, problems, made: true };
+    const hash = docHash(renderContract({ ...c.value, number: r.number }, st)), by = st.quoteAutoSign ? st.quoteAutoSignBy : null;
+    await pool.query(`update contracts set content=$2::jsonb, status='sent', doc_hash=$3, sent_at=now(), sent_to=$4, expires_at=now() + ($5 || ' days')::interval, updated_at=now() where id=$1 and status='draft'`, [id, JSON.stringify(c.value), hash, c.value.client.signerEmail, String(c.value.terms.expiresDays)]);
+    await ev(id, 'sent', { actor, detail: c.value.client.signerEmail, meta: { hash } });
+    // Settings can sign for Future Basics here, as the signer who switched that on (still one of the people who sign): the trail says it was automatic
+    const signedForUs = Boolean(by?.email && moneyAllowed(by.email, env) && c.value.provider.signerName);
+    if (signedForUs) {
+      const ink = by.id ? await signatures?.markFor(by.id).catch(() => null) : null, sig = { name: c.value.provider.signerName, title: c.value.provider.signerTitle, at: new Date().toISOString(), ip: '', ua: '', by: by.email, auto: actor, hash, ...(ink ? { ink } : {}) };
+      await pool.query('update contracts set provider_signature=$2::jsonb where id=$1', [id, JSON.stringify(sig)]);
+      await ev(id, 'signed_provider', { actor: by.email, detail: `${sig.name} (signed automatically when ${actor}, as set in Contracts, Settings)` });
+    }
+    r = await one(id); await syncContractDeal(pool, r, { log }); r = await one(id);
+    const emailed = await mailSigner(r, { message: `Thank you for accepting quote ${q.number}. This agreement confirms the order: ${planWords(c.value.plan, c.value.fee.currency, c.value.kind)}.` }).catch(() => false);
+    return { id, number: r.number, status: r.status, link: linkOf(r), problems: [], made: true, signedForUs, emailed: Boolean(emailed) };
   }
   const detail = async (r) => {
     const st = await settings(), rendered = await renderOf(r, st), invoices = (await pool.query(`select i.id, i.number, i.status, i.total_cents, i.due_on, i.contract_seq, coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id),0)::bigint paid_cents from money_invoices i where i.contract_id=$1 order by i.contract_seq nulls last, i.created_at`, [r.id])).rows;
@@ -399,31 +459,38 @@ export function registerContractRoutes(app, d) {
     // the signed agreement goes with the email as a PDF (both signatures, the fingerprint and the audit trail), so the client has the file itself
     const signedPdf = await contractPdf(await renderOf(fresh2), await pdfState(fresh2)).catch(e => { log.warn?.({ contracts: true, err: String(e.message).slice(0, 200) }, 'the signed PDF could not be made for the email'); return null; });
     await sendHubEmail({ to: c.client.signerEmail, subject: `Signed by both parties: ${c.title} (${r.number})`, html: hubEmailShell(`Signed: ${c.title}`, `<p>Hi ${emailEscape(firstName(c.client.signerName))},</p><p>The agreement <b>${emailEscape(c.title)}</b> (${emailEscape(r.number)}) is now signed by both parties.</p>${payHtml(owed, c.fee.currency)}<p>${signedPdf ? 'The signed copy is attached as a PDF. You can also open it any time:' : 'You can open it and download the signed copy any time:'}</p>${hubButton(link, 'Open the signed agreement')}<p style="font-size:12px;color:#717177">Keep this email: ${signedPdf ? 'the attachment and the link are' : 'the link is'} your copy.</p>`), ...(signedPdf ? { attachments: [{ filename: agreementName(fresh2), content: signedPdf }] } : {}) }).catch(() => {});
-    await notifyStaff(`Signed by both parties: ${r.number} (${c.client.company})`, `<p><b>${emailEscape(c.title)}</b> is fully signed (${emailEscape(dollars(r.total_cents, r.currency))}).</p>${hubButton(`${workUrl}/contracts?open=${r.id}`, 'Open the contract')}<p>${owed.length ? `${emailEscape(c.client.signerName || 'The client')} was asked to pay ${emailEscape(dollars(owed.reduce((n, o) => n + o.amountCents, 0), c.fee.currency))} now, on our pay page (invoice ${emailEscape(owed.map(o => o.number).join(', '))}). ` : ''}${fresh2.invoices_at ? 'The invoices are drafted from the payment schedule and show in Money. Next: start the project.' : 'Next: draft the invoices from the payment schedule, and start the project.'}</p>`);
+    await notifyStaff(`Signed by both parties: ${r.number} (${c.client.company})`, `<p><b>${emailEscape(c.title)}</b> is fully signed (${emailEscape(dollars(r.total_cents, r.currency))}).</p>${hubButton(`${workUrl}/contracts?open=${r.id}`, 'Open the contract')}<p>${owed.length ? `${emailEscape(c.client.signerName || 'The client')} was asked to pay ${emailEscape(dollars(owed.reduce((n, o) => n + o.amountCents, 0), c.fee.currency))} now, ${owed.every(o => o.channel === 'shopify') ? 'in a Shopify checkout' : 'on our pay page'} (invoice ${emailEscape(owed.map(o => o.number).join(', '))}). ` : ''}${fresh2.invoices_at ? 'The invoices are drafted from the payment schedule and show in Money. Next: start the project.' : 'Next: draft the invoices from the payment schedule, and start the project.'}</p>`);
   }
 
   // ---- the payment due on signing, asked for on our pay page ---------------------------------------------------------------------------------------
   // A fully signed contract without automatic payments: each payment due on signing (or on a date already come) is sent as an invoice to be paid on
   // our pay page, with Apple Pay first, then a card or the bank (src/pay.html, money-routes.js stripePayLink). → [{ number, amountCents, url }]
-  const payable = r => !!(money?.stripePayLink && money.stripeReady?.() && !r.content.plan.autopay);
+  // Through the contract's gateway (plan.gateway): our pay page (Stripe) or a Shopify checkout for that one payment's amount. Every payment in the
+  // schedule uses the same one (draftInvoices sets it on each invoice), and either way it lands on the same invoice in Money. A contract that names
+  // none is paid on our pay page, as before. If the one it names is not set up, the other is used, so the client is never left without a way to pay.
+  const gatewayReady = g => (g === 'stripe' ? Boolean(money?.stripePayLink && money.stripeReady?.()) : g === 'shopify' ? Boolean(money?.shopifyPayLink && money.shopifyLinkReady?.()) : false);
+  const gatewayOf = r => { const g = r.content?.plan?.gateway; if (!GATEWAYS[g]) return gatewayReady('stripe') ? 'stripe' : ''; const other = g === 'stripe' ? 'shopify' : 'stripe'; return gatewayReady(g) ? g : gatewayReady(other) ? other : ''; };
+  const payable = r => !r.content.plan.autopay && Boolean(gatewayOf(r));
+  const linkThrough = async (g, id) => { try { return (g === 'shopify' ? await money.shopifyPayLink(id) : await money.stripePayLink(id)) || null; } catch (e) { log.warn?.({ contracts: true, gateway: g, err: String(e.message).slice(0, 200) }, 'the pay link could not be made'); return null; } };
   async function askForPayment(r) {
     if (!r || r.status !== 'executed' || !payable(r)) return [];
     const today = todayISO(), signedOn = iso(r.client_signature?.at || r.executed_at) || today;
     const seqs = schedule(r.content.plan, { signedOn, deliveryOn: iso(r.delivered_on) || null }).map((p, i) => ({ ...p, seq: i + 1 })).filter(p => p.event === 'signing' || (p.falls && p.falls <= today)).map(p => p.seq);
     if (!seqs.length) return [];
     const rows = (await pool.query(`select id, number, total_cents from money_invoices where contract_id=$1 and contract_seq = any($2::int[]) and status not in ('paid','void') order by contract_seq`, [r.id, seqs])).rows;
-    const out = []; for (const i of rows) { const url = await money.stripePayLink(i.id); if (url) out.push({ number: i.number, amountCents: Number(i.total_cents), url }); }
-    if (out.length) await ev(r.id, 'payment_asked', { actor: 'on signing', detail: out.map(o => `${o.number}: ${dollars(o.amountCents, r.content.fee.currency)}`).join(', ') });
+    const first = gatewayOf(r), order = [first, first === 'stripe' ? 'shopify' : 'stripe'].filter(gatewayReady), out = [];
+    for (const i of rows) for (const g of order) { const url = await linkThrough(g, i.id); if (url) { out.push({ number: i.number, amountCents: Number(i.total_cents), url, channel: g }); break; } }
+    if (out.length) await ev(r.id, 'payment_asked', { actor: 'when due', detail: out.map(o => `${o.number}: ${dollars(o.amountCents, r.content.fee.currency)} ${o.channel === 'shopify' ? 'in a Shopify checkout' : 'on our pay page'}`).join(', ') });
     return out;
   }
   // what the client still owes now on a fully signed contract, payable on our pay page: shown on the signing page
   async function owedNow(r) {
     if (r.status !== 'executed' || r.content.plan.autopay) return null;
-    const rows = (await pool.query(`select i.number, i.pay_url, i.total_cents - coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id), 0) owed from money_invoices i
-      where i.contract_id=$1 and i.pay_channel='stripe' and i.pay_url<>'' and i.status not in ('paid','void','draft') and i.due_on <= current_date order by i.contract_seq`, [r.id])).rows.filter(i => Number(i.owed) > 0);
-    return rows.length ? { amountCents: rows.reduce((n, i) => n + Number(i.owed), 0), invoices: rows.map(i => ({ number: i.number, amountCents: Number(i.owed), url: i.pay_url })) } : null;
+    const rows = (await pool.query(`select i.number, i.pay_url, i.pay_channel, i.total_cents - coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id), 0) owed from money_invoices i
+      where i.contract_id=$1 and i.pay_channel in ('stripe','shopify') and i.pay_url<>'' and i.status not in ('paid','void','draft') and i.due_on <= current_date order by i.contract_seq`, [r.id])).rows.filter(i => Number(i.owed) > 0);
+    return rows.length ? { amountCents: rows.reduce((n, i) => n + Number(i.owed), 0), channel: rows.every(i => i.pay_channel === 'shopify') ? 'shopify' : 'stripe', invoices: rows.map(i => ({ number: i.number, amountCents: Number(i.owed), url: i.pay_url, channel: i.pay_channel })) } : null;
   }
-  const payHtml = (owed, currency) => owed.length ? `<p style="margin:18px 0 6px"><b>Payment due now: ${emailEscape(dollars(owed.reduce((n, o) => n + o.amountCents, 0), currency))}</b>. Pay with Apple Pay, a card or your bank:</p>${owed.map(o => hubButton(o.url, owed.length > 1 ? `Pay ${dollars(o.amountCents, currency)} (invoice ${o.number})` : `Pay ${dollars(o.amountCents, currency)} now`)).join('')}` : '';
+  const payHtml = (owed, currency) => owed.length ? `<p style="margin:18px 0 6px"><b>Payment due now: ${emailEscape(dollars(owed.reduce((n, o) => n + o.amountCents, 0), currency))}</b>. ${owed.every(o => o.channel === 'shopify') ? 'Pay securely in our Shopify checkout' : 'Pay with Apple Pay, a card or your bank'}:</p>${owed.map(o => hubButton(o.url, owed.length > 1 ? `Pay ${dollars(o.amountCents, currency)} (invoice ${o.number})` : `Pay ${dollars(o.amountCents, currency)} now`)).join('')}` : '';
 
   // Future Basics signed with a typed name (the signer had no handwritten signature yet): the same person can put their ink on that signature,
   // while the contract still waits on the client. The text, its fingerprint and the time of signing do not change; the audit trail records it.
@@ -462,6 +529,9 @@ export function registerContractRoutes(app, d) {
     try {
       await db.query('begin'); await db.query('select pg_advisory_xact_lock(7731)');
       const used = (await db.query('select number from money_invoices')).rows.map(x => x.number), contact = r.contact_id ? (await db.query('select name, email from sales_contacts where id=$1', [r.contact_id])).rows[0] : null;
+      // the deposit and the balance are paid the same way: the contract's gateway on every invoice. A product contract always (it used to ask for the
+      // deposit on our pay page and leave the balance to a Shopify link); digital work only when the contract names one (else as before, by the kind of work)
+      const gateway = !c.plan.autopay && (GATEWAYS[c.plan.gateway] || isProduct(c.kind)) ? gatewayOf(r) : '';
       const payNote = c.plan.method === 'invoice' || !c.plan.autopay ? '' : `Paid by ${c.plan.method === 'ach' ? 'ACH bank debit' : c.plan.method === 'card' ? 'card' : (r.client_signature?.method === 'card' ? 'card' : 'ACH bank debit')} on file${c.plan.autopay ? ' (automatic payments authorized)' : ''}.`;
       // priced with sales tax: each payment is its share before tax plus the tax on it, so the invoice carries the tax as tax
       const taxed = c.fee?.charge === 'unit' && Number(c.fee.taxCents) > 0 && Number(c.fee.taxRatePct) > 0;
@@ -486,8 +556,8 @@ export function registerContractRoutes(app, d) {
         const inv = cleanInvoice({ number, company: c.client.company, contactName: c.client.signerName, contactEmail: c.client.signerEmail, address: c.client.address, issuedOn: todayISO(), dueOn: due < todayISO() ? todayISO() : due, terms: `Per agreement ${r.number}`,
           lines: pl.lines, ...(pl.tax ? { taxRatePct: rate, chargeTax: true } : {}), notes: [payNote, p.event === 'delivery' && !p.dueOn ? dueWords(c.kind, c.plan).note : ''].filter(Boolean).join(' '), currency: c.fee.currency, workKind: isProduct(c.kind) ? 'product' : 'software', projectId: r.project_id });
         if (inv.error) throw new Error(inv.error); const v = inv.value;
-        const row = (await db.query(`insert into money_invoices(number,company,contact_name,contact_email,address,issued_on,terms,due_on,lines,tax_rate,charge_tax,credits,due_now_label,due_now_cents,subtotal_cents,tax_cents,total_cents,notes,currency,status,source,created_by,client_id,contact_id,deal_id,project_id,work_kind,contract_id,contract_seq)
-          values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,'draft','app',$20,$21,$22,$23,$24,$25,$26,$27) returning id, number`, [v.number, v.company, v.contactName || contact?.name || '', v.contactEmail || contact?.email || '', v.address, v.issuedOn, v.terms, v.dueOn, JSON.stringify(v.lines), v.taxRatePct, v.chargeTax, JSON.stringify(v.credits), v.dueNowLabel, v.dueNowCents, v.subtotalCents, v.taxCents, v.totalCents, v.notes, v.currency, userId, r.client_id, r.contact_id, r.deal_id, r.project_id, isProduct(c.kind) ? 'product' : 'software', r.id, n])).rows[0];
+        const row = (await db.query(`insert into money_invoices(number,company,contact_name,contact_email,address,issued_on,terms,due_on,lines,tax_rate,charge_tax,credits,due_now_label,due_now_cents,subtotal_cents,tax_cents,total_cents,notes,currency,status,source,created_by,client_id,contact_id,deal_id,project_id,work_kind,contract_id,contract_seq,pay_with)
+          values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,'draft','app',$20,$21,$22,$23,$24,$25,$26,$27,$28) returning id, number`, [v.number, v.company, v.contactName || contact?.name || '', v.contactEmail || contact?.email || '', v.address, v.issuedOn, v.terms, v.dueOn, JSON.stringify(v.lines), v.taxRatePct, v.chargeTax, JSON.stringify(v.credits), v.dueNowLabel, v.dueNowCents, v.subtotalCents, v.taxCents, v.totalCents, v.notes, v.currency, userId, r.client_id, r.contact_id, r.deal_id, r.project_id, isProduct(c.kind) ? 'product' : 'software', r.id, n, gateway])).rows[0];
         made.push({ id: row.id, number: row.number });
       }
       await db.query('update contracts set invoices_at=now(), updated_at=now() where id=$1', [r.id]); await db.query('commit');
@@ -547,7 +617,10 @@ export function registerContractRoutes(app, d) {
     if (!needId(req, reply)) return; const r = await fresh(await one(req.params.id)); if (!r) return bad(reply, 'Not found', 404); if (r.status !== 'executed') return bad(reply, 'The work is delivered under a signed agreement', 409);
     const on = req.body?.on ? String(req.body.on).slice(0, 10) : todayISO(); if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || Number.isNaN(Date.parse(on))) return bad(reply, 'That is not a date');
     await pool.query('update contracts set delivered_on=$2, updated_at=now() where id=$1', [r.id, on]); await ev(r.id, 'delivered', { actor: req.signer.email, detail: `${dueWords(r.content?.kind, r.content?.plan).done} on ${on}: payments due on ${dueWords(r.content?.kind, r.content?.plan).moment} fall due now` });
-    return detail(await one(r.id));
+    // what falls due with it (the balance before production ships, say) is asked for now, through the same gateway as the deposit
+    const now = await one(r.id), c = now.content, owed = now.invoices_at && on <= todayISO() ? await askForPayment(now).catch(() => []) : [];
+    if (owed.length) await sendHubEmail({ to: c.client.signerEmail, subject: `Payment due: ${c.title} (${r.number})`, html: hubEmailShell(`Payment due: ${c.title}`, `<p>Hi ${emailEscape(firstName(c.client.signerName))},</p><p><b>${emailEscape(c.title)}</b> (${emailEscape(r.number)}): ${emailEscape(dueWords(c.kind, c.plan).done.toLowerCase())}. The payment due ${emailEscape(dueWords(c.kind, c.plan).when)} is due now.</p>${payHtml(owed, c.fee.currency)}<p style="font-size:12px;color:#717177">Questions? Just reply to this email.</p>`) }).catch(() => {});
+    return { ...(await detail(await one(r.id))), asked: owed.map(o => ({ number: o.number, amountCents: o.amountCents, channel: o.channel })) };
   });
   // Run the payments job now (the job runs by itself every hour). `today` is honoured only on the journey servers.
   app.post('/v1/contracts/autopay/run', { preHandler: [...pre, signerOnly] }, async (req, reply) => {
@@ -651,7 +724,7 @@ export function registerContractRoutes(app, d) {
       if (!r.first_viewed_at && r.status === 'sent') await notifyStaff(`${r.content.client.signerName || 'The client'} opened ${r.number}`, `<p><b>${emailEscape(r.title)}</b> was just opened for the first time.</p>`);
     }
     const rendered = await renderOf(r), c = r.content;
-    return reply.header('cache-control', 'no-store').send({ status: r.status, number: r.number, title: r.title, rendered, expiresAt: r.expires_at, sentAt: r.sent_at, canSign: r.status === 'sent', plan: { method: c.plan.method, autopay: !!c.plan.autopay },
+    return reply.header('cache-control', 'no-store').send({ status: r.status, number: r.number, title: r.title, rendered, expiresAt: r.expires_at, sentAt: r.sent_at, canSign: r.status === 'sent', plan: { method: c.plan.method, autopay: !!c.plan.autopay }, payChannel: gatewayOf(r),
       pay: await payInfo(r), payNow: await owedNow(r), dueOnSigningCents: payable(r) ? c.plan.installments.filter(p => p.event === 'signing').reduce((n, p) => n + Number(p.amountCents), 0) : 0, signer: { name: c.client.signerName, title: c.client.signerTitle, email: c.client.signerEmail }, clientSignature: sigView(r.client_signature), providerSignature: sigView(r.provider_signature), declined: r.declined ? { at: r.declined.at } : null, executedAt: r.executed_at, hash: r.doc_hash });
   });
   app.get('/v1/public/contracts/:token/pdf', async (req, reply) => {
@@ -756,5 +829,5 @@ export function registerContractRoutes(app, d) {
     await notifyStaff(`${r.content.client.signerName || 'The client'} declined ${r.number}`, `<p><b>${emailEscape(r.title)}</b> was declined${reason ? `: ${emailEscape(reason)}` : '.'}</p>${hubButton(`${workUrl}/contracts?open=${r.id}`, 'Open the contract')}`);
     return { ok: true };
   });
-  return { autopay, draftInvoices, hubContracts, resolveClient };
+  return { autopay, draftInvoices, hubContracts, resolveClient, fromAcceptedQuote };
 }

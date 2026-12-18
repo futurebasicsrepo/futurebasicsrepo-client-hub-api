@@ -1,4 +1,7 @@
-// Order quotes: a quote across several of a room's products, sent to the client, tracked as a deal in Sales, paid through a Shopify draft order.
+// Order quotes: a quote across several of a room's products, sent to the client, tracked as a deal in Sales. Accepting one draws up its agreement
+// (contracts-routes.js fromAcceptedQuote): half on signing and the balance before production ships, on our pay page or in a Shopify checkout, so
+// the payment link comes from the agreement. Only with agreements from quotes switched off (Contracts, Settings) is the quote itself paid in full
+// through a Shopify draft order, as it used to be.
 //
 //   staff   GET    /v1/admin/clients/:id/quote-builder?requestId=   the room's products (with their price tiers and sizes), what a request names, the room's quotes
 //           POST   /v1/admin/clients/:id/order-quotes             { requestId?, projectId?, title?, lines, extras?, notes?, validUntil? } → a draft
@@ -6,7 +9,7 @@
 //           POST   /v1/admin/clients/:id/order-quotes/preview      { quoteId?, message?, and the quote's body when it is being edited } → the email as it would be
 //                                                                  sent and who it goes to; nothing is saved and nothing is sent
 //           POST   /v1/admin/order-quotes/:qid/send                { message? } email the client, put it in their hub, open (or update) the deal in Sales
-//           POST   /v1/admin/order-quotes/:qid/payment-link        make the Shopify draft order for an accepted quote (again, if it failed)
+//           POST   /v1/admin/order-quotes/:qid/payment-link        make the Shopify draft order for an accepted quote that has no agreement (again, if it failed)
 //           DELETE /v1/admin/order-quotes/:qid                     a draft only
 //   client  GET    /v1/order-quotes                                the room's sent and settled quotes (no costs)
 //           POST   /v1/order-quotes/:qid/decision                  { decision: 'accept' | 'changes', note?, name?, ink? } accepting is signing: the name,
@@ -24,10 +27,12 @@ const day = v => (v instanceof Date ? v.toISOString().slice(0, 10) : v ? String(
 const usd = c => '$' + (Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function registerOrderQuoteRoutes(app, d) {
-  const { signatures = null, pool, authenticate, adminOnly, sendHubEmail = async () => false, hubEmailShell = (t, b) => b, emailEscape = s => String(s), notifyRoomStaff = async () => 0, clientHubUrl = '', workHubUrl = '', shopifyReady = () => true, log = console, makeDraftOrder = null, updateDraftOrder = null, hasRenderingSql = 'false has_rendering', renderingUrl = () => '' } = d;
+  const { signatures = null, pool, authenticate, adminOnly, sendHubEmail = async () => false, hubEmailShell = (t, b) => b, emailEscape = s => String(s), notifyRoomStaff = async () => 0, clientHubUrl = '', workHubUrl = '', shopifyReady = () => true, log = console, contractFromQuote = null, quoteMakesAgreement = async () => Boolean(contractFromQuote), makeDraftOrder = null, updateDraftOrder = null, hasRenderingSql = 'false has_rendering', renderingUrl = () => '' } = d;
   const pre = [authenticate, adminOnly];
   const bad = (reply, error, code = 422) => reply.code(code).send({ error });
   const uid = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
+  // the agreement drawn up from a quote (the latest that is not void): once there is one, payment is asked for from it and not from the quote
+  const agreementOf = async qid => (await pool.query(`select id, number, status from contracts where quote_id=$1 and status<>'void' order by created_at desc limit 1`, [qid]).catch(() => ({ rows: [] }))).rows[0] || null;
   const one = async id => (UUID.test(String(id || '')) ? (await pool.query('select q.*, c.name client_name from order_quotes q join clients c on c.id=q.client_id where q.id=$1', [id])).rows[0] : null) || null;
   const roomProducts = async cid => (await pool.query(`select p.id, p.title, p.project_id, pr.name project_name, p.shopify_variant_id, p.shopify_image_url, ${hasRenderingSql},
       (select coalesce(jsonb_agg(to_jsonb(t) order by t.min_quantity), '[]'::jsonb) from price_tiers t where t.product_id=p.id) tiers, (select pc.sizes from product_configurations pc where pc.product_id=p.id) sizes,
@@ -122,9 +127,10 @@ export function registerOrderQuoteRoutes(app, d) {
     return reply.code(201).send({ quote: staffView(row) });
   }
   // ---- the email a quote is sent as, and who gets it: one place, so what staff are shown before sending is what the client receives ----
-  const quoteEmail = (q, message = '') => { const msg = String(message || '').trim().slice(0, 2000);
+  // agreement: an accepted quote draws up its agreement (Contracts, Settings), so the email says what comes next
+  const quoteEmail = (q, message = '', agreement = false) => { const msg = String(message || '').trim().slice(0, 2000);
     return { subject: `Your quote ${q.number} from Future Basics: ${usd(q.total_cents)}`, html: hubEmailShell(`Your quote ${q.number}`,
-      `<p>Hi,</p>${msg ? `<p style="white-space:pre-wrap">${emailEscape(msg)}</p>` : `<p>Here is the quote you asked for.</p>`}${linesHtml(q)}${q.valid_until ? `<p style="color:#717177">Valid until ${emailEscape(day(q.valid_until))}.</p>` : ''}${q.notes ? `<p style="white-space:pre-wrap">${emailEscape(q.notes)}</p>` : ''}<p><a href="${clientHubUrl}/#waiting" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#111;color:#fff;text-decoration:none">Review and accept in your hub</a></p><p style="font-size:12px;color:#717177">Accept it and we send the payment link straight away.</p>`) }; };
+      `<p>Hi,</p>${msg ? `<p style="white-space:pre-wrap">${emailEscape(msg)}</p>` : `<p>Here is the quote you asked for.</p>`}${linesHtml(q)}${q.valid_until ? `<p style="color:#717177">Valid until ${emailEscape(day(q.valid_until))}.</p>` : ''}${q.notes ? `<p style="white-space:pre-wrap">${emailEscape(q.notes)}</p>` : ''}<p><a href="${clientHubUrl}/#waiting" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#111;color:#fff;text-decoration:none">Review and accept in your hub</a></p><p style="font-size:12px;color:#717177">${agreement ? 'Accept it and we send the agreement to sign straight away. Half is paid on signing, and the rest before your order ships.' : 'Accept it and we send the payment link straight away.'}</p>`) }; };
   const quoteRecipients = async q => { const c = (await pool.query('select contact_email from clients where id=$1', [q.client_id])).rows[0];
     const reqAuthor = q.request_id ? (await pool.query('select u.email from requests r join users u on u.id=r.user_id where r.id=$1', [q.request_id])).rows[0] : null;
     return [...new Set([c?.contact_email, reqAuthor?.email].filter(Boolean).map(e => e.toLowerCase()))]; };
@@ -143,7 +149,7 @@ export function registerOrderQuoteRoutes(app, d) {
         total_cents: c.value.totalCents, notes: c.value.notes, valid_until: c.value.validUntil, currency: existing?.currency || 'USD' };
     }
     if (!q) return bad(reply, 'Nothing to preview yet: pick a product first');
-    return { ...quoteEmail(q, b.message), to: await quoteRecipients(q), number: q.number, saved: Boolean(existing) && !Array.isArray(b.lines), quote: clientQuote(q) };
+    return { ...quoteEmail(q, b.message, await quoteMakesAgreement().catch(() => false)), to: await quoteRecipients(q), number: q.number, saved: Boolean(existing) && !Array.isArray(b.lines), quote: clientQuote(q) };
   });
   app.post('/v1/admin/clients/:id/order-quotes', { preHandler: pre }, (req, reply) => saveQuote(req, reply, null));
   app.put('/v1/admin/order-quotes/:qid', { preHandler: pre }, async (req, reply) => {
@@ -158,7 +164,7 @@ export function registerOrderQuoteRoutes(app, d) {
   app.post('/v1/admin/order-quotes/:qid/send', { preHandler: pre }, async (req, reply) => {
     let q = await one(req.params.qid); if (!q) return bad(reply, 'Quote not found', 404); if (q.status === 'accepted') return bad(reply, 'This quote is already accepted', 409);
     q = (await pool.query(`update order_quotes set status='sent', sent_at=now(), declined_at=null, reply=null, updated_at=now() where id=$1 returning *`, [q.id])).rows[0];
-    const to = await quoteRecipients(q), mail = quoteEmail(q, req.body?.message);
+    const to = await quoteRecipients(q), mail = quoteEmail(q, req.body?.message, await quoteMakesAgreement().catch(() => false));
     let emailed = 0;
     for (const addr of to) { try { if (await sendHubEmail({ to: addr, ...mail })) emailed++; } catch (e) { log.warn?.({ err: e.message }, 'quote email not sent'); } }
     await pool.query(`insert into notifications(client_id,type,title,entity_type,entity_id) values($1,'order-quote',$2,'order-quote',$3)`, [q.client_id, `Quote ${q.number}: ${usd(q.total_cents)}`, q.id]).catch(() => {});
@@ -168,6 +174,7 @@ export function registerOrderQuoteRoutes(app, d) {
   app.post('/v1/admin/order-quotes/:qid/payment-link', { preHandler: pre }, async (req, reply) => {
     const q = await one(req.params.qid); if (!q) return bad(reply, 'Quote not found', 404); if (q.status !== 'accepted') return bad(reply, 'A payment link is made once the client accepts', 409);
     if (q.pay_url) return { quote: staffView(q) };
+    const k = await agreementOf(q.id); if (k) return bad(reply, `This quote has agreement ${k.number}: its deposit and balance are asked for from the agreement, so the quote gets no payment link of its own`, 409);
     const r = await paymentLink(q); if (!r.ok) return bad(reply, r.error, 502);
     return { quote: staffView(await one(q.id)) };
   });
@@ -187,7 +194,8 @@ export function registerOrderQuoteRoutes(app, d) {
       const d = (await pool.query(`update sales_deals set value_cents=$2, last_activity_at=now(), updated_at=now() where id=$1 and stage='won' returning contact_id`, [row.deal_id, after.totalCents]).catch(() => ({ rows: [] }))).rows[0];
       if (d?.contact_id) await pool.query(`insert into sales_activities(contact_id,deal_id,kind,text,meta,actor_id) values($1,$2,'system',$3,$4::jsonb,$5)`, [d.contact_id, row.deal_id, `Invoice for quote ${q.number}: ${words}. Won value ${usd(before.totalCents)} → ${usd(after.totalCents)}`, JSON.stringify({ orderQuoteId: q.id }), uid(req)]).catch(() => {});
     }
-    const r = q.pay_url || shopifyReady() ? await paymentLink(row, { update: Boolean(q.shopify_draft_order_id) }) : { ok: true };
+    // a quote with an agreement and no link of its own is paid from the agreement: a comp or discount is carried by revising the agreement
+    const r = !q.pay_url && await agreementOf(q.id) ? { ok: true } : q.pay_url || shopifyReady() ? await paymentLink(row, { update: Boolean(q.shopify_draft_order_id) }) : { ok: true };
     if (!r.ok) return bad(reply, `Saved, but the payment link was not updated: ${r.error}`, 502);
     return { quote: staffView(await one(q.id)) };
   });
@@ -202,7 +210,7 @@ export function registerOrderQuoteRoutes(app, d) {
     const q = await one(req.params.qid); if (!q || q.client_id !== req.auth?.clientId) return bad(reply, 'Quote not found', 404);
     if (q.status !== 'sent') return bad(reply, q.status === 'accepted' ? 'You already accepted this quote' : 'This quote is being revised. Future Basics will send the new one.', 409);
     const decision = req.body?.decision, note = String(req.body?.note || '').trim().slice(0, 2000);
-    const who = (await pool.query(`select coalesce(nullif(name,''), email) n from users where id=$1`, [req.auth.sub])).rows[0]?.n || 'the client';
+    const me = (await pool.query(`select coalesce(nullif(name,''), email) n, email from users where id=$1`, [req.auth.sub])).rows[0], who = me?.n || 'the client';
     if (decision === 'accept') {
       // accepting is signing: the name, and the signature drawn with a finger in the hub, turned into ink (src/signatures.js)
       const sg = cleanAcceptSignature(req.body, who); let ink = null;
@@ -210,13 +218,21 @@ export function registerOrderQuoteRoutes(app, d) {
       const signature = { name: sg.name || who, at: new Date().toISOString(), ip: req.ip || '', ua: String(req.headers['user-agent'] || '').slice(0, 300), ...(ink ? { ink } : {}) };
       const row = (await pool.query(`update order_quotes set status='accepted', accepted_at=now(), accepted_by=$2, reply=$3, accepted_signature=$4::jsonb, updated_at=now() where id=$1 and status='sent' returning *`, [q.id, UUID.test(String(req.auth.sub || '')) ? req.auth.sub : null, note || null, JSON.stringify(signature)])).rows[0];
       if (!row) return bad(reply, 'This quote changed. Reload and try again.', 409);
-      const pay = await paymentLink({ ...row, client_name: q.client_name });
       if (row.request_id) await pool.query(`update requests set status='done' where id=$1`, [row.request_id]).catch(() => {});
       await trackDeal(row, { stage: 'won', kind: 'stage', text: `${who} accepted quote ${row.number}: ${usd(row.total_cents)}${note ? ` · “${note}”` : ''}` });
+      // the agreement first, and the payment link from it (the deposit on signing, the balance before production ships). The quote is paid in full
+      // through its own Shopify link only when agreements from quotes are switched off.
+      const agreement = contractFromQuote ? await contractFromQuote(await one(row.id), { signer: { name: signature.name, email: me?.email || '' } }).catch(e => ({ error: String(e.message || e).slice(0, 300) })) : { off: true };
+      const pay = agreement.off ? await paymentLink({ ...row, client_name: q.client_name }) : { ok: false, error: '' };
+      const next = agreement.off ? (pay.ok ? `The payment link is made (Shopify ${emailEscape(pay.name)}) and is in their hub.` : `<strong>The payment link was not made:</strong> ${emailEscape(pay.error)}. Make it from the quote in the room.`)
+        : agreement.error ? `<strong>The agreement was not drawn up:</strong> ${emailEscape(agreement.error)}. Press Turn into a contract on the quote in the room.`
+        : agreement.problems?.length ? `Agreement <strong>${emailEscape(agreement.number)}</strong> is drafted from the quote but could not be sent yet: ${emailEscape(agreement.problems.join('; '))}. Open it in Contracts, fill that in and send it. The deposit is asked for once it is signed.`
+        : agreement.made === false ? `It already has agreement <strong>${emailEscape(agreement.number)}</strong> (${emailEscape(String(agreement.status).replace(/_/g, ' '))}): payment is asked for from it.`
+        : `Agreement <strong>${emailEscape(agreement.number)}</strong> was drawn up from the quote and sent to them to sign${agreement.signedForUs ? ', already signed for Future Basics: the deposit is asked for the moment they sign' : '. When they have signed it needs your signature, and then the deposit is asked for'}.`;
       notifyRoomStaff(row.client_id, { subject: `${q.client_name} accepted quote ${row.number}: ${usd(row.total_cents)}`, type: 'order-quote-accepted', title: `Quote ${row.number} accepted`, entityType: 'order-quote', entityId: row.id,
-        body: `<p><strong>${emailEscape(signature.name)}</strong> at <strong>${emailEscape(q.client_name)}</strong> accepted quote <strong>${emailEscape(row.number)}</strong>${ink ? ' and signed it' : ''}.</p>${linesHtml(row)}${note ? `<p style="white-space:pre-wrap">“${emailEscape(note)}”</p>` : ''}<p>${pay.ok ? `The payment link is made (Shopify ${emailEscape(pay.name)}) and is in their hub.` : `<strong>The payment link was not made:</strong> ${emailEscape(pay.error)}. Make it from the quote in the room.`}</p>`,
-        link: `${workHubUrl}/clients/${row.client_id}#invoices` });
-      return { quote: clientQuote(await one(row.id)), paymentLink: pay.ok ? pay.url : null };
+        body: `<p><strong>${emailEscape(signature.name)}</strong> at <strong>${emailEscape(q.client_name)}</strong> accepted quote <strong>${emailEscape(row.number)}</strong>${ink ? ' and signed it' : ''}.</p>${linesHtml(row)}${note ? `<p style="white-space:pre-wrap">“${emailEscape(note)}”</p>` : ''}<p>${next}</p>`,
+        link: agreement.id ? `${workHubUrl}/contracts?open=${agreement.id}` : `${workHubUrl}/clients/${row.client_id}#invoices` });
+      return { quote: clientQuote(await one(row.id)), paymentLink: pay.ok ? pay.url : null, agreement: agreement.id ? { number: agreement.number, status: agreement.status, link: agreement.link || null } : null };
     }
     if (decision === 'changes') {
       if (!note) return bad(reply, 'Say what should change');

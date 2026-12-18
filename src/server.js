@@ -868,7 +868,9 @@ registerTeamChatRoutes(app, { pool, authenticate, notifyStaff, sendHubEmail, hub
 registerWorkspaceRoutes(app, { pool, authenticate, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, log: app.log });
 registerRoomSitesRoutes(app, { pool, authenticate, adminOnly, notifyStaff, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, workHubUrl, log: app.log });
 registerProductSheetRoutes(app, { pool, authenticate, adminOnly, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
-const orderQuoteDeals=registerOrderQuoteRoutes(app, { signatures: { inkFromDrawing: (...a) => signatures.inkFromDrawing(...a) }, pool, authenticate, adminOnly, sendHubEmail, hubEmailShell, emailEscape, notifyRoomStaff, clientHubUrl, workHubUrl, shopifyReady: shopifyConfigured, log: app.log, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
+const orderQuoteDeals=registerOrderQuoteRoutes(app, { signatures: { inkFromDrawing: (...a) => signatures.inkFromDrawing(...a) }, pool, authenticate, adminOnly, sendHubEmail, hubEmailShell, emailEscape, notifyRoomStaff, clientHubUrl, workHubUrl, shopifyReady: shopifyConfigured, log: app.log, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl,
+  // an accepted quote draws up its agreement, and the payment link comes from that (contracts-routes.js fromAcceptedQuote; registered below)
+  contractFromQuote: (q, o) => contracts.fromAcceptedQuote(q, o), quoteMakesAgreement: async () => (await getSetting('contractSettings').catch(() => null))?.quoteContract !== false });
 registerLabSelfServeRoutes(app, { pool, authenticate, adminOnly, lab: labAccess, clientHubUrl, workHubUrl, notifyStaff, notifyClientContact, sendHubEmail, hubEmailShell, replyTo: intakeNotificationEmail, forgetUser, clientForEmail, log: app.log });
 const money=registerMoneyRoutes(app, { pool, authenticate, adminOnly, getSetting, setSetting, tokenSeal: sealer(process.env), stateSecret: process.env.JWT_SECRET || 'dev', workUrl: workHubUrl, publicUrl: clientHubUrl, log: app.log,
   // product development is paid through a Shopify checkout (a draft order for the amount due), see money-routes.js
@@ -889,8 +891,9 @@ const money=registerMoneyRoutes(app, { pool, authenticate, adminOnly, getSetting
   shopifyDraftStatus: async id => {
     if (!shopifyConfigured()) return null;
     const d = (await shopifyGraphql(DRAFT_ORDER_STATUS, { id })).draftOrder; if (!d) return null;
-    const o = d.order, paid = o?.displayFinancialStatus === 'PAID' || d.status === 'COMPLETED';
-    return { paid, amountCents: Math.round(Number((o || d).totalPriceSet?.shopMoney?.amount || 0) * 100), paidAt: d.updatedAt, orderName: o?.name || d.name };
+    // paid is the order being PAID: a draft made into an order with the money still owing is not paid yet (with no order to read, a completed draft counts)
+    const o = d.order, paid = draftOrderPaid(d);
+    return { paid, amountCents: Math.round(Number((o || d).totalPriceSet?.shopMoney?.amount || 0) * 100), paidAt: o?.processedAt || d.updatedAt, orderName: o?.name || d.name };
   } });
 // Contracts for digital work: built from a deal, signed from a private link (see contracts-routes.js, docs/contracts.md)
 const signatures=registerSignatureRoutes(app,{pool,authenticate,adminOnly,log:app.log});
@@ -6880,7 +6883,7 @@ app.get('/v1/admin/sites',{preHandler:[authenticate,adminOnly]},async()=>{
   return {sites:rows.map(r=>siteView(r,r.up30))};
 });
 app.post('/v1/admin/sites/check',{preHandler:[authenticate,adminOnly]},async()=>({ok:true,...(await runSites())}));
-jobEvery('Money Shopify links', 30 * 60 * 1000, async()=>{const r=await money.syncShopifyLinks();return r.added||0}, { delay: 75 * 1000 });
+jobEvery('Money Shopify links', 5 * 60 * 1000, async()=>{const r=await money.syncShopifyLinks();return r.added||0}, { delay: 75 * 1000 });
 {const qc=qbConfigOf(process.env);if(qc.ready&&qc.payments)jobEvery('Automatic payments', Number(process.env.AUTOPAY_EVERY_MS)||60 * 60 * 1000, async()=>{const r=await contracts.autopay.run();return (r.charged||0)+(r.polled||0)+(r.booked||0)}, { delay: process.env.AUTOPAY_DELAY_MS!==undefined?Number(process.env.AUTOPAY_DELAY_MS):60 * 1000 }); else declareJob('Automatic payments', 60 * 60 * 1000, qc.ready?'Payments are not switched on: set QUICKBOOKS_PAYMENTS=on, then connect QuickBooks again':'QuickBooks keys are not set');}
 if(qbConfigOf(process.env).ready)jobEvery('QuickBooks payments', 30 * 60 * 1000, async()=>{const r=await money.syncQuickBooks();return r.added||0}, { delay: 45 * 1000 }); else declareJob('QuickBooks payments', 30 * 60 * 1000, 'QuickBooks keys are not set');
 if(process.env.INTEL_AUTO!=='off')jobEvery('Sales intelligence', 15 * 60 * 1000, async()=>{const st=await intelSettings(getSetting),d={env:process.env,fetchImpl:(u,o)=>fetch(u,o),settings:st,log:app.log},w=await intelRunDue(pool,d),r=await intelScore(pool,d,{limit:40});await intelPurge(pool,st.retentionDays).catch(()=>{});const rm=await intelRooms(pool,d).catch(e=>{app.log.warn({err:e.message},'room opportunities run failed');return{added:0,read:0}});return w.reduce((n,x)=>n+(x.added||0),0)+r.read+rm.added+rm.read}, { delay: 3 * 60 * 1000 }); else declareJob('Sales intelligence', 15 * 60 * 1000, 'switched off (INTEL_AUTO=off)');

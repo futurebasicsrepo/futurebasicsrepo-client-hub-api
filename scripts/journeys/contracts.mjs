@@ -536,4 +536,97 @@ await journey('J325', "A signed contract is invoiced from the client's room: Inv
   } finally { await b.close(); }
 });
 
+await journey('J332', 'A quote the client accepts makes its agreement, and the payment link comes from the agreement: half on signing and the balance before production ships, never the whole quote in one Shopify link; the person who accepted is the signer and is sent it at once; the deposit is asked for when both have signed and the balance when production is ready to ship, through the same gateway; Settings can sign for Future Basics so the deposit is asked for the moment the client signs; a gateway that is not set up falls back to the other; with no address on file the agreement waits as a draft', async () => {
+  await K('/settings', { method: 'PUT', body: { providerName: 'Future Basics', providerAddress: '10 Studio Way, Norristown PA', signerName: 'Kyle Riggle', signerTitle: 'Founder', governingLaw: 'Pennsylvania', payGateway: '', quoteContract: true, quoteAutoSign: false } });
+  // a room with an order quote out: 500 beanies at $13.10 and a setup fee, $6,700.00, delivered to New York (no sales tax)
+  const quoteRoom = async (tag, { address = true } = {}) => {
+    const r = await mk(), rc = r.client.id, email = sql(`select email from users where client_id='${rc}' order by created_at limit 1`).split('\n')[0];
+    const pid = sql(`insert into projects(client_id,name,status,kind) values('${rc}','Beanie order ${tag} ${stamp}','active','product') returning id`).split('\n')[0];
+    if (address) sql(`update clients set onboarding = jsonb_build_object('address', jsonb_build_object('line1','12 Comet Lane','city','Brooklyn','region','NY','postal','11201','country','United States')) where id='${rc}'`);
+    const lines = JSON.stringify([{ title: 'Agent Beanie', quantity: 500, sizes: {}, unitCents: 1310, totalCents: 655000 }]), extras = JSON.stringify([{ label: 'Setup · Agent Beanie', cents: 15000 }]);
+    const qid = sql(`insert into order_quotes(client_id,project_id,number,title,status,lines,extras,subtotal_cents,total_cents,sent_at) values('${rc}','${pid}','Q-J332${tag}-${stamp}','Agent Beanie order ${tag}','sent','${lines}'::jsonb,'${extras}'::jsonb,655000,670000,now()) returning id`).split('\n')[0];
+    return { r, rc, email, qid, accept: () => call(`/v1/order-quotes/${qid}/decision`, { token: r.token, body: { decision: 'accept', name: 'Devon Buyer' } }) };
+  };
+  const contractOf = qid => sql(`select id||'|'||status||'|'||coalesce(content->'plan'->>'gateway','')||'|'||coalesce(content->'plan'->>'balanceOn','')||'|'||total_cents||'|'||(content->'client'->>'signerEmail')||'|'||(content->'plan'->'installments'->0->>'amountCents')||'|'||(content->'plan'->'installments'->1->>'amountCents') from contracts where quote_id='${qid}' and status<>'void'`).split('\n')[0].split('|');
+  const invoicesOf = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||total_cents from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
+  const sign = tok => P(tok, '/sign', { body: { name: 'Devon Buyer', title: 'Buyer', agree: true, esign: true } });
+
+  // ---- 1. accepting draws up the agreement and sends it: no payment link from the quote ----
+  const a = await quoteRoom('a'), acc = await a.accept(), ag = acc.json?.agreement, k = contractOf(a.qid), id = k[0], tok = tokenOf(ag?.link || '');
+  ok(acc.status === 200 && ag && /^FB-C-/.test(ag.number) && ag.status === 'sent' && /\/sign\//.test(ag.link || '') && acc.json.paymentLink == null, '1. accepting the quote gives back its agreement, ready to sign, and no payment link of its own', acc.json?.agreement || acc.json);
+  ok(k[1] === 'sent' && k[2] === 'stripe' && k[3] === 'ship' && k[4] === '670000' && k[5] === a.email && k[6] === '335000' && k[7] === '335000', '   the agreement is the quote: $6,700.00, half on signing and half before production ships, on our pay page, with the person who accepted as signer', k);
+  ok(sql(`select coalesce(pay_url,'')||'|'||coalesce(shopify_draft_order_id,'') from order_quotes where id='${a.qid}'`) === '|' && sql(`select count(*) from invoices where client_id='${a.rc}'`) === '0', '   the quote has no Shopify draft order for the whole amount, and the room has no invoice for it');
+  const mail = (await outbox(a.email)).find(e => /^Please review and sign:/.test(e.subject));
+  ok(mail && /accepting quote Q-J332a/.test(mail.html) && /\$3,350\.00 on signing, \$3,350\.00 before production ships/.test(mail.html) && mail.html.includes(tok), '   they are emailed the agreement to sign, with the terms: $3,350.00 on signing, $3,350.00 before production ships', mail?.subject);
+  const pub = (await P(tok)).json, rows = pub.rendered?.sections?.find(s => s.kind === 'schedule')?.rows || [];
+  ok(pub.canSign === true && pub.payChannel === 'stripe' && pub.dueOnSigningCents === 335000 && rows.length === 2 && rows[0].when === 'On signing' && rows[1].when === 'Before production ships', '   the signing page shows the two payments and what is due on signing', [pub.payChannel, pub.dueOnSigningCents, rows.map(x => x.when)]);
+  ok((await a.accept()).status === 409, '2. accepting twice is refused');
+  const link = await call(`/v1/admin/order-quotes/${a.qid}/payment-link`, { token: kyle, body: {} });
+  ok(link.status === 409 && /agreement FB-C-/.test(link.json?.error || '') && sql(`select coalesce(pay_url,'') from order_quotes where id='${a.qid}'`) === '', '   and staff cannot make a second, whole-amount link from the quote: it says the agreement asks for the money', link.json);
+
+  // ---- 3. both sign: the deposit, and only the deposit, is asked for ----
+  const s1 = await sign(tok); ok(s1.status === 200 && s1.json.executed === false && invoicesOf(id).join() === '', '3. the client signs: nothing is asked for until Future Basics has signed too', s1.json);
+  const cs = await K(`/${id}/countersign`, { body: {} }), inv = invoicesOf(id);
+  ok(cs.status === 200 && inv.length === 2 && inv[0] === '1:sent:stripe:stripe:335000' && inv[1] === '2:draft:stripe::335000', '   signed by both: the deposit invoice is sent to be paid on our pay page, and the balance waits as a draft set to be paid the same way', inv);
+  const done = (await outbox(a.email)).find(e => /^Signed by both parties:/.test(e.subject)), now = (await P(tok)).json;
+  ok(done && /Pay \$3,350\.00 now/.test(done.html) && now.payNow?.amountCents === 335000 && now.payNow.channel === 'stripe' && /\/pay\//.test(now.payNow.invoices[0].url), '   the client is emailed Pay $3,350.00 now, and the signing page leads with it', now.payNow);
+
+  // ---- 4. production is ready to ship: the balance is asked for, the same way ----
+  sql(`update money_invoices set status='paid' where contract_id='${id}' and contract_seq=1`);
+  const del = await K(`/${id}/delivered`, { body: {} }), inv2 = invoicesOf(id);
+  ok(del.status === 200 && del.json.asked?.length === 1 && del.json.asked[0].amountCents === 335000 && del.json.asked[0].channel === 'stripe' && inv2[1] === '2:sent:stripe:stripe:335000', '4. recording production ready to ship asks for the balance, on the same gateway as the deposit', [del.json.asked, inv2]);
+  const due = (await outbox(a.email)).find(e => /^Payment due:/.test(e.subject));
+  ok(due && /production ready to ship/.test(due.html) && /before production ships/.test(due.html) && /Pay \$3,350\.00 now/.test(due.html), '   and the client is emailed that the balance is due before it ships, with Pay now', due?.subject);
+
+  // ---- 5. Settings: signed for Future Basics automatically (a signer's to switch on); a gateway that is not set up falls back ----
+  const no = await C('/settings', { method: 'PUT', body: { quoteAutoSign: true } });
+  ok(no.json.settings?.quoteAutoSign === false && no.json.settings.quoteAutoSignBy == null, '5. someone who does not sign for Future Basics cannot switch on signing automatically', no.json.settings);
+  const on = await K('/settings', { method: 'PUT', body: { quoteAutoSign: true, payGateway: 'shopify' } });
+  ok(on.json.settings?.quoteAutoSign === true && on.json.settings.quoteAutoSignBy?.email === 'kyle@thefuturebasics.com' && on.json.settings.payGateway === 'shopify' && on.json.settings.signerName === 'Kyle Riggle', '   a signer can, it signs as them, and the other settings are kept', on.json.settings);
+  ok((await K('/settings')).json.payments?.gateways?.stripe === true && (await K('/settings')).json.payments.gateways.shopify === false, '   Settings says which gateways are set up (here: our pay page, not Shopify)');
+  const b = await quoteRoom('b'), accB = await b.accept(), kb = contractOf(b.qid), tokB = tokenOf(accB.json?.agreement?.link || '');
+  const prov = sql(`select (provider_signature->>'by')||'|'||(provider_signature->>'auto')||'|'||(provider_signature->>'name') from contracts where id='${kb[0]}'`).split('|');
+  ok(accB.json?.agreement?.status === 'sent' && kb[2] === 'shopify' && prov[0] === 'kyle@thefuturebasics.com' && /^quote Q-J332b.* accepted$/.test(prov[1]) && prov[2] === 'Kyle Riggle', '6. the next accepted quote goes out already signed for Future Basics, and the trail says it was automatic', [kb, prov]);
+  ok(Number(sql(`select count(*) from contract_events where contract_id='${kb[0]}' and kind='signed_provider' and detail like '%signed automatically%'`)) === 1, '   (the audit trail has it once)');
+  const s2 = await sign(tokB), invB = invoicesOf(kb[0]), nowB = (await P(tokB)).json;
+  ok(s2.status === 200 && s2.json.executed === true && invB[0] === '1:sent:stripe:stripe:335000' && invB[1] === '2:draft:stripe::335000' && nowB.payNow?.amountCents === 335000, '   so it is final the moment the client signs, and the deposit is asked for there and then', [s2.json, invB]);
+  ok(nowB.payNow?.channel === 'stripe' && Number(sql(`select count(*) from contract_events where contract_id='${kb[0]}' and kind='payment_asked' and detail like '%on our pay page%'`)) === 1, '   it named Shopify, which is not set up here, so it was asked for on our pay page instead: the client always has a way to pay', nowB.payNow);
+  const off = await K('/settings', { method: 'PUT', body: { quoteAutoSign: false, payGateway: '' } });
+  ok(off.json.settings?.quoteAutoSign === false && off.json.settings.quoteAutoSignBy == null && off.json.settings.payGateway === '', '   switched off again, nobody is named to sign automatically');
+
+  // ---- 7. nothing on file to deliver to: the agreement waits as a draft, and nothing is asked for ----
+  const c = await quoteRoom('c', { address: false }), accC = await c.accept(), kc = contractOf(c.qid);
+  ok(accC.status === 200 && accC.json.agreement?.status === 'draft' && accC.json.agreement.link == null && accC.json.paymentLink == null && kc[1] === 'draft' && !JSON.stringify(accC.json).includes('address'), '7. with no address on file the agreement is drafted but not sent, and the client is not shown what staff still have to fill in', accC.json?.agreement);
+  ok(sql(`select status from order_quotes where id='${c.qid}'`) === 'accepted' && !(await outbox(c.email)).some(e => /^Please review and sign:/.test(e.subject)), '   the quote is still accepted, and nothing went to the client to sign yet');
+  const drafted = (await K(`/${kc[0]}`)).json;
+  ok((drafted.problems || []).some(x => /client's address/.test(x)) && (drafted.problems || []).some(x => /where the goods are delivered/.test(x)), '   the draft says what is missing: the client\'s address, and where the goods are delivered', drafted.problems);
+
+  // ---- 8. in a browser: the editor's Paid through, Settings' quote-to-payment panel, and the signing page on a phone ----
+  if (!playwright) { ok(true, '8. skipped: no browser here'); return; }
+  const br = await playwright.chromium.launch(), errs = [];
+  try {
+    const ctx = await br.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); } catch {} }, kyle);
+    const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e))); page.on('dialog', d => d.accept());
+    await page.goto(`${BASE}/contracts?quote=${c.qid}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#eBody #pGateway', { timeout: 15000 });
+    await page.waitForFunction(() => /before production ships/i.test(document.querySelector('#pOut')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
+    const opts = await page.locator('#pGateway option').allInnerTexts();
+    ok(/before production ships/i.test(await page.innerText('#pOut')) && opts.length === 3 && opts.some(x => /Shopify checkout/.test(x)) && opts.some(x => /Stripe/.test(x)), '8. a contract drafted from a quote opens with the balance before production ships, and Paid through offers our pay page or Shopify', opts);
+    await page.selectOption('#pGateway', 'shopify'); await page.waitForFunction(() => E.c.plan && E.c.plan.gateway === 'shopify', null, { timeout: 8000 }).catch(() => {});
+    ok(await page.evaluate(() => E.c.plan?.gateway) === 'shopify' && await page.evaluate(() => E.c.plan.installments.length) === 2, '   choosing Shopify is kept on the plan, and the schedule is unchanged');
+    await page.goto(`${BASE}/contracts`, { waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)', { timeout: 15000 });
+    await page.click('.tab[data-t="settings"]'); await page.waitForSelector('#sGateway', { timeout: 15000 });
+    ok(await page.isChecked('#sQuote') && !(await page.isChecked('#sAuto')) && await page.isEnabled('#sAuto') && /not set up/.test(await page.innerText('#sGateway option[value="shopify"]')), '9. Settings has the quote-to-payment panel: agreements from quotes on, signing automatically off (a signer may change it), and Shopify marked as not set up here');
+    await page.locator('#sGateway').scrollIntoViewIfNeeded().catch(() => {}); await page.locator('#qSave').locator('xpath=ancestor::div[contains(@class,"panel")]').screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || '/tmp'}/j332-settings.png` }).catch(() => {});
+    await page.selectOption('#sGateway', 'stripe'); await page.click('#qSave'); await page.waitForFunction(() => document.querySelector('#sGateway')?.value === 'stripe' && !document.querySelector('#qMsg')?.textContent, null, { timeout: 8000 }).catch(() => {});
+    ok((await K('/settings')).json.settings.payGateway === 'stripe' && (await K('/settings')).json.settings.quoteContract === true, '   saving the gateway keeps it, and the rest of the settings');
+    await K('/settings', { method: 'PUT', body: { payGateway: '' } });
+    const ph = await br.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), sp = await ph.newPage(); sp.on('pageerror', e => errs.push(String(e)));
+    await sp.goto(`${BASE}/sign/${tokB}`, { waitUntil: 'networkidle' }); await sp.waitForSelector('#payNow', { timeout: 15000 });
+    const box = (await sp.innerText('#payNow')).replace(/\s+/g, ' ');
+    ok(/Pay \$3,350\.00 now/.test(box) && /due now/.test(box) && /Apple Pay, a card or your bank/.test(box) && await sp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), '10. on a phone the signed agreement leads with Pay $3,350.00 now, and fits the screen', box.slice(0, 200));
+    await sp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || '/tmp'}/j332-sign.png` }).catch(() => {});
+    ok(errs.length === 0, '   no page errors', errs);
+  } finally { await br.close(); }
+});
+
 const badCount = summary(); process.exit(badCount ? 1 : 0);

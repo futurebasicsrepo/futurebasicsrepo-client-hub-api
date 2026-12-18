@@ -657,5 +657,16 @@ export function registerMoneyRoutes(app, d) {
     await pool.query(`update money_invoices set pay_with='stripe', pay_url=$2, pay_channel='stripe', status=case when status in ('draft','unrecorded') then 'sent' else status end, sent_at=coalesce(sent_at, now()), updated_at=now() where id=$1`, [cur.id, url]);
     await onChange('pay-link', cur.id); return url;
   }
-  return { syncQuickBooks, syncShopifyLinks, syncPayouts, qbContext, qbFailed: failed, pushAndSave, bookAutopay, invoiceOne: one, receiptFor, receiptSent, stripeInvoiceEvent, payToken, stripePayLink, stripeReady: () => stripe.embedded() };
+  // The same, through a Shopify checkout: a contract whose payments go through Shopify (plan.gateway) gets a draft order for what is owed on
+  // this one invoice, so the deposit and the balance are each their own checkout for their own amount. A link already made for it is kept.
+  // null when Shopify is not connected or nothing is owed. The checkout being paid is found by syncShopifyLinks.
+  async function shopifyPayLink(id) {
+    if (!shopifyInvoiceLink || !shopifyReady()) return null; const cur = await one(id); if (!cur || ['paid', 'void'].includes(cur.status)) return null;
+    if (cur.pay_channel === 'shopify' && cur.pay_url && cur.shopify_draft_id) return cur.pay_url;
+    const balance = rawOwed(cur), due = cur.due_now_cents == null ? balance : Math.min(Number(cur.due_now_cents), balance); if (due <= 0) return null;
+    const r = await shopifyInvoiceLink({ title: `Invoice ${cur.number}: ${cur.company}`, amountCents: due, currency: cur.currency, email: cur.contact_email, note: `Future Basics invoice ${cur.number}`, number: cur.number });
+    await pool.query(`update money_invoices set pay_with='shopify', pay_url=$2, pay_channel='shopify', shopify_draft_id=$3, status=case when status in ('draft','unrecorded') then 'sent' else status end, sent_at=coalesce(sent_at, now()), updated_at=now() where id=$1`, [cur.id, r.url, r.draftId || '']);
+    await onChange('pay-link', cur.id); return r.url;
+  }
+  return { shopifyPayLink, shopifyLinkReady: () => Boolean(shopifyInvoiceLink) && shopifyReady(), syncQuickBooks, syncShopifyLinks, syncPayouts, qbContext, qbFailed: failed, pushAndSave, bookAutopay, invoiceOne: one, receiptFor, receiptSent, stripeInvoiceEvent, payToken, stripePayLink, stripeReady: () => stripe.embedded() };
 }

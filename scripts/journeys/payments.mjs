@@ -509,4 +509,50 @@ await journey('J331', 'An invoice paid in Shopify is marked paid on the hub by t
   ok(row(dep.id).status === 'paid', '6. a sample deposit is still found by the same check', row(dep.id));
 });
 
+await journey('J333', 'Through Shopify the terms are the same as on our pay page: an accepted quote\'s agreement, paid through Shopify, gets a checkout for the 50% deposit only when both have signed, and a second checkout for the balance when production is ready to ship; each payment lands on its own invoice in Money once the store says it is paid (an order with the money still owing is not paid); and with agreements from quotes switched off, a quote is paid in full through one Shopify link as before', async () => {
+  const room = await call('/v1/public/start', { body: { email: `j333-${stamp}@chaos.test`, name: 'Devon Buyer', title: 'Agent beanie', photos: [runner] } }), cid = room.json.client.id, me = `j333-${stamp}@chaos.test`;
+  const staff = async e => forge({ sub: sql(`select id from users where lower(email)='${e}'`).split('\n')[0] || sql(`insert into users(client_id,email,name,role) values('${cid}','${e}','${e.split('@')[0]}','admin') returning id`).split('\n')[0], clientId: cid, role: 'admin', email: e });
+  const kyle = await staff('kyle@thefuturebasics.com'), K = (path, o = {}) => call('/v1/contracts' + path, { token: kyle, ...o }), sync = () => call('/v1/money/shopify-links/sync', { token: kyle, body: {} });
+  const drafts = async () => (await (await fetch(`${MOCK}/__mock/drafts`)).json()).drafts;
+  const set = await K('/settings', { method: 'PUT', body: { providerName: 'Future Basics', providerAddress: '10 Studio Way, Norristown PA', signerName: 'Kyle Riggle', signerTitle: 'Founder', governingLaw: 'Pennsylvania', payGateway: '', quoteContract: true, quoteAutoSign: false } });
+  const gw = (await K('/settings')).json.payments?.gateways;
+  ok(set.status === 200 && gw?.shopify === true && gw.stripe === false, 'setup: here Shopify is connected and our pay page is not', gw);
+  sql(`update clients set onboarding = jsonb_build_object('address', jsonb_build_object('line1','12 Comet Lane','city','Brooklyn','region','NY','postal','11201','country','United States')) where id='${cid}'`);
+  const pid = sql(`insert into projects(client_id,name,status,kind) values('${cid}','Beanie order ${stamp}','active','product') returning id`).split('\n')[0];
+  const quote = tag => sql(`insert into order_quotes(client_id,project_id,number,title,status,lines,extras,subtotal_cents,total_cents,sent_at) values('${cid}','${pid}','Q-J333${tag}-${stamp}','Agent Beanie order ${tag}','sent','${JSON.stringify([{ title: 'Agent Beanie', quantity: 500, sizes: {}, unitCents: 1310, totalCents: 655000 }])}'::jsonb,'${JSON.stringify([{ label: 'Setup · Agent Beanie', cents: 15000 }])}'::jsonb,655000,670000,now()) returning id`).split('\n')[0];
+  const accept = qid => call(`/v1/order-quotes/${qid}/decision`, { token: room.json.token, body: { decision: 'accept', name: 'Devon Buyer' } });
+  const inv = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||total_cents from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
+  const draftOf = (id, seq) => sql(`select shopify_draft_id||'|'||pay_url from money_invoices where contract_id='${id}' and contract_seq=${seq}`).split('|');
+
+  // ---- the agreement, paid through Shopify ----
+  const before = (await drafts()).length, qa = quote('a'), acc = await accept(qa), tok = String(acc.json?.agreement?.link || '').split('/sign/')[1];
+  const k = sql(`select id||'|'||status||'|'||(content->'plan'->>'gateway')||'|'||(content->'plan'->>'balanceOn') from contracts where quote_id='${qa}'`).split('|'), id = k[0];
+  ok(acc.status === 200 && acc.json.agreement?.status === 'sent' && acc.json.paymentLink == null && k[2] === 'shopify' && k[3] === 'ship', '1. accepting the quote makes its agreement, to be paid through Shopify, half on signing and half before production ships', [acc.json?.agreement, k]);
+  ok((await drafts()).length === before && sql(`select count(*) from invoices where client_id='${cid}'`) === '0', '   no Shopify checkout is made yet: nothing is owed until the agreement is signed');
+  const page = (await call(`/v1/public/contracts/${tok}`)).json; ok(page.payChannel === 'shopify' && page.dueOnSigningCents === 335000, '   the signing page says $3,350.00 is due on signing, in the Shopify checkout', [page.payChannel, page.dueOnSigningCents]);
+  await call(`/v1/public/contracts/${tok}/sign`, { body: { name: 'Devon Buyer', title: 'Buyer', agree: true, esign: true } });
+  const cs = await K(`/${id}/countersign`, { body: {} }), i1 = inv(id), d1 = draftOf(id, 1), mine = (await drafts()).find(d => d.id === d1[0]);
+  ok(cs.status === 200 && i1[0] === '1:sent:shopify:shopify:335000' && i1[1] === '2:draft:shopify::335000', '2. signed by both: the deposit invoice is sent with a Shopify checkout, and the balance waits as a draft set to be paid the same way', i1);
+  ok(mine && mine.amount === 3350 && mine.email === me && mine.invoiceUrl === d1[1] && (await drafts()).length === before + 1, '   the checkout is for the deposit only, $3,350.00, not the whole $6,700.00, in the signer\'s name, and it is the only one', mine);
+  const now = (await call(`/v1/public/contracts/${tok}`)).json; ok(now.payNow?.amountCents === 335000 && now.payNow.channel === 'shopify' && now.payNow.invoices[0].url === d1[1], '   the signing page leads with Pay $3,350.00, to the Shopify checkout', now.payNow);
+
+  // ---- paid in the store: it lands on the invoice in Money ----
+  await mock('/__mock/draft-paid', { id: d1[0], financial: 'PENDING' }); await sync();
+  ok(inv(id)[0] === '1:sent:shopify:shopify:335000' && sql(`select count(*) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${id}'`) === '0', '3. an order with the money still owing is not a payment: the invoice stays open');
+  await mock('/__mock/draft-paid', { id: d1[0], financial: 'PAID' }); await sync(); await sync();
+  ok(inv(id)[0] === '1:paid:shopify:shopify:335000' && sql(`select count(*)||':'||sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${id}'`) === '1:335000', '   paid in the store, the deposit is on its invoice in Money once, however often it is checked', inv(id));
+
+  // ---- the balance, before it ships ----
+  const del = await K(`/${id}/delivered`, { body: {} }), d2 = draftOf(id, 2), bal = (await drafts()).find(d => d.id === d2[0]);
+  ok(del.status === 200 && del.json.asked?.length === 1 && del.json.asked[0].channel === 'shopify' && inv(id)[1] === '2:sent:shopify:shopify:335000' && bal && bal.amount === 3350 && d2[0] !== d1[0], '4. recording production ready to ship makes a second Shopify checkout, for the balance of $3,350.00', [del.json.asked, bal]);
+  await mock('/__mock/draft-paid', { id: d2[0] }); await sync();
+  ok(inv(id).every(x => /:paid:shopify:shopify:335000$/.test(x)) && sql(`select sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${id}'`) === '670000', '   paid too, the two payments come to the quote\'s $6,700.00', inv(id));
+
+  // ---- agreements from quotes switched off: the quote is paid in full through one Shopify link, as before ----
+  await K('/settings', { method: 'PUT', body: { quoteContract: false } });
+  const qb = quote('b'), accB = await accept(qb);
+  ok(accB.status === 200 && accB.json.agreement == null && /^https:\/\/mock\.myshopify\.com\/invoices\//.test(accB.json.paymentLink || '') && sql(`select count(*) from contracts where quote_id='${qb}'`) === '0' && sql(`select status||':'||amount_cents from invoices where client_id='${cid}'`) === 'due:670000', '5. switched off in Settings, an accepted quote gets one Shopify link for the whole amount and no agreement, as before', accB.json);
+  const back = await K('/settings', { method: 'PUT', body: { quoteContract: true } }); ok(back.json.settings?.quoteContract === true, '   and switched back on');
+});
+
 summary(); process.exit(bad ? 1 : 0);
