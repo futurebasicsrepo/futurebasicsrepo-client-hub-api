@@ -58,6 +58,7 @@ import { processRuns } from './sales-automations-engine.js';
 import { registerChatRoutes } from './chat-routes.js';
 import { registerCommerceRoutes } from './commerce-routes.js';
 import { registerStorePriceRoutes } from './store-price-routes.js';
+import { registerStoreRunRoutes } from './store-run-routes.js';
 import { registerHomeRoutes } from './home-routes.js';
 import { cleanProject, softwareView, STAGE_KEYS, PROJECT_KINDS, newBuildFor } from './software.js';
 import { registerPressRoutes, seedPress } from './press-routes.js';
@@ -3439,6 +3440,7 @@ app.post('/v1/shopify/connect',{preHandler:authenticate},async(req,reply)=>{
 });
 // Staff send a room's wholesale prices to the client's store (src/store-price-routes.js), and can connect that store for the room
 registerStorePriceRoutes(app,{pool,authenticate,adminOnly,storeExec,liveStores,storeView,log:app.log,connectStart:(req,cid)=>shopifyConnectStart(req,cid,`${workHubUrl}/clients/${cid}`)});
+registerStoreRunRoutes(app,{pool,authenticate,adminOnly,storeExec,liveStores,storeView,log:app.log});
 app.get('/v1/shopify/callback',async(req,reply)=>{
   const q=req.query||{},cfg=appConfig(process.env),back=(reason,extra={})=>reply.redirect(hubShopifyUrl({shopify:reason,...extra}));
   if(!cfg.ready||!tokenSeal.ready)return back('error',{why:'not-set-up'});

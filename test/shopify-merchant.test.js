@@ -17,7 +17,7 @@ test('the app is configured only with both a client id and a secret; scopes defa
   assert.equal(appConfig({}).ready, false);
   assert.equal(appConfig({ SHOPIFY_APP_CLIENT_ID: 'x' }).ready, false);
   const c = appConfig({ SHOPIFY_APP_CLIENT_ID: 'x', SHOPIFY_APP_CLIENT_SECRET: 'y' });
-  assert.equal(c.ready, true); assert.deepEqual(c.scopes, ['read_products', 'write_products']);
+  assert.equal(c.ready, true); assert.deepEqual(c.scopes, ['read_products', 'write_products', 'read_orders', 'write_orders']);
   assert.deepEqual(appConfig({ SHOPIFY_APP_CLIENT_ID: 'x', SHOPIFY_APP_CLIENT_SECRET: 'y', SHOPIFY_APP_SCOPES: 'read_products, write_products ,write_inventory' }).scopes, ['read_products', 'write_products', 'write_inventory']);
 });
 

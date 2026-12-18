@@ -1,7 +1,7 @@
 // The payment sync, end to end against a stand-in store (shopify-mock.mjs): a tech pack paid for in the store reaches the ledger, the
 // client's card and the pack itself without anyone pressing a button, and the Platform page tells the truth about it, including when it breaks.
 import { createRequire } from 'node:module';
-import { journey, ok, summary, api, jpeg, sleep, forge, sql, stamp, waitAi, S } from './lib.mjs';
+import { journey, ok, summary, api, jpeg, sleep, forge, sql, stamp, waitAi, S, ownerOf } from './lib.mjs';
 import { readFileSync } from 'node:fs';
 const BASE = 'http://127.0.0.1:3127', MOCK = 'http://127.0.0.1:3126', call = api(BASE), runner = jpeg();
 const mock = async (path, body) => (await fetch(MOCK + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
@@ -621,6 +621,74 @@ await journey('J336', 'Shopify prices: staff connect the store the hub hosts for
     if (process.env.JOURNEY_SHOT_DIR) { await page.waitForTimeout(700); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j336-shopify-prices.png` }); } // (after the dialog's fade-in)
     await page.click('#spGo'); await page.waitForFunction(() => /sent to/.test(document.getElementById('toast')?.textContent || ''), null, { timeout: 15000 });
     ok((await storeNow())[sTee] === '18.00,18.00,18.00' && !errs.length, '11. Send prices puts it back to $18.00 in the store, with no page errors', errs);
+  } finally { await ctx.close(); await browser.close(); }
+});
+
+await journey('J337', 'Minimum runs: an ordering window in the store the hub hosts counts every order against each product\'s minimum run, and when it closes staff decide each product that fell short: make it and draft an invoice to the client for the gap, or cancel it and refund everyone who ordered it', async () => {
+  const { createHmac } = await import('node:crypto'), APP = 'journey-app-secret', SHOP = `j337-${stamp}.myshopify.com`.toLowerCase(), CODE = `goodj337${stamp}`.replace(/[^a-z0-9]/gi, ''), TOKEN = `mock-merchant-${CODE}`;
+  const r = await call('/v1/public/start', { body: { email: `j337-${stamp}@chaos.test`, name: 'Ola Ouster', title: 'Seed tee', photos: [runner] } }), cid = r.json.client.id, ctok = r.json.token;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j337-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o });
+  const owner = await ownerOf(cid), O = (path, o = {}) => call(path, { token: owner, ...o }); // a Money user: making a product drafts an invoice in Money
+  const pid = sql(`insert into projects(client_id,name,status,kind) values('${cid}','Merch Drop ${stamp}','active','product') returning id`).split('\n')[0];
+  const post = (p, body) => fetch(MOCK + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json());
+  ok((await call(`/v1/admin/clients/${cid}/store-runs`)).status === 401 && (await call(`/v1/admin/clients/${cid}/store-runs`, { token: ctok })).status === 403, '1. ordering windows are for staff: signed out 401, the client 403');
+  ok((await A(`/v1/admin/clients/${cid}/store-runs`)).json.needsStore === true, '   with no store connected, it says to connect one');
+  // the store the hub hosts for the room, connected the usual way
+  const go = await A(`/v1/admin/clients/${cid}/shopify/connect`, { body: { shop: SHOP } }), state = new URL(go.json.url).searchParams.get('state');
+  ok(/read_orders/.test(new URL(go.json.url).searchParams.get('scope')) && /write_orders/.test(new URL(go.json.url).searchParams.get('scope')), '2. the install asks the store for its orders too (to count them and refund a product not made)');
+  const q = { code: CODE, shop: SHOP, state, timestamp: String(Math.floor(Date.now() / 1000)) }, hmac = createHmac('sha256', APP).update(Object.keys(q).sort().map(k => `${k}=${q[k]}`).join('&')).digest('hex');
+  await fetch(`${BASE}/v1/shopify/callback?${new URLSearchParams({ ...q, hmac })}`, { redirect: 'manual' });
+  const [tee, cap, mug, pin] = (await post('/__mock/merchant-seed', { token: TOKEN, products: [{ title: 'T-Shirt “Infrared”', prices: ['23.00', '23.00'], minimum: 3 }, { title: 'Cap — Tan', prices: ['16.00'], minimum: 5 }, { title: 'Water Bottle', prices: ['19.00'], minimum: 4 }, { title: 'Pin', prices: ['3.00'] }] })).ids;
+  // a window that opened an hour ago and closes in two weeks
+  const opensAt = new Date(Date.now() - 3600000).toISOString(), closesAt = new Date(Date.now() + 14 * 86400000).toISOString();
+  ok((await A(`/v1/admin/clients/${cid}/store-runs`, { body: { title: 'Drop 1', opensAt: closesAt, closesAt: opensAt } })).status === 400, '3. a window that closes before it opens is refused');
+  const made = await A(`/v1/admin/clients/${cid}/store-runs`, { body: { title: 'Drop 1', opensAt, closesAt, projectId: pid } }), rid = made.json.run?.id;
+  ok(made.status === 201 && made.json.run.state === 'open' && made.json.run.products.length === 3 && made.json.run.products.every(p => p.units === 0), '   an open window lists the three products with a minimum run (the pin has none), nothing ordered yet', made.json.run);
+  ok((await A(`/v1/admin/clients/${cid}/store-runs`, { body: { title: 'Again', opensAt, closesAt } })).status === 409, '   a second window cannot open while one is open');
+  // employees order one or two things each; one order is cancelled, one is from before the window opened
+  await post('/__mock/merchant-orders', { token: TOKEN, orders: [
+    { lines: [{ productId: tee, quantity: 1 }, { productId: cap, quantity: 1 }, { productId: mug, quantity: 1 }] }, { lines: [{ productId: tee, quantity: 2 }, { productId: cap, quantity: 1 }] },
+    { lines: [{ productId: cap, quantity: 1 }, { productId: mug, quantity: 1 }] }, { lines: [{ productId: cap, quantity: 4 }], cancelled: true },
+    { lines: [{ productId: tee, quantity: 5 }], createdAt: new Date(Date.now() - 2 * 86400000).toISOString() }] });
+  const now = Object.fromEntries((await A(`/v1/admin/store-runs/${rid}`)).json.run.products.map(p => [p.title, p]));
+  ok(now['T-Shirt “Infrared”'].units === 3 && now['T-Shirt “Infrared”'].met && now['Cap — Tan'].units === 3 && now['Cap — Tan'].short === 2 && now['Water Bottle'].units === 2 && now['Water Bottle'].short === 2 && now['Water Bottle'].orders === 2,
+    '4. the counts are live across every order in the window: cancelled orders and orders from before it opened do not count', now);
+  ok((await A(`/v1/admin/store-runs/${rid}/decide`, { body: { productId: cap, decision: 'make' } })).status === 409, '   nothing is decided while ordering is open');
+  const closed = await A(`/v1/admin/store-runs/${rid}/close`, { body: {} });
+  ok(closed.status === 200 && closed.json.run.state === 'closed' && closed.json.run.products.filter(p => !p.met).length === 2 && (await A(`/v1/admin/store-runs/${rid}/close`, { body: {} })).status === 409, '5. closing keeps the totals: two products fell short', closed.json.run.products.map(p => [p.title, p.units, p.minimum]));
+  await post('/__mock/merchant-orders', { token: TOKEN, orders: [{ lines: [{ productId: cap, quantity: 10 }] }] });
+  ok((await A(`/v1/admin/store-runs/${rid}`)).json.run.products.find(p => p.productId === cap).units === 3, '   an order after it closed does not change the totals');
+  ok((await A(`/v1/admin/store-runs/${rid}/decide`, { body: { productId: tee, decision: 'make' } })).status === 409, '   a product that met its minimum has nothing to decide');
+  // make the cap anyway: a draft invoice in Money for the 2 short at $16
+  ok((await A(`/v1/admin/store-runs/${rid}/decide`, { body: { productId: cap, decision: 'make' } })).status === 403, '6. only Money staff can draft the invoice for the gap');
+  const mk = await O(`/v1/admin/store-runs/${rid}/decide`, { body: { productId: cap, decision: 'make' } }), inv = mk.json.invoice?.id ? (await O(`/v1/money/invoices/${mk.json.invoice.id}`)).json.invoice : null;
+  ok(mk.status === 200 && mk.json.invoice.totalCents === 3200 && inv && inv.state === 'draft' && inv.totalCents === 3200 && inv.lines[0].qty === 2 && inv.lines[0].rateCents === 1600 && /Cap — Tan/.test(inv.lines[0].description), '   Make it drafts an invoice to the client in Money: 2 caps at $16.00', inv && { state: inv.state, total: inv.totalCents, lines: inv.lines });
+  ok((await O(`/v1/admin/store-runs/${rid}/decide`, { body: { productId: cap, decision: 'cancel' } })).status === 409, '   and it cannot be decided twice');
+  // cancel the bottle: both orders with it are refunded for it, and only for it; Shopify emails each customer
+  const cx = await A(`/v1/admin/store-runs/${rid}/decide`, { body: { productId: mug, decision: 'cancel' } }), refunds = (await (await fetch(`${MOCK}/__mock/merchant-refunds?token=${TOKEN}`)).json()).refunds;
+  ok(cx.status === 200 && cx.json.refunded.length === 2 && refunds.length === 2 && refunds.every(x => x.amount === '19.00' && x.notify && x.lines === 1 && /not made/.test(x.note)), '7. Cancel and refund refunds the bottle on both orders that had it ($19.00 each) and Shopify tells each customer', refunds);
+  const final = Object.fromEntries(cx.json.run.products.map(p => [p.title, p.decision]));
+  ok(final['Cap — Tan'].decision === 'make' && final['Water Bottle'].decision === 'cancel' && final['Water Bottle'].refunds.length === 2 && !final['T-Shirt “Infrared”'], '   each decision is kept on the window');
+  ok(Number(sql(`select count(*) from activities where client_id='${cid}' and (summary like 'Ordering window%' or summary like 'Cap — Tan goes ahead%' or summary like 'Water Bottle cancelled%')`)) === 4, '8. the window, its close and both decisions are in the room\'s activity');
+  // a refund Shopify refuses is said, and can be tried again
+  const opens2 = new Date(Date.now() - 60000).toISOString(), run2 = (await A(`/v1/admin/clients/${cid}/store-runs`, { body: { title: 'Drop 2', opensAt: opens2, closesAt } })).json.run.id;
+  await post('/__mock/merchant-orders', { token: TOKEN, orders: [{ lines: [{ productId: mug, quantity: 1 }], failRefund: true }, { lines: [{ productId: tee, quantity: 3 }] }, { lines: [{ productId: cap, quantity: 5 }] }] });
+  await A(`/v1/admin/store-runs/${run2}/close`, { body: {} }); const f = await A(`/v1/admin/store-runs/${run2}/decide`, { body: { productId: mug, decision: 'cancel' } });
+  ok(f.status === 502 && /exceeds the refundable amount/.test(f.json.error) && (await A(`/v1/admin/store-runs/${run2}`)).json.run.products.find(p => p.productId === mug).decision.error, '9. a refund Shopify refuses is said in words, and the product stays open to decide again', f.json);
+  // in the console, on a phone: the project's More menu opens Ordering window
+  if (!playwright) { ok(true, 'skipped: Playwright is not available'); return; }
+  const browser = await playwright.chromium.launch(), ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, admin);
+  const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('dialog', d => d.accept());
+  try {
+    await page.goto('http://work.localhost:3127/admin', { waitUntil: 'networkidle' }); await page.evaluate(async ([c, p]) => { await openClient(c); location.hash = 'project=' + p; }, [cid, pid]);
+    await page.waitForFunction(() => [...document.querySelectorAll('button,[role=menuitem]')].some(b => /Ordering window/.test(b.textContent)), null, { timeout: 15000 }).catch(() => {});
+    await page.evaluate(([c, p, r]) => storeRuns(c, p, r), [cid, pid, run2]); await page.waitForSelector('#spModal .sr-row[data-product]', { timeout: 15000 });
+    const rows = await page.$$eval('#spModal .sr-row[data-product]', rs => rs.map(r => r.innerText.replace(/\s+/g, ' ')));
+    ok(rows.length === 3 && rows.some(t => /Water Bottle/.test(t) && /1 of 4/.test(t) && /Cancel and refund/.test(t) && /exceeds/.test(t)) && rows.some(t => /T-Shirt/.test(t) && /Goes ahead/.test(t)), '10. on a phone the window lists each product against its minimum, with the decisions still to make', rows);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), '   and nothing runs off the screen sideways');
+    if (process.env.JOURNEY_SHOT_DIR) { await page.waitForTimeout(700); await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j337-ordering-window.png` }); }
+    ok(!errs.length, '11. no page errors', errs);
   } finally { await ctx.close(); await browser.close(); }
 });
 

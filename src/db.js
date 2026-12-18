@@ -2204,6 +2204,37 @@ export async function migrate() {
       pushed_by uuid references users(id) on delete set null,
       primary key (product_id, store_id)
     );
+    -- ordering windows in a store the hub hosts: every product is made only once its minimum run is ordered across all orders (src/store-runs.js)
+    create table if not exists store_runs (
+      id uuid primary key default gen_random_uuid(),
+      client_id uuid not null references clients(id) on delete cascade,
+      store_id uuid not null references client_shopify_stores(id) on delete cascade,
+      project_id uuid references projects(id) on delete set null,
+      title text not null,
+      opens_at timestamptz not null,
+      closes_at timestamptz not null,
+      closed_at timestamptz,
+      totals jsonb,
+      created_by uuid references users(id) on delete set null,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists store_runs_client on store_runs(client_id, opens_at desc);
+    -- what staff chose for a product that came up short when a window closed: make it and invoice the client, or cancel and refund
+    create table if not exists store_run_decisions (
+      run_id uuid not null references store_runs(id) on delete cascade,
+      shopify_product_id text not null,
+      title text not null,
+      decision text not null check (decision in ('make','cancel')),
+      units integer not null,
+      minimum integer not null,
+      short integer not null,
+      money_invoice_id uuid,
+      refunds jsonb not null default '[]'::jsonb,
+      error text,
+      decided_by uuid references users(id) on delete set null,
+      decided_at timestamptz not null default now(),
+      primary key (run_id, shopify_product_id)
+    );
     -- Software development in a client's room (see src/software.js): a project is a product project or a software project, and a software project is tied to a build
     alter table projects add column if not exists kind text not null default 'product';
     alter table projects add column if not exists build_id uuid references builds(id) on delete set null;
