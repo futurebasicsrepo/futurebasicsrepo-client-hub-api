@@ -2134,6 +2134,28 @@ app.get('/v1/products/:id/files/:fid',{preHandler:authenticate},async(req,reply)
   if(!f)return reply.code(404).send({error:'File not found'});
   return reply.type(f.mime).header('content-disposition',`attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`).send(f.buf);
 });
+// Staff erase an uploaded file from a product's folder (one version of it: an asset left with no versions goes too). Only uploaded files
+// (av:...) can be erased here: the tech pack PDF is made again from the published pack, and pictures inside the pack, the hero, colourways
+// and the 3D model are removed where they are made. An approval that pointed at the version keeps its record without the file.
+app.delete('/v1/admin/products/:id/files/:fid',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
+  const m=/^av:([0-9a-f-]{36})$/i.exec(decodeURIComponent(String(req.params.fid||'')));if(!m)return reply.code(400).send({error:'Only uploaded files can be erased here'});
+  const v=(await pool.query(`select av.*,a.name asset_name,a.kind,a.product_id,p.client_id from asset_versions av join assets a on a.id=av.asset_id join products p on p.id=a.product_id where av.id=$1 and a.product_id=$2`,[m[1],req.params.id])).rows[0];
+  if(!v)return reply.code(404).send({error:'File not found'});
+  if(v.kind==='tech-pack')return reply.code(409).send({error:'The tech pack PDF is made from the published pack and would come back. Change or unpublish the pack instead.'});
+  const db=await pool.connect();let left=0;
+  try{
+    await db.query('begin');
+    await db.query('update approvals set asset_version_id=null where asset_version_id=$1',[v.id]);
+    await db.query('update assets set approved_version_id=null where approved_version_id=$1',[v.id]);
+    await db.query('delete from asset_versions where id=$1',[v.id]);
+    left=Number((await db.query('select coalesce(max(version),0)::int n from asset_versions where asset_id=$1',[v.asset_id])).rows[0].n);
+    if(left)await db.query('update assets set current_version=$2,updated_at=now() where id=$1',[v.asset_id,left]);else await db.query('delete from assets where id=$1',[v.asset_id]);
+    await db.query('insert into activities(client_id,product_id,actor_id,type,summary) values($1,$2,$3,$4,$5)',[v.client_id,v.product_id,UUID_RE.test(String(req.auth.sub||''))?req.auth.sub:null,'asset',`Erased ${v.asset_name} v${v.version} (${v.original_name})`]);
+    await db.query('commit');
+  }catch(e){await db.query('rollback').catch(()=>{});throw e}finally{db.release()}
+  await unlink(join(uploadDir,v.storage_name)).catch(()=>{});
+  return {deleted:true,versionsLeft:left};
+});
 // Pictures already saved for this client, to pick from instead of uploading again: this product's folder, then the project's files, then the rest of the room.
 // A client sees what a client may see; staff see everything in the room. Each item has the URL the page fetches it from.
 const PICK_MIME=/^image\/(png|jpe?g|webp|svg\+xml)$/i;
@@ -2992,9 +3014,11 @@ app.post('/v1/admin/room-files/:fid/share',{preHandler:[authenticate,adminOnly]}
   }
   return {shared:done.length,done,skipped};
 });
+// Staff erase a file from a room: one sent from the Files panel or added by staff, or an attachment in a project chat (its message stays,
+// without the attachment). The stored file goes too; copies shared into other projects or rooms are their own files and stay.
 app.delete('/v1/admin/room-files/:fid',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
-  const f=await fileFor(pool,decodeURIComponent(req.params.fid),{admin:true});if(!f||f.source!=='rf')return reply.code(404).send({error:'File not found'});
-  await pool.query('delete from room_files where id=$1',[f.id]);await unlink(join(uploadDir,f.row.storage_name)).catch(()=>{});
+  const f=await fileFor(pool,decodeURIComponent(req.params.fid),{admin:true});if(!f)return reply.code(404).send({error:'File not found'});
+  await pool.query(`delete from ${f.source==='rf'?'room_files':'project_files'} where id=$1`,[f.id]);await unlink(join(uploadDir,f.row.storage_name)).catch(()=>{});
   return {deleted:true};
 });
 
