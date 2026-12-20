@@ -114,13 +114,15 @@ export function registerMoneyRoutes(app, d) {
   // ---------- sending an invoice to the client: the PDF, and a Pay now button to our pay page (Apple Pay first, then a card or the bank) ----------
   // The pay link is ours (Stripe) unless the invoice was set to QuickBooks or Shopify and already has that link; with Stripe not set up, the link
   // it has (if any) goes. The invoice is marked sent.
-  app.post('/v1/money/invoices/:id/send-to-client', { preHandler: pre }, async (req, reply) => {
-    if (!needId(req, reply)) return; let r = await one(req.params.id); if (!r) return bad(reply, 'Not found', 404);
-    if (['paid', 'void'].includes(r.status)) return bad(reply, r.status === 'paid' ? 'This invoice is paid: send the receipt instead' : 'A void invoice is not sent', 409);
-    if (invoiceState({ ...r, due_on: iso(r.due_on) }, Number(r.paid_cents), today()).owedCents <= 0) return bad(reply, 'Nothing is owed on this invoice', 409);
-    const to = clip(req.body?.to || r.contact_email, 200).toLowerCase(), message = String(req.body?.message ?? '').trim().slice(0, 1500);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return bad(reply, 'Add the client\'s email to the invoice, or type where to send it');
-    if (!sendHubEmail) return bad(reply, 'Email is not set up on this server', 503);
+  // Email an invoice to the client with its PDF and a pay button, and mark it sent: the console's Send, and an invoice going out on its own date
+  // (a contract with payment terms, from the payments job). → { invoice, sentTo, payUrl } or { error, status }
+  async function sendToClient(id, { to: toIn = '', message: messageIn = '', replyTo = undefined } = {}) {
+    let r = await one(id); if (!r) return { error: 'Not found', status: 404 };
+    if (['paid', 'void'].includes(r.status)) return { error: r.status === 'paid' ? 'This invoice is paid: send the receipt instead' : 'A void invoice is not sent', status: 409 };
+    if (invoiceState({ ...r, due_on: iso(r.due_on) }, Number(r.paid_cents), today()).owedCents <= 0) return { error: 'Nothing is owed on this invoice', status: 409 };
+    const to = clip(toIn || r.contact_email, 200).toLowerCase(), message = String(messageIn ?? '').trim().slice(0, 1500);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { error: 'Add the client\'s email to the invoice, or type where to send it', status: 422 };
+    if (!sendHubEmail) return { error: 'Email is not set up on this server', status: 503 };
     const keep = ['quickbooks', 'shopify'].includes(r.pay_with) && r.pay_url;
     let url = keep ? r.pay_url : (stripe.embedded() ? await stripePayLink(r.id) : r.pay_url || '');
     if (!url || keep || !stripe.embedded()) await pool.query(`update money_invoices set status=case when status in ('draft','unrecorded') then 'sent' else status end, sent_at=coalesce(sent_at, now()), updated_at=now() where id=$1`, [r.id]);
@@ -130,9 +132,16 @@ export function registerMoneyRoutes(app, d) {
     const pdf = await moneyInvoicePdf({ ...r, issued_on: iso(r.issued_on), due_on: iso(r.due_on) }, { instructions: await instructions() }, st);
     const html = `<p>Hi ${emailEscape(first)},</p>${message ? `<p style="white-space:pre-wrap">${emailEscape(message)}</p>` : ''}<p>Here is invoice <b>${emailEscape(r.number)}</b> from Future Basics: <b>${emailEscape(money(due))}</b> ${r.due_on ? `due ${emailEscape(iso(r.due_on))}` : 'due now'}. The invoice is attached as a PDF.</p>`
       + (url ? `${hubButton(url, `Pay ${money(due)} now`)}${ours ? '<p style="font-size:13px;color:#717177">Pay with Apple Pay, a card or your bank. The receipt comes by email as soon as it is paid.</p>' : ''}` : '') + '<p style="font-size:12px;color:#717177">Questions? Just reply to this email.</p>';
-    const sent = await sendHubEmail({ to, subject: `Invoice ${r.number} from Future Basics: ${money(due)} due`, html: hubEmailShell(`Invoice ${r.number}`, html), replyTo: req.money?.email, attachments: [{ filename: name, content: pdf }] });
-    if (!sent) return bad(reply, 'The invoice could not be emailed: email is not set up on this server', 503);
+    const sent = await sendHubEmail({ to, subject: `Invoice ${r.number} from Future Basics: ${money(due)} due`, html: hubEmailShell(`Invoice ${r.number}`, html), replyTo, attachments: [{ filename: name, content: pdf }] });
+    if (!sent) return { error: 'The invoice could not be emailed: email is not set up on this server', status: 503 };
+    // the pay link marks it sent when one is made; an invoice that went out without one is marked here
+    await pool.query(`update money_invoices set status=case when status in ('draft','unrecorded') then 'sent' else status end, sent_at=coalesce(sent_at, now()), updated_at=now() where id=$1`, [r.id]);
     await onChange('sent', r.id); return { invoice: view(await one(r.id)), sentTo: to, payUrl: url || '' };
+  }
+  app.post('/v1/money/invoices/:id/send-to-client', { preHandler: pre }, async (req, reply) => {
+    if (!needId(req, reply)) return;
+    const out = await sendToClient(req.params.id, { to: req.body?.to, message: req.body?.message, replyTo: req.money?.email });
+    return out.error ? bad(reply, out.error, out.status) : out;
   });
 
   // ---------- the receipt: once something has been paid, what came in, on the same letterhead as the invoice ----------
@@ -675,5 +684,5 @@ export function registerMoneyRoutes(app, d) {
     await pool.query(`update money_invoices set pay_with='shopify', pay_url=$2, pay_channel='shopify', shopify_draft_id=$3, status=case when status in ('draft','unrecorded') then 'sent' else status end, sent_at=coalesce(sent_at, now()), updated_at=now() where id=$1`, [cur.id, r.url, r.draftId || '']);
     await onChange('pay-link', cur.id); return r.url;
   }
-  return { shopifyPayLink, shopifyLinkReady: () => Boolean(shopifyInvoiceLink) && shopifyReady(), syncQuickBooks, syncShopifyLinks, syncPayouts, qbContext, qbFailed: failed, pushAndSave, bookAutopay, invoiceOne: one, receiptFor, receiptSent, stripeInvoiceEvent, payToken, stripePayLink, stripeReady: () => stripe.embedded() };
+  return { sendToClient, shopifyPayLink, shopifyLinkReady: () => Boolean(shopifyInvoiceLink) && shopifyReady(), syncQuickBooks, syncShopifyLinks, syncPayouts, qbContext, qbFailed: failed, pushAndSave, bookAutopay, invoiceOne: one, receiptFor, receiptSent, stripeInvoiceEvent, payToken, stripePayLink, stripeReady: () => stripe.embedded() };
 }

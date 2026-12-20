@@ -288,3 +288,30 @@ test('a client who signs with a finger has their ink on the PDF', async () => {
   const typed = await contractPdf(rendered, state({})), drawn = await contractPdf(rendered, state({ ink: '0b6c7c3e-1b2a-4c3d-9e8f-0123456789ab', inkPng }));
   assert.ok(images(drawn) > images(typed), 'the drawn signature is on the signing line (a picture with its transparency)');
 });
+
+test('payment terms: a dated payment is invoiced on its date and falls due the terms later, which is when an automatic payment is taken', () => {
+  const { plan } = buildPlan({ type: 'monthly', totalCents: 3000000, months: 6, firstDueOn: '2027-01-01', method: 'either', autopay: true, netDays: 30 });
+  assert.equal(plan.netDays, 30);
+  const s = schedule(plan, { signedOn: '2026-12-21' });
+  assert.deepEqual([s[0].issueOn, s[0].falls], ['2027-01-01', '2027-01-31']);
+  assert.deepEqual([s[1].issueOn, s[1].falls], ['2027-02-01', '2027-03-03']);
+  assert.match(planWords(plan), /6 monthly payments of \$5,000\.00, invoiced from January 1, 2027 to June 1, 2027, each due 30 days after its invoice/);
+  assert.match(methodParagraph(plan, 'Future Basics'), /invoiced on its date, and we email the invoice that day; it shows the date it was sent and its due date, 30 days later \(net 30\), and the payment is taken on that due date/);
+  // a payment on signing is due at once, terms or not
+  const split = buildPlan({ type: 'split', totalCents: 10000, netDays: 30 }).plan; assert.equal(split.netDays, undefined);
+  assert.equal(schedule(split, { signedOn: '2026-12-21' })[0].falls, '2026-12-21');
+  // none: as before
+  const plain = buildPlan({ type: 'monthly', totalCents: 1000000, months: 2, firstDueOn: '2027-01-01' }).plan;
+  assert.equal(plain.netDays, undefined); assert.equal(schedule(plain, { signedOn: '2026-12-21' })[0].falls, '2027-01-01'); assert.equal(schedule(plain, {})[0].issueOn, undefined);
+  assert.match(buildPlan({ type: 'monthly', totalCents: 1000000, months: 2, firstDueOn: '2027-01-01', netDays: 120 }).error, /0 to 90 days/);
+  assert.match(checkPlan({ ...plan, netDays: 200 }, 3000000), /0 to 90 days/);
+});
+
+test('payment terms show on the agreement: each row says when it is invoiced and when it is due, and the terms survive cleaning', () => {
+  const { plan } = buildPlan({ type: 'monthly', totalCents: 3000000, months: 6, firstDueOn: '2027-01-01', method: 'invoice', netDays: 30 });
+  const c = cleanContent({ title: 'Store', kind: 'other', client: { company: 'Client Co', signerName: 'A B', signerEmail: 'a@b.test', address: '1 Main St, City, ST 00000' }, fee: { totalCents: 3000000 }, plan, scope: ['Run the store'], sections: defaultSections('other') }, { lenient: true });
+  assert.equal(c.value.plan.netDays, 30);
+  const sch = renderContract(c.value).sections.find(x => x.kind === 'schedule');
+  assert.equal(sch.rows[0].when, 'Invoiced January 1, 2027, due January 31, 2027');
+  assert.match(sch.body, /We email an invoice for each payment, with a link to pay it online\. Each dated payment is invoiced on its date/);
+});

@@ -479,6 +479,31 @@ try {
     ok(intents().length === 2 && (await outbox(SIGNER7)).filter(e => /^Payment being taken/.test(e.subject)).length === 1, '6. recording it again, or the next run, takes nothing more and says nothing more', [again.status, intents().length]);
     await K('/autopay/processor', { method: 'PUT', body: { processor: 'quickbooks' } });
   });
+  await journey('J338', 'Payment terms with automatic payments: each monthly invoice is emailed on its own date showing that date and its due date 30 days later, and the card on file is charged on the due date, not before', async () => {
+    await K('/autopay/processor', { method: 'PUT', body: { processor: 'stripe' } });
+    const SIGNER8 = `pay8-${stamp}@salon.test`, plan = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-01', method: 'card', autopay: true, netDays: 30 }).plan;
+    const J = await make('J', SIGNER8, plan), P = (token, path = '', o = {}) => call(`/v1/public/contracts/${token}${path}`, { ...o, headers: { 'x-forwarded-for': '203.0.113.88', ...(o.headers || {}) } }); // its own address: the public pages are rate limited per address
+    ok(J.token && sql(`select content->'plan'->>'netDays' from contracts where id='${J.id}'`) === '30', '0. a store retainer billed monthly by card on file, net 30', J);
+    const page = (await P(J.token)).json, rows = page.rendered?.sections?.find(s => s.kind === 'schedule')?.rows || [];
+    ok(rows[0]?.when === 'Invoiced January 1, 2027, due January 31, 2027' && rows[1]?.when === 'Invoiced February 1, 2027, due March 3, 2027', '1. the client reads when each is invoiced and when it is due', rows.map(r => r.when));
+    ok((await P(J.token, '/sign', { body: sign() })).status === 200 && (await K(`/${J.id}/countersign`, { body: {} })).status === 200, '2. signed by both, the client authorizing automatic payments');
+    const sid = (await P(J.token, '/payment-session', { body: { agree: true, kind: 'card' } })).json.url.split('/pay/')[1]; stripeFinish(sid, 'pm_card_ok');
+    ok((await P(J.token, '/payment-session/complete', { body: { sessionId: sid } })).status === 200, '   the card is put on file');
+    const intents = () => Object.values(stm.intents).filter(x => x.meta?.contract === J.number), invs = () => sql(`select contract_seq||'|'||status||'|'||issued_on||'|'||due_on||'|'||terms from money_invoices where contract_id='${J.id}' order by contract_seq`).split('\n');
+    await run('2026-12-31');
+    ok(intents().length === 0 && invs()[0] === `1|draft|2027-01-01|2027-01-31|Net 30 · agreement ${J.number}` && !(await outbox(SIGNER8)).some(e => /^Invoice /.test(e.subject)), '3. the invoices wait as drafts dated for the 1st, due the 31st; nothing is sent or taken early', invs());
+    await run('2027-01-01');
+    const sent = (await outbox(SIGNER8)).filter(e => /^Invoice /.test(e.subject));
+    ok(sent.length === 1 && /\$1,000\.00 due/.test(sent[0].subject) && /due 2027-01-31/.test(sent[0].text) && /due January 31, 2027/.test(sent[0].text) && /take it from your .* on file on its due date/.test(sent[0].text) && sent[0].attachments.some(a => /Invoice .+\.pdf$/.test(a.filename) && a.head === '%PDF-'), '4. on January 1 the first invoice is emailed with its PDF, due January 31, and says the card on file pays it then', sent.map(e => [e.subject, e.text.slice(0, 300)]));
+    ok(invs()[0].startsWith('1|sent|2027-01-01|2027-01-31') && invs()[1].startsWith('2|draft|2027-02-01|2027-03-03') && intents().length === 0, '   it is marked sent; the next waits for February 1; nothing is charged yet', invs());
+    await run('2027-01-02'); await run('2027-01-30');
+    ok((await outbox(SIGNER8)).filter(e => /^Invoice /.test(e.subject)).length === 1 && intents().length === 0, '5. running again sends nothing more, and the card is not charged before the due date');
+    await run('2027-01-31');
+    ok(intents().length === 1 && intents()[0].amount === 100000 && intents()[0].meta.seq === '1' && invs()[0].startsWith('1|paid'), '6. on January 31, the due date, the card on file pays the $1,000.00', [intents().map(x => [x.amount, x.meta.seq]), invs()[0]]);
+    await run('2027-02-01');
+    ok((await outbox(SIGNER8)).filter(e => /^Invoice /.test(e.subject)).length === 2 && intents().length === 1, '7. on February 1 the second invoice goes out, to be taken on March 3');
+    await K('/autopay/processor', { method: 'PUT', body: { processor: 'quickbooks' } });
+  });
   await journey('J322', 'An invoice paid on our own pay page: staff choose Stripe when they make it, the client sees the invoice with Apple Pay first and pays by card or bank, and the payment is recorded once, put in QuickBooks, and receipted with its PDF', async () => {
     const M = (path, o = {}) => call('/v1/money' + path, { token: kyle, ...o }), PI = (token, path = '', o = {}) => call(`/v1/public/invoices/${token}${path}`, o);
     const me = (await M('/me')).json; ok(me.payWith?.stripe === true, 'Money knows Stripe is set up for invoices', me);

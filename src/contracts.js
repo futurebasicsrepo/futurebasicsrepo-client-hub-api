@@ -104,7 +104,11 @@ const perUnitFee = (fee, settings = {}) => {
   if (rule?.known) return `${start} ${rule.words} Import duties and anything not listed are not included unless the scope says otherwise.`;
   return PER_UNIT_FEE;
 };
-export function buildPlan({ type = 'full', totalCents, depositCents = null, depositPct = null, months = 0, firstDueOn = null, deliveryOn = null, milestones = [], method = 'invoice', autopay = false, note = '', balanceOn = null, gateway = null } = {}) {
+// Payment terms on a dated payment (plan.netDays): it is invoiced on its date and falls due that many days later, which is when an automatic payment
+// is taken. 0 (none) is the default: a dated payment is due on its date. Payments on signing or on delivery are due at once whatever the terms.
+export const MAX_NET_DAYS = 90;
+export const netDaysOf = plan => { const n = Math.round(Number(plan?.netDays) || 0); return n > 0 && n <= MAX_NET_DAYS ? n : 0; };
+export function buildPlan({ type = 'full', totalCents, depositCents = null, depositPct = null, months = 0, firstDueOn = null, deliveryOn = null, milestones = [], method = 'invoice', autopay = false, note = '', balanceOn = null, gateway = null, netDays = 0 } = {}) {
   const total = Math.round(Number(totalCents));
   if (!Number.isFinite(total) || total <= 0) return { error: 'Set the fixed fee first' };
   if (!PLAN_TYPES[type]) return { error: 'Choose how the fee is paid' };
@@ -133,7 +137,8 @@ export function buildPlan({ type = 'full', totalCents, depositCents = null, depo
       return { label: line(m.label, 80) || `Milestone ${i + 1}`, amountCents: amt, dueOn: isDate(m.dueOn) ? m.dueOn : null, event: isDate(m.dueOn) ? null : (EVENTS[m.event] ? m.event : 'delivery') };
     });
   }
-  const plan = { type, method: METHODS[method] ? method : 'invoice', autopay: !!autopay, installments, note: clip(note, 600), ...(BALANCE_ON[balanceOn] ? { balanceOn } : {}), ...(GATEWAYS[gateway] ? { gateway } : {}) };
+  const net = Math.round(Number(netDays) || 0); if (net < 0 || net > MAX_NET_DAYS) return { error: `Payment terms run from 0 to ${MAX_NET_DAYS} days` };
+  const plan = { type, method: METHODS[method] ? method : 'invoice', autopay: !!autopay, installments, note: clip(note, 600), ...(BALANCE_ON[balanceOn] ? { balanceOn } : {}), ...(GATEWAYS[gateway] ? { gateway } : {}), ...(net && installments.some(p => p.dueOn) ? { netDays: net } : {}) };
   const bad = checkPlan(plan, total); return bad ? { error: bad } : { plan };
 }
 
@@ -157,31 +162,37 @@ export function checkPlan(plan, totalCents) {
   const dated = list.filter(p => p.dueOn).map(p => p.dueOn);
   if (dated.some((d, i) => i && d < dated[i - 1])) return 'The payment dates must run in order';
   if (plan.autopay && !['ach', 'card', 'either'].includes(plan.method)) return 'Automatic payments need ACH or a card on file';
+  if (plan.netDays != null && (!Number.isInteger(plan.netDays) || plan.netDays < 0 || plan.netDays > MAX_NET_DAYS)) return `Payment terms run from 0 to ${MAX_NET_DAYS} days`;
   return null;
 }
 
 // When each payment falls once the contract is signed on `signedOn`; a delivery payment falls on the estimated completion date (or stays open).
+// With payment terms, a dated payment is invoiced on its date (issueOn) and falls due the terms later.
 export function schedule(plan, { signedOn, deliveryOn = null } = {}) {
-  return plan.installments.map(p => ({ ...p, falls: p.dueOn || (p.event === 'signing' ? signedOn : (deliveryOn || null)) }));
+  const net = netDaysOf(plan);
+  return plan.installments.map(p => ({ ...p, ...(p.dueOn && net ? { issueOn: p.dueOn } : {}), falls: p.dueOn ? addDays(p.dueOn, net) : (p.event === 'signing' ? signedOn : (deliveryOn || null)) }));
 }
+// "January 1, 2027", or with terms "invoiced January 1, 2027, due January 31, 2027"
+export const datedWords = (plan, dueOn) => { const net = netDaysOf(plan); return net ? `invoiced ${longDate(dueOn)}, due ${longDate(addDays(dueOn, net))}` : longDate(dueOn); };
 
 export function planWords(plan, currency = 'USD', kind = '') {
   const c = n => dollars(n, currency), list = plan.installments;
-  const when = p => p.dueOn ? `on ${longDate(p.dueOn)}` : p.event === 'signing' ? 'on signing' : dueWords(kind, plan).when;
+  const net = netDaysOf(plan), when = p => p.dueOn ? (net ? datedWords(plan, p.dueOn) : `on ${longDate(p.dueOn)}`) : p.event === 'signing' ? 'on signing' : dueWords(kind, plan).when;
   if (plan.type === 'monthly') {
     const monthly = list.filter(p => p.dueOn), dep = list.find(p => p.event === 'signing');
-    return `${dep ? `${c(dep.amountCents)} on signing, then ` : ''}${monthly.length} monthly payments of ${c(monthly[0].amountCents)}${monthly.at(-1).amountCents !== monthly[0].amountCents ? ` (the last is ${c(monthly.at(-1).amountCents)})` : ''}, from ${longDate(monthly[0].dueOn)} to ${longDate(monthly.at(-1).dueOn)}`;
+    return `${dep ? `${c(dep.amountCents)} on signing, then ` : ''}${monthly.length} monthly payments of ${c(monthly[0].amountCents)}${monthly.at(-1).amountCents !== monthly[0].amountCents ? ` (the last is ${c(monthly.at(-1).amountCents)})` : ''}, ${net ? 'invoiced ' : ''}from ${longDate(monthly[0].dueOn)} to ${longDate(monthly.at(-1).dueOn)}${net ? `, each due ${net} days after its invoice` : ''}`;
   }
   return list.map(p => `${c(p.amountCents)} ${when(p)}`).join(', ');
 }
 
 export function methodParagraph(plan, providerName) {
   const m = plan.method;
-  if (m === 'invoice') return `We email an invoice for each payment on its due date, with a link to pay it online. Each invoice is due within the terms printed on it.`;
+  const net = netDaysOf(plan), terms = net ? ` Each dated payment is invoiced on its date, and we email the invoice that day; it shows the date it was sent and its due date, ${net} days later (net ${net}).` : '';
+  if (m === 'invoice') return net ? `We email an invoice for each payment, with a link to pay it online.${terms} A payment on signing or on delivery is due when it is invoiced.` : `We email an invoice for each payment on its due date, with a link to pay it online. Each invoice is due within the terms printed on it.`;
   const how = m === 'ach' ? 'bank account (ACH debit)' : m === 'card' ? 'card' : 'bank account (ACH debit) or card, whichever the Client chooses when signing';
   const set = `The Client gives the details on a secure payment form shown right after signing (and again from the agreement link). The number goes straight to the payment processor, and ${providerName} does not keep card or bank numbers on its own systems.`;
-  if (!plan.autopay) return `The Client pays by ${how}. ${set} Each payment is requested on its due date and the Client approves it then.`;
-  return `The Client authorizes ${providerName} to charge the ${how} on file for each payment in this schedule on the date it falls due, and for no other amount. ${set} We email a notice a few days before each payment and a receipt after it. The Client can cancel this authorization or change the payment method by writing to ${providerName} at least three business days before the next payment is due. A payment that fails is tried again once, three days later; if it still fails the Client agrees to pay that installment by another method within ten days.`;
+  if (!plan.autopay) return `The Client pays by ${how}. ${set}${terms} Each payment is requested on its due date and the Client approves it then.`;
+  return `The Client authorizes ${providerName} to charge the ${how} on file for each payment in this schedule on the date it falls due, and for no other amount.${net ? ` Each dated payment is invoiced on its date, and we email the invoice that day; it shows the date it was sent and its due date, ${net} days later (net ${net}), and the payment is taken on that due date.` : ''} ${set} We email a notice a few days before each payment and a receipt after it. The Client can cancel this authorization or change the payment method by writing to ${providerName} at least three business days before the next payment is due. A payment that fails is tried again once, three days later; if it still fails the Client agrees to pay that installment by another method within ten days.`;
 }
 
 // ---- physical product development ---------------------------------------------------------------------------------------------------------------
@@ -317,7 +328,7 @@ export function renderContract(c, settings = {}) {
         ...(units.length ? { units: units.map(u => ({ item: u.item + (u.taxable === false && c.fee.taxCents > 0 ? ' (no tax)' : ''), qty: u.qty, unitText: dollars(u.unitCents, c.fee.currency), amountText: dollars(u.qty * u.unitCents, c.fee.currency) })) } : {}), ...tax });
     }
     else if (s.kind === 'schedule') out.push({ id: s.id, title: s.title, kind: 'schedule', body: [say(s.body), methodParagraph(c.plan, map.provider_name), c.plan.note].filter(Boolean).join('\n\n'), summary: planWords(c.plan, c.fee.currency, c.kind),
-      rows: c.plan.installments.map(p => ({ label: p.label, amountCents: p.amountCents, amountText: dollars(p.amountCents, c.fee.currency), when: p.dueOn ? longDate(p.dueOn) : eventLabel(p.event, c.kind, c.plan) })), method: c.plan.method, autopay: !!c.plan.autopay });
+      rows: c.plan.installments.map(p => ({ label: p.label, amountCents: p.amountCents, amountText: dollars(p.amountCents, c.fee.currency), when: p.dueOn ? (w => w[0].toUpperCase() + w.slice(1))(datedWords(c.plan, p.dueOn)) : eventLabel(p.event, c.kind, c.plan) })), method: c.plan.method, autopay: !!c.plan.autopay });
     else if (s.kind === 'circumvention') { if (c.product?.circumventionMonths > 0) out.push({ id: s.id, title: s.title, kind: 'text', body }); }
     else if (s.kind === 'production') { const w = productionWords(c.product, map, c.fee?.charge === 'unit' && (c.fee.units || []).length > 0); if (w) out.push({ id: s.id, title: s.title, kind: 'text', body: [say(s.body), w].filter(Boolean).join('\n\n') }); }
     else if (s.kind === 'hosting') { if (c.hosting?.included && c.hosting.monthlyCents > 0) out.push({ id: s.id, title: s.title, kind: 'text', body: [say(s.body) || `After launch, Future Basics hosts and maintains the finished work for ${dollars(c.hosting.monthlyCents, c.fee.currency)} a month, billed monthly, starting the month after delivery. It covers hosting, security updates, backups and monitoring. Either party can end hosting with 30 days' written notice, and on request we hand over the files so the Client can host elsewhere.`, c.hosting.note].filter(Boolean).join('\n\n') }); }
@@ -351,7 +362,7 @@ export function cleanContent(input, { settings = {}, lenient = false } = {}) {
   const tl = i.timeline || {};
   const timeline = { effectiveOn: isDate(tl.effectiveOn) ? tl.effectiveOn : todayISO(), startOn: isDate(tl.startOn) ? tl.startOn : '', completionOn: isDate(tl.completionOn) ? tl.completionOn : '' };
   if (timeline.startOn && timeline.completionOn && timeline.completionOn < timeline.startOn) errors.push('The estimated completion is before the start');
-  const plan = i.plan ? { type: i.plan.type, ...(i.plan.unset === true ? { unset: true } : {}), ...(kind === 'product' && BALANCE_ON[i.plan.balanceOn] ? { balanceOn: i.plan.balanceOn } : {}), ...(GATEWAYS[i.plan.gateway] ? { gateway: i.plan.gateway } : {}), method: i.plan.method, autopay: !!i.plan.autopay, note: clip(i.plan.note, 600), installments: (Array.isArray(i.plan.installments) ? i.plan.installments : []).map(p => ({ label: line(p.label, 80), amountCents: Math.round(Number(p.amountCents)), dueOn: isDate(p.dueOn) ? p.dueOn : null, event: p.event && EVENTS[p.event] ? p.event : null })) } : null;
+  const plan = i.plan ? { type: i.plan.type, ...(i.plan.unset === true ? { unset: true } : {}), ...(kind === 'product' && BALANCE_ON[i.plan.balanceOn] ? { balanceOn: i.plan.balanceOn } : {}), ...(GATEWAYS[i.plan.gateway] ? { gateway: i.plan.gateway } : {}), ...(netDaysOf(i.plan) ? { netDays: netDaysOf(i.plan) } : {}), method: i.plan.method, autopay: !!i.plan.autopay, note: clip(i.plan.note, 600), installments: (Array.isArray(i.plan.installments) ? i.plan.installments : []).map(p => ({ label: line(p.label, 80), amountCents: Math.round(Number(p.amountCents)), dueOn: isDate(p.dueOn) ? p.dueOn : null, event: p.event && EVENTS[p.event] ? p.event : null })) } : null;
   if (plan && Number.isFinite(total) && total > 0) { const bad = checkPlan(plan, total); if (bad) errors.push(bad); } else if (!plan) errors.push('Choose how the fee is paid');
   const hosting = { included: !isProduct(kind) && !!i.hosting?.included, monthlyCents: Math.max(0, Math.round(Number(i.hosting?.monthlyCents) || 0)), note: clip(i.hosting?.note, 600) };
   if (hosting.included && hosting.monthlyCents <= 0) errors.push('Hosting is included: set its monthly price, or turn it off');

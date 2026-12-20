@@ -188,7 +188,7 @@ export const FLOWS = {
   jobs:{name:'What runs on its own',lede:'Background jobs run inside the service on timers; Platform health lists each one and warns if one stops.',steps:[
     ['health','Jobs are tracked with runs, failures and last result; a job three times late shows a warning.'],
     ['shopify','Shopify payment sync, every 5 minutes, plus a check for locked packs and for invoices, sample deposits and a contract\'s Shopify checkouts paid in the store.'],
-    ['qbo','QuickBooks payments every 30 minutes; automatic payments every hour.'],
+    ['qbo','QuickBooks payments every 30 minutes; automatic payments every hour, which also emails each invoice of a contract with payment terms on its own date.'],
     ['intel','Sales intelligence every 15 minutes; lead search schedules every 3 hours.'],
     ['sales','Follow-up and photo follow-up emails every 15 minutes; every hour, quotes and contracts that are out of step with their deal are tied back to Sales.'],
     ['labsvc','The Design Lab brand and market scan every 6 hours; every 30 minutes, a flat thumbnail for concepts that lack one (the saved flat, or the flat a piece starts as), so a concept card and page show the flat when it is newer than the picture or there is no picture.'],

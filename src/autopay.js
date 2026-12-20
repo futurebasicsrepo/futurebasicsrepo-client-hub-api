@@ -7,7 +7,7 @@
 //   * Taking a payment and putting it in the books are separate steps: a payment that was taken is never lost if QuickBooks is busy, it is booked on the next run.
 //   * Every attempt has its own fixed Request-Id, so running twice never charges twice, and nothing is charged while the invoice is already paid.
 import { randomUUID } from 'node:crypto';
-import { schedule, dollars, longDate, todayISO, addDays, signToken, isProduct, dueWords } from './contracts.js';
+import { schedule, dollars, longDate, todayISO, addDays, signToken, isProduct, dueWords, netDaysOf } from './contracts.js';
 import { ensureCustomer } from './quickbooks.js';
 
 export const MAX_ATTEMPTS = 2, RETRY_DAYS = 3, NOTICE_DAYS = 3, REMIND_DAYS = 3, REMIND_MAX = 3, LOCK = 7732;
@@ -303,6 +303,25 @@ export function createAutopay(d) {
       }
     } catch (e) { out.skipped.push(`${r.number}: ${String(e.message).slice(0, 120)}`); log.warn?.({ payments: true, contract: r.number, err: String(e.message).slice(0, 200) }, 'autopay run failed for a contract'); }
   }
+  // A contract with payment terms: each dated payment's invoice is emailed on its invoice date (its date in the schedule), showing that date and its
+  // due date the terms later; with automatic payments it is taken on that due date by the run above. Once per invoice: only a draft is sent.
+  async function issueDue(r, today, out) {
+    if (!netDaysOf(r.content?.plan) || !money?.sendToClient) return;
+    try {
+      if (!r.invoices_at) { if (!draftInvoices || !reload) return; await draftInvoices(r); r = await reload(r.id); if (!r?.invoices_at) return; }
+      const m = r.content.plan.autopay ? await activeMethod(r.id) : null;
+      for (const s of sched(r)) {
+        if (!s.issueOn || s.issueOn > today) continue;
+        const inv = await invoiceFor(r.id, s.seq); if (!inv || inv.status !== 'draft') continue;
+        const what = `This is the ${s.label.toLowerCase()} under agreement ${r.number}, ${dollars(s.amountCents, r.currency)}, due ${longDate(s.falls)}.`;
+        const message = !r.content.plan.autopay ? what : m && !r.autopay_paused_at ? `${what} Nothing to do: we will take it from your ${m.label} on file on its due date.` : `${what} Add your payment details from the agreement link before then, or pay it with the button below.`;
+        const res = await money.sendToClient(inv.id, { message });
+        if (res.error) { out.skipped.push(`${r.number} #${s.seq}: the invoice was not sent: ${res.error}`); continue; }
+        out.issued = (out.issued || 0) + 1;
+        await ev(r.id, 'invoice_issued', { detail: `${inv.number} for payment ${s.seq}, due ${s.falls}`, meta: { seq: s.seq, invoiceId: inv.id } });
+      }
+    } catch (e) { out.skipped.push(`${r.number}: ${String(e.message).slice(0, 120)}`); log.warn?.({ payments: true, contract: r.number, err: String(e.message).slice(0, 200) }, 'an invoice due to go out was not sent'); }
+  }
   // The hourly run: every signed contract with automatic payments. Safe to run any number of times and from several servers at once (only one gets the lock).
   async function run({ today = todayISO(), only = null } = {}) {
     const lock = await pool.connect(), out = { charged: 0, polled: 0, booked: 0, notices: 0, asked: 0, skipped: [] };
@@ -310,6 +329,9 @@ export function createAutopay(d) {
       if (!(await lock.query('select pg_try_advisory_lock($1) ok', [LOCK])).rows[0].ok) return { ...out, locked: true };
       const rows = (await pool.query(`select * from contracts where status='executed' and (content->'plan'->>'autopay')='true' ${only ? 'and id=$1' : ''} order by executed_at`, only ? [only] : [])).rows;
       for (const r of rows) await processContract(r, today, out);
+      // invoices that go out on their own date (payment terms), with automatic payments or without
+      const termed = (await pool.query(`select * from contracts where status='executed' and coalesce(content->'plan'->>'netDays','0')<>'0' ${only ? 'and id=$1' : ''} order by executed_at`, only ? [only] : [])).rows;
+      for (const r of termed) await issueDue(r, today, out);
       return out;
     } finally { await lock.query('select pg_advisory_unlock($1)', [LOCK]).catch(() => {}); lock.release(); }
   }
