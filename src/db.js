@@ -2204,6 +2204,8 @@ export async function migrate() {
       pushed_by uuid references users(id) on delete set null,
       primary key (product_id, store_id)
     );
+    -- a price tier's shipping, duties and tariffs per unit, passed on at cost on top of wholesale: the client pays wholesale plus this (the landed price)
+    alter table price_tiers add column if not exists duties_cents integer not null default 0;
     -- ordering windows in a store the hub hosts: every product is made only once its minimum run is ordered across all orders (src/store-runs.js)
     create table if not exists store_runs (
       id uuid primary key default gen_random_uuid(),

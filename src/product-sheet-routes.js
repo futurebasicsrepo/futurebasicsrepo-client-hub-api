@@ -40,10 +40,10 @@ export function registerProductSheetRoutes(app, { pool, authenticate, adminOnly,
   }
   async function putTiers(productId, tiers, replace) {
     if (replace) await pool.query('delete from price_tiers where product_id=$1 and not exists (select 1 from quotes q where q.price_tier_id=price_tiers.id)', [productId]);
-    for (const t of tiers) await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    for (const t of tiers) await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes,duties_cents) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
       on conflict(product_id,min_quantity) do update set max_quantity=excluded.max_quantity,unit_cost_cents=excluded.unit_cost_cents,wholesale_cents=excluded.wholesale_cents,srp_cents=excluded.srp_cents,setup_cents=excluded.setup_cents,
-        freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,updated_at=now()`,
-      [productId, t.minQuantity, t.maxQuantity || null, t.unitCostCents, t.wholesaleCents, t.srpCents || null, t.setupCents || 0, t.freightCents || 0, t.leadTimeDays || null, t.notes || null]);
+        freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,duties_cents=excluded.duties_cents,updated_at=now()`,
+      [productId, t.minQuantity, t.maxQuantity || null, t.unitCostCents, t.wholesaleCents, t.srpCents || null, t.setupCents || 0, t.freightCents || 0, t.leadTimeDays || null, t.notes || null, t.dutiesCents || 0]);
     return tiers.length;
   }
   const configCopy = (src, mine) => ({ supplierId: src.supplier_id, blankName: src.blank_name, material: src.material, construction: src.construction, decorationMethod: src.decoration_method, decorationLocations: src.decoration_locations,
@@ -104,8 +104,8 @@ export function registerProductSheetRoutes(app, { pool, authenticate, adminOnly,
     const c = cleanTier({ ...tiersToCopy([was])[0], ...(req.body && typeof req.body === 'object' ? req.body : {}) }); if (c.error) return bad(reply, c.error);
     const t = c.value;
     if ((await pool.query('select 1 from price_tiers where product_id=$1 and min_quantity=$2 and id<>$3', [p.id, t.minQuantity, was.id])).rowCount) return bad(reply, `Another tier already starts at ${t.minQuantity} units. Change that one, or remove it first.`, 409);
-    await pool.query(`update price_tiers set min_quantity=$2,max_quantity=$3,unit_cost_cents=$4,wholesale_cents=$5,srp_cents=$6,setup_cents=$7,freight_cents=$8,lead_time_days=$9,notes=$10,updated_at=now() where id=$1`,
-      [was.id, t.minQuantity, t.maxQuantity, t.unitCostCents, t.wholesaleCents, t.srpCents, t.setupCents, t.freightCents, t.leadTimeDays, t.notes]);
+    await pool.query(`update price_tiers set min_quantity=$2,max_quantity=$3,unit_cost_cents=$4,wholesale_cents=$5,srp_cents=$6,setup_cents=$7,freight_cents=$8,lead_time_days=$9,notes=$10,duties_cents=$11,updated_at=now() where id=$1`,
+      [was.id, t.minQuantity, t.maxQuantity, t.unitCostCents, t.wholesaleCents, t.srpCents, t.setupCents, t.freightCents, t.leadTimeDays, t.notes, t.dutiesCents || 0]);
     await log(p, req, `Changed the ${t.minQuantity}+ price tier`);
     return { tiers: (await tiersOf(p.id)).map(tierView) };
   });

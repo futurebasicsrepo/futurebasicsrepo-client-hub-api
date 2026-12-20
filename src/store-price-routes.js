@@ -7,6 +7,8 @@
 import { matchProducts, tierFor, storePrice, variantsToSet, moneyOf, STORE_PRODUCTS, STORE_PRODUCT, SET_PRICES } from './store-prices.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
+// the price the store charges: the tier's wholesale plus its shipping, duties and tariffs per unit (the landed price)
+const landedOf = t => Number(t.wholesaleCents) + (Number(t.dutiesCents) || 0);
 const GID = /^gid:\/\/shopify\/Product\/\d+$/;
 
 export function registerStorePriceRoutes(app, { pool, authenticate, adminOnly, storeExec, liveStores, storeView, connectStart = null, log = console }) {
@@ -22,7 +24,7 @@ export function registerStorePriceRoutes(app, { pool, authenticate, adminOnly, s
     return { store: null, all, error: all.length ? 'Choose which store to send the prices to' : 'Connect the client\'s Shopify store first', status: 409 };
   }
   const hubProducts = (cid, projectId) => pool.query(`select p.id, p.title, p.project_id, pr.name project_name,
-      coalesce((select json_agg(json_build_object('minQuantity', t.min_quantity, 'wholesaleCents', t.wholesale_cents) order by t.min_quantity) from price_tiers t where t.product_id=p.id), '[]'::json) tiers
+      coalesce((select json_agg(json_build_object('minQuantity', t.min_quantity, 'wholesaleCents', t.wholesale_cents, 'dutiesCents', t.duties_cents) order by t.min_quantity) from price_tiers t where t.product_id=p.id), '[]'::json) tiers
     from products p left join projects pr on pr.id=p.project_id
     where p.client_id=$1 and (pr.id is null or pr.status not in ('archive','archived')) ${projectId ? 'and p.project_id=$2' : ''} order by pr.name nulls last, p.title`, projectId ? [cid, projectId] : [cid]).then(r => r.rows);
   async function storeProducts(exec) {
@@ -49,9 +51,9 @@ export function registerStorePriceRoutes(app, { pool, authenticate, adminOnly, s
     const products = hub.map((h, i) => {
       const m = matched[i], s = m.shopifyProductId ? byId.get(m.shopifyProductId) : null, l = linkOf.get(h.id), tier = tierFor(h.tiers, l?.tier_quantity ?? null), now = s ? storePrice(s.variants) : null;
       return { productId: h.id, title: h.title, projectId: h.project_id, projectName: h.project_name || '', tiers: h.tiers.filter(x => Number(x.wholesaleCents) > 0),
-        tierQuantity: tier ? tier.minQuantity : null, wholesaleCents: tier ? Number(tier.wholesaleCents) : null,
+        tierQuantity: tier ? tier.minQuantity : null, wholesaleCents: tier ? landedOf(tier) : null,
         store: s ? { id: s.id, title: s.title, status: s.status, variants: s.variants.length, price: now } : null, matchedBy: m.by,
-        upToDate: Boolean(s && tier && now && now.minCents === Number(tier.wholesaleCents) && now.maxCents === Number(tier.wholesaleCents)), lastSent: l?.pushed_at ? { at: l.pushed_at, cents: l.price_cents } : null };
+        upToDate: Boolean(s && tier && now && now.minCents === landedOf(tier) && now.maxCents === landedOf(tier)), lastSent: l?.pushed_at ? { at: l.pushed_at, cents: l.price_cents } : null };
     });
     return { stores, store: storeView(t.store), products, storeProducts: sp.map(s => ({ id: s.id, title: s.title, status: s.status })) };
   });
@@ -77,7 +79,7 @@ export function registerStorePriceRoutes(app, { pool, authenticate, adminOnly, s
       if (used.has(sid)) { fail('Two products cannot go to the same store product'); continue; }
       const owner = linked.get(sid); if (owner && owner !== h.id && (!moving.has(owner) || moving.get(owner) === sid)) { fail(`That store product is already ${hub.get(owner)?.title || 'another product'}'s: choose another, or change that one first`); continue; }
       const tier = tierFor(h.tiers, it.tierQuantity ?? null); if (!tier) { fail('No wholesale price on the hub yet (Spec & pricing)'); continue; }
-      const cents = Number(tier.wholesaleCents);
+      const cents = landedOf(tier);
       try {
         const p = (await exec(STORE_PRODUCT, { id: sid }))?.product; if (!p) { fail('That product is no longer in the store'); continue; }
         const change = variantsToSet(p.variants?.nodes || [], cents);
