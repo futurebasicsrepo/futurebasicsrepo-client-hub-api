@@ -1222,7 +1222,6 @@ await journey('J94', 'All files: a client sends files outside a product and sees
   ok((await call(`/v1/room-files/${encodeURIComponent(a.json.file.id)}`, { method: 'DELETE', token: m.token })).status === 200 && names(await mine(m.token)).join() === 'chat-art.pdf,spec.pdf', 'they can delete what they sent');
   ok((await call(`/v1/room-files/${encodeURIComponent(a.json.file.id)}`, { method: 'DELETE', token: other.token })).status === 404, 'and nobody else can');
   ok((await adm(`/v1/admin/room-files/${encodeURIComponent(b.json.file.id)}`, { method: 'DELETE' })).status === 200 && (await call(factoryUrl(b.json.file.id))).status === 404 && names(await mine(m.token)).join() === 'chat-art.pdf', 'staff delete a file and it is gone for everyone');
-
   if (playwright) {
     const bw = await playwright.chromium.launch();
     try {
@@ -1242,9 +1241,32 @@ await journey('J94', 'All files: a client sends files outside a product and sees
       await ap.setInputFiles('#rfFileIn', { name: 'console-add.pdf', mimeType: 'application/pdf', buffer: Buffer.from('console') }); await ap.click('#rfDrop button'); await ap.waitForFunction(() => /console-add\.pdf/.test(document.getElementById('roomFilesBox').innerText), null, { timeout: 10000 });
       ok(sql(`select count(*) from room_files where client_id='${m.cid}' and original_name='console-add.pdf' and uploader_role='admin' and not client_visible and not factory_visible`) === '1', 'a file added from the console starts hidden');
       ok(await ap.locator('#rfFac').isDisabled(), 'and the factory switch waits for a project');
+      ok(await ap.locator('.rf-row[data-fid^="pf:"] button:has-text("Delete")').count() === 1, 'a chat attachment has a Delete button too');
+      const ua = await send(`/v1/admin/products/${m.id}/assets?name=Size%20chart`, admin, 'size-chart.pdf', 'sizes');
+      await ap.evaluate(pid => { const d = document.createElement('div'); d.id = 'folder-' + pid; document.body.appendChild(d); return loadFolder(pid); }, m.id);
+      await ap.waitForFunction(pid => /Size chart/.test(document.getElementById('folder-' + pid).innerText), m.id, { timeout: 10000 }).catch(() => {});
+      ok(ua.status === 201 && await ap.locator(`#folder-${m.id} .frow:has-text("Size chart") button:has-text("Delete")`).count() === 1 && await ap.locator(`#folder-${m.id} .fgroup:has-text("Tech pack")`).count() <= 1 && await ap.locator(`#folder-${m.id} .frow:has-text("Tech pack") button:has-text("Delete")`).count() === 0, 'in a product folder, an uploaded file has Delete and the tech pack PDF does not', await ap.locator(`#folder-${m.id}`).innerText().catch(() => ''));
       ok(ap.errs.length === 0, 'no script errors in the console', ap.errs); await ap.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP}/j94-console.png` }).catch(() => {}); await ac.close();
     } finally { await bw.close(); }
   }
+  // a chat attachment: the client cannot erase it, staff can, and its message stays without it
+  const chatMsg = sql(`select message_id from project_files where id='${pf.id.slice(3)}'`);
+  ok((await call(`/v1/room-files/${encodeURIComponent(pf.id)}`, { method: 'DELETE', token: m.token })).status === 404, 'a client cannot erase a chat attachment');
+  ok((await adm(`/v1/admin/room-files/${encodeURIComponent(pf.id)}`, { method: 'DELETE' })).status === 200 && !names(await mine(m.token)).includes('chat-art.pdf') && !(await call(`/v1/factory/${page1}`)).json.files.some(f => f.name === 'chat-art.pdf'), 'staff erase a chat attachment and it is gone for the client and the factory');
+  ok(!chatMsg || sql(`select count(*) from project_messages where id='${chatMsg}'`) === '1', '   the chat message it came with stays');
+  // the product's folder: staff erase an uploaded file, one version at a time; the tech pack PDF cannot be erased
+  const up = (v) => send(`/v1/admin/products/${m.id}/assets?name=Placement%20guide`, admin, `placement-v${v}.pdf`, `guide ${v}`);
+  const u1 = await up(1), u2 = await up(2), folder = async tok => (await call(`/v1/products/${m.id}/files`, { token: tok })).json, items = f => (f.groups || []).flatMap(g => g.items);
+  ok(u1.status === 201 && u2.status === 201, 'staff put two versions of a file in the product folder', [u1.status, u2.status]);
+  const g2 = items(await folder(admin)).find(i => i.id === `av:${u2.json.version.id}`);
+  ok(g2 && (await adm(`/v1/admin/products/${m.id}/files/${encodeURIComponent(g2.id)}`, { method: 'DELETE' })).status === 200, 'staff erase the newer version', g2);
+  const after = items(await folder(m.token)).filter(i => /Placement guide/.test(i.label));
+  ok(after.length === 1 && sql(`select current_version from assets where product_id='${m.id}' and name='Placement guide'`) === '1', '   the client\'s folder keeps the earlier one, now the latest', after.map(i => i.label));
+  ok((await adm(`/v1/admin/products/${m.id}/files/${encodeURIComponent('av:' + u1.json.version.id)}`, { method: 'DELETE' })).status === 200 && sql(`select count(*) from assets where product_id='${m.id}' and name='Placement guide'`) === '0' && !items(await folder(m.token)).some(i => /Placement guide/.test(i.label)), '   erasing the last version takes the file out of the folder');
+  ok((await call(`/v1/admin/products/${m.id}/files/${encodeURIComponent('av:' + u1.json.version.id)}`, { method: 'DELETE', token: m.token })).status === 403, '   a client cannot use the staff route');
+  ok((await adm(`/v1/admin/products/${other.id}/files/${encodeURIComponent('av:' + u1.json.version.id)}`, { method: 'DELETE' })).status === 404 && (await adm(`/v1/admin/products/${m.id}/files/${encodeURIComponent('pack:hero')}`, { method: 'DELETE' })).status === 400, '   nor erase a file through another product, nor one that was not uploaded');
+  const pdfAsset = sql(`select av.id from asset_versions av join assets a on a.id=av.asset_id where a.product_id='${m.id}' and a.kind='tech-pack' limit 1`);
+  if (pdfAsset) ok((await adm(`/v1/admin/products/${m.id}/files/${encodeURIComponent('av:' + pdfAsset)}`, { method: 'DELETE' })).status === 409, '   the tech pack PDF cannot be erased: it is made again from the pack');
 });
 
 await journey('J95', 'vendor information: every hub client signs one form; bank and tax numbers are encrypted, never come back to the client, never reach a notice or a log, and a changed account cannot be approved without a verification call', async () => {

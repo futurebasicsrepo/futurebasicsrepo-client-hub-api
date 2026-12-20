@@ -615,6 +615,8 @@ await journey('J336', 'Shopify prices: staff connect the store the hub hosts for
   const addedRow = (await A(`/v1/admin/products/${tee}/sheet`)).json?.tiers?.find?.(t => t.minQuantity === 5000);
   ok(added.status === 201 && added.json?.duties_cents === 420 && addedRow?.landedPriceCents === 1920, '   a tier added with $4.20 of shipping, duties and tariffs keeps it, so its landed price is $19.20', [added.status, added.json?.duties_cents, addedRow && addedRow.landedPriceCents]);
   ok((await A(`/v1/admin/products/${tee}/price-tiers`, { body: { minQuantity: 6000, unitCostCents: 1100, wholesaleCents: 1500, dutiesCents: -5 } })).status === 400, '   a negative amount is refused');
+  const seen = (await call(`/v1/products/${tee}`, { token: ctok })).json?.priceTiers?.find?.(t => t.min_quantity === 5000), dash = JSON.stringify((await call('/v1/dashboard', { token: ctok })).json);
+  ok(seen?.duties_cents === 420 && seen.wholesale_cents === 1500 && !('unit_cost_cents' in seen) && !/unit_cost_cents/.test(dash), '   the client sees the wholesale and the shipping, duties and tariffs, never the factory cost', seen);
   await A(`/v1/admin/products/${tee}/price-tiers/${added.json?.id}`, { method: 'DELETE' });
   // in the console, on a phone: the project's More menu opens Shopify prices
   if (!playwright) { ok(true, 'skipped: Playwright is not available'); return; }
@@ -634,6 +636,45 @@ await journey('J336', 'Shopify prices: staff connect the store the hub hosts for
     await page.click('#spGo'); await page.waitForFunction(() => /sent to/.test(document.getElementById('toast')?.textContent || ''), null, { timeout: 15000 });
     ok((await storeNow())[sTee] === '18.00,18.00,18.00' && !errs.length, '11. Send prices puts it back to $18.00 in the store, with no page errors', errs);
   } finally { await ctx.close(); await browser.close(); }
+});
+
+await journey('J339', 'Customs: a tier set to work out its shipping, duties and tariffs gets the amount from its factory cost: the product is classified by the assistant from its name, description and picture (HS code, duty rates, packed weight), and the amount follows the cost, staff\'s corrections and the shared rates; a tier set by hand is left alone; the client never sees the factory cost or the customs data', async () => {
+  const r = await call('/v1/public/start', { body: { email: `j339-${stamp}@chaos.test`, name: 'Cus Toms', title: 'Seed', photos: [runner] } }), cid = r.json.client.id, ctok = r.json.token;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j339-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o });
+  const pid = sql(`insert into projects(client_id,name,status,kind) values('${cid}','Drop ${stamp}','active','product') returning id`).split('\n')[0];
+  const hoodie = sql(`insert into products(client_id,project_id,title,status,current_stage,description_html) values('${cid}','${pid}','Hoodie “Infrared”','brief','brief','<p>420 g/m² cotton loopback fleece pullover hoodie</p>') returning id`).split('\n')[0];
+  const sheet = async () => (await A(`/v1/admin/products/${hoodie}/sheet`)).json, tierAt = async q => (await sheet()).tiers.find(t => t.minQuantity === q);
+  const until = async (fn, ms = 15000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(300); } return v; };
+  // 1. a tier set to work it out, on a product with no customs data: the product is classified by itself, then the amount filled in
+  const t1 = await A(`/v1/admin/products/${hoodie}/price-tiers`, { body: { minQuantity: 50, unitCostCents: 3000, wholesaleCents: 5100, dutiesAuto: true } });
+  ok(t1.status === 201 && t1.json.duties_auto === true, '1. staff add a tier set to work out its shipping, duties and tariffs', t1.json);
+  const s1 = await until(async () => { const s = await sheet(); return s.customs && s.tiers[0]?.dutiesCents ? s : null; });
+  ok(s1?.customs?.hsCode === '6110.20' && s1.customs.source === 'ai' && s1.customs.originCountry === 'CN' && s1.customs.packedWeightG === 750 && /Hoodie/.test(s1.customs.reason), '   the assistant classifies the hoodie from its name and description: HS 6110.20, made in China, 750 g packed', s1?.customs);
+  // 30.00 × (16.5 + 7.5 + 12.5)% = 10.95 duty; 0.75 kg × $3.00 = 2.25 freight; 0.5% of 30.00 + 0.20 = 0.35 fees
+  ok(s1?.tiers[0].dutiesCents === 1355 && s1.tiers[0].dutiesAuto && s1.tiers[0].landedPriceCents === 6455 && s1.tiers[0].worked?.cents === 1355, '   and the tier gets $13.55 from its $30.00 cost: duty, freight and fees, so DDP is $64.55', s1?.tiers[0]);
+  // 2. the amount follows the cost
+  const tid = s1.tiers[0].id, pt = await A(`/v1/admin/products/${hoodie}/price-tiers/${tid}`, { method: 'PATCH', body: { unitCostCents: 3200 } });
+  ok(pt.status === 200 && (await tierAt(50)).dutiesCents === 1429, '2. a new factory cost works the amount out again ($14.29 on $32.00)', (await tierAt(50)));
+  // 3. a tier set by hand is left alone
+  await A(`/v1/admin/products/${hoodie}/price-tiers`, { body: { minQuantity: 100, unitCostCents: 2600, wholesaleCents: 4600, dutiesCents: 999 } });
+  ok((await tierAt(100)).dutiesCents === 999 && (await tierAt(100)).dutiesAuto === false, '3. a tier given its own amount keeps it');
+  // 4. staff correct the classification: the worked-out tiers follow, the hand-set one does not
+  const fix = await A(`/v1/admin/products/${hoodie}/customs`, { method: 'PUT', body: { mfnPct: 10, htsCode: '6110.20.2079' } });
+  ok(fix.status === 200 && fix.json.customs.source === 'staff' && fix.json.customs.hsCode === '6110.20' && fix.json.tiersChanged === 1 && (await tierAt(50)).dutiesCents === 1221 && (await tierAt(100)).dutiesCents === 999, '4. staff change the duty rate to 10%: the worked-out tier becomes $12.21, the hand-set one stays $9.99', fix.json);
+  ok((await A(`/v1/admin/products/${hoodie}/customs`, { method: 'PUT', body: { hsCode: '61' } })).status === 422 && (await A(`/v1/admin/products/${hoodie}/customs`, { method: 'PUT', body: { packedWeightG: 0 } })).status === 422, '   a code too short or a weight of nothing is refused in words');
+  // 5. the shared rates: every worked-out tier follows
+  const was = (await A('/v1/admin/landed-rates')).json.rates;
+  const rr = await A('/v1/admin/landed-rates', { method: 'PUT', body: { freightPerKgCents: 500 } });
+  ok(rr.status === 200 && rr.json.rates.freightPerKgCents === 500 && (await tierAt(50)).dutiesCents === 1371 && (await tierAt(100)).dutiesCents === 999, '5. sea freight at $5.00 a kg: the worked-out tier becomes $13.71', rr.json);
+  await A('/v1/admin/landed-rates', { method: 'PUT', body: was });
+  ok((await A('/v1/admin/landed-rates', { method: 'PUT', body: { chinaExtraPct: -1 } })).status === 422, '   a rate below nothing is refused');
+  // 6. classify again on demand: the assistant's answer replaces staff's
+  const cl = await A(`/v1/admin/products/${hoodie}/customs/classify`, { method: 'POST' });
+  ok(cl.status === 200 && cl.json.customs.source === 'ai' && cl.json.customs.mfnPct === 16.5 && (await tierAt(50)).dutiesCents === 1429, '6. Classify again asks the assistant once more, and the tier follows its answer', cl.json);
+  // 7. the client sees the wholesale and the amount, never the factory cost or how it was worked out
+  const seen = (await call(`/v1/products/${hoodie}`, { token: ctok })).json, dash = JSON.stringify((await call('/v1/dashboard', { token: ctok })).json);
+  ok(seen.priceTiers?.some(t => t.duties_cents === 1429) && !JSON.stringify(seen).includes('6110.20') && !/unit_cost_cents|section301|mfnPct/.test(JSON.stringify(seen) + dash), '7. the client sees the $14.29 and nothing of the HS code, the rates or our cost', seen.priceTiers);
+  ok((await call(`/v1/admin/products/${hoodie}/customs/classify`, { method: 'POST', token: ctok })).status === 403 && (await call('/v1/admin/landed-rates', { token: ctok })).status === 403, '   and cannot reach the staff routes');
 });
 
 await journey('J337', 'Minimum runs: an ordering window in the store the hub hosts counts every order against each product\'s minimum run, and when it closes staff decide each product that fell short: make it and draft an invoice to the client for the gap, or cancel it and refund everyone who ordered it', async () => {

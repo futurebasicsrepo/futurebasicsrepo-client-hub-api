@@ -71,7 +71,7 @@ test('any product opens in the Design Studio: a Lab category from the kind of it
 
 test('a tier typed into the form is checked in words: whole units, a range that makes sense, no negative money', () => {
   const ok = cleanTier({ minQuantity: '50', maxQuantity: '', unitCostCents: 900, wholesaleCents: 2300, srpCents: '', setupCents: '', freightCents: null, leadTimeDays: 21, notes: '  Gift box  included ' });
-  assert.deepEqual(ok.value, { minQuantity: 50, maxQuantity: null, unitCostCents: 900, wholesaleCents: 2300, srpCents: null, setupCents: 0, freightCents: 0, dutiesCents: 0, leadTimeDays: 21, notes: 'Gift box included' });
+  assert.deepEqual(ok.value, { minQuantity: 50, maxQuantity: null, unitCostCents: 900, wholesaleCents: 2300, srpCents: null, setupCents: 0, freightCents: 0, dutiesCents: 0, dutiesAuto: false, leadTimeDays: 21, notes: 'Gift box included' });
   assert.match(cleanTier({ minQuantity: 0, unitCostCents: 1, wholesaleCents: 2 }).error, /Units/);
   assert.match(cleanTier({ minQuantity: 2.5, unitCostCents: 1, wholesaleCents: 2 }).error, /Units/);
   assert.match(cleanTier({ minQuantity: 50, maxQuantity: 20, unitCostCents: 1, wholesaleCents: 2 }).error, /below 50/);

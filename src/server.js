@@ -874,7 +874,7 @@ app.addHook('onClose', async () => { await live.close(); });
 registerTeamChatRoutes(app, { pool, authenticate, notifyStaff, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, workHubUrl, live, log: app.log });
 registerWorkspaceRoutes(app, { pool, authenticate, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, log: app.log });
 registerRoomSitesRoutes(app, { pool, authenticate, adminOnly, notifyStaff, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, workHubUrl, log: app.log });
-registerProductSheetRoutes(app, { pool, authenticate, adminOnly, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
+const productSheet = registerProductSheetRoutes(app, { pool, authenticate, adminOnly, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
 const orderQuoteDeals=registerOrderQuoteRoutes(app, { signatures: { inkFromDrawing: (...a) => signatures.inkFromDrawing(...a) }, pool, authenticate, adminOnly, sendHubEmail, hubEmailShell, emailEscape, notifyRoomStaff, clientHubUrl, workHubUrl, shopifyReady: shopifyConfigured, log: app.log, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl,
   // an accepted quote draws up its agreement, and the payment link comes from that (contracts-routes.js fromAcceptedQuote; registered below)
   contractFromQuote: (q, o) => contracts.fromAcceptedQuote(q, o), quoteMakesAgreement: async () => (await getSetting('contractSettings').catch(() => null))?.quoteContract !== false });
@@ -1987,14 +1987,17 @@ app.put('/v1/admin/products/:id/configuration',{preHandler:[authenticate,adminOn
   return config;
 });
 app.post('/v1/admin/products/:id/price-tiers',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
-  const {minQuantity,maxQuantity,unitCostCents,wholesaleCents,srpCents,setupCents=0,freightCents=0,dutiesCents=0,leadTimeDays,notes}=req.body||{};
+  const {minQuantity,maxQuantity,unitCostCents,wholesaleCents,srpCents,setupCents=0,freightCents=0,dutiesCents=0,leadTimeDays,notes}=req.body||{},dutiesAuto=req.body?.dutiesAuto===true;
   if(!(minQuantity>0)||!(unitCostCents>=0)||!(wholesaleCents>=0)||(maxQuantity&&maxQuantity<minQuantity))return reply.code(400).send({error:'Enter a valid quantity range, unit cost, and wholesale price'});
   if(!(Number.isInteger(Number(dutiesCents||0))&&Number(dutiesCents||0)>=0))return reply.code(400).send({error:'Shipping, duties and tariffs: an amount per unit, or leave it empty'});
-  return reply.code(201).send((await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes,duties_cents)
-    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(product_id,min_quantity) do update set max_quantity=excluded.max_quantity,
+  const row=(await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes,duties_cents,duties_auto)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict(product_id,min_quantity) do update set max_quantity=excluded.max_quantity,
     unit_cost_cents=excluded.unit_cost_cents,wholesale_cents=excluded.wholesale_cents,srp_cents=excluded.srp_cents,setup_cents=excluded.setup_cents,
-    freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,duties_cents=excluded.duties_cents,updated_at=now() returning *`,
-    [req.params.id,minQuantity,maxQuantity||null,unitCostCents,wholesaleCents,srpCents||null,setupCents,freightCents,leadTimeDays||null,notes||null,Number(dutiesCents||0)])).rows[0]);
+    freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,duties_cents=excluded.duties_cents,duties_auto=excluded.duties_auto,updated_at=now() returning *`,
+    [req.params.id,minQuantity,maxQuantity||null,unitCostCents,wholesaleCents,srpCents||null,setupCents,freightCents,leadTimeDays||null,notes||null,Number(dutiesCents||0),dutiesAuto])).rows[0];
+  // a tier whose shipping, duties and tariffs are worked out from its factory cost (src/customs.js) gets the amount now, or once the product is classified
+  await productSheet.afterTiers(req.params.id);
+  return reply.code(201).send((await pool.query('select * from price_tiers where id=$1',[row.id])).rows[0]);
 });
 app.post('/v1/admin/products/:id/quotes/from-tier',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
   const quantity=Number(req.body?.quantity),tier=(await pool.query('select * from price_tiers where id=$1 and product_id=$2',[req.body?.priceTierId,req.params.id])).rows[0];
@@ -2133,6 +2136,28 @@ app.get('/v1/products/:id/files/:fid',{preHandler:authenticate},async(req,reply)
   const f=await readItem({...folderDirs(),product,id:decodeURIComponent(req.params.fid),admin:req.auth.role==='admin'});
   if(!f)return reply.code(404).send({error:'File not found'});
   return reply.type(f.mime).header('content-disposition',`attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`).send(f.buf);
+});
+// Staff erase an uploaded file from a product's folder (one version of it: an asset left with no versions goes too). Only uploaded files
+// (av:...) can be erased here: the tech pack PDF is made again from the published pack, and pictures inside the pack, the hero, colourways
+// and the 3D model are removed where they are made. An approval that pointed at the version keeps its record without the file.
+app.delete('/v1/admin/products/:id/files/:fid',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
+  const m=/^av:([0-9a-f-]{36})$/i.exec(decodeURIComponent(String(req.params.fid||'')));if(!m)return reply.code(400).send({error:'Only uploaded files can be erased here'});
+  const v=(await pool.query(`select av.*,a.name asset_name,a.kind,a.product_id,p.client_id from asset_versions av join assets a on a.id=av.asset_id join products p on p.id=a.product_id where av.id=$1 and a.product_id=$2`,[m[1],req.params.id])).rows[0];
+  if(!v)return reply.code(404).send({error:'File not found'});
+  if(v.kind==='tech-pack')return reply.code(409).send({error:'The tech pack PDF is made from the published pack and would come back. Change or unpublish the pack instead.'});
+  const db=await pool.connect();let left=0;
+  try{
+    await db.query('begin');
+    await db.query('update approvals set asset_version_id=null where asset_version_id=$1',[v.id]);
+    await db.query('update assets set approved_version_id=null where approved_version_id=$1',[v.id]);
+    await db.query('delete from asset_versions where id=$1',[v.id]);
+    left=Number((await db.query('select coalesce(max(version),0)::int n from asset_versions where asset_id=$1',[v.asset_id])).rows[0].n);
+    if(left)await db.query('update assets set current_version=$2,updated_at=now() where id=$1',[v.asset_id,left]);else await db.query('delete from assets where id=$1',[v.asset_id]);
+    await db.query('insert into activities(client_id,product_id,actor_id,type,summary) values($1,$2,$3,$4,$5)',[v.client_id,v.product_id,UUID_RE.test(String(req.auth.sub||''))?req.auth.sub:null,'asset',`Erased ${v.asset_name} v${v.version} (${v.original_name})`]);
+    await db.query('commit');
+  }catch(e){await db.query('rollback').catch(()=>{});throw e}finally{db.release()}
+  await unlink(join(uploadDir,v.storage_name)).catch(()=>{});
+  return {deleted:true,versionsLeft:left};
 });
 // Pictures already saved for this client, to pick from instead of uploading again: this product's folder, then the project's files, then the rest of the room.
 // A client sees what a client may see; staff see everything in the room. Each item has the URL the page fetches it from.
@@ -2992,9 +3017,11 @@ app.post('/v1/admin/room-files/:fid/share',{preHandler:[authenticate,adminOnly]}
   }
   return {shared:done.length,done,skipped};
 });
+// Staff erase a file from a room: one sent from the Files panel or added by staff, or an attachment in a project chat (its message stays,
+// without the attachment). The stored file goes too; copies shared into other projects or rooms are their own files and stay.
 app.delete('/v1/admin/room-files/:fid',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
-  const f=await fileFor(pool,decodeURIComponent(req.params.fid),{admin:true});if(!f||f.source!=='rf')return reply.code(404).send({error:'File not found'});
-  await pool.query('delete from room_files where id=$1',[f.id]);await unlink(join(uploadDir,f.row.storage_name)).catch(()=>{});
+  const f=await fileFor(pool,decodeURIComponent(req.params.fid),{admin:true});if(!f)return reply.code(404).send({error:'File not found'});
+  await pool.query(`delete from ${f.source==='rf'?'room_files':'project_files'} where id=$1`,[f.id]);await unlink(join(uploadDir,f.row.storage_name)).catch(()=>{});
   return {deleted:true};
 });
 
@@ -3029,7 +3056,7 @@ app.get('/v1/products/:id', { preHandler: authenticate }, async (req, reply) => 
     pool.query(`select product_id,blank_name,material,construction,decoration_method,decoration_locations,artwork_width_in,artwork_height_in,
       colorways,sizes,variant_plan,packaging,fulfillment,moq,sample_required,lead_time_days,notes,status,updated_at
       from product_configurations where product_id=$1`,[product.id]),
-    pool.query(`select id,min_quantity,max_quantity,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes
+    pool.query(`select id,min_quantity,max_quantity,wholesale_cents,duties_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes
       from price_tiers where product_id=$1 order by min_quantity`,[product.id])
   ]);
   const latestQuote=quotes.rows[0]||null,quoteDecision={...quoteReadiness(product,configuration.rows[0]||null,latestQuote),quote:latestQuote,state:latestQuote?.status||null};

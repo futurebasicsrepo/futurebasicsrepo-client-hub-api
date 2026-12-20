@@ -103,7 +103,7 @@ export function registerOrderQuoteRoutes(app, d) {
     const products = (await roomProducts(req.params.id)).map(p => ({ id: p.id, title: p.title, projectId: p.project_id, projectName: p.project_name || 'No project', image: p.shopify_image_url || (p.has_rendering ? renderingUrl(p.id) : ''), tiers: p.tiers || [], sizes: p.sizes || [], fees: productFees(p) }));
     const request = UUID.test(String(req.query?.requestId || '')) ? (await pool.query('select id, title, details, project_id, product_id from requests where id=$1 and client_id=$2', [req.query.requestId, req.params.id])).rows[0] : null;
     const quotes = (await pool.query(`select q.*, c.name client_name, ${QUOTE_CONTRACT_SQL} from order_quotes q join clients c on c.id=q.client_id where q.client_id=$1 order by q.created_at desc`, [req.params.id])).rows.map(staffView);
-    return { products, request: request ? { id: request.id, title: request.title, details: request.details, projectId: request.project_id } : null, suggestions: request ? matchRequest(`${request.title}\n${request.details}`, products) : [], quotes };
+    return { products, request: request ? { id: request.id, title: request.title, details: request.details, projectId: request.project_id } : null, suggestions: request ? matchRequest(`${request.title}\n${request.details}`, products) : [], quotes, hubLink: `${clientHubUrl}/#waiting` };
   });
   async function saveQuote(req, reply, existing) {
     const cid = existing?.client_id || req.params.id; if (!UUID.test(String(cid))) return bad(reply, 'Client not found', 404);
