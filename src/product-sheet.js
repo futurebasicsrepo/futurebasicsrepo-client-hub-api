@@ -71,13 +71,13 @@ export function tierView(t) {
   const landed = cost + Math.round((setup + freight) / q);
   return { id: t.id || null, minQuantity: q, maxQuantity: t.max_quantity ?? t.maxQuantity ?? null, unitCostCents: cost, wholesaleCents: whole, srpCents: srp == null ? null : Number(srp), setupCents: setup, freightCents: freight,
     // shipping, duties and tariffs per unit, passed on at cost: the client pays the landed price, wholesale plus these (they do not change our margin)
-    dutiesCents: duties, landedPriceCents: whole + duties,
+    dutiesCents: duties, dutiesAuto: Boolean(t.duties_auto ?? t.dutiesAuto), landedPriceCents: whole + duties,
     leadTimeDays: t.lead_time_days ?? t.leadTimeDays ?? null, notes: t.notes || '', landedCents: landed,
     ourMarginPct: whole > 0 ? Math.round((whole - landed) / whole * 1000) / 10 : null, clientMarginPct: srp && whole ? Math.round((Number(srp) - whole) / Number(srp) * 1000) / 10 : null };
 }
 
 // The tiers of a ladder or another product, ready to put on this one (no ids, no product).
-export const tiersToCopy = tiers => (tiers || []).map(t => { const v = tierView(t); return { minQuantity: v.minQuantity, maxQuantity: v.maxQuantity, unitCostCents: v.unitCostCents, wholesaleCents: v.wholesaleCents, srpCents: v.srpCents, setupCents: v.setupCents, freightCents: v.freightCents, dutiesCents: v.dutiesCents, leadTimeDays: v.leadTimeDays, notes: v.notes || null }; })
+export const tiersToCopy = tiers => (tiers || []).map(t => { const v = tierView(t); return { minQuantity: v.minQuantity, maxQuantity: v.maxQuantity, unitCostCents: v.unitCostCents, wholesaleCents: v.wholesaleCents, srpCents: v.srpCents, setupCents: v.setupCents, freightCents: v.freightCents, dutiesCents: v.dutiesCents, dutiesAuto: v.dutiesAuto, leadTimeDays: v.leadTimeDays, notes: v.notes || null }; })
   .filter(t => t.minQuantity > 0 && t.unitCostCents >= 0 && t.wholesaleCents >= 0).sort((a, b) => a.minQuantity - b.minQuantity);
 
 // How alike two products are, for "Start from a past product": the same kind of item counts most, then shared words in the name.
@@ -112,7 +112,7 @@ export function cleanTier(input = {}) {
   if (!whole(setup) || setup < 0 || !whole(freight) || freight < 0) return { error: 'Setup and freight are totals for the run: enter an amount, or leave them empty' };
   if (!whole(duties) || duties < 0) return { error: 'Shipping, duties and tariffs: an amount per unit, or leave it empty' };
   if (lead != null && lead !== 0 && (!whole(lead) || lead < 0 || lead > 730)) return { error: 'Lead time: enter days, or leave it empty' };
-  return { value: { minQuantity: min, maxQuantity: max || null, unitCostCents: cost, wholesaleCents: wholesale, srpCents: srp || null, setupCents: setup, freightCents: freight, dutiesCents: duties, leadTimeDays: lead || null, notes: clean(input.notes).slice(0, 400) || null } };
+  return { value: { minQuantity: min, maxQuantity: max || null, unitCostCents: cost, wholesaleCents: wholesale, srpCents: srp || null, setupCents: setup, freightCents: freight, dutiesCents: duties, dutiesAuto: input.dutiesAuto === true || input.dutiesAuto === 'true', leadTimeDays: lead || null, notes: clean(input.notes).slice(0, 400) || null } };
 }
 
 export function cleanLadder(input = {}) {

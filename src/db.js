@@ -2206,6 +2206,11 @@ export async function migrate() {
     );
     -- a price tier's shipping, duties and tariffs per unit, passed on at cost on top of wholesale: the client pays wholesale plus this (the landed price)
     alter table price_tiers add column if not exists duties_cents integer not null default 0;
+    -- worked out from the factory cost and the product's customs data (src/customs.js) instead of typed by hand
+    alter table price_tiers add column if not exists duties_auto boolean not null default false;
+    -- a product's customs data: HS and HTS code, where it is made, duty rates and packed weight, proposed by the assistant or set by staff (src/customs.js).
+    -- Its own table, never on products: client pages send product rows, and the rates with the shipping, duties and tariffs would give away our factory cost.
+    create table if not exists product_customs (product_id uuid primary key references products(id) on delete cascade, data jsonb not null, updated_at timestamptz not null default now());
     -- an order quote's delivery terms: FOB (the wholesale price; the client ships and pays duties) or DDP (the landed price, delivered duties paid)
     alter table order_quotes add column if not exists terms text not null default 'FOB';
     -- ordering windows in a store the hub hosts: every product is made only once its minimum run is ordered across all orders (src/store-runs.js)

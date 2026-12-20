@@ -874,7 +874,7 @@ app.addHook('onClose', async () => { await live.close(); });
 registerTeamChatRoutes(app, { pool, authenticate, notifyStaff, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, workHubUrl, live, log: app.log });
 registerWorkspaceRoutes(app, { pool, authenticate, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, log: app.log });
 registerRoomSitesRoutes(app, { pool, authenticate, adminOnly, notifyStaff, sendHubEmail, hubEmailShell, emailEscape, clientHubUrl, workHubUrl, log: app.log });
-registerProductSheetRoutes(app, { pool, authenticate, adminOnly, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
+const productSheet = registerProductSheetRoutes(app, { pool, authenticate, adminOnly, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl });
 const orderQuoteDeals=registerOrderQuoteRoutes(app, { signatures: { inkFromDrawing: (...a) => signatures.inkFromDrawing(...a) }, pool, authenticate, adminOnly, sendHubEmail, hubEmailShell, emailEscape, notifyRoomStaff, clientHubUrl, workHubUrl, shopifyReady: shopifyConfigured, log: app.log, hasRenderingSql: HAS_RENDERING_SQL, renderingUrl,
   // an accepted quote draws up its agreement, and the payment link comes from that (contracts-routes.js fromAcceptedQuote; registered below)
   contractFromQuote: (q, o) => contracts.fromAcceptedQuote(q, o), quoteMakesAgreement: async () => (await getSetting('contractSettings').catch(() => null))?.quoteContract !== false });
@@ -1987,14 +1987,17 @@ app.put('/v1/admin/products/:id/configuration',{preHandler:[authenticate,adminOn
   return config;
 });
 app.post('/v1/admin/products/:id/price-tiers',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
-  const {minQuantity,maxQuantity,unitCostCents,wholesaleCents,srpCents,setupCents=0,freightCents=0,dutiesCents=0,leadTimeDays,notes}=req.body||{};
+  const {minQuantity,maxQuantity,unitCostCents,wholesaleCents,srpCents,setupCents=0,freightCents=0,dutiesCents=0,leadTimeDays,notes}=req.body||{},dutiesAuto=req.body?.dutiesAuto===true;
   if(!(minQuantity>0)||!(unitCostCents>=0)||!(wholesaleCents>=0)||(maxQuantity&&maxQuantity<minQuantity))return reply.code(400).send({error:'Enter a valid quantity range, unit cost, and wholesale price'});
   if(!(Number.isInteger(Number(dutiesCents||0))&&Number(dutiesCents||0)>=0))return reply.code(400).send({error:'Shipping, duties and tariffs: an amount per unit, or leave it empty'});
-  return reply.code(201).send((await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes,duties_cents)
-    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(product_id,min_quantity) do update set max_quantity=excluded.max_quantity,
+  const row=(await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes,duties_cents,duties_auto)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict(product_id,min_quantity) do update set max_quantity=excluded.max_quantity,
     unit_cost_cents=excluded.unit_cost_cents,wholesale_cents=excluded.wholesale_cents,srp_cents=excluded.srp_cents,setup_cents=excluded.setup_cents,
-    freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,duties_cents=excluded.duties_cents,updated_at=now() returning *`,
-    [req.params.id,minQuantity,maxQuantity||null,unitCostCents,wholesaleCents,srpCents||null,setupCents,freightCents,leadTimeDays||null,notes||null,Number(dutiesCents||0)])).rows[0]);
+    freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,duties_cents=excluded.duties_cents,duties_auto=excluded.duties_auto,updated_at=now() returning *`,
+    [req.params.id,minQuantity,maxQuantity||null,unitCostCents,wholesaleCents,srpCents||null,setupCents,freightCents,leadTimeDays||null,notes||null,Number(dutiesCents||0),dutiesAuto])).rows[0];
+  // a tier whose shipping, duties and tariffs are worked out from its factory cost (src/customs.js) gets the amount now, or once the product is classified
+  await productSheet.afterTiers(req.params.id);
+  return reply.code(201).send((await pool.query('select * from price_tiers where id=$1',[row.id])).rows[0]);
 });
 app.post('/v1/admin/products/:id/quotes/from-tier',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
   const quantity=Number(req.body?.quantity),tier=(await pool.query('select * from price_tiers where id=$1 and product_id=$2',[req.body?.priceTierId,req.params.id])).rows[0];
