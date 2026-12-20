@@ -23,8 +23,12 @@ export function contractPdf(rendered, state = {}) {
   doc.fillColor(DIM).font('MONO').fontSize(10).text(safe(rendered.number), L, y, { characterSpacing: .6 }); y = doc.y + 14;
   doc.moveTo(L, y).lineTo(R, y).lineWidth(.6).strokeColor(LINE).stroke(); y += 14;
   const cw = (CW - 30) / 3;
-  fact(b, 'Between', `${rendered.parties.provider.name}`, L, y, cw); fact(b, 'And', rendered.parties.client.company, L + cw + 15, y, cw); fact(b, rendered.sections.some(s => s.kind === 'fee' && s.units?.length) ? 'Total' : 'Fixed fee', money(rendered.fee.totalCents, cur), L + (cw + 15) * 2, y, cw, { big: true });
+  fact(b, 'Between', `${rendered.parties.provider.name}`, L, y, cw); fact(b, 'And', rendered.parties.client.company, L + cw + 15, y, cw); const rates = rendered.fee?.charge === 'rates' && rendered.fee.rates?.length ? rendered.fee.rates : null;
+  // billed by rate: no total at the top (it would read as a fixed fee); the first rate there, and every rate in a table under it
+  if (rates) fact(b, rates[0].label, rates[0].price, L + (cw + 15) * 2, y, cw, { big: true });
+  else fact(b, rendered.sections.some(s => s.kind === 'fee' && s.units?.length) ? 'Total' : 'Fixed fee', money(rendered.fee.totalCents, cur), L + (cw + 15) * 2, y, cw, { big: true });
   doc.y = y + 44; doc.x = L;
+  if (rates) { doc.moveDown(.4); doc.fillColor(DIM).font('MONO').fontSize(7.5).text('FEES', L, doc.y, { characterSpacing: .9 }); doc.moveDown(.3); table(b, [{ h: 'Fee', w: 2 }, { h: 'Rate', w: 2.2 }, { h: 'Billed and due', w: 2.8 }], rates.map(r => [r.label, r.price, r.terms || '']), { y: doc.y, pad: 6 }); doc.moveDown(.3); doc.x = L; }
 
   const heading = (n, t) => { need(60); doc.moveDown(.9); doc.fillColor(DIM).font('MONO').fontSize(8).text(String(n).padStart(2, '0'), L, doc.y, { characterSpacing: 1, lineBreak: false }); doc.fillColor(INK); b.font('SG-B', t).fontSize(13).text(safe(t), L + 26, doc.y - 1.5, { width: CW - 26 }); doc.moveDown(.25); doc.x = L; };
   const para = t => { for (const p of String(t || '').split(/\n{2,}/).map(s => s.trim()).filter(Boolean)) { need(30); doc.fillColor(INK); b.font('SG', p).fontSize(10).text(safe(p), L, doc.y, { width: CW, lineGap: 2.2, align: 'left' }); doc.moveDown(.55); } };
@@ -38,6 +42,7 @@ export function contractPdf(rendered, state = {}) {
       doc.moveDown(.2); table(b, [{ h: 'Milestone', w: 2 }, { h: 'Date', w: 2 }], s.rows, { y: doc.y, pad: 6 }); doc.moveDown(.5); doc.x = L;
     } else if (s.kind === 'fee') {
       if (s.units?.length) { doc.moveDown(.2); table(b, [{ h: 'Item', w: 3.4 }, { h: 'Qty', w: .9, align: 'right', mono: true }, { h: 'Unit price', w: 1.3, align: 'right', mono: true }, { h: 'Amount', w: 1.4, align: 'right', mono: true }], [...s.units.map(u => [u.item, Number(u.qty).toLocaleString('en-US'), u.unitText, u.amountText]), ...(s.taxText ? [['Subtotal', '', '', s.subtotalText], [s.taxLabel, '', '', s.taxText]] : [])], { y: doc.y, pad: 6 }); doc.moveDown(.5); doc.x = L; }
+      if (s.rates?.length) { doc.moveDown(.2); table(b, [{ h: 'Fee', w: 2 }, { h: 'Rate', w: 2.2 }, { h: 'Billed and due', w: 2.8 }], s.rates.map(r => [r.label, r.price, r.terms || '']), { y: doc.y, pad: 6 }); doc.moveDown(.5); doc.x = L; return; }
       need(60); const yy = doc.y + 2; doc.roundedRect(L, yy, CW, 46, 10).fill(INK); doc.fillColor('#fff').font('MONO').fontSize(8).text(s.units?.length ? 'TOTAL' : 'FIXED FEE', L + 16, yy + 10, { characterSpacing: 1, lineBreak: false }); doc.fillColor('#fff').font('SG-B').fontSize(20).text(safe(s.totalText), L + 16, yy + 21, { lineBreak: false }); doc.y = yy + 56; doc.x = L;
     } else if (s.kind === 'schedule') {
       doc.fillColor(INK).font('SG-M').fontSize(10); const sum = safe(s.summary); need(30); doc.text(sum, L, doc.y, { width: CW, lineGap: 2 }); doc.moveDown(.5);

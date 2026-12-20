@@ -37,7 +37,7 @@
 // was made from), sending moves it to Proposal, signing by both wins it, and declining, expiring or voiding loses it unless something else on it is live.
 import { addressLine } from './onboarding.js';
 import { invoiceOf, sizesWords } from './order-quotes.js';
-import { cleanTaxRate, taxOf, taxableOf, unitsTotal, taxRule, stateOf, localOf, US_STATES, REGISTERED_STATES, PA_LOCAL, cleanUnits, cleanContent, renderContract, sendProblems, docHash, signToken, readToken, nextNumber, checkSignature, buildPlan, planWords, dueWords, schedule, netDaysOf, defaultSections, dollars, longDate, todayISO, addDays, KINDS, TERMS, isProduct, defaultProduct, PRODUCT_CATEGORIES, INCOTERMS, PRODUCTION_MODES, GATEWAYS } from './contracts.js';
+import { cleanTaxRate, taxOf, taxableOf, unitsTotal, taxRule, stateOf, localOf, US_STATES, REGISTERED_STATES, PA_LOCAL, cleanUnits, cleanContent, renderContract, sendProblems, docHash, signToken, readToken, nextNumber, checkSignature, buildPlan, planWords, dueWords, schedule, netDaysOf, isRates, defaultSections, dollars, longDate, todayISO, addDays, KINDS, TERMS, isProduct, defaultProduct, PRODUCT_CATEGORIES, INCOTERMS, PRODUCTION_MODES, GATEWAYS } from './contracts.js';
 import { contractPdf } from './contract-pdf.js';
 import { pdfName, disposition } from './pdf-name.js';
 import { markUrl } from './signatures.js';
@@ -384,7 +384,7 @@ export function registerContractRoutes(app, d) {
   async function mailSigner(r, { reminder = false, message = '', senderName = '', replyTo = '' } = {}) {
     const c = r.content, plan = c.plan, link = linkOf(r), until = longDate(iso(r.expires_at));
     const body = `<p>Hi ${emailEscape(firstName(c.client.signerName))},</p><p>${reminder ? 'A reminder: ' : ''}${emailEscape(senderName || c.provider.name)} has sent you an agreement to review and sign: <b>${emailEscape(c.title)}</b> (${emailEscape(r.number)}).</p>`
-      + `<p>Fixed fee <b>${emailEscape(dollars(c.fee.totalCents, c.fee.currency))}</b>, paid ${emailEscape(planWords(plan, c.fee.currency, c.kind))}.</p>${message ? `<p style="padding:10px 14px;border-left:3px solid #4bff9a;background:#f5f5f2">${emailEscape(message).replace(/\n/g, '<br>')}</p>` : ''}`
+      + (isRates(c.fee) ? `<p><b>Fees</b></p><ul>${c.fee.rates.map(x => `<li><b>${emailEscape(x.price)}</b>: ${emailEscape(x.label)}${x.terms ? ` (${emailEscape(x.terms)})` : ''}</li>`).join('')}</ul>` : `<p>Fixed fee <b>${emailEscape(dollars(c.fee.totalCents, c.fee.currency))}</b>, paid ${emailEscape(planWords(plan, c.fee.currency, c.kind))}.</p>`) + `${message ? `<p style="padding:10px 14px;border-left:3px solid #4bff9a;background:#f5f5f2">${emailEscape(message).replace(/\n/g, '<br>')}</p>` : ''}`
       + `<p>You read the whole agreement on the page and sign it with your finger. It takes a couple of minutes and works on a phone.</p>${hubButton(link, 'Review and sign')}<p style="font-size:12px;color:#717177">The link is yours alone and works until ${emailEscape(until)}. Questions? Just reply to this email.</p>`;
     return sendHubEmail({ to: c.client.signerEmail, subject: `${reminder ? 'Reminder: ' : ''}Please review and sign: ${c.title} (${r.number})`, html: hubEmailShell(`Please review and sign: ${c.title}`, body), replyTo: replyTo || undefined });
   }
@@ -707,7 +707,7 @@ export function registerContractRoutes(app, d) {
       const shown = inv.filter(x => x.status !== 'draft'), invoicedCents = shown.reduce((a, x) => a + Number(x.total_cents), 0), paidCents = shown.reduce((a, x) => a + (x.status === 'paid' ? Number(x.total_cents) : Math.min(Number(x.paid_cents), Number(x.total_cents))), 0);
       out.push({ id: r.id, number: r.number, title: r.title, status: r.status, totalCents: Number(r.total_cents), currency: r.currency, sentAt: r.sent_at, executedAt: r.executed_at, expiresAt: r.expires_at, signerName: c.client.signerName || '',
         payments, invoicedCents, paidCents, method: c.plan.method || 'invoice', projectId: r.project_id || null,
-        youAreSigner: mine, link, pdfUrl: link ? `/v1/public/contracts/${token}/pdf` : null, summary: planWords(c.plan, r.currency, c.kind), autopay: Boolean(c.plan.autopay), cardOnFile: method ? method.label : null,
+        youAreSigner: mine, link, pdfUrl: link ? `/v1/public/contracts/${token}/pdf` : null, summary: planWords(c.plan, r.currency, c.kind), rates: isRates(c.fee) ? c.fee.rates : null, autopay: Boolean(c.plan.autopay), cardOnFile: method ? method.label : null,
         needs: r.status === 'sent' ? 'sign' : wantsDetails ? 'details' : null });
     }
     return out;

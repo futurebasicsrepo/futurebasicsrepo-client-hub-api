@@ -315,3 +315,16 @@ test('payment terms show on the agreement: each row says when it is invoiced and
   assert.equal(sch.rows[0].when, 'Invoiced January 1, 2027, due January 31, 2027');
   assert.match(sch.body, /We email an invoice for each payment, with a link to pay it online\. Each dated payment is invoiced on its date/);
 });
+
+test('rates instead of a fixed fee: the agreement leads with the rates and never shows the scheduled total as a fee', async () => {
+  const { plan } = buildPlan({ type: 'monthly', totalCents: 3000000, months: 6, firstDueOn: '2027-01-01', method: 'either', autopay: true, netDays: 30 });
+  const rates = [{ label: 'Store operation', price: '$5,000 a month', terms: 'Invoiced on the 1st, net 30' }, { label: 'Fulfilment', price: '$13.00 per order, plus shipping', terms: 'Billed monthly, net 30' }, { label: 'x', price: '' }];
+  const c = cleanContent({ title: 'Store', kind: 'product', client: { company: 'Client Co', signerName: 'A B', signerEmail: 'a@b.test', address: '1 Main St, City, ST 00000' }, fee: { totalCents: 3000000, charge: 'rates', rates }, plan, scope: ['Run the store'], sections: defaultSections('product') }, { lenient: true });
+  assert.deepEqual(c.value.fee.rates.map(r => r.label), ['Store operation', 'Fulfilment'], 'a rate without a price is dropped');
+  assert.equal(c.value.fee.charge, 'rates'); assert.equal(c.value.fee.totalCents, 3000000);
+  const r = renderContract(c.value), fee = r.sections.find(s => s.kind === 'fee');
+  assert.equal(fee.title, 'Fees'); assert.equal(fee.totalText, undefined); assert.equal(fee.rates[0].price, '$5,000 a month');
+  assert.match(cleanContent({ ...c.value, fee: { totalCents: 3000000, charge: 'rates', rates: [] } }, { lenient: true }).errors.join(), /at least one rate/);
+  const buf = await contractPdf(r, { status: 'draft', hash: '', sentAt: null, clientSignature: null, providerSignature: null, declined: null, events: [] });
+  assert.equal(buf.slice(0, 5).toString(), '%PDF-');
+});

@@ -482,10 +482,15 @@ try {
   await journey('J338', 'Payment terms with automatic payments: each monthly invoice is emailed on its own date showing that date and its due date 30 days later, and the card on file is charged on the due date, not before', async () => {
     await K('/autopay/processor', { method: 'PUT', body: { processor: 'stripe' } });
     const SIGNER8 = `pay8-${stamp}@salon.test`, plan = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-01', method: 'card', autopay: true, netDays: 30 }).plan;
-    const J = await make('J', SIGNER8, plan), P = (token, path = '', o = {}) => call(`/v1/public/contracts/${token}${path}`, { ...o, headers: { 'x-forwarded-for': '203.0.113.88', ...(o.headers || {}) } }); // its own address: the public pages are rate limited per address
+    const J = await make('J', SIGNER8, plan, { fee: { totalCents: 300000, charge: 'rates', rates: [{ label: 'Store operation', price: '$1,000 a month', terms: 'Invoiced on the 1st, net 30' }, { label: 'Pick, pack and ship', price: '$13.00 per order, plus shipping', terms: 'Billed at month end' }] } }), P = (token, path = '', o = {}) => call(`/v1/public/contracts/${token}${path}`, { ...o, headers: { 'x-forwarded-for': '203.0.113.88', ...(o.headers || {}) } }); // its own address: the public pages are rate limited per address
     ok(J.token && sql(`select content->'plan'->>'netDays' from contracts where id='${J.id}'`) === '30', '0. a store retainer billed monthly by card on file, net 30', J);
     const page = (await P(J.token)).json, rows = page.rendered?.sections?.find(s => s.kind === 'schedule')?.rows || [];
     ok(rows[0]?.when === 'Invoiced January 1, 2027, due January 31, 2027' && rows[1]?.when === 'Invoiced February 1, 2027, due March 3, 2027', '1. the client reads when each is invoiced and when it is due', rows.map(r => r.when));
+    // billed by rates: the agreement leads with them, and the scheduled total is never shown as a fee
+    const feeSec = page.rendered?.sections?.find(s => s.kind === 'fee'), invite = (await outbox(SIGNER8)).find(e => /^Please review and sign/.test(e.subject));
+    ok(feeSec?.title === 'Fees' && feeSec.rates?.length === 2 && feeSec.totalText === undefined && invite && /\$1,000 a month/.test(invite.html) && /\$13\.00 per order, plus shipping/.test(invite.html) && !/Fixed fee/.test(invite.html) && !/\$3,000/.test(invite.html), '   the agreement and the email lead with the rates, and never show the $3,000 scheduled total as a fee', [feeSec && { title: feeSec.title, rates: feeSec.rates }, invite && invite.text?.slice(0, 300)]);
+    const pdfText = await (await fetch(`${BASE}/v1/public/contracts/${J.token}/pdf`, { headers: { 'x-forwarded-for': '203.0.113.88' } })).arrayBuffer();
+    ok(Buffer.from(pdfText).slice(0, 5).toString() === '%PDF-', '   and the PDF is drawn with them');
     ok((await P(J.token, '/sign', { body: sign() })).status === 200 && (await K(`/${J.id}/countersign`, { body: {} })).status === 200, '2. signed by both, the client authorizing automatic payments');
     const sid = (await P(J.token, '/payment-session', { body: { agree: true, kind: 'card' } })).json.url.split('/pay/')[1]; stripeFinish(sid, 'pm_card_ok');
     ok((await P(J.token, '/payment-session/complete', { body: { sessionId: sid } })).status === 200, '   the card is put on file');
