@@ -631,8 +631,12 @@ await journey('J332', 'A quote the client accepts makes its agreement, and the p
     await page.click('.tab[data-t="settings"]'); await page.waitForSelector('#sGateway', { timeout: 15000 });
     ok(await page.isChecked('#sQuote') && !(await page.isChecked('#sAuto')) && await page.isEnabled('#sAuto') && /not set up/.test(await page.innerText('#sGateway option[value="shopify"]')), '9. Settings has the quote-to-payment panel: agreements from quotes on, signing automatically off (a signer may change it), and Shopify marked as not set up here');
     await page.locator('#sGateway').scrollIntoViewIfNeeded().catch(() => {}); await page.locator('#qSave').locator('xpath=ancestor::div[contains(@class,"panel")]').screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || '/tmp'}/j332-settings.png` }).catch(() => {});
-    await page.selectOption('#sGateway', 'stripe'); await page.click('#qSave'); await page.waitForFunction(() => document.querySelector('#sGateway')?.value === 'stripe' && !document.querySelector('#qMsg')?.textContent, null, { timeout: 8000 }).catch(() => {});
-    ok((await K('/settings')).json.settings.payGateway === 'stripe' && (await K('/settings')).json.settings.quoteContract === true, '   saving the gateway keeps it, and the rest of the settings');
+    // what this save wrote is read from its own answer: the settings are shared with journeys running beside this one (J333 switches
+    // agreements from quotes off and on), so reading them back afterwards could see another journey's change
+    await page.selectOption('#sGateway', 'stripe');
+    const [saved] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/v1/contracts/settings') && r.request().method() === 'PUT', { timeout: 8000 }).then(r => r.json()).catch(() => null), page.click('#qSave')]);
+    await page.waitForFunction(() => document.querySelector('#sGateway')?.value === 'stripe' && !document.querySelector('#qMsg')?.textContent, null, { timeout: 8000 }).catch(() => {});
+    ok(saved?.settings?.payGateway === 'stripe' && saved.settings.quoteContract === true && saved.settings.signerName === 'Kyle Riggle', '   saving the gateway keeps it, and the rest of the settings', saved?.settings);
     await K('/settings', { method: 'PUT', body: { payGateway: '' } });
     const ph = await br.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), sp = await ph.newPage(); sp.on('pageerror', e => errs.push(String(e)));
     await sp.goto(`${BASE}/sign/${tokB}`, { waitUntil: 'networkidle' }); await sp.waitForSelector('#payNow', { timeout: 15000 });
