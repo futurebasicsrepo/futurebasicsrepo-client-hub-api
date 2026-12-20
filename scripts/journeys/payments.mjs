@@ -604,6 +604,18 @@ await journey('J336', 'Shopify prices: staff connect the store the hub hosts for
   const swap = await send({ items: [{ productId: book, shopifyProductId: sBook1 }] }); ok(swap.json.sent === 1 && Object.fromEntries((await SP()).json.products.map(p => [p.productId, p]))[book].store.id === sBook1, '   a product can be moved to another store product, which is then its link');
   ok((await send({ items: [{ productId: tee, shopifyProductId: 'gid://shopify/Product/999999999' }] })).json.results[0].error === 'That product is no longer in the store' && (await send({ items: [] })).status === 400, '   a store product that is gone, or nothing ticked, is said plainly');
   ok(Number(sql(`select count(*) from activities where client_id='${cid}' and summary like 'Wholesale price %'`)) >= 4, '9. each price sent is in the room\'s activity');
+  // shipping, duties and tariffs on a tier, passed on at cost: the store charges the landed price, and wholesale itself is left as it was
+  const tid = sql(`select id from price_tiers where product_id='${tee}' and min_quantity=250`), pt = await A(`/v1/admin/products/${tee}/price-tiers/${tid}`, { method: 'PATCH', body: { dutiesCents: 291 } });
+  const lt = (pt.json.tiers || []).find(x => x.id === tid), landedRow = Object.fromEntries((await SP()).json.products.map(p => [p.productId, p]))[tee];
+  ok(pt.status === 200 && lt?.dutiesCents === 291 && lt.wholesaleCents === 1800 && lt.landedPriceCents === 2091 && landedRow.wholesaleCents === 2091 && landedRow.upToDate === false, '   a tier with $2.91 of shipping, duties and tariffs keeps its $18.00 wholesale, and the store price to send becomes the $20.91 landed price', [lt, landedRow && landedRow.wholesaleCents]);
+  await send({ items: [{ productId: tee, shopifyProductId: sTee, tierQuantity: 250 }] });
+  ok((await storeNow())[sTee] === '20.91,20.91,20.91', '   sent, every variant is at the landed price', (await storeNow())[sTee]);
+  await A(`/v1/admin/products/${tee}/price-tiers/${tid}`, { method: 'PATCH', body: { dutiesCents: 0 } }); await send({ items: [{ productId: tee, shopifyProductId: sTee, tierQuantity: 250 }] });
+  const added = await A(`/v1/admin/products/${tee}/price-tiers`, { body: { minQuantity: 5000, unitCostCents: 1100, wholesaleCents: 1500, dutiesCents: 420 } });
+  const addedRow = (await A(`/v1/admin/products/${tee}/sheet`)).json?.tiers?.find?.(t => t.minQuantity === 5000);
+  ok(added.status === 201 && added.json?.duties_cents === 420 && addedRow?.landedPriceCents === 1920, '   a tier added with $4.20 of shipping, duties and tariffs keeps it, so its landed price is $19.20', [added.status, added.json?.duties_cents, addedRow && addedRow.landedPriceCents]);
+  ok((await A(`/v1/admin/products/${tee}/price-tiers`, { body: { minQuantity: 6000, unitCostCents: 1100, wholesaleCents: 1500, dutiesCents: -5 } })).status === 400, '   a negative amount is refused');
+  await A(`/v1/admin/products/${tee}/price-tiers/${added.json?.id}`, { method: 'DELETE' });
   // in the console, on a phone: the project's More menu opens Shopify prices
   if (!playwright) { ok(true, 'skipped: Playwright is not available'); return; }
   await fetch(`${MOCK}/__mock/product-edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: sTee, price: '25.00' }) });

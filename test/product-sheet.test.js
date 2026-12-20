@@ -71,7 +71,7 @@ test('any product opens in the Design Studio: a Lab category from the kind of it
 
 test('a tier typed into the form is checked in words: whole units, a range that makes sense, no negative money', () => {
   const ok = cleanTier({ minQuantity: '50', maxQuantity: '', unitCostCents: 900, wholesaleCents: 2300, srpCents: '', setupCents: '', freightCents: null, leadTimeDays: 21, notes: '  Gift box  included ' });
-  assert.deepEqual(ok.value, { minQuantity: 50, maxQuantity: null, unitCostCents: 900, wholesaleCents: 2300, srpCents: null, setupCents: 0, freightCents: 0, leadTimeDays: 21, notes: 'Gift box included' });
+  assert.deepEqual(ok.value, { minQuantity: 50, maxQuantity: null, unitCostCents: 900, wholesaleCents: 2300, srpCents: null, setupCents: 0, freightCents: 0, dutiesCents: 0, leadTimeDays: 21, notes: 'Gift box included' });
   assert.match(cleanTier({ minQuantity: 0, unitCostCents: 1, wholesaleCents: 2 }).error, /Units/);
   assert.match(cleanTier({ minQuantity: 2.5, unitCostCents: 1, wholesaleCents: 2 }).error, /Units/);
   assert.match(cleanTier({ minQuantity: 50, maxQuantity: 20, unitCostCents: 1, wholesaleCents: 2 }).error, /below 50/);
@@ -89,4 +89,15 @@ test('packaging reads as words whatever shape the tech pack keeps it in, never "
   assert.equal(pk({ fold: '', notes: '', carton: '' }), '', 'an empty one is empty');
   assert.equal(pk('Kraft box'), 'Kraft box'); assert.equal(pk([{ item: 'Polybag', spec: 'clear' }, { item: 'Hangtag' }]), 'Polybag: clear; Hangtag'); assert.equal(pk(null), '');
   assert.ok(!/object Object/.test(JSON.stringify([pk({ a: { b: 1 } }), pk([{ x: { y: 'z' } }])])));
+});
+
+test('a tier can carry shipping, duties and tariffs per unit on top of wholesale: the landed price, which does not change our margin', () => {
+  const v = tierView({ min_quantity: 50, unit_cost_cents: 1840, wholesale_cents: 2300, duties_cents: 791 });
+  assert.equal(v.dutiesCents, 791); assert.equal(v.landedPriceCents, 3091);
+  assert.equal(v.ourMarginPct, tierView({ min_quantity: 50, unit_cost_cents: 1840, wholesale_cents: 2300 }).ourMarginPct, 'passed on at cost: the margin is the same');
+  assert.equal(tierView({ min_quantity: 1, unit_cost_cents: 100, wholesale_cents: 200 }).dutiesCents, 0);
+  assert.equal(cleanTier({ minQuantity: 50, unitCostCents: 1840, wholesaleCents: 2300, dutiesCents: 791 }).value.dutiesCents, 791);
+  assert.equal(cleanTier({ minQuantity: 50, unitCostCents: 1840, wholesaleCents: 2300 }).value.dutiesCents, 0);
+  assert.match(cleanTier({ minQuantity: 50, unitCostCents: 1840, wholesaleCents: 2300, dutiesCents: -5 }).error, /Shipping, duties and tariffs/);
+  assert.equal(tiersToCopy([{ min_quantity: 50, unit_cost_cents: 1840, wholesale_cents: 2300, duties_cents: 791 }])[0].dutiesCents, 791);
 });

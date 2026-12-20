@@ -132,3 +132,19 @@ test('accepting a quote is signing it: the name and the ink show, never the addr
   assert.deepEqual(cleanAcceptSignature({ name: '  Olive   Owner ', ink: 'data:image/png;base64,AAA' }, 'fallback'), { name: 'Olive Owner', image: 'data:image/png;base64,AAA' });
   assert.equal(cleanAcceptSignature({}, 'Signed-in name').name, 'Signed-in name', 'with no name typed, the signed-in person\'s name is used');
 });
+
+test('quotes carry FOB or DDP terms, and DDP prices include shipping, duties and tariffs', async () => {
+  const { tierPrice, termsOf, TERMS } = await import('../src/order-quotes.js');
+  const line = [{ productId: 'p3', quantity: 10, unitCents: 100 }];
+  assert.equal(cleanQuote({ lines: line }, PRODUCTS).value.terms, 'FOB', 'FOB by default');
+  assert.equal(cleanQuote({ lines: line, terms: 'DDP' }, PRODUCTS).value.terms, 'DDP');
+  assert.equal(cleanQuote({ lines: line, terms: 'CIF' }, PRODUCTS).value.terms, 'FOB', 'unknown terms fall back to FOB');
+  assert.equal(termsOf({}), 'FOB');
+  const tier = { wholesale_cents: 2300, duties_cents: 791 };
+  assert.equal(tierPrice(tier, 'FOB'), 2300);
+  assert.equal(tierPrice(tier, 'DDP'), 3091);
+  assert.equal(tierPrice({ wholesaleCents: 1800, dutiesCents: 291 }, 'DDP'), 2091);
+  const v = clientQuote({ id: 'q', number: 'Q-1', status: 'sent', terms: 'DDP', lines: [], total_cents: 0 });
+  assert.equal(v.terms, 'DDP');
+  assert.equal(v.termsText, TERMS.DDP);
+});

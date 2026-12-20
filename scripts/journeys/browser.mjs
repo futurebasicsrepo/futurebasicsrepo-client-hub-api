@@ -2501,6 +2501,9 @@ await journey('J307', "A quote is seen before it is sent: the builder's Preview 
     await page.goto(`${W}/clients/${r.clientId}`, { waitUntil: 'networkidle' }); await page.evaluate(() => window.selectRoom('invoices')); await page.waitForSelector('#roomQuotes button:has-text("New quote")', { timeout: 15000 });
     await page.click('#roomQuotes button:has-text("New quote")'); await page.waitForSelector('#qbDialog[open]', { timeout: 8000 });
     await page.click(`#qbr-${r.id} input[type=checkbox]`); await page.fill('#qbNotes', 'Lead time 5 weeks from approval.');
+    const terms = await page.locator('#qbTerms option').allTextContents();
+    await page.selectOption('#qbTerms', 'DDP'); await page.selectOption('#qbTerms', 'FOB');
+    ok(terms.length === 2 && /FOB/.test(terms[0]) && /DDP/.test(terms[1]) && await page.inputValue('#qbTerms') === 'FOB' && await page.locator('#qbDialog[open]').count() === 1, '   the builder offers FOB or DDP terms, FOB by default, and switching keeps the quote open', terms);
     ok(await page.locator('#qbDialog .qb-acts button').allTextContents().then(t => t.join('|') === 'Save draft|Preview and send'), '3. the builder offers Save draft and Preview and send: nothing sends without the preview', await page.locator('#qbDialog .qb-acts button').allTextContents());
     await page.click('#qbDialog button:has-text("Preview and send")'); await ready();
     const first = { to: await page.textContent('#opTo'), subject: await page.textContent('#opSubject'), title: await page.textContent('#opTitle'), mail: await mail() };

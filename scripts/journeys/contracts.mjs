@@ -601,8 +601,17 @@ await journey('J332', 'A quote the client accepts makes its agreement, and the p
   const drafted = (await K(`/${kc[0]}`)).json;
   ok((drafted.problems || []).some(x => /client's address/.test(x)) && (drafted.problems || []).some(x => /where the goods are delivered/.test(x)), '   the draft says what is missing: the client\'s address, and where the goods are delivered', drafted.problems);
 
-  // ---- 8. in a browser: the editor's Paid through, Settings' quote-to-payment panel, and the signing page on a phone ----
-  if (!playwright) { ok(true, '8. skipped: no browser here'); return; }
+  // ---- 8. the quote's terms carry into the agreement: FOB by default, DDP when the quote says so ----
+  const incotermOf = qid => sql(`select coalesce(content->'product'->>'incoterm','') from contracts where quote_id='${qid}' and status<>'void'`).split('\n')[0];
+  const d = await quoteRoom('d');
+  sql(`update order_quotes set terms='DDP' where id='${d.qid}'`);
+  const waitD = ((await call('/v1/dashboard', { token: d.r.token })).json?.waiting || []).find(w => w.kind === 'order-quote' && w.id === d.qid);
+  const accD = await d.accept();
+  ok(accD.status === 200 && incotermOf(d.qid) === 'DDP' && incotermOf(a.qid) === 'FOB', '8. a DDP quote draws up a DDP agreement; a quote left at FOB stays FOB', [incotermOf(d.qid), incotermOf(a.qid)]);
+  ok(waitD?.terms === 'DDP' && /DDP/.test(waitD.termsText || ''),'   the client\'s quote card says the prices are DDP', waitD && [waitD.terms, waitD.termsText]);
+
+  // ---- 9. in a browser: the editor's Paid through, Settings' quote-to-payment panel, and the signing page on a phone ----
+  if (!playwright) { ok(true, '9. skipped: no browser here'); return; }
   const br = await playwright.chromium.launch(), errs = [];
   try {
     const ctx = await br.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); } catch {} }, kyle);
@@ -610,7 +619,7 @@ await journey('J332', 'A quote the client accepts makes its agreement, and the p
     await page.goto(`${BASE}/contracts?quote=${c.qid}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#eBody #pGateway', { timeout: 15000 });
     await page.waitForFunction(() => /before production ships/i.test(document.querySelector('#pOut')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
     const opts = await page.locator('#pGateway option').allInnerTexts();
-    ok(/before production ships/i.test(await page.innerText('#pOut')) && opts.length === 3 && opts.some(x => /Shopify checkout/.test(x)) && opts.some(x => /Stripe/.test(x)), '8. a contract drafted from a quote opens with the balance before production ships, and Paid through offers our pay page or Shopify', opts);
+    ok(/before production ships/i.test(await page.innerText('#pOut')) && opts.length === 3 && opts.some(x => /Shopify checkout/.test(x)) && opts.some(x => /Stripe/.test(x)), '9. a contract drafted from a quote opens with the balance before production ships, and Paid through offers our pay page or Shopify', opts);
     await page.selectOption('#pGateway', 'shopify'); await page.waitForFunction(() => E.c.plan && E.c.plan.gateway === 'shopify', null, { timeout: 8000 }).catch(() => {});
     ok(await page.evaluate(() => E.c.plan?.gateway) === 'shopify' && await page.evaluate(() => E.c.plan.installments.length) === 2, '   choosing Shopify is kept on the plan, and the schedule is unchanged');
     await page.goto(`${BASE}/contracts`, { waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)', { timeout: 15000 });

@@ -97,7 +97,7 @@ import { registerMcpRoutes } from './mcp-routes.js';
 import { registerTeamChatRoutes } from './team-chat-routes.js';
 import { registerWorkspaceRoutes } from './workspace-routes.js';
 import { registerOrderQuoteRoutes } from './order-quote-routes.js';
-import { cleanAcceptSignature, signatureView } from './order-quotes.js';
+import { cleanAcceptSignature, signatureView, termsOf, TERMS as QUOTE_TERMS } from './order-quotes.js';
 import { syncProductQuoteDeal, reconcileDeals } from './sales-deals.js';
 import { registerProductSheetRoutes } from './product-sheet-routes.js';
 import { registerRoomSitesRoutes } from './room-sites-routes.js';
@@ -1589,7 +1589,7 @@ app.post('/v1/admin/products/:id/publish-shopify',{preHandler:[authenticate,admi
       pb.decoration brief_decoration,pb.notes brief_notes,pb.packaging brief_packaging,pb.fulfillment brief_fulfillment,pb.delivery_date,
       pt.unit_cost_cents,pt.wholesale_cents,pt.srp_cents,
       (select coalesce(jsonb_agg(jsonb_build_object('minimum_quantity',tier.min_quantity,'maximum_quantity',tier.max_quantity,
-        'unit_cost_cents',tier.unit_cost_cents,'wholesale_cents',tier.wholesale_cents,'srp_cents',tier.srp_cents,
+        'unit_cost_cents',tier.unit_cost_cents,'wholesale_cents',tier.wholesale_cents,'duties_cents',tier.duties_cents,'srp_cents',tier.srp_cents,
         'lead_time_days',tier.lead_time_days) order by tier.min_quantity),'[]'::jsonb) from price_tiers tier where tier.product_id=p.id) pricing_tiers
     from products p join clients c on c.id=p.client_id
     left join product_configurations pc on pc.product_id=p.id
@@ -1700,7 +1700,7 @@ app.get('/v1/admin/clients/:id',{preHandler:[authenticate,adminOnly]},async(req,
       (select json_build_object('version',tp.version,'status',tp.status,'published_at',tp.published_at,'updated_at',tp.updated_at,'initiated_by',tp.initiated_by,'submitted_at',tp.submitted_at,'source',tp.source,'followup_sent_at',tp.followup_sent_at,'ai_status',tp.ai_status,'client_signed',(tp.verification->'clientSign'->>'name') is not null,'brand_signed',(tp.verification->'brandSign'->>'name') is not null,'factory_signed',(tp.verification->'factorySign'->>'name') is not null,'locked_at',tp.locked_at,'quote_waiting',exists(select 1 from tech_pack_shares qs where qs.tech_pack_id=tp.id and qs.assigned and qs.kind='quote' and qs.revoked_at is null and qs.waived_at is null and (qs.expires_at is null or qs.expires_at>now()) and not exists(select 1 from factory_quotes fq where fq.share_id=qs.id))) from tech_packs tp where tp.product_id=p.id) tech_pack,
       (select to_jsonb(pc) from product_configurations pc where pc.product_id=p.id) configuration,
       coalesce((select json_agg(json_build_object('min_quantity',pt.min_quantity,'max_quantity',pt.max_quantity,
-        'unit_cost_cents',pt.unit_cost_cents,'wholesale_cents',pt.wholesale_cents,'srp_cents',pt.srp_cents,
+        'unit_cost_cents',pt.unit_cost_cents,'wholesale_cents',pt.wholesale_cents,'duties_cents',pt.duties_cents,'srp_cents',pt.srp_cents,
         'setup_cents',pt.setup_cents,'freight_cents',pt.freight_cents,'lead_time_days',pt.lead_time_days) order by pt.min_quantity)
         from price_tiers pt where pt.product_id=p.id),'[]') price_tiers,
       coalesce(json_agg(m order by m.sort_order)filter(where m.id is not null),'[]') milestones
@@ -1987,13 +1987,14 @@ app.put('/v1/admin/products/:id/configuration',{preHandler:[authenticate,adminOn
   return config;
 });
 app.post('/v1/admin/products/:id/price-tiers',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
-  const {minQuantity,maxQuantity,unitCostCents,wholesaleCents,srpCents,setupCents=0,freightCents=0,leadTimeDays,notes}=req.body||{};
+  const {minQuantity,maxQuantity,unitCostCents,wholesaleCents,srpCents,setupCents=0,freightCents=0,dutiesCents=0,leadTimeDays,notes}=req.body||{};
   if(!(minQuantity>0)||!(unitCostCents>=0)||!(wholesaleCents>=0)||(maxQuantity&&maxQuantity<minQuantity))return reply.code(400).send({error:'Enter a valid quantity range, unit cost, and wholesale price'});
-  return reply.code(201).send((await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes)
-    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict(product_id,min_quantity) do update set max_quantity=excluded.max_quantity,
+  if(!(Number.isInteger(Number(dutiesCents||0))&&Number(dutiesCents||0)>=0))return reply.code(400).send({error:'Shipping, duties and tariffs: an amount per unit, or leave it empty'});
+  return reply.code(201).send((await pool.query(`insert into price_tiers(product_id,min_quantity,max_quantity,unit_cost_cents,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes,duties_cents)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(product_id,min_quantity) do update set max_quantity=excluded.max_quantity,
     unit_cost_cents=excluded.unit_cost_cents,wholesale_cents=excluded.wholesale_cents,srp_cents=excluded.srp_cents,setup_cents=excluded.setup_cents,
-    freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,updated_at=now() returning *`,
-    [req.params.id,minQuantity,maxQuantity||null,unitCostCents,wholesaleCents,srpCents||null,setupCents,freightCents,leadTimeDays||null,notes||null])).rows[0]);
+    freight_cents=excluded.freight_cents,lead_time_days=excluded.lead_time_days,notes=excluded.notes,duties_cents=excluded.duties_cents,updated_at=now() returning *`,
+    [req.params.id,minQuantity,maxQuantity||null,unitCostCents,wholesaleCents,srpCents||null,setupCents,freightCents,leadTimeDays||null,notes||null,Number(dutiesCents||0)])).rows[0]);
 });
 app.post('/v1/admin/products/:id/quotes/from-tier',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
   const quantity=Number(req.body?.quantity),tier=(await pool.query('select * from price_tiers where id=$1 and product_id=$2',[req.body?.priceTierId,req.params.id])).rows[0];
@@ -2432,7 +2433,7 @@ async function loadProjectInvoiceInputs(projectId,productIds){
   const products=(await pool.query(`select p.*,
       (select to_jsonb(pc) from product_configurations pc where pc.product_id=p.id) configuration,
       coalesce((select json_agg(json_build_object('min_quantity',pt.min_quantity,'max_quantity',pt.max_quantity,
-        'unit_cost_cents',pt.unit_cost_cents,'wholesale_cents',pt.wholesale_cents,'srp_cents',pt.srp_cents,
+        'unit_cost_cents',pt.unit_cost_cents,'wholesale_cents',pt.wholesale_cents,'duties_cents',pt.duties_cents,'srp_cents',pt.srp_cents,
         'setup_cents',pt.setup_cents,'freight_cents',pt.freight_cents,'lead_time_days',pt.lead_time_days) order by pt.min_quantity)
         from price_tiers pt where pt.product_id=p.id),'[]') price_tiers
       from products p where p.project_id=$1 and p.id=any($2::uuid[]) order by p.updated_at,p.title`,[project.id,productIds])).rows;
@@ -2591,7 +2592,7 @@ app.get('/v1/projects/:id/share.pdf',{preHandler:authenticate},async(req,reply)=
     pool.query(`select p.*,
       (select to_jsonb(pc) from product_configurations pc where pc.product_id=p.id) configuration,
       coalesce((select json_agg(json_build_object('min_quantity',pt.min_quantity,'max_quantity',pt.max_quantity,
-        'wholesale_cents',pt.wholesale_cents,'srp_cents',pt.srp_cents,'setup_cents',pt.setup_cents,
+        'wholesale_cents',pt.wholesale_cents,'duties_cents',pt.duties_cents,'srp_cents',pt.srp_cents,'setup_cents',pt.setup_cents,
         'freight_cents',pt.freight_cents,'lead_time_days',pt.lead_time_days) order by pt.min_quantity)
         from price_tiers pt where pt.product_id=p.id),'[]') price_tiers
       from products p where p.project_id=$1 order by p.updated_at,p.title`,[project.id]),
@@ -2652,7 +2653,7 @@ app.get('/v1/dashboard', { preHandler: authenticate }, async (req,reply) => {
       (select pt.wholesale_cents from price_tiers pt where pt.product_id=p.id order by pt.min_quantity limit 1) wholesale_cents,
       (select pt.srp_cents from price_tiers pt where pt.product_id=p.id order by pt.min_quantity limit 1) srp_cents,
       coalesce((select json_agg(json_build_object('id',pt.id,'product_id',pt.product_id,'min_quantity',pt.min_quantity,
-        'max_quantity',pt.max_quantity,'wholesale_cents',pt.wholesale_cents,'srp_cents',pt.srp_cents,
+        'max_quantity',pt.max_quantity,'wholesale_cents',pt.wholesale_cents,'duties_cents',pt.duties_cents,'srp_cents',pt.srp_cents,
         'setup_cents',pt.setup_cents,'freight_cents',pt.freight_cents,
         'lead_time_days',pt.lead_time_days,'notes',pt.notes) order by pt.min_quantity)
         from price_tiers pt where pt.product_id=p.id),'[]') price_tiers,
@@ -2674,7 +2675,7 @@ app.get('/v1/dashboard', { preHandler: authenticate }, async (req,reply) => {
   // their agreements (contracts for digital work): shown in the hub, and the ones that need the signer's attention join "Waiting on you"
   // order quotes sent to the room and not answered yet: they wait on the client, with their lines
   for(const q of (await pool.query(`select * from order_quotes where client_id=$1 and status='sent' order by sent_at`,[id]).catch(()=>({rows:[]}))).rows)
-    waiting.push({kind:'order-quote',id:q.id,number:q.number,title:`Accept quote ${q.number}`,product:q.title||'Your order',at:q.sent_at,totalCents:Number(q.total_cents),lines:(q.lines||[]).map(l=>({title:l.title,quantity:l.quantity,sizes:l.sizes||{},unitCents:l.unitCents,totalCents:l.totalCents})),extras:q.extras||[],notes:q.notes||'',validUntil:q.valid_until?new Date(q.valid_until).toISOString().slice(0,10):null});
+    waiting.push({kind:'order-quote',id:q.id,number:q.number,title:`Accept quote ${q.number}`,product:q.title||'Your order',at:q.sent_at,totalCents:Number(q.total_cents),lines:(q.lines||[]).map(l=>({title:l.title,quantity:l.quantity,sizes:l.sizes||{},unitCents:l.unitCents,totalCents:l.totalCents})),extras:q.extras||[],notes:q.notes||'',validUntil:q.valid_until?new Date(q.valid_until).toISOString().slice(0,10):null,terms:termsOf(q),termsText:QUOTE_TERMS[termsOf(q)]});
   const agreements=await contracts.hubContracts({clientId:id,userId:req.auth.sub,preview:Boolean(req.auth.preview)}).catch(e=>{app.log.warn({err:e.message},'hub agreements failed');return []});
   // invoices from Money addressed to this client that are not part of an agreement (those show under their agreement): sent or paid, never drafts
   const moneyInvoices=(await pool.query(`select i.id,i.number,i.status,i.total_cents,i.currency,i.issued_on,i.due_on,i.pay_url,i.notes,coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id),0)::bigint paid_cents

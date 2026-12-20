@@ -65,6 +65,12 @@ export function matchRequest(text, products) {
   return picks;
 }
 
+// A quote's delivery terms. FOB: the wholesale price, the goods handed over at the factory's port, and the client ships them and pays the duties.
+// DDP: the landed price (wholesale plus each tier's shipping, duties and tariffs), delivered to the client with duties paid.
+export const TERMS = { FOB: 'FOB: the client ships from the factory and pays duties and tariffs', DDP: 'DDP: delivered to you, with shipping, duties and tariffs paid' };
+export const termsOf = q => (TERMS[q?.terms] ? q.terms : 'FOB');
+// the unit price a tier gives on these terms
+export const tierPrice = (t, terms) => Number(t?.wholesale_cents ?? t?.wholesaleCents ?? 0) + (terms === 'DDP' ? Number(t?.duties_cents ?? t?.dutiesCents ?? 0) || 0 : 0);
 // Clean a quote from staff: each line a product in the room, a quantity, a unit price; extras (setup, freight) as labelled amounts.
 export function cleanQuote(input = {}, products = []) {
   const byId = new Map(products.map(p => [p.id, p])), lines = [], errors = [];
@@ -81,8 +87,8 @@ export function cleanQuote(input = {}, products = []) {
   if (!lines.length && !errors.length) errors.push('Pick at least one product');
   const subtotal = lines.reduce((a, l) => a + l.totalCents, 0), extrasCents = extras.reduce((a, x) => a + x.cents, 0);
   const cost = lines.every(l => l.unitCostCents != null) ? lines.reduce((a, l) => a + l.unitCostCents * l.quantity, 0) : null;
-  const validUntil = /^\d{4}-\d{2}-\d{2}$/.test(String(input.validUntil || '')) ? input.validUntil : null;
-  return errors.length ? { error: errors[0], errors } : { value: { lines, extras, subtotalCents: subtotal, totalCents: subtotal + extrasCents, costCents: cost, marginPct: cost != null && subtotal ? Math.round((subtotal - cost) / subtotal * 1000) / 10 : null, notes: clean(input.notes).slice(0, 2000), validUntil } };
+  const validUntil = /^\d{4}-\d{2}-\d{2}$/.test(String(input.validUntil || '')) ? input.validUntil : null, terms = TERMS[input.terms] ? input.terms : 'FOB';
+  return errors.length ? { error: errors[0], errors } : { value: { lines, extras, subtotalCents: subtotal, totalCents: subtotal + extrasCents, costCents: cost, marginPct: cost != null && subtotal ? Math.round((subtotal - cost) / subtotal * 1000) / 10 : null, notes: clean(input.notes).slice(0, 2000), validUntil, terms } };
 }
 
 // The invoice an accepted quote becomes: its products and other lines as quoted, less what Future Basics comps (an other line struck off: it
@@ -113,7 +119,7 @@ export const signatureView = g => (g && typeof g === 'object' ? { name: g.name |
 export const cleanAcceptSignature = (body, fallbackName = '') => { const name = String(body?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || String(fallbackName || '').slice(0, 120); return { name, image: body?.ink ?? null }; };
 
 // The client's view of a quote: no costs, no margins
-export const clientQuote = q => ({ id: q.id, number: q.number, status: q.status, title: q.title || '', lines: (q.lines || []).map(l => ({ title: l.title, quantity: l.quantity, sizes: l.sizes || {}, unitCents: l.unitCents, totalCents: l.totalCents, note: l.note || '' })),
+export const clientQuote = q => ({ id: q.id, number: q.number, status: q.status, title: q.title || '', terms: termsOf(q), termsText: TERMS[termsOf(q)], lines: (q.lines || []).map(l => ({ title: l.title, quantity: l.quantity, sizes: l.sizes || {}, unitCents: l.unitCents, totalCents: l.totalCents, note: l.note || '' })),
   extras: q.extras || [], totalCents: Number(q.total_cents), currency: q.currency || 'USD', notes: q.notes || '', validUntil: q.valid_until instanceof Date ? q.valid_until.toISOString().slice(0, 10) : q.valid_until || null, sentAt: q.sent_at, acceptedAt: q.accepted_at, signature: signatureView(q.accepted_signature), reply: q.reply || '', payUrl: q.status === 'accepted' ? q.pay_url || '' : '',
   ...(q.status === 'accepted' && invoiceOf(q).adjusted ? { invoice: (i => ({ comped: i.extras.filter(x => x.comped).map(x => x.label), discount: i.discount, totalCents: i.totalCents }))(invoiceOf(q)) } : {}) });
 

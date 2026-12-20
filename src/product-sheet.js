@@ -67,15 +67,17 @@ export function makeLines(config, spec) {
 // A tier with its margins worked out: ours (wholesale over cost, after setup and freight spread over the tier's minimum) and the client's (SRP over wholesale).
 export function tierView(t) {
   const q = Math.max(1, Number(t.min_quantity ?? t.minQuantity) || 1), cost = Number(t.unit_cost_cents ?? t.unitCostCents) || 0, whole = Number(t.wholesale_cents ?? t.wholesaleCents) || 0;
-  const srp = t.srp_cents ?? t.srpCents ?? null, setup = Number(t.setup_cents ?? t.setupCents) || 0, freight = Number(t.freight_cents ?? t.freightCents) || 0;
+  const srp = t.srp_cents ?? t.srpCents ?? null, setup = Number(t.setup_cents ?? t.setupCents) || 0, freight = Number(t.freight_cents ?? t.freightCents) || 0, duties = Number(t.duties_cents ?? t.dutiesCents) || 0;
   const landed = cost + Math.round((setup + freight) / q);
   return { id: t.id || null, minQuantity: q, maxQuantity: t.max_quantity ?? t.maxQuantity ?? null, unitCostCents: cost, wholesaleCents: whole, srpCents: srp == null ? null : Number(srp), setupCents: setup, freightCents: freight,
+    // shipping, duties and tariffs per unit, passed on at cost: the client pays the landed price, wholesale plus these (they do not change our margin)
+    dutiesCents: duties, landedPriceCents: whole + duties,
     leadTimeDays: t.lead_time_days ?? t.leadTimeDays ?? null, notes: t.notes || '', landedCents: landed,
     ourMarginPct: whole > 0 ? Math.round((whole - landed) / whole * 1000) / 10 : null, clientMarginPct: srp && whole ? Math.round((Number(srp) - whole) / Number(srp) * 1000) / 10 : null };
 }
 
 // The tiers of a ladder or another product, ready to put on this one (no ids, no product).
-export const tiersToCopy = tiers => (tiers || []).map(t => { const v = tierView(t); return { minQuantity: v.minQuantity, maxQuantity: v.maxQuantity, unitCostCents: v.unitCostCents, wholesaleCents: v.wholesaleCents, srpCents: v.srpCents, setupCents: v.setupCents, freightCents: v.freightCents, leadTimeDays: v.leadTimeDays, notes: v.notes || null }; })
+export const tiersToCopy = tiers => (tiers || []).map(t => { const v = tierView(t); return { minQuantity: v.minQuantity, maxQuantity: v.maxQuantity, unitCostCents: v.unitCostCents, wholesaleCents: v.wholesaleCents, srpCents: v.srpCents, setupCents: v.setupCents, freightCents: v.freightCents, dutiesCents: v.dutiesCents, leadTimeDays: v.leadTimeDays, notes: v.notes || null }; })
   .filter(t => t.minQuantity > 0 && t.unitCostCents >= 0 && t.wholesaleCents >= 0).sort((a, b) => a.minQuantity - b.minQuantity);
 
 // How alike two products are, for "Start from a past product": the same kind of item counts most, then shared words in the name.
@@ -101,15 +103,16 @@ export const rankPast = (target, list, n = 12) => list.filter(x => x.id !== targ
 export function cleanTier(input = {}) {
   const int = v => (v === '' || v == null ? null : Number(v)), whole = n => Number.isFinite(n) && Math.round(n) === n;
   const min = int(input.minQuantity), max = int(input.maxQuantity), cost = int(input.unitCostCents), wholesale = int(input.wholesaleCents), srp = int(input.srpCents);
-  const setup = int(input.setupCents) ?? 0, freight = int(input.freightCents) ?? 0, lead = int(input.leadTimeDays);
+  const setup = int(input.setupCents) ?? 0, freight = int(input.freightCents) ?? 0, duties = int(input.dutiesCents) ?? 0, lead = int(input.leadTimeDays);
   if (!whole(min) || min < 1 || min > 10000000) return { error: 'Units: enter the quantity this tier starts at' };
   if (max != null && max !== 0 && (!whole(max) || max < min)) return { error: `Units: the top of the range cannot be below ${min}` };
   if (!whole(cost) || cost < 0) return { error: 'Our cost: enter what one unit costs us' };
   if (!whole(wholesale) || wholesale < 0) return { error: 'Wholesale: enter the price the client pays for one unit' };
   if (srp != null && srp !== 0 && (!whole(srp) || srp < 0)) return { error: 'SRP: enter a price, or leave it empty' };
   if (!whole(setup) || setup < 0 || !whole(freight) || freight < 0) return { error: 'Setup and freight are totals for the run: enter an amount, or leave them empty' };
+  if (!whole(duties) || duties < 0) return { error: 'Shipping, duties and tariffs: an amount per unit, or leave it empty' };
   if (lead != null && lead !== 0 && (!whole(lead) || lead < 0 || lead > 730)) return { error: 'Lead time: enter days, or leave it empty' };
-  return { value: { minQuantity: min, maxQuantity: max || null, unitCostCents: cost, wholesaleCents: wholesale, srpCents: srp || null, setupCents: setup, freightCents: freight, leadTimeDays: lead || null, notes: clean(input.notes).slice(0, 400) || null } };
+  return { value: { minQuantity: min, maxQuantity: max || null, unitCostCents: cost, wholesaleCents: wholesale, srpCents: srp || null, setupCents: setup, freightCents: freight, dutiesCents: duties, leadTimeDays: lead || null, notes: clean(input.notes).slice(0, 400) || null } };
 }
 
 export function cleanLadder(input = {}) {
