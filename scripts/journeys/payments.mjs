@@ -615,6 +615,8 @@ await journey('J336', 'Shopify prices: staff connect the store the hub hosts for
   const addedRow = (await A(`/v1/admin/products/${tee}/sheet`)).json?.tiers?.find?.(t => t.minQuantity === 5000);
   ok(added.status === 201 && added.json?.duties_cents === 420 && addedRow?.landedPriceCents === 1920, '   a tier added with $4.20 of shipping, duties and tariffs keeps it, so its landed price is $19.20', [added.status, added.json?.duties_cents, addedRow && addedRow.landedPriceCents]);
   ok((await A(`/v1/admin/products/${tee}/price-tiers`, { body: { minQuantity: 6000, unitCostCents: 1100, wholesaleCents: 1500, dutiesCents: -5 } })).status === 400, '   a negative amount is refused');
+  const seen = (await call(`/v1/products/${tee}`, { token: ctok })).json?.priceTiers?.find?.(t => t.min_quantity === 5000), dash = JSON.stringify((await call('/v1/dashboard', { token: ctok })).json);
+  ok(seen?.duties_cents === 420 && seen.wholesale_cents === 1500 && !('unit_cost_cents' in seen) && !/unit_cost_cents/.test(dash), '   the client sees the wholesale and the shipping, duties and tariffs, never the factory cost', seen);
   await A(`/v1/admin/products/${tee}/price-tiers/${added.json?.id}`, { method: 'DELETE' });
   // in the console, on a phone: the project's More menu opens Shopify prices
   if (!playwright) { ok(true, 'skipped: Playwright is not available'); return; }

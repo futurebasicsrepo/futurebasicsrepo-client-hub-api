@@ -3053,7 +3053,7 @@ app.get('/v1/products/:id', { preHandler: authenticate }, async (req, reply) => 
     pool.query(`select product_id,blank_name,material,construction,decoration_method,decoration_locations,artwork_width_in,artwork_height_in,
       colorways,sizes,variant_plan,packaging,fulfillment,moq,sample_required,lead_time_days,notes,status,updated_at
       from product_configurations where product_id=$1`,[product.id]),
-    pool.query(`select id,min_quantity,max_quantity,wholesale_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes
+    pool.query(`select id,min_quantity,max_quantity,wholesale_cents,duties_cents,srp_cents,setup_cents,freight_cents,lead_time_days,notes
       from price_tiers where product_id=$1 order by min_quantity`,[product.id])
   ]);
   const latestQuote=quotes.rows[0]||null,quoteDecision={...quoteReadiness(product,configuration.rows[0]||null,latestQuote),quote:latestQuote,state:latestQuote?.status||null};
