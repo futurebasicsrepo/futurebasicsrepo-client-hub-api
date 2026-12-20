@@ -2521,6 +2521,11 @@ await journey('J307', "A quote is seen before it is sent: the builder's Preview 
     ok(/Layer runner/.test(await mail()) && await page.locator('#oqPrev button', { hasText: /^Close$/ }).count() === 1, "8. a saved quote's Send opens the same preview first (no pop-up asking for a note, then gone)", (await mail()).slice(0, 160));
     await page.click('#oqPrev button:has-text("Close")'); await sleep(200);
     ok(sql(`select version||':'||status from order_quotes where client_id='${r.clientId}'`) === ver && notes() === '1', '   and closing it sends nothing again', ver);
+    // Share a sent quote: the phone's share sheet gets the words and the hub link (a stand-in share sheet records what it was handed)
+    await page.evaluate(() => { window.__shared = null; navigator.share = async d => { window.__shared = d; }; });
+    await page.click('#roomQuotes .oq-card button:has-text("Share")'); await page.waitForFunction(() => window.__shared, null, { timeout: 5000 }).catch(() => {});
+    const shared = await page.evaluate(() => window.__shared);
+    ok(shared && /\/#waiting$/.test(shared.url) && /\$1,150\.00/.test(shared.text) && /Review and accept it in your hub:$/.test(shared.text), '9. Share on a sent quote hands the share sheet the quote, its total and the hub link', shared);
     ok(page.errs.length === 0, '   no page errors', page.errs);
   } finally { await ctx.close(); }
 });

@@ -153,6 +153,11 @@ await journey('J165', 'Contracts in a browser: staff draft one from a deal with 
     await page.fill('[data-k="client.address"]', '1 Main St, Norristown PA 19401'); await page.click('#eSend'); await page.waitForSelector('#sGo'); ok(/Sign for Future Basics now/.test(await page.innerText('#dBody')), 'sending offers to sign for Future Basics now (this teammate is a signer)');
     await page.uncheck('#sNow'); await page.fill('#sNote', 'Here is the agreement for the app.'); await page.click('#sGo');
     await page.waitForSelector('#lnk', { timeout: 15000 }); const link = await page.inputValue('#lnk'); ok(/\/sign\//.test(link) && /Waiting for client/i.test(await page.innerText('#dBody')), 'sent: the contract shows the private link and “Waiting for client”');
+    // Share: the phone's share sheet gets the words and the signing link (a stand-in share sheet records what it was handed)
+    await page.evaluate(() => { window.__shared = null; navigator.share = async d => { window.__shared = d; }; });
+    await page.click('#shr'); await page.waitForFunction(() => window.__shared, null, { timeout: 5000 }).catch(() => {});
+    const shared = await page.evaluate(() => window.__shared);
+    ok(shared && shared.url === link && /to review and sign:$/.test(shared.text) && /Shared/.test(await page.innerText('#dMsg')), '   Share hands the phone\'s share sheet the words and the signing link', shared);
 
     // the client, on a phone
     const phone = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }); const cp = await phone.newPage(); cp.on('pageerror', e => errs.push(String(e)));
