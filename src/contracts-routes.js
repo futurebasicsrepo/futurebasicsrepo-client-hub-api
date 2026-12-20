@@ -37,7 +37,7 @@
 // was made from), sending moves it to Proposal, signing by both wins it, and declining, expiring or voiding loses it unless something else on it is live.
 import { addressLine } from './onboarding.js';
 import { invoiceOf, sizesWords } from './order-quotes.js';
-import { cleanTaxRate, taxOf, taxableOf, unitsTotal, taxRule, stateOf, localOf, US_STATES, REGISTERED_STATES, PA_LOCAL, cleanUnits, cleanContent, renderContract, sendProblems, docHash, signToken, readToken, nextNumber, checkSignature, buildPlan, planWords, dueWords, schedule, defaultSections, dollars, longDate, todayISO, addDays, KINDS, TERMS, isProduct, defaultProduct, PRODUCT_CATEGORIES, INCOTERMS, PRODUCTION_MODES, GATEWAYS } from './contracts.js';
+import { cleanTaxRate, taxOf, taxableOf, unitsTotal, taxRule, stateOf, localOf, US_STATES, REGISTERED_STATES, PA_LOCAL, cleanUnits, cleanContent, renderContract, sendProblems, docHash, signToken, readToken, nextNumber, checkSignature, buildPlan, planWords, dueWords, schedule, netDaysOf, defaultSections, dollars, longDate, todayISO, addDays, KINDS, TERMS, isProduct, defaultProduct, PRODUCT_CATEGORIES, INCOTERMS, PRODUCTION_MODES, GATEWAYS } from './contracts.js';
 import { contractPdf } from './contract-pdf.js';
 import { pdfName, disposition } from './pdf-name.js';
 import { markUrl } from './signatures.js';
@@ -235,7 +235,7 @@ export function registerContractRoutes(app, d) {
 
   app.post('/v1/contracts/plan', { preHandler: pre }, async (req, reply) => {
     const b = req.body || {}, total = Math.round(Number(b.totalCents));
-    const r = buildPlan({ type: b.type, totalCents: total, depositPct: b.depositPct === '' ? null : b.depositPct, depositCents: b.depositCents === '' ? null : b.depositCents, months: b.months, firstDueOn: b.firstDueOn || null, deliveryOn: b.deliveryOn || null, milestones: Array.isArray(b.milestones) ? b.milestones : [], method: b.method, autopay: b.autopay === true, note: b.note, balanceOn: b.kind === 'product' ? b.balanceOn : null, gateway: b.gateway });
+    const r = buildPlan({ type: b.type, totalCents: total, depositPct: b.depositPct === '' ? null : b.depositPct, depositCents: b.depositCents === '' ? null : b.depositCents, months: b.months, firstDueOn: b.firstDueOn || null, deliveryOn: b.deliveryOn || null, milestones: Array.isArray(b.milestones) ? b.milestones : [], method: b.method, autopay: b.autopay === true, note: b.note, balanceOn: b.kind === 'product' ? b.balanceOn : null, gateway: b.gateway, netDays: b.netDays });
     if (r.error) return bad(reply, r.error); return { plan: r.plan, summary: planWords(r.plan, 'USD', KINDS[b.kind] ? b.kind : '') };
   });
 
@@ -552,8 +552,10 @@ export function registerContractRoutes(app, d) {
       let n = 0;
       for (const p of plan) {
         // the tax as tax on the invoice; when no pre-tax amount rounds to this payment exactly, the tax is its own line instead
-        n++; const pl = paymentLines(p); const number = nextInvoiceNumber([...used, ...made.map(m => m.number)]), due = p.falls || todayISO();
-        const inv = cleanInvoice({ number, company: c.client.company, contactName: c.client.signerName, contactEmail: c.client.signerEmail, address: c.client.address, issuedOn: todayISO(), dueOn: due < todayISO() ? todayISO() : due, terms: `Per agreement ${r.number}`,
+        n++; const pl = paymentLines(p); const number = nextInvoiceNumber([...used, ...made.map(m => m.number)]), due = p.falls || todayISO(), net = netDaysOf(c.plan);
+        // with payment terms the invoice is dated the day it goes out (its date in the schedule, or today if that has passed) and falls due the terms later
+        const issued = p.issueOn && p.issueOn > todayISO() ? p.issueOn : todayISO();
+        const inv = cleanInvoice({ number, company: c.client.company, contactName: c.client.signerName, contactEmail: c.client.signerEmail, address: c.client.address, issuedOn: issued, dueOn: due < issued ? issued : due, terms: net && p.issueOn ? `Net ${net} · agreement ${r.number}` : `Per agreement ${r.number}`,
           lines: pl.lines, ...(pl.tax ? { taxRatePct: rate, chargeTax: true } : {}), notes: [payNote, p.event === 'delivery' && !p.dueOn ? dueWords(c.kind, c.plan).note : ''].filter(Boolean).join(' '), currency: c.fee.currency, workKind: isProduct(c.kind) ? 'product' : 'software', projectId: r.project_id });
         if (inv.error) throw new Error(inv.error); const v = inv.value;
         const row = (await db.query(`insert into money_invoices(number,company,contact_name,contact_email,address,issued_on,terms,due_on,lines,tax_rate,charge_tax,credits,due_now_label,due_now_cents,subtotal_cents,tax_cents,total_cents,notes,currency,status,source,created_by,client_id,contact_id,deal_id,project_id,work_kind,contract_id,contract_seq,pay_with)

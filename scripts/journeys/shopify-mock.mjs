@@ -39,8 +39,15 @@ http.createServer(async (req, res) => {
   if (url === '/__mock/drafts') return send(res, 200, { drafts: [...drafts.values()] });
   // products already in a merchant's store (made in its own admin): { token, products: [{ title, prices: ['24.00', ..] }] } → their ids
   if (url === '/__mock/merchant-seed' && req.method === 'POST') { const x = JSON.parse(body || '{}'), M = pmap(x.token), made = [];
-    for (const q of x.products || []) { const id = `gid://shopify/Product/${++state.n}`; M.set(id, { id, title: q.title, handle: String(q.title).toLowerCase().replace(/[^a-z0-9]+/g, '-'), status: q.status || 'ACTIVE', variants: (q.prices || ['1.00']).map(pr => ({ id: `gid://shopify/ProductVariant/${++state.n}`, price: pr, selectedOptions: [], inventoryItem: {} })) }); made.push(id); }
+    for (const q of x.products || []) { const id = `gid://shopify/Product/${++state.n}`; M.set(id, { id, title: q.title, handle: String(q.title).toLowerCase().replace(/[^a-z0-9]+/g, '-'), status: q.status || 'ACTIVE', minimum: q.minimum ?? null, variants: (q.prices || ['1.00']).map(pr => ({ id: `gid://shopify/ProductVariant/${++state.n}`, price: pr, selectedOptions: [], inventoryItem: {} })) }); made.push(id); }
     return send(res, 201, { ids: made }); }
+  // orders placed in a merchant's store (its employees): { token, orders: [{ lines: [{ productId, quantity }], cancelled?, createdAt?, failRefund? }] }
+  if (url === '/__mock/merchant-orders' && req.method === 'POST') { const x = JSON.parse(body || '{}'), M = pmap(x.token); state.mOrders = state.mOrders || new Map(); const list = state.mOrders.get(x.token) || []; const made = [];
+    for (const q of x.orders || []) { const n = ++state.n; const o = { id: `gid://shopify/Order/${n}`, name: `#M${n}`, createdAt: q.createdAt || new Date().toISOString(), cancelledAt: q.cancelled ? new Date().toISOString() : null, failRefund: q.failRefund === true, refunds: [],
+      lines: (q.lines || []).map(l => { const p = M.get(l.productId); return { id: `gid://shopify/LineItem/${++state.n}`, productId: l.productId, quantity: l.quantity, current: l.quantity, price: Number(p?.variants?.[0]?.price || 0) }; }) };
+      list.push(o); made.push(o.name); }
+    state.mOrders.set(x.token, list); return send(res, 201, { orders: made }); }
+  if (url === '/__mock/merchant-refunds') { const tok = new URL(req.url, 'http://x').searchParams.get('token') || ''; return send(res, 200, { refunds: ((state.mOrders || new Map()).get(tok) || []).flatMap(o => o.refunds.map(r => ({ order: o.name, ...r }))) }); }
   if (url === '/__mock/fail' && req.method === 'POST') { state.failing = JSON.parse(body || '{}').on === true; return send(res, 200, { failing: state.failing }); }
   if (url === '/__mock/state') return send(res, 200, { orders: orders.length, failing: state.failing });
   if (url === '/__mock/products') { const tok = new URL(req.url, 'http://x').searchParams.get('token') || ''; return send(res, 200, { products: [...(tok ? pmap(tok) : products).values()] }); }
@@ -94,6 +101,24 @@ http.createServer(async (req, res) => {
   if (name === 'StorePricesVariantsUpdate') { const p = P.get(variables.productId); if (!p) return send(res, 200, { data: { productVariantsBulkUpdate: { productVariants: null, userErrors: [{ field: ['productId'], message: 'Product does not exist' }] } } });
     state.priceCalls = (state.priceCalls || 0) + 1; for (const v of variables.variants) { const t = p.variants.find(y => y.id === v.id); if (t) t.price = v.price; }
     return send(res, 200, { data: { productVariantsBulkUpdate: { productVariants: p.variants.map(v => ({ id: v.id, price: v.price })), userErrors: [] } } }); }
+  // ---- minimum runs (store-runs.js): products with their minimum, the window's orders, refunds of a product not made ----
+  const mOrders = () => ((state.mOrders || new Map()).get(tokenHeader) || []);
+  const lineOut = l => ({ id: l.id, quantity: l.quantity, currentQuantity: l.current, refundableQuantity: l.current, product: l.productId ? { id: l.productId } : null });
+  if (name === 'StoreRunProducts') return send(res, 200, { data: { products: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [...P.values()].map(p => ({ id: p.id, title: p.title, status: p.status, minimum: p.minimum != null ? { value: String(p.minimum) } : null, variants: { nodes: p.variants.slice(0, 1).map(v => ({ price: v.price })) } })) } } });
+  if (name === 'StoreRunOrders') { const m = String(variables.q || '').match(/created_at:>='([^']+)' created_at:<='([^']+)'/) || []; state.runQueries = (state.runQueries || 0) + 1;
+    const nodes = mOrders().filter(o => (!m[1] || o.createdAt >= m[1]) && (!m[2] || o.createdAt <= m[2])).map(o => ({ id: o.id, name: o.name, createdAt: o.createdAt, cancelledAt: o.cancelledAt, lineItems: { nodes: o.lines.map(lineOut) } }));
+    return send(res, 200, { data: { orders: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } }); }
+  if (name === 'StoreRunRefundPlan') { const o = mOrders().find(y => y.id === variables.id); if (!o) return send(res, 200, { data: { order: null } });
+    const amt = (variables.lines || []).reduce((a, l) => { const li = o.lines.find(y => y.id === l.lineItemId); return a + (li ? li.price * l.quantity : 0); }, 0).toFixed(2);
+    return send(res, 200, { data: { order: { id: o.id, name: o.name, suggestedRefund: { amountSet: { shopMoney: { amount: amt, currencyCode: 'USD' } }, suggestedTransactions: [{ gateway: 'shopify_payments', kind: 'SUGGESTED_REFUND', amountSet: { shopMoney: { amount: amt, currencyCode: 'USD' } }, parentTransaction: { id: `gid://shopify/OrderTransaction/${o.id.split('/').pop()}` } }] } } } }); }
+  if (name === 'StoreRunRefund') { const inp = variables.input || {}, o = mOrders().find(y => y.id === inp.orderId);
+    if (!/@idempotent\(key: \$key\)/.test(query) || !variables.key) return send(res, 200, { errors: [{ message: 'The @idempotent directive is required for this mutation.' }] });
+    if (!o) return send(res, 200, { data: { refundCreate: { refund: null, userErrors: [{ field: ['orderId'], message: 'Order does not exist' }] } } });
+    if (o.failRefund) return send(res, 200, { data: { refundCreate: { refund: null, userErrors: [{ field: ['transactions'], message: 'Refund amount exceeds the refundable amount' }] } } });
+    let total = 0; for (const l of inp.refundLineItems || []) { const li = o.lines.find(y => y.id === l.lineItemId); if (li) { const q = Math.min(li.current, l.quantity); li.current -= q; total += q * li.price; } }
+    const amount = (inp.transactions || []).reduce((a, t) => a + Number(t.amount), 0) || total;
+    o.refunds.push({ amount: amount.toFixed(2), notify: inp.notify === true, note: inp.note || '', lines: (inp.refundLineItems || []).length });
+    return send(res, 200, { data: { refundCreate: { refund: { id: `gid://shopify/Refund/${++state.n}`, totalRefundedSet: { shopMoney: { amount: amount.toFixed(2) } } }, userErrors: [] } } }); }
   // ---- products: the parts the tech pack export uses ----
   const vOut = v => ({ id: v.id, sku: v.sku, selectedOptions: v.selectedOptions });
   const optsOf = vals => (vals || []).map(o => ({ name: o.optionName, value: o.name }));
