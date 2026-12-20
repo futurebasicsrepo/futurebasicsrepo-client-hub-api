@@ -49,6 +49,14 @@ export const addDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n
 // ---- payment plans ----------------------------------------------------------------------------------------------------------------------------
 // An installment: { label, amountCents, dueOn: 'YYYY-MM-DD' | null, event: 'signing' | 'delivery' | null }. Exactly one of dueOn / event says when.
 // a product priced per unit (apparel, headwear, bags, accessories…): each line an item, how many and the price of one; the total is their sum
+// Rates instead of a fixed fee (fee.charge 'rates'): an agreement that bills by rate (a monthly fee, a fee per order, costs passed through, work
+// quoted per product) lists its rates, and the agreement leads with them instead of a total. Its scheduled payments (the monthly fee, say) still
+// make the contract's total, for the plan, Money and Sales, but the client is never shown that sum as a fee. [{ label, price, terms }]
+export const MAX_RATES = 12;
+export function cleanRates(list) {
+  return (Array.isArray(list) ? list : []).map(r => ({ label: line(r?.label, 80), price: line(r?.price, 120), terms: line(r?.terms, 200) })).filter(r => r.label && r.price).slice(0, MAX_RATES);
+}
+export const isRates = fee => fee?.charge === 'rates' && Array.isArray(fee.rates) && fee.rates.length > 0;
 export function cleanUnits(list) {
   return (Array.isArray(list) ? list : []).slice(0, 40).map(u => ({ item: String(u?.item ?? '').replace(/\s+/g, ' ').trim().slice(0, 160), qty: Math.round(Number(u?.qty)), unitCents: Math.round(Number(u?.unitCents)), ...(u?.taxable === false ? { taxable: false } : {}) }))
     .filter(u => u.item && Number.isFinite(u.qty) && u.qty > 0 && u.qty <= 1_000_000 && Number.isFinite(u.unitCents) && u.unitCents >= (u.qty === 1 ? -10_000_000 : 0) && u.unitCents <= 10_000_000);
@@ -313,7 +321,9 @@ export function renderContract(c, settings = {}) {
   const map = mergeMap(c, settings), missing = new Set(), out = [];
   // priced per unit there is no fixed fee: the standard samples wording says "the price" instead
   const perUnit = c.fee?.charge === 'unit' && (c.fee.units || []).length > 0;
-  const say = s => { const r = fill(perUnit ? String(s ?? '').replace('The fixed fee includes up to', 'The price includes up to') : s, map); r.missing.forEach(k => missing.add(k)); return r.text; };
+  // billed by rates there is no fixed fee either: the standard wording that names one says the development fee instead
+  const rated = isRates(c.fee), words = t => rated ? String(t ?? '').replace('The fixed fee includes up to', 'Each product\'s development fee includes up to').replace(/not part of the fixed fee/g, 'not part of the development fee') : t;
+  const say = s => { const r = fill(perUnit ? String(s ?? '').replace('The fixed fee includes up to', 'The price includes up to') : words(s), map); r.missing.forEach(k => missing.add(k)); return r.text; };
   for (const s of c.sections || []) {
     const body = say(s.body);
     if (s.kind === 'text') out.push({ id: s.id, title: s.title, kind: 'text', body });
@@ -324,13 +334,14 @@ export function renderContract(c, settings = {}) {
       const units = c.fee.charge === 'unit' && Array.isArray(c.fee.units) ? c.fee.units : [], std = defaultSections(c.kind).find(x => x.kind === 'fee');
       const rule = units.length && c.fee.delivery ? taxRule(c.fee.delivery, settings.taxRatePct) : null, on = units.some(u => u.taxable === false) ? `, on ${dollars(c.fee.taxableCents ?? taxableOf(units), c.fee.currency)} of products` : ', on products';
       const tax = units.length && (c.fee.taxCents > 0 || rule?.known) ? { subtotalText: dollars(c.fee.subtotalCents ?? unitsTotal(units), c.fee.currency), taxLabel: c.fee.taxCents > 0 ? (rule?.known && rule.ratePct > 0 ? rule.label + on : `Sales tax, ${pctWords(c.fee.taxRatePct)}${on}`) : rule.label, taxText: dollars(c.fee.taxCents || 0, c.fee.currency) } : {};
+      if (isRates(c.fee)) { out.push({ id: s.id, title: s.title === std?.title ? 'Fees' : s.title, kind: 'fee', body, rates: c.fee.rates.map(r => ({ ...r })), currency: c.fee.currency }); continue; }
       out.push({ id: s.id, title: units.length && s.title === std?.title ? 'Price' : s.title, kind: 'fee', body: units.length && s.body === std?.body ? say(perUnitFee(c.fee, settings)) : body, totalCents: c.fee.totalCents, currency: c.fee.currency, totalText: dollars(c.fee.totalCents, c.fee.currency),
         ...(units.length ? { units: units.map(u => ({ item: u.item + (u.taxable === false && c.fee.taxCents > 0 ? ' (no tax)' : ''), qty: u.qty, unitText: dollars(u.unitCents, c.fee.currency), amountText: dollars(u.qty * u.unitCents, c.fee.currency) })) } : {}), ...tax });
     }
     else if (s.kind === 'schedule') out.push({ id: s.id, title: s.title, kind: 'schedule', body: [say(s.body), methodParagraph(c.plan, map.provider_name), c.plan.note].filter(Boolean).join('\n\n'), summary: planWords(c.plan, c.fee.currency, c.kind),
       rows: c.plan.installments.map(p => ({ label: p.label, amountCents: p.amountCents, amountText: dollars(p.amountCents, c.fee.currency), when: p.dueOn ? (w => w[0].toUpperCase() + w.slice(1))(datedWords(c.plan, p.dueOn)) : eventLabel(p.event, c.kind, c.plan) })), method: c.plan.method, autopay: !!c.plan.autopay });
     else if (s.kind === 'circumvention') { if (c.product?.circumventionMonths > 0) out.push({ id: s.id, title: s.title, kind: 'text', body }); }
-    else if (s.kind === 'production') { const w = productionWords(c.product, map, c.fee?.charge === 'unit' && (c.fee.units || []).length > 0); if (w) out.push({ id: s.id, title: s.title, kind: 'text', body: [say(s.body), w].filter(Boolean).join('\n\n') }); }
+    else if (s.kind === 'production') { const w = words(productionWords(c.product, map, c.fee?.charge === 'unit' && (c.fee.units || []).length > 0)); if (w) out.push({ id: s.id, title: s.title, kind: 'text', body: [say(s.body), w].filter(Boolean).join('\n\n') }); }
     else if (s.kind === 'hosting') { if (c.hosting?.included && c.hosting.monthlyCents > 0) out.push({ id: s.id, title: s.title, kind: 'text', body: [say(s.body) || `After launch, Future Basics hosts and maintains the finished work for ${dollars(c.hosting.monthlyCents, c.fee.currency)} a month, billed monthly, starting the month after delivery. It covers hosting, security updates, backups and monitoring. Either party can end hosting with 30 days' written notice, and on request we hand over the files so the Client can host elsewhere.`, c.hosting.note].filter(Boolean).join('\n\n') }); }
   }
   return { number: c.number || '', title: c.title, kind: c.kind, parties: { provider: { name: map.provider_name, address: map.provider_address, signerName: map.provider_signer, signerTitle: map.provider_title }, client: { company: map.client_company, address: map.client_address, signerName: map.client_name, signerTitle: map.client_title, signerEmail: map.client_email } }, fee: c.fee, sections: out, missing: [...missing] };
@@ -349,6 +360,8 @@ export function cleanContent(input, { settings = {}, lenient = false } = {}) {
   if (!EMAIL.test(client.signerEmail)) errors.push('Add the signer\'s email address: that is where the signing link goes');
   // priced per unit (a product): the total is the lines' sum, whatever was sent as the total
   const units = isProduct(kind) && i.fee?.charge === 'unit' ? cleanUnits(i.fee?.units) : [];
+  const rates = i.fee?.charge === 'rates' ? cleanRates(i.fee?.rates) : [];
+  if (i.fee?.charge === 'rates' && !rates.length) errors.push('Add at least one rate: what it is for and its price');
   if (isProduct(kind) && i.fee?.charge === 'unit' && !units.length) errors.push('Add at least one item with its quantity and unit price');
   // the rate follows where the goods are delivered (taxRule); a contract saved before deliveries were recorded keeps the rate it was given
   const delivery = units.length && i.fee?.delivery ? cleanDelivery(i.fee.delivery) : null, rule = delivery ? taxRule(delivery, settings.taxRatePct) : null;
@@ -379,7 +392,7 @@ export function cleanContent(input, { settings = {}, lenient = false } = {}) {
   if (sections.some(s => !s.title)) errors.push('Every clause needs a title');
   for (const need of ['scope', 'fee', 'schedule']) if (!sections.some(s => s.kind === need)) errors.push(`The contract needs its ${need === 'schedule' ? 'payment schedule' : need === 'fee' ? 'fixed fee' : 'scope of work'} clause`);
   if (errors.length && !lenient) return { error: errors[0], errors };
-  return { errors, value: { title, kind, provider, client, project: { name: line(i.project?.name || title, 160) }, scope, notIncluded, timeline, fee: { totalCents: Number.isFinite(total) && total > 0 ? total : 0, currency, ...(units.length ? { charge: 'unit', units, subtotalCents: subtotal, taxableCents: taxable, taxRatePct, taxCents, ...(delivery ? { delivery } : {}) } : {}) }, plan: plan || { type: 'full', unset: true, method: 'invoice', autopay: false, note: '', installments: [{ label: 'Payment in full', amountCents: Math.max(100, Number.isFinite(total) ? total : 0), dueOn: null, event: 'signing' }] }, hosting, terms, sections, ...(product ? { product } : {}) } };
+  return { errors, value: { title, kind, provider, client, project: { name: line(i.project?.name || title, 160) }, scope, notIncluded, timeline, fee: { totalCents: Number.isFinite(total) && total > 0 ? total : 0, currency, ...(units.length ? { charge: 'unit', units, subtotalCents: subtotal, taxableCents: taxable, taxRatePct, taxCents, ...(delivery ? { delivery } : {}) } : rates.length ? { charge: 'rates', rates } : {}) }, plan: plan || { type: 'full', unset: true, method: 'invoice', autopay: false, note: '', installments: [{ label: 'Payment in full', amountCents: Math.max(100, Number.isFinite(total) ? total : 0), dueOn: null, event: 'signing' }] }, hosting, terms, sections, ...(product ? { product } : {}) } };
 }
 
 // What still has to be filled in before a contract can go out (empty merge fields, unset legal terms).
