@@ -481,7 +481,7 @@ try {
   });
   await journey('J338', 'Payment terms with automatic payments: each monthly invoice is emailed on its own date showing that date and its due date 30 days later, and the card on file is charged on the due date, not before', async () => {
     await K('/autopay/processor', { method: 'PUT', body: { processor: 'stripe' } });
-    const SIGNER8 = `pay8-${stamp}@salon.test`, plan = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-01', method: 'card', autopay: true, netDays: 30 }).plan;
+    const SIGNER8 = `net30-${stamp}@salon.test`, plan = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-01', method: 'card', autopay: true, netDays: 30 }).plan;
     const J = await make('J', SIGNER8, plan, { fee: { totalCents: 300000, charge: 'rates', rates: [{ label: 'Store operation', price: '$1,000 a month', terms: 'Invoiced on the 1st, net 30' }, { label: 'Pick, pack and ship', price: '$13.00 per order, plus shipping', terms: 'Billed at month end' }] } }), P = (token, path = '', o = {}) => call(`/v1/public/contracts/${token}${path}`, { ...o, headers: { 'x-forwarded-for': '203.0.113.88', ...(o.headers || {}) } }); // its own address: the public pages are rate limited per address
     ok(J.token && sql(`select content->'plan'->>'netDays' from contracts where id='${J.id}'`) === '30', '0. a store retainer billed monthly by card on file, net 30', J);
     const page = (await P(J.token)).json, rows = page.rendered?.sections?.find(s => s.kind === 'schedule')?.rows || [];
