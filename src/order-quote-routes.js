@@ -17,7 +17,7 @@
 //
 // Sales: sending finds the client's contact (or makes one, tied to the room) and its company, and opens a deal at Proposal worth the quote's
 // total, on the quote's project; a new version updates the value. Accepting wins the deal; asking for changes logs the note on it.
-import { cleanQuote, matchRequest, clientQuote, cleanAcceptSignature, quoteNumber, sizesWords, productFees, invoiceOf, cleanInvoiceAdjust } from './order-quotes.js';
+import { cleanQuote, matchRequest, clientQuote, cleanAcceptSignature, quoteNumber, sizesWords, productFees, invoiceOf, cleanInvoiceAdjust, termsOf } from './order-quotes.js';
 import { shopifyGraphql, DRAFT_ORDER_CREATE, DRAFT_ORDER_UPDATE, requireNoUserErrors } from './shopify.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -112,16 +112,16 @@ export function registerOrderQuoteRoutes(app, d) {
     const projectId = UUID.test(String(b.projectId || '')) ? b.projectId : existing?.project_id || products.find(p => p.id === c.value.lines[0]?.productId)?.project_id || null;
     const title = String(b.title || '').trim().slice(0, 120) || existing?.title || null;
     if (existing) {
-      const row = (await pool.query(`update order_quotes set title=$2, lines=$3, extras=$4, subtotal_cents=$5, total_cents=$6, cost_cents=$7, margin_pct=$8, notes=$9, valid_until=$10, project_id=$11, request_id=$12,
+      const row = (await pool.query(`update order_quotes set title=$2, lines=$3, extras=$4, subtotal_cents=$5, total_cents=$6, cost_cents=$7, margin_pct=$8, notes=$9, valid_until=$10, project_id=$11, request_id=$12, terms=$13,
           status='draft', version=version+case when status='draft' then 0 else 1 end, updated_at=now() where id=$1 returning *`,
-        [existing.id, title, JSON.stringify(c.value.lines), JSON.stringify(c.value.extras), c.value.subtotalCents, c.value.totalCents, c.value.costCents, c.value.marginPct, c.value.notes, c.value.validUntil, projectId, requestId])).rows[0];
+        [existing.id, title, JSON.stringify(c.value.lines), JSON.stringify(c.value.extras), c.value.subtotalCents, c.value.totalCents, c.value.costCents, c.value.marginPct, c.value.notes, c.value.validUntil, projectId, requestId, c.value.terms])).rows[0];
       return { quote: staffView({ ...row, client_name: existing.client_name }) };
     }
     const n = Number((await pool.query(`select count(*)::int n from order_quotes where extract(year from created_at)=extract(year from now())`)).rows[0].n) + 1;
     let row;
-    for (let k = 0; k < 5 && !row; k++) row = (await pool.query(`insert into order_quotes(client_id, project_id, request_id, number, title, lines, extras, subtotal_cents, total_cents, cost_cents, margin_pct, notes, valid_until, created_by)
-        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict (number) do nothing returning *`,
-      [cid, projectId, requestId, quoteNumber(n + k), title, JSON.stringify(c.value.lines), JSON.stringify(c.value.extras), c.value.subtotalCents, c.value.totalCents, c.value.costCents, c.value.marginPct, c.value.notes, c.value.validUntil, uid(req)])).rows[0];
+    for (let k = 0; k < 5 && !row; k++) row = (await pool.query(`insert into order_quotes(client_id, project_id, request_id, number, title, lines, extras, subtotal_cents, total_cents, cost_cents, margin_pct, notes, valid_until, created_by, terms)
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict (number) do nothing returning *`,
+      [cid, projectId, requestId, quoteNumber(n + k), title, JSON.stringify(c.value.lines), JSON.stringify(c.value.extras), c.value.subtotalCents, c.value.totalCents, c.value.costCents, c.value.marginPct, c.value.notes, c.value.validUntil, uid(req), c.value.terms])).rows[0];
     if (!row) return bad(reply, 'Could not number the quote. Try again.', 409);
     if (requestId) await pool.query(`update requests set status='in-progress' where id=$1 and status='submitted'`, [requestId]).catch(() => {});
     return reply.code(201).send({ quote: staffView(row) });
@@ -130,7 +130,7 @@ export function registerOrderQuoteRoutes(app, d) {
   // agreement: an accepted quote draws up its agreement (Contracts, Settings), so the email says what comes next
   const quoteEmail = (q, message = '', agreement = false) => { const msg = String(message || '').trim().slice(0, 2000);
     return { subject: `Your quote ${q.number} from Future Basics: ${usd(q.total_cents)}`, html: hubEmailShell(`Your quote ${q.number}`,
-      `<p>Hi,</p>${msg ? `<p style="white-space:pre-wrap">${emailEscape(msg)}</p>` : `<p>Here is the quote you asked for.</p>`}${linesHtml(q)}${q.valid_until ? `<p style="color:#717177">Valid until ${emailEscape(day(q.valid_until))}.</p>` : ''}${q.notes ? `<p style="white-space:pre-wrap">${emailEscape(q.notes)}</p>` : ''}<p><a href="${clientHubUrl}/#waiting" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#111;color:#fff;text-decoration:none">Review and accept in your hub</a></p><p style="font-size:12px;color:#717177">${agreement ? 'Accept it and we send the agreement to sign straight away. Half is paid on signing, and the rest before your order ships.' : 'Accept it and we send the payment link straight away.'}</p>`) }; };
+      `<p>Hi,</p>${msg ? `<p style="white-space:pre-wrap">${emailEscape(msg)}</p>` : `<p>Here is the quote you asked for.</p>`}${linesHtml(q)}<p style="color:#717177">Prices are ${emailEscape(termsOf(q) === 'DDP' ? 'DDP: delivered to you, with shipping, duties and tariffs paid' : 'FOB: shipping, duties and tariffs are not included')}.</p>${q.valid_until ? `<p style="color:#717177">Valid until ${emailEscape(day(q.valid_until))}.</p>` : ''}${q.notes ? `<p style="white-space:pre-wrap">${emailEscape(q.notes)}</p>` : ''}<p><a href="${clientHubUrl}/#waiting" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#111;color:#fff;text-decoration:none">Review and accept in your hub</a></p><p style="font-size:12px;color:#717177">${agreement ? 'Accept it and we send the agreement to sign straight away. Half is paid on signing, and the rest before your order ships.' : 'Accept it and we send the payment link straight away.'}</p>`) }; };
   const quoteRecipients = async q => { const c = (await pool.query('select contact_email from clients where id=$1', [q.client_id])).rows[0];
     const reqAuthor = q.request_id ? (await pool.query('select u.email from requests r join users u on u.id=r.user_id where r.id=$1', [q.request_id])).rows[0] : null;
     return [...new Set([c?.contact_email, reqAuthor?.email].filter(Boolean).map(e => e.toLowerCase()))]; };
