@@ -13,6 +13,9 @@ test('landed cost per unit: duty on the factory cost, freight by packed weight, 
   const de = cleanCustoms({ hsCode: '9608.10', originCountry: 'DE', mfnPct: 5.5, section301Pct: 25, packedWeightG: 60 }).value;
   assert.equal(landedOf(8200, de, DEFAULT_RATES).ratePct, 5.5);
   assert.equal(landedOf(8200, null, DEFAULT_RATES), null, 'no customs data, nothing worked out');
+  // made in the US: nothing is imported, only the freight (a duty rate left on it is ignored)
+  const us = cleanCustoms({ hsCode: '3924.10', originCountry: 'US', mfnPct: 3.4, packedWeightG: 200 }).value;
+  assert.deepEqual(landedOf(1200, us, DEFAULT_RATES), { cents: 60, ratePct: 0, dutyCents: 0, freightCents: 60, feesCents: 0 });
   // the rates are the shop's to change
   assert.equal(landedOf(1000, tee, { ...DEFAULT_RATES, freightPerKgCents: 1000, chinaExtraPct: 0 }).cents, Math.round(1000 * 0.24 + 300 + 1000 * 0.005 + 20));
 });

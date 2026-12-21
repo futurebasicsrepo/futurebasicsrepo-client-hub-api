@@ -14,6 +14,8 @@ Each price tier has a **shipping, duties and tariffs** amount per unit. The clie
 
 The HS code, duty rate, Section 301 list rate, where it is made and the packed weight belong to the product (`product_customs`). The other rates are shared by every product (`app_settings`, key `landedRates`; defaults $3.00 a kg, 0.5% + $0.20 a unit, 12.5% extra on goods from China) and are changed under **Rates for every product** on any product's Customs card.
 
+A product made in the US has no duty, tariffs or customs fees, only its freight.
+
 A worked-out tier (`price_tiers.duties_auto`) is worked out again when its cost changes, when the product's customs details change, and when the shared rates change. A tier with a typed amount is never changed.
 
 ## Classifying a product
