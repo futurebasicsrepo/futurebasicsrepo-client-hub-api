@@ -6,6 +6,7 @@
 //                       duty     factory cost × (MFN + for goods from China: the Section 301 list rate + the extra China rate)
 //                       freight  packed weight × the freight rate per kg (sea, to our US facility)
 //                       fees     factory cost × the customs fee rate (merchandise processing and harbour maintenance) + a per-unit share of the broker's entry
+//                     A product made in the US has no duty, tariffs or customs fees: only its freight.
 //   refreshLanded     puts that amount on every tier of a product whose amount is worked out (price_tiers.duties_auto); a tier set by hand is left alone
 //
 // Stored: product_customs (one row a product, staff only), price_tiers.duties_auto, and the rates every product uses in app_settings ('landedRates').
@@ -49,9 +50,10 @@ export function cleanCustoms(input = {}, { source = 'staff' } = {}) {
 // One unit's shipping, duties and tariffs, in cents, from its factory cost. null when the product has no customs data yet.
 export function landedOf(costCents, customs, rates = DEFAULT_RATES) {
   if (!customs || !Number.isFinite(Number(costCents))) return null;
-  const cost = Math.max(0, Number(costCents)), china = customs.originCountry === 'CN';
-  const ratePct = Number(customs.mfnPct || 0) + (china ? Number(customs.section301Pct || 0) + Number(rates.chinaExtraPct || 0) : 0);
-  const duty = cost * ratePct / 100, freight = (Number(customs.packedWeightG) || 0) / 1000 * Number(rates.freightPerKgCents || 0), fees = cost * Number(rates.customsFeePct || 0) / 100 + Number(rates.perUnitFeeCents || 0);
+  const cost = Math.max(0, Number(costCents)), china = customs.originCountry === 'CN', home = customs.originCountry === 'US';
+  // made in the US: nothing is imported, so no duty, tariffs or customs fees; only the freight to our facility
+  const ratePct = home ? 0 : Number(customs.mfnPct || 0) + (china ? Number(customs.section301Pct || 0) + Number(rates.chinaExtraPct || 0) : 0);
+  const duty = cost * ratePct / 100, freight = (Number(customs.packedWeightG) || 0) / 1000 * Number(rates.freightPerKgCents || 0), fees = home ? 0 : cost * Number(rates.customsFeePct || 0) / 100 + Number(rates.perUnitFeeCents || 0);
   return { cents: Math.round(duty + freight + fees), ratePct: Math.round(ratePct * 100) / 100, dutyCents: Math.round(duty), freightCents: Math.round(freight), feesCents: Math.round(fees) };
 }
 
