@@ -144,7 +144,7 @@ async function setVMode(v,{push=true}={}){
   if(push){const u=new URL(location.href);if(v==='picture')u.searchParams.delete('view');else u.searchParams.set('view',v);u.searchParams.delete('template');history.replaceState(null,'',u)}
   if(v==='picture'||v==='split')requestAnimationFrame(fit)}
 $$('#viewSeg [data-v]').forEach(b=>b.onclick=()=>setVMode(b.dataset.v));
-$('#moreBtn').onclick=()=>{const o=$('.bar').classList.toggle('open');$('#moreBtn').setAttribute('aria-expanded',String(o))};
+$('#moreBtn').onclick=()=>{if(PHONE.matches)return phoneSheet($('.bar').classList.contains('open')?null:'more');const o=$('.bar').classList.toggle('open');$('#moreBtn').setAttribute('aria-expanded',String(o))};
 const flatsOr=fn=>()=>{const f=FF();if(!f||!f.ready()){toast('The flats are still loading.');return}fn(f)};
 $('#specBtn').onclick=flatsOr(f=>f.sheet());$('#decoBtn').onclick=flatsOr(f=>f.deco());$('#washBtn').onclick=flatsOr(f=>f.wash?.());$('#packBtn').onclick=flatsOr(f=>f.pack());
 // ---------- fabrics, trims and labels on the garment (the concept's bill of materials), from the materials library; on the picture and the flats ----------
@@ -237,28 +237,45 @@ function matChanged(){if(typeof paintFabrics==='function'&&$('#fabSec'))paintFab
 if(CID&&!GMODE){$('#matBtn').classList.remove('hidden');if(QS.get('fabric'))setTimeout(()=>matOpen().catch(x=>toast(x.message)),1200)} // the checklist's fabric item opens the fabric window
 
 // ---------- room for the drawing: the panel on the right folds away, Focus takes the whole screen (both kept for next time) ----------
-// A phone (700px and under, lab-studio.html) keeps its own: the panel is a sheet over the drawing, closed until asked for, and there is no Focus.
+// A phone (700px and under, lab-studio.html) keeps its own: the drawing has the whole screen with the bar and the tools floating over it, the
+// panel is a sheet over the drawing, closed until asked for, and there is no Focus to turn on (it is how a phone always is).
 const PHONE=matchMedia('(max-width:700px)'),LKEY=()=>PHONE.matches?'fb.design.layout.phone':'fb.design.layout';
 const LAYOUT={panel:true,focus:false};function readLayout(){LAYOUT.panel=!PHONE.matches;LAYOUT.focus=false;try{const v=JSON.parse(localStorage.getItem(LKEY())||'{}');if(typeof v.panel==='boolean')LAYOUT.panel=v.panel;if(typeof v.focus==='boolean'&&!PHONE.matches)LAYOUT.focus=v.focus}catch{}}readLayout();
-// the phone's places: what is saved and the next action share a row of their own under the views; the sheet has a way to close it. Each goes
-// back where it was when the screen is wide again (a phone turned on its side, a window made wider).
+// the phone's places (the layout is in lab-studio.html): what is saved sits under the piece's name in the capsule, the next action is a pill
+// under it, the piece's steps, the views and the checklist are in the sheet its name opens, and every other action is in More's sheet. Each
+// goes back where it was when the screen is wide again (a phone turned on its side, a window made wider).
 // The flats, the pattern and a shoe's or a bag's drawing are pages in a frame with a panel of their own, which on a phone lies under the
 // drawing in the frame's own scroll: it stays there (the sheet is the picture's and the board's), so on a phone a frame is never told to fold it.
 const frameLayout=()=>PHONE.matches?{...LAYOUT,panel:true}:LAYOUT;
 const PHONE_HOME=new Map();
+function phoneSheet(which){const bar=$('#app .bar');if(!bar)return;bar.classList.toggle('nav',which==='nav');bar.classList.toggle('open',which==='more');
+  $('#moreBtn').setAttribute('aria-expanded',String(which==='more'));$('#app .bar .ttl')?.setAttribute('aria-expanded',String(which==='nav'));
+  if(which==='nav'){const n=$('#phoneNav .ph-name'),s=$('#phoneNav .ph-sub');if(n)n.textContent=$('#cName').textContent;if(s)s.textContent=$('#cSub').textContent}}
+// what moves where on a phone: [selector, where it goes]. Everything goes back to its own place when the screen is wide again.
+const PHONE_MOVES=[['#saved','ttl'],['#fsaved','ttl'],['#apply','act'],['#tagAddBtn','act'],['#packBtn','act'],
+  ['#pieceSteps','nav'],['#viewSeg','nav'],['#readyWrap','nav'],['.bar [data-lab-menu]','nav'],
+  ['#save','more'],['#recipeBtn','more'],['#verBtn','more'],['.bar .dl-menu','more'],['#tryBtn','more'],['#matBtn','more'],['#specBtn','more'],['#washBtn','more'],['#decoBtn','more'],['#impBtn','more'],['#levelSeg','more']];
 function phoneLayout(){const on=PHONE.matches,bar=$('#app .bar');if(!bar)return;
   let act=$('#phoneAct');if(!act){act=document.createElement('div');act.id='phoneAct';bar.append(act);
+    const sheet=(id,label,html)=>{const d=document.createElement('div');d.id=id;d.setAttribute('role','dialog');d.setAttribute('aria-label',label);d.innerHTML=html;bar.append(d);return d};
+    const nav=sheet('phoneNav','This piece','<p class="ph-name"></p><p class="ph-sub"></p>'),more=sheet('phoneMore','More','');
+    const shade=document.createElement('button');shade.type='button';shade.id='phoneShade';shade.setAttribute('aria-label','Close');shade.tabIndex=-1;bar.append(shade);shade.addEventListener('click',()=>phoneSheet(null));
+    // the piece's name opens where you are; choosing a step or a view there closes it again
+    const ttl=bar.querySelector('.ttl');ttl.addEventListener('click',()=>{if(PHONE.matches)phoneSheet(bar.classList.contains('nav')?null:'nav')});
+    ttl.addEventListener('keydown',e=>{if(PHONE.matches&&(e.key==='Enter'||e.key===' ')){e.preventDefault();ttl.click()}});
+    nav.addEventListener('click',e=>{if(e.target.closest('#pieceSteps a,#viewSeg button'))setTimeout(()=>phoneSheet(null),0)});
+    // an action in More closes it, except a menu (Download), whose own choices open over it
+    more.addEventListener('click',e=>{const b=e.target.closest('.btn,[role=menuitem]');if(b&&(b.matches('[role=menuitem]')||!b.closest('.menu')))setTimeout(()=>phoneSheet(null),0)});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&bar.matches('.nav,.open'))phoneSheet(null)});
     const back=document.createElement('button');back.type='button';back.id='sheetBack';back.setAttribute('aria-label','Close the panel');back.tabIndex=-1;$('#app').append(back);
     const x=document.createElement('button');x.type='button';x.id='sheetX';x.setAttribute('aria-label','Close the panel');x.textContent='✕';$('#app .side>.tabs')?.append(x);
-    for(const b of [back,x])b.addEventListener('click',()=>{if(LAYOUT.panel){LAYOUT.panel=false;applyLayout()}});
-    // the top folded down to its first row: more of the phone for the drawing (More opens everything again while it is pressed)
-    const f=document.createElement('button');f.type='button';f.id='phoneFold';f.className='btn q sm';$('#moreBtn').after(f);
-    const slim=v=>{bar.classList.toggle('slim',v);f.setAttribute('aria-pressed',String(v));f.textContent=v?'⌄':'⌃';f.title=f.ariaLabel=v?'Show the steps, the views and the next action again':'Fold the top away: more room for the drawing'};
-    let was=false;try{was=localStorage.getItem('fb.studio.phone.slim')==='1'}catch{}slim(was);
-    f.addEventListener('click',()=>{const v=!bar.classList.contains('slim');slim(v);try{localStorage.setItem('fb.studio.phone.slim',v?'1':'0')}catch{}})}
-  for(const id of ['saved','fsaved','apply','tagAddBtn','packBtn']){const el=document.getElementById(id);if(!el)continue;
-    if(on&&el.parentElement!==act){const ph=document.createComment(id);el.before(ph);PHONE_HOME.set(id,ph);act.append(el)}
-    else if(!on&&el.parentElement===act){const ph=PHONE_HOME.get(id);if(ph){ph.replaceWith(el);PHONE_HOME.delete(id)}}}}
+    for(const b of [back,x])b.addEventListener('click',()=>{if(LAYOUT.panel){LAYOUT.panel=false;applyLayout()}})}
+  const ttl=bar.querySelector('.ttl'),home={ttl,act,nav:$('#phoneNav'),more:$('#phoneMore')};
+  if(on){ttl.setAttribute('role','button');ttl.tabIndex=0;ttl.setAttribute('aria-haspopup','dialog');$('#back').setAttribute('aria-label',$('#back').textContent.replace(/^[←\s]+/,'Back to ').trim());for(const [id,l] of [['undo','Undo'],['redo','Redo'],['panelBtn','Layers, Add and AI'],['moreBtn','More']])$('#'+id).setAttribute('aria-label',l)}
+  else{ttl.removeAttribute('role');ttl.removeAttribute('tabindex');ttl.removeAttribute('aria-haspopup');ttl.removeAttribute('aria-expanded');for(const id of ['back','undo','redo','panelBtn','moreBtn'])$('#'+id).removeAttribute('aria-label');bar.classList.remove('nav')}
+  for(const [sel,to] of PHONE_MOVES){const el=$(sel)||PHONE_HOME.get(sel)?.el;if(!el)continue;const dest=home[to];
+    if(on&&el.parentElement!==dest){const ph=document.createComment(sel);el.before(ph);PHONE_HOME.set(sel,{ph,el});dest.append(el)}
+    else if(!on&&PHONE_HOME.has(sel)){PHONE_HOME.get(sel).ph.replaceWith(el);PHONE_HOME.delete(sel)}}}
 PHONE.addEventListener?.('change',()=>{readLayout();applyLayout()});
 // Focus belongs to a drawing. With nothing open (the list of concepts, the sign-in notice) it is kept for next time but not put on: left on,
 // the tool palette floated over the list with nothing to draw on, and the console's own header and menu were hidden there.

@@ -5858,7 +5858,7 @@ await journey('J327', 'Your own art as an embroidery file: on Graphics and techn
   } finally { await b.close(); }
 });
 
-await journey('J328', 'A product that was not made in the Lab (a client\'s own mock-up) opened in the Studio: its flats carry the graphic the picture shows, cut off the cloth as artwork, and no Future Basics logo is put on it; the graphic is lifted once; and on a phone the Studio is one screen (a short top, the drawing, the tools along the foot, the panel a sheet)', async () => {
+await journey('J328', 'A product that was not made in the Lab (a client\'s own mock-up) opened in the Studio: its flats carry the graphic the picture shows, cut off the cloth as artwork, and no Future Basics logo is put on it; the graphic is lifted once; and on a phone the drawing has the whole screen (a capsule floating along the top, the tools in a dock along the foot, the rest in sheets)', async () => {
   let cid = null, pid = null;
   try {
     pid = sql(`insert into products(client_id,title) values('${clientId}','Mockup cap ${stamp}') returning id`).split('\n')[0];
@@ -5884,7 +5884,7 @@ await journey('J328', 'A product that was not made in the Lab (a client\'s own m
     const own = await K('/concepts/from-sketch', { body: { template: 'tee-classic', name: `Mockup control tee ${stamp}` } }), oid = own.json.concept?.id;
     const of = oid ? (await K(`/concepts/${oid}/flats`)).json.flat : null; ok(of?.placements?.some(q => q.source === 'logo'), '5. a piece made in the Lab still carries the Future Basics logo', of?.placements?.map(q => q.source));
     if (oid) await K(`/concepts/${oid}`, { method: 'DELETE' });
-    // on a phone the Studio is one screen: a short top, the drawing in the room between, the tools along the foot, the panel a sheet
+    // on a phone the Studio is the drawing, full screen: a capsule floats along the top, the tools in a dock along the foot, and the rest is in sheets
     if (!playwright) { ok(true, 'needs a browser'); return; }
     const b = await playwright.chromium.launch();
     try {
@@ -5892,11 +5892,13 @@ await journey('J328', 'A product that was not made in the Lab (a client\'s own m
       const pp = await pc.newPage(), errs = []; pp.on('pageerror', e => errs.push(String(e)));
       await pp.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'networkidle' }); await pp.waitForFunction(() => typeof LAYERS !== 'undefined' && LAYERS.length > 0 && document.querySelector('#phoneAct'), null, { timeout: 20000 });
       const box = () => pp.evaluate(() => { const r = s => { const e = document.querySelector(s), q = e?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; };
-        return { vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, bar: r('#app .bar'), stage: r('#stage'), rail: r('#app .rail'), side: r('#app .side'), board: r('#boardHost'), panel: document.querySelector('#app').dataset.panel,
+        return { vw: innerWidth, vh: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, bar: r('#app .bar'), stage: r('#stage'), rail: r('#app .rail'), side: r('#app .side'), board: r('#boardHost'), fig: r('#boardBody figure'), nav: r('#phoneNav'), more: r('#phoneMore'), head: r('body>header'), panel: document.querySelector('#app').dataset.panel,
+          art: typeof Z === 'number' ? { top: Math.round(PY), bottom: Math.round(PY + H * Z), left: Math.round(PX), right: Math.round(PX + W * Z) } : null,
           railRow: getComputedStyle(document.querySelector('#app .rail')).flexDirection, names: Boolean(document.querySelector('#railLabels')?.offsetParent), act: document.querySelector('#phoneAct #apply') ? document.querySelector('#phoneAct').innerText.replace(/\s+/g, ' ').trim() : null }; });
       const m = await box();
-      ok(m.docH <= m.vh + 1 && m.docW <= m.vw && m.stage && m.stage.h >= m.vh * 0.42 && m.bar.bottom <= m.vh * 0.36 && m.rail.bottom <= m.vh + 1 && m.rail.top > m.stage.bottom - 1, '6. on a phone the Studio is one screen that does not scroll: the drawing has the room between a short top and the tools along the foot', m);
-      ok(m.panel === 'off' && m.side === null && m.railRow === 'row' && !m.names && /Use as the concept picture/.test(m.act || ''), '   the panel starts closed, the tools lie in one row without the name list over the drawing, and the next action has its own row', [m.panel, m.side, m.railRow, m.names, m.act]);
+      ok(m.docH <= m.vh + 1 && m.docW <= m.vw && m.head === null && m.stage && m.stage.h >= m.vh - 1 && m.stage.w === m.vw && m.bar.h <= 56 && m.bar.top <= 24 && m.rail.h <= 64 && m.rail.bottom <= m.vh && m.rail.top >= m.vh * 0.85, '6. on a phone the drawing has the whole screen: no page header, one capsule floating along the top and the tools in a dock along the foot', m);
+      ok(m.art && m.art.top >= m.bar.bottom && m.art.bottom <= m.rail.top && m.art.left >= 0 && m.art.right <= m.vw && m.art.right - m.art.left >= m.vw * 0.85, '   the picture is fitted in the room between them, nearly the width of the phone', m.art);
+      ok(m.panel === 'off' && m.side === null && m.railRow === 'row' && !m.names && m.nav === null && m.more === null && /Use as the concept picture/.test(m.act || ''), '   the panel and the sheets start closed, the tools lie in one row without the name list over the drawing, and the next action is a pill of its own', [m.panel, m.side, m.railRow, m.names, m.nav, m.more, m.act]);
       await pp.tap('#panelBtn'); await pp.waitForFunction(() => /Mockup crest/.test(document.querySelector('#pLayers')?.innerText || ''), null, { timeout: 15000 });
       const s = await box(), words = await pp.evaluate(() => document.querySelector('#pLayers').innerText.replace(/\s+/g, ' '));
       ok(s.panel === 'on' && s.side && s.side.bottom >= s.vh - 1 && s.side.top >= s.vh * 0.25 && s.side.w === s.vw && s.docH <= s.vh + 1, '7. the panel opens as a sheet over the drawing, from the foot of the screen', s.side);
@@ -5904,14 +5906,21 @@ await journey('J328', 'A product that was not made in the Lab (a client\'s own m
       if (process.env.JOURNEY_SHOT_DIR) await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-sheet.png` });
       await pp.tap('#sheetBack', { position: { x: 30, y: 70 } }); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off');
       ok(true, '   a tap on the drawing behind it closes it');
-      await pp.tap('#phoneFold'); const f = await box(); ok(f.stage.h >= m.stage.h + 60 && f.stage.h >= f.vh * 0.6 && f.bar.h < m.bar.h, '8. the chevron folds the top down to one row: the drawing takes most of the phone', [m.stage.h, f.stage.h, f.bar.h]);
-      if (process.env.JOURNEY_SHOT_DIR) await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-folded.png` });
-      await pp.tap('#phoneFold'); if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-picture.png` }); }
+      await pp.tap('#app .bar .ttl'); await pp.waitForFunction(() => document.querySelector('#phoneNav')?.getClientRects().length > 0);
+      const f = await box(), where = await pp.evaluate(() => ({ steps: [...document.querySelectorAll('#phoneNav #pieceSteps li a')].map(a => a.textContent.trim()), cur: document.querySelector('#phoneNav #pieceSteps a[aria-current]')?.textContent.trim(), views: [...document.querySelectorAll('#phoneNav #viewSeg button')].filter(b => b.offsetParent).map(b => b.textContent.trim()), list: Boolean(document.querySelector('#phoneNav #readyBtn')?.offsetParent), name: document.querySelector('#phoneNav .ph-name').textContent }));
+      ok(f.nav && f.nav.bottom <= f.vh && f.nav.w >= f.vw - 20 && where.steps.length >= 4 && /Picture/.test(where.cur || '') && where.views.some(v => /Flat front/.test(v)) && where.views.some(v => /Board/.test(v)) && where.list && where.name.length > 3, '8. pressing the piece\'s name opens where you are as a sheet: its steps, the views and the checklist', [f.nav, where]);
+      if (process.env.JOURNEY_SHOT_DIR) await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-where.png` });
+      await pp.tap('#phoneShade', { position: { x: 30, y: 110 } }); await pp.waitForFunction(() => !document.querySelector('#phoneNav')?.getClientRects().length);
+      await pp.tap('#moreBtn'); await pp.waitForFunction(() => document.querySelector('#phoneMore #save')?.offsetParent);
+      const mo = await pp.evaluate(() => [...document.querySelectorAll('#phoneMore .btn')].filter(b => b.offsetParent).map(b => b.textContent.trim()));
+      ok(mo[0] === 'Save' && mo.includes('Download') && mo.includes('Versions'), '   More opens the other actions as a sheet, Save first', mo);
+      await pp.tap('#phoneShade', { position: { x: 30, y: 110 } }); await pp.waitForFunction(() => !document.querySelector('#phoneMore')?.getClientRects().length); ok(true, '   and a tap on the drawing behind a sheet closes it');
+      if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-picture.png` }); }
       await pp.evaluate(() => document.querySelector('#viewSeg [data-v=board]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'board' && document.querySelectorAll('#boardBody figure').length > 0, null, { timeout: 20000 });
-      const bd = await box(); ok(bd.board && bd.board.top >= bd.bar.bottom - 1 && bd.board.bottom <= bd.vh + 1 && bd.docH <= bd.vh + 1 && bd.side === null, '9. the board scrolls in its own room under the top, and nothing lies over it', [bd.bar, bd.board, bd.side]);
+      const bd = await box(); ok(bd.board && bd.board.h >= bd.vh - 1 && bd.fig && bd.fig.top >= bd.bar.bottom && bd.docH <= bd.vh + 1 && bd.side === null && bd.rail === null, '9. the board has the whole screen and scrolls in its own room, starting clear of the capsule, with no tools over it', [bd.bar, bd.board, bd.fig, bd.side, bd.rail]);
       await pp.evaluate(() => document.querySelector('#viewSeg [data-v=front]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'front' && document.querySelector('#flatFrame')?.contentDocument?.querySelector('svg image'), null, { timeout: 20000 });
       const fr = await pp.evaluate(() => { const q = document.querySelector('#flatHost').getBoundingClientRect(), a = document.querySelector('#phoneAct'); return { top: Math.round(q.top), h: Math.round(q.height), vh: innerHeight, act: a.innerText.replace(/\s+/g, ' ').trim(), docH: document.documentElement.scrollHeight }; });
-      ok(fr.h >= fr.vh * 0.38 && fr.docH <= fr.vh + 1 && /Send to the tech pack/.test(fr.act), '10. the flat front has the same room, with what is saved beside Send to the tech pack', fr);
+      ok(fr.h >= fr.vh * 0.7 && fr.docH <= fr.vh + 1 && /Send to the tech pack/.test(fr.act), '10. the flat front has the room between the capsule and the dock, with Send to the tech pack as its pill', fr);
       if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(600); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-flat.png` }); }
       ok(!errs.length, 'no page errors', errs);
     } finally { await b.close(); }
