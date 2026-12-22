@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { createBlobLayer, externalize } from './pack-blobs.js';
+import { sweepPackPictures as sweepPictures } from './pack-blob-sweep.js';
 import { OPEN_IDS } from './staff-access.js';
 
 export const pool = new pg.Pool({
@@ -56,6 +57,9 @@ export async function migratePackPictures({ log = console, pauseMs = 25 } = {}) 
   }
   return out;
 }
+
+// Clears out the pack pictures nothing refers to any more (see src/pack-blob-sweep.js). Runs without the picture layer, on a connection of its own.
+export const sweepPackPictures = (opts = {}) => sweepPictures({ connect: connectOnce, onTaken: h => packBlobs.forget(h), ...opts });
 
 export async function migrate() {
   await pool.query(`
@@ -2155,6 +2159,19 @@ export async function migrate() {
       bytes bytea not null,
       size integer not null,
       created_at timestamptz not null default now()
+    );
+    -- when a write last used the picture; the sweep only takes pictures nobody has used for a week (a picture already here starts its week now)
+    alter table pack_blobs add column if not exists seen_at timestamptz not null default now();
+    create index if not exists pack_blobs_seen on pack_blobs (seen_at);
+    -- pictures the sweep took, kept a month so a mistake can be put back (a read that misses one restores it by itself)
+    create table if not exists pack_blobs_trash (
+      hash text primary key,
+      mime text not null,
+      kind text not null default 'bin',
+      bytes bytea not null,
+      size integer not null,
+      created_at timestamptz not null,
+      trashed_at timestamptz not null default now()
     );
     create table if not exists shopify_exports (
       id uuid primary key default gen_random_uuid(),

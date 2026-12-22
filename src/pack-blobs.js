@@ -2,6 +2,11 @@
 // of JSON, rewritten whole on every autosave and copied again into every published version. Here each big picture is stored once, keyed by the hash of its bytes
 // (pack_blobs), and the JSON holds a short reference in its place:  "fbblob:<sha256>".
 //
+// A picture nothing refers to any more is cleared out later by the sweep (src/pack-blob-sweep.js). Two things here keep that safe:
+//   - every write that uses a picture marks it as seen (pack_blobs.seen_at), at most once a day per picture per process, and the sweep only takes pictures
+//     nobody has used for a week: a picture a write is about to refer to is never taken;
+//   - a picture the sweep took is kept in pack_blobs_trash for a month, and a read that finds one missing puts it back from there.
+//
 // This is a layer at the database boundary, so the rest of the service does not change:
 //   - writing: any plain-object query parameter has its big data URLs swapped for references (the bytes are stored first, once, however often they appear);
 //   - reading: any json/jsonb column in a result has its references swapped back into the exact data URL that went in.
@@ -12,6 +17,7 @@
 import { createHash } from 'node:crypto';
 
 export const BLOB_MIN_CHARS = 2000; // smaller data URLs (icons, swatches) stay where they are
+export const TOUCH_MS = 24 * 3600 * 1000; // how long a process trusts that it marked a picture as seen. The sweep's grace must stay well above this (it enforces twice)
 const REF_PREFIX = 'fbblob:';
 const REF_RE = /^fbblob:([0-9a-f]{64})$/;
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -60,18 +66,26 @@ export function resolveRefs(value, get) {
 }
 
 // The store. rawQuery(text, values) → { rows } talks to the database without this layer (so it never recurses).
-export function createBlobLayer(rawQuery, { cacheBytes = 96 * 1024 * 1024, log = console } = {}) {
-  const known = new Set(), cache = new Map(); let cached = 0;
+export function createBlobLayer(rawQuery, { cacheBytes = 96 * 1024 * 1024, log = console, touchMs = TOUCH_MS, now = () => Date.now() } = {}) {
+  const missed = new Map(); // hash → when it was last looked for in the trash and not found (so a reference that is simply broken is not looked for on every read)
+  const known = new Map(), cache = new Map(); let cached = 0; // known: hash → when this process last stored it or marked it as seen (outside a transaction)
   const remember = (hash, row) => { if (cache.has(hash)) return; const size = row.bytes.length; cache.set(hash, row); cached += size; while (cached > cacheBytes && cache.size > 1) { const [h, r] = cache.entries().next().value; cache.delete(h); cached -= r.bytes.length; } };
 
   // q runs the query: the pool by default, or a checked-out client's own connection. A request inside a transaction must store and read its pictures on that
   // connection: asking the pool for a second one while holding locks starves it under load (every connection held, each waiting for one more).
   // A row written inside a transaction may still be rolled back, so it only counts as known once it was written outside one.
+  // Every picture a write uses is either stored or, when it is there already, marked as seen: one cheap statement for all of them, and the bytes are sent only for
+  // the ones the table does not have. A picture this process marked within the last day is skipped (the sweep leaves a week).
   async function save(blobs, q = rawQuery, inTx = false) {
-    for (const row of blobs.values()) {
-      if (known.has(row.hash)) continue;
-      await q(`insert into pack_blobs(hash,mime,kind,bytes,size) values($1,$2,$3,$4,$5) on conflict (hash) do nothing`, [row.hash, row.mime, row.kind, row.bytes, row.bytes.length]);
-      if (!inTx) known.add(row.hash);
+    const t = now(), due = [...blobs.values()].filter(row => { const k = known.get(row.hash); return !(k && t - k < touchMs); }).sort((a, b) => (a.hash < b.hash ? -1 : 1));
+    if (!due.length) return;
+    // rows are locked in one order (by hash), so two writes that share pictures never wait on each other in a circle; one seen in the last hour is not written again
+    const there = new Set((await q(`with t as (select hash, seen_at from pack_blobs where hash = any($1::text[]) order by hash for update),
+      u as (update pack_blobs p set seen_at=now() from t where p.hash=t.hash and t.seen_at < now() - interval '1 hour')
+      select hash from t`, [due.map(r => r.hash)])).rows.map(r => r.hash));
+    for (const row of due) {
+      if (!there.has(row.hash)) await q(`insert into pack_blobs(hash,mime,kind,bytes,size) values($1,$2,$3,$4,$5) on conflict (hash) do update set seen_at=now()`, [row.hash, row.mime, row.kind, row.bytes, row.bytes.length]);
+      if (!inTx) known.set(row.hash, t);
       remember(row.hash, row);
     }
   }
@@ -80,9 +94,25 @@ export function createBlobLayer(rawQuery, { cacheBytes = 96 * 1024 * 1024, log =
     for (const h of hashes) { const c = cache.get(h); if (c) out.set(h, c); else missing.push(h); }
     if (missing.length) {
       const r = await q(`select hash,mime,kind,bytes from pack_blobs where hash = any($1::text[])`, [missing]);
-      for (const row of r.rows) { out.set(row.hash, row); known.add(row.hash); remember(row.hash, row); }
+      for (const row of r.rows) { out.set(row.hash, row); remember(row.hash, row); } // read, not marked as seen: a row that still refers to it is what keeps it
+      const t = now(), lost = missing.filter(h => !out.has(h) && !(t - (missed.get(h) || 0) < 5 * 60 * 1000));
+      if (lost.length) {
+        for (const row of await restore(lost, q)) { out.set(row.hash, row); remember(row.hash, row); }
+        if (missed.size > 5000) missed.clear();
+        for (const h of lost) if (!out.has(h)) missed.set(h, t);
+      }
     }
     return out;
+  }
+  // A picture a row refers to is not in pack_blobs: if the sweep took it, it is still in the trash, and goes back where it was. This should never run; it is logged loudly when it does.
+  async function restore(hashes, q = rawQuery) {
+    try {
+      const r = await q(`with back as (delete from pack_blobs_trash where hash = any($1::text[]) returning hash,mime,kind,bytes,size,created_at),
+        put as (insert into pack_blobs(hash,mime,kind,bytes,size,created_at) select hash,mime,kind,bytes,size,created_at from back on conflict (hash) do nothing)
+        select hash,mime,kind,bytes from back`, [hashes]);
+      for (const row of r.rows) log.error(`pack picture ${row.hash} was in the trash while a pack still referred to it: put back`);
+      return r.rows;
+    } catch (e) { log.error(`pack pictures not looked for in the trash: ${e.message}`); return []; }
   }
 
   // the parameters of a query, with big pictures swapped for references (bytes stored first). Plain objects are looked at; a string is looked at only when the query itself
@@ -136,5 +166,7 @@ export function createBlobLayer(rawQuery, { cacheBytes = 96 * 1024 * 1024, log =
       return hydrate(await run(...args), q);
     };
   }
-  return { wrap, prepareParams, hydrate, save, load, stats: () => ({ cachedBytes: cached, cachedPictures: cache.size, known: known.size }) };
+  // the sweep took these: this process stops trusting that they are there, and stops answering for them from memory (so a read that still wants one finds it in the trash)
+  function forget(hashes) { for (const h of hashes) { known.delete(h); missed.delete(h); const c = cache.get(h); if (c) { cache.delete(h); cached -= c.bytes.length; } } }
+  return { wrap, prepareParams, hydrate, save, load, restore, forget, stats: () => ({ cachedBytes: cached, cachedPictures: cache.size, known: known.size }) };
 }

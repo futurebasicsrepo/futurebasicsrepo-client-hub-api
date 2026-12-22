@@ -28,6 +28,31 @@ Every build with a live address (and not archived) is checked every 5 minutes (j
 - **Where it shows.** Platform health has a **Client sites** card (names the site that is down, lists each site's answer time and expiry days), and a project on Home shows **Site up / slow / down** next to its name. `GET /v1/admin/sites` lists every watched site with its 30-day uptime; `POST /v1/admin/sites/check` runs a sweep now.
 - **Notes.** The domain lookup uses the public registry service (RDAP) and is best effort: if it cannot tell, nothing is said. Addresses must be public websites. `SITE_SLOW_MS` changes the slow limit. Data: `site_monitors` (current state) and `site_checks` (35 days of history for uptime). Rules in `src/site-monitor.js`, tests in `test/site-monitor.test.js`, journey J159.
 
+## Pack picture clean-up
+
+Every big picture in a tech pack (sketches, flats, renderings, callout photos, artwork) is stored once in `pack_blobs`, and the pack holds a short reference to it (`src/pack-blobs.js`). When a design changes, the pack's draft gets new pictures and the old ones are left behind with nothing referring to them. Since the pack follows the design by itself (see `docs/design-to-factory.md`), that happens on every change. The job **Pack picture clean-up** (`src/pack-blob-sweep.js`) clears them out once a day, and twenty minutes after each start.
+
+What it takes, and when:
+
+| Step | When | What happens |
+|---|---|---|
+| Unused | No draft, published pack, version or any other row refers to the picture | Nothing yet |
+| Taken | It has also not been used by any write for **7 days** | Moved to `pack_blobs_trash` |
+| Gone | It has been in the trash for **30 days** | Deleted for good |
+
+Published versions keep their pictures for good: a picture any version refers to is never unused.
+
+What keeps it from taking a picture that is needed:
+
+- **It reads every reference first.** Every json and text column of every table is read on one snapshot of the database, not only the pack tables. If one column cannot be read, the run stops and takes nothing.
+- **A write marks what it uses.** Any save that includes a picture marks it as seen (`pack_blobs.seen_at`) before the row is written. "Not used for 7 days" is asked again at the moment a picture is taken, so one a save has just used stays.
+- **The trash puts things back.** A pack that refers to a taken picture gets it back the moment it is read, and every run puts back any picture in the trash that something refers to again. Both write a line to the server log, because neither should happen.
+- **One at a time.** Two servers never run it together.
+
+For staff: `GET /v1/admin/pack-pictures` shows the last run and what a run would take now (`unused`, `unusedBytes`), without taking anything. `POST /v1/admin/pack-pictures/sweep` runs one. The days can be changed with `PACK_PICTURE_GRACE_DAYS` (never below 2) and `PACK_PICTURE_TRASH_DAYS`. A picture already stored when this shipped starts its 7 days on that day, so the first pictures are taken a week later and the first room is freed a month after that.
+
+Journey J341 checks all of this against a real database.
+
 ## The failure log
 
 The newest 500 failures are kept in the database (`platform_events`), so they survive a deploy:

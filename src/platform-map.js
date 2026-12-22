@@ -86,8 +86,8 @@ export const NODES = [
    what:'One database for everything: rooms, users, products, tech packs and versions, the Lab, CRM, money, contracts, factories, logs. Tables are created and migrated at start-up by src/db.js.',
    code:['src/db.js'],data:['all tables'],talks:[]},
   {id:'files',lane:'data',t:'data',name:'File store',sub:'/data/uploads volume',
-   what:'Uploads and generated pictures. Pack pictures are content-addressed (stored once by hash, referenced from the pack). Downloads go through signed-in or token-checked routes.',
-   code:['src/files.js','src/pack-blobs.js','src/room-files.js'],data:['files','pack_blobs','room_files'],talks:[]},
+   what:'Uploads and generated pictures. Pack pictures are content-addressed (stored once by hash, referenced from the pack). A daily clean-up takes the pictures nothing refers to any more: a week unused, then a month in a trash they can come back from. Downloads go through signed-in or token-checked routes.',
+   code:['src/files.js','src/pack-blobs.js','src/pack-blob-sweep.js','src/room-files.js'],data:['files','pack_blobs','pack_blobs_trash','room_files'],talks:[]},
   // external
   {id:'claude',lane:'ext',t:'ext',name:'Anthropic Claude',sub:'reading, drafting, reviewing',
    what:'The main assistant: reads photos into tech packs, art-directs and draws (as SVG) the graphics studio\'s generated graphics, drafts concepts, line plans, outreach and contracts, reviews patterns and assemblies, answers chat. Prompts and keys never leave the server; spend is metered per room and capped.',
@@ -193,5 +193,6 @@ export const FLOWS = {
     ['intel','Sales intelligence every 15 minutes; lead search schedules every 3 hours.'],
     ['sales','Follow-up and photo follow-up emails every 15 minutes; every hour, quotes and contracts that are out of step with their deal are tied back to Sales.'],
     ['labsvc','The Design Lab brand and market scan every 6 hours; every 30 minutes, a flat thumbnail for concepts that lack one (the saved flat, or the flat a piece starts as), so a concept card and page show the flat when it is newer than the picture or there is no picture.'],
-    ['builds','Client site checks every 5 minutes: up, slow, down, certificate and domain expiry.']]}
+    ['builds','Client site checks every 5 minutes: up, slow, down, certificate and domain expiry.'],
+    ['files','Pack picture clean-up once a day: pictures no pack, version or other row refers to, unused for a week, go to a trash for a month, then for good.']]}
 };

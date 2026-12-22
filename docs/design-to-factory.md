@@ -163,7 +163,7 @@ The concept's own words pick the first sketch: a "pleated tennis skirt" starts o
 | **Send as v3** | The draft has changed since version 2 (the list is in its tooltip) | Publishes version 3; version 2 is kept |
 | **Tech pack not updated** | The last change could not be laid in (it is tried five times) | Tries again |
 
-`GET /v1/lab/concepts/:id/pack-sync` says where the pack stands; `POST` brings it up to date now. Journey J340 checks all of this. `POST /v1/lab/concepts/:id/flats/tech-pack` is still the send: it lays the design in and, on a published pack, publishes the next version.
+`GET /v1/lab/concepts/:id/pack-sync` says where the pack stands; `POST` brings it up to date now. Journey J340 checks all of this. The flats and renderings an update replaces are cleared out of storage later by the daily pack picture clean-up (`docs/platform-health.md`); a published version keeps its own. `POST /v1/lab/concepts/:id/flats/tech-pack` is still the send: it lays the design in and, on a published pack, publishes the next version.
 
 ## 5. Tech pack
 
