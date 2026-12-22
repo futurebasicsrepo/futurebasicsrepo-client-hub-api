@@ -314,6 +314,37 @@ export async function migrate() {
       on_hand integer not null default 0
     );
     create index if not exists lab_sales_stock_client on lab_sales_stock (client_id);
+    -- what a room tells the line planner itself (src/lab-signals.js): its calendar of pop-ups, events, drops and wholesale dates, and what
+    -- customers asked for and could not get, kept as a count a product or a search (never a person). client_id null is Future Basics' own.
+    create table if not exists lab_plan_events (
+      id uuid primary key default gen_random_uuid(),
+      client_id uuid references clients(id) on delete cascade,
+      name text not null,
+      kind text not null default 'other',
+      city text not null default '',
+      starts_on date not null,
+      ends_on date,
+      expected integer,
+      note text not null default '',
+      created_by uuid,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+    create index if not exists lab_plan_events_client on lab_plan_events (client_id, starts_on);
+    create table if not exists lab_demand (
+      id bigserial primary key,
+      batch uuid not null,
+      batch_label text not null default '',
+      client_id uuid references clients(id) on delete cascade,
+      kind text not null default 'request',
+      label text not null,
+      category text not null default 'other',
+      count integer not null default 1,
+      created_by uuid,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists lab_demand_client on lab_demand (client_id);
+    create index if not exists lab_demand_batch on lab_demand (batch);
     create index if not exists lab_sales_import on lab_sales (import_id);
     create table if not exists lab_concept_comments (
       id bigserial primary key,

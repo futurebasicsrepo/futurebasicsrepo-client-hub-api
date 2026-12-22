@@ -68,6 +68,7 @@ import { registerIntelRoutes, seedIntel } from './intel-routes.js';
 import { registerIntelRoomRoutes, runRooms as intelRooms } from './intel-room.js';
 import { registerLabRoutes, seedLab } from './lab-routes.js';
 import { registerLabSalesRoutes } from './lab-sales-routes.js';
+import { registerLabSignalRoutes } from './lab-signals-routes.js';
 import { registerLabConceptRoutes } from './lab-concept-routes.js';
 import { registerLabViewRoutes } from './lab-view-routes.js';
 import { registerLabShoeDrawRoutes } from './lab-shoe-draw-routes.js';
@@ -837,6 +838,8 @@ const lab=registerLabRoutes(app, { pool, ...labDeps, getSetting, setSetting, log
 // A room's own sales for line planning: an uploaded export, or the orders of its connected Shopify store (Future Basics' own store for our room).
 registerLabSalesRoutes(app, { pool, ...labDeps, liveStores: id => liveStores(id), storeExec: s => storeExec(s), log: app.log,
   ownStore: shopifyConfigured() ? { shop: process.env.SHOPIFY_STORE_DOMAIN || 'the Future Basics store', exec: (q, v) => shopifyGraphql(q, v) } : null });
+// What a room tells the planner itself: its calendar of pop-ups, events, drops and wholesale dates, and what customers asked for and could not get.
+registerLabSignalRoutes(app, { pool, ...labDeps });
 // Concepts: an approved one becomes a product in the Future Basics room, with its tech pack drafted from the concept (createClientProduct, shared with the console).
 const learnLabTaste = () => learnTaste({ pool, getSetting, setSetting });
 // a tech pack a client makes from their own Lab concept is their draft to finish in the hub's editor, not one waiting on Future Basics to publish

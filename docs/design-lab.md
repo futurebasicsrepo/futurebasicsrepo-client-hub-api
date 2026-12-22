@@ -155,7 +155,17 @@ On the Line plans page, **Sales data** takes what the room has actually sold, so
 - **What the assistant does with it.** With **Shape the draft with this room's sales** ticked (it is by default once there are sales), the draft is told the best sellers, the channel and category shares, average prices, the slowest pieces and the strongest months. It is asked to carry best sellers forward and evolve them, size each category by what sold, price near what customers paid, plan for the channels that sell (a pop-up or an event wants easy-to-carry pieces and an entry price; wholesale wants pieces that hold margin at a stockist's price), not bring back the slowest, plan a sold-out product's successor deeper, add no depth where stock is sitting, fix what made a product come back, and say so in a piece's rationale.
 - **Rooms stay apart.** A client sees and changes only their own room's sales. Staff name the room with the **Rooms** filter; with none chosen it is Future Basics' own.
 
+- **Margin and profit.** What sold is matched by name to the room's own products on the hub (the same name, or the one whose words overlap most; nothing is guessed below that), and each takes its unit cost from the hub's price tiers at the quantity that sold. A client's cost is what it pays us: wholesale plus shipping, duties and tariffs. For Future Basics' own room it is the factory cost with setup and freight spread over the run, plus duties; that figure never reaches a client's read. The panel shows the margin, the products that earn most, and the ones that are **thin** (under 50%). A planned piece whose cost is still an estimate is told what the room's pieces of that category really cost a unit.
+
 The reading is `src/lab-sales.js`; the routes are `src/lab-sales-routes.js` (`/v1/lab/sales`). Journey J342 covers it.
+
+### Calendar and demand: what a room tells the planner itself
+
+Two more cards sit under Sales data on the Line plans page (`src/lab-signals.js`, `src/lab-signals-routes.js`; journey J343).
+
+- **Calendar** (`/v1/lab/calendar`, `lab_plan_events`). The room's pop-ups, events and shows, drops, retail moments and wholesale dates: a name, a kind, a city, the days, and the visitors expected. The card lays the next twelve months out with last year's sales for each month behind them, each date as a bar, and lists what is coming soonest first. The draft is told them and asked to plan for each: something to carry away at an entry price for a pop-up or an event, the hero for a drop, core pieces a stockist can reorder for a wholesale date, and to name the date in the piece's rationale.
+- **Demand** (`/v1/lab/demand`, `lab_demand`). What customers asked for and could not get: waitlists, pre-orders, back-in-stock requests, requests by message or in store, and store searches that found nothing. It comes in as a CSV (a sign-up export is counted a product, one row a person; a search report is counted by its searches with no result) or one line by hand. Only the counts are kept: no name, email or phone number is read from a file. The card shows what is most wanted and what was searched for and not found. The draft is told both: bring back or follow up what is most wanted in a quantity that matches, and treat a search that found nothing as a piece the line does not have yet.
+- **Rooms stay apart**, the same way as sales, and the one tick on the form (**Shape the draft with what this room knows**) covers sales, calendar and demand together.
 
 ### Landed cost and margin
 

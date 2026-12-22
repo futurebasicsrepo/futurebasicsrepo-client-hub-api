@@ -233,7 +233,10 @@ Labels chosen on a garment are drawn on its flats where they are sewn, with thei
 - **Sales data:** upload a sales export (CSV) or read a connected Shopify store, and the draft is shaped by what the brand actually sold. Seven channels are counted: online store, own retail, pop-ups, events, wholesale, social and marketplaces, other.
 - The page shows units, revenue, the best sellers with their line drawings, where it sold, what sold and month by month.
 - **Sizes, stock and returns:** the sizes that sell by category, what sold out and what is sitting (from a stock file or the store), and what comes back most. Each piece in a plan gets its quantity shared out by size the way the brand's own sales ran.
-- Only totals are kept: no customer, order or address.
+- **Margin:** what sold is matched to its cost on the hub, so the page shows which products earn most and which are thin.
+- **Calendar:** pop-ups, events, drops and wholesale dates on a twelve-month strip, with last year's sales behind them. The draft plans pieces for each date.
+- **Demand:** waitlists, pre-orders, back-in-stock requests and searches that found nothing, by upload or by hand. The draft follows up what is most wanted.
+- Only totals and counts are kept: no customer, order, email or address.
 
 **What makes it good on camera:** uploading a file and watching the best sellers, the channel bars and the months draw themselves in, then pressing **Draft the plan**.
 

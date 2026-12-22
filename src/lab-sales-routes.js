@@ -24,10 +24,22 @@ export async function salesExtras(pool, clientId) {
     pool.query(`select distinct on (lower(s.product)) s.product, s.category, s.on_hand from lab_sales_stock s join lab_sales_imports i on i.id=s.import_id where s.client_id is not distinct from $1 order by lower(s.product), i.created_at desc`, [clientId || null])]);
   return { sizes: sizes.rows, stock: stock.rows.map(r => ({ product: r.product, category: r.category, onHand: r.on_hand })) };
 }
+// What one unit of each of the room's products costs it, at each quantity, from the hub's price tiers (for margin). A client's cost is what it
+// pays us: the wholesale price plus shipping, duties and tariffs. For Future Basics' own room it is the factory cost, with setup and freight
+// spread over the run, plus duties: that figure is ours alone, and only our own room's read (which no client can ask for) is worked out from it.
+export async function roomCosts(pool, clientId) {
+  const own = !clientId, room = clientId || (await pool.query(`select id from clients where slug='future-basics' and status='active' limit 1`)).rows[0]?.id; if (!room) return [];
+  const rows = (await pool.query(`select p.title, t.min_quantity q, t.unit_cost_cents cost, t.wholesale_cents whole, t.setup_cents setup, t.freight_cents freight, t.duties_cents duties
+    from products p join price_tiers t on t.product_id=p.id where p.client_id=$1 order by p.title, t.min_quantity`, [room])).rows, by = new Map();
+  for (const r of rows) { const q = Math.max(1, Number(r.q) || 1), duties = Number(r.duties) || 0, costCents = own ? (Number(r.cost) || 0) + Math.round(((Number(r.setup) || 0) + (Number(r.freight) || 0)) / q) + duties : (Number(r.whole) || 0) + duties;
+    if (!(costCents > 0)) continue; if (!by.has(r.title)) by.set(r.title, { title: r.title, tiers: [] }); by.get(r.title).tiers.push({ minQuantity: q, costCents }); }
+  return [...by.values()];
+}
 // everything a room's sales say, read once (the panel, the plan draft and a plan's size splits all use it): → salesRead's answer, or null
 export async function roomSalesRead(pool, clientId) {
   const [rows, extras] = await Promise.all([salesRows(pool, clientId), salesExtras(pool, clientId)]);
-  return rows.length || extras.stock.length ? salesRead(rows, extras) : null;
+  if (!rows.length && !extras.stock.length) return null;
+  return salesRead(rows, { ...extras, costs: rows.length ? await roomCosts(pool, clientId).catch(() => []) : [] });
 }
 
 export function registerLabSalesRoutes(app, { pool, authenticate, adminOnly, lab = null, liveStores = async () => [], storeExec = null, ownStore = null, log = console }) {
