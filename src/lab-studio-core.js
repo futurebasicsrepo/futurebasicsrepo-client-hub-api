@@ -279,16 +279,18 @@ function zoomAt(f,cx,cy){FITTED=false;VIEWONLY=performance.now()+120;const nz=cl
 
 // ---------- pointer work on the stage ----------
 let DRAG=null,HOVER=null,SPACE=false;
-// the brush's circle while the Pencil or the mouse hovers: on its own canvas over the picture, so hovering never draws the picture again
-const CURC=document.createElement('canvas');CURC.setAttribute('aria-hidden','true');CURC.style.cssText='position:absolute;pointer-events:none;z-index:3';view.after(CURC);
-function cursorPaint(raw){const x=CURC.getContext('2d');if(!raw){if(CURC.width>1){x.clearRect(0,0,CURC.width,CURC.height)}return}
-  const r=vrect(),dpr=Math.min(2,devicePixelRatio||1),w=Math.round(r.width*dpr),h=Math.round(r.height*dpr);if(CURC.width!==w||CURC.height!==h){CURC.width=w;CURC.height=h;CURC.style.width=r.width+'px';CURC.style.height=r.height+'px'}
-  CURC.style.left=view.offsetLeft+'px';CURC.style.top=view.offsetTop+'px';x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,r.width,r.height);
-  const rad=Math.max(2,(TOOL==='distress'?OPT.dsize:TOOL==='area'?OPT.area:TOOL==='eraser'?OPT.esize:OPT.size)/2*Z);x.lineWidth=1;x.strokeStyle='rgba(20,20,22,.8)';x.beginPath();x.arc(raw[0],raw[1],rad,0,Math.PI*2);x.stroke();x.strokeStyle='rgba(255,255,255,.8)';x.beginPath();x.arc(raw[0],raw[1],rad+1,0,Math.PI*2);x.stroke()}
+// the brush's circle while the Pencil or the mouse hovers: a ring of its own over the picture, moved by a transform, so hovering never draws the picture
+// again and changes nothing but the ring's own few pixels. (It was a canvas the size of the whole view, cleared and redrawn every frame: in Focus, where
+// the bars float over the picture, each frame of a hover made every frosted bar blur what was under it again.)
+const CURC=document.createElement('div');CURC.setAttribute('aria-hidden','true');CURC.id='brushRing';CURC.style.cssText='position:absolute;left:0;top:0;display:none;pointer-events:none;z-index:3;box-sizing:border-box;border-radius:50%;border:1px solid rgba(20,20,22,.8);box-shadow:0 0 0 1px rgba(255,255,255,.8);will-change:transform';view.after(CURC);
+function cursorPaint(raw){if(!raw){if(CURC.style.display!=='none')CURC.style.display='none';return}
+  const rad=Math.max(2,(TOOL==='distress'?OPT.dsize:TOOL==='area'?OPT.area:TOOL==='eraser'?OPT.esize:OPT.size)/2*Z),d=Math.round(rad*2+1);
+  if(cursorPaint.d!==d){cursorPaint.d=d;CURC.style.width=CURC.style.height=d+'px'}
+  CURC.style.transform=`translate3d(${view.offsetLeft+raw[0]-d/2}px,${view.offsetTop+raw[1]-d/2}px,0)`;if(CURC.style.display)CURC.style.display=''}
 // the view's turn (VR, degrees, two fingers on an iPad): the whole view is drawn turned about its centre, and a point on the screen is turned
 // back before it is used, so every tool works on a turned picture as on a straight one
 let VR=0;const vturn=(x,y,deg)=>{const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c]};
-let VRECT=null;const vrect=()=>VRECT||(VRECT=view.getBoundingClientRect());const vrectReset=()=>{VRECT=null};addEventListener('resize',vrectReset);addEventListener('scroll',vrectReset,true);
+let VRECT=null;const vrect=()=>VRECT||(VRECT=view.getBoundingClientRect());const vrectReset=()=>{VRECT=null};addEventListener('resize',vrectReset);addEventListener('scroll',vrectReset,true);view.addEventListener('pointerenter',vrectReset); // the page may have moved the picture since it was last measured (a bar that came in late): the ring would hover off the Pencil until the first tap
 const vcentre=()=>{const r=vrect();return[r.width/2,r.height/2]};
 const rawPt=e=>{const r=vrect();return[e.clientX-r.left,e.clientY-r.top]};
 const pt=e=>{const q=rawPt(e);if(!VR)return q;const[cx,cy]=vcentre(),[x,y]=vturn(q[0]-cx,q[1]-cy,-VR);return[cx+x,cy+y]};window.studioPt=pt;
