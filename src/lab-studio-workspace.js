@@ -239,8 +239,11 @@ if(CID&&!GMODE){$('#matBtn').classList.remove('hidden');if(QS.get('fabric'))setT
 // ---------- room for the drawing: the panel on the right folds away, Focus takes the whole screen (both kept for next time) ----------
 // A phone (700px and under, lab-studio.html) keeps its own: the drawing has the whole screen with the bar and the tools floating over it, the
 // panel is a sheet over the drawing, closed until asked for, and there is no Focus to turn on (it is how a phone always is).
-const PHONE=matchMedia('(max-width:700px)'),LKEY=()=>PHONE.matches?'fb.design.layout.phone':'fb.design.layout';
-const LAYOUT={panel:true,focus:false};function readLayout(){LAYOUT.panel=!PHONE.matches;LAYOUT.focus=false;try{const v=JSON.parse(localStorage.getItem(LKEY())||'{}');if(typeof v.panel==='boolean')LAYOUT.panel=v.panel;if(typeof v.focus==='boolean'&&!PHONE.matches)LAYOUT.focus=v.focus}catch{}}readLayout();
+// Off a phone the drawing has the whole window from the start (Focus: the header, the menu and the guide away, the bars floating as glass);
+// the Focus button or F brings the classic layout back, and that choice is kept. The key is 'fb.design.layout.2' because the first one
+// held focus:false for everyone who had ever opened the Studio, chosen or not; the panel's own choice is carried over from it.
+const PHONE=matchMedia('(max-width:700px)'),LKEY=()=>PHONE.matches?'fb.design.layout.phone':'fb.design.layout.2';
+const LAYOUT={panel:true,focus:true};function readLayout(){LAYOUT.panel=!PHONE.matches;LAYOUT.focus=!PHONE.matches;try{const was=PHONE.matches?{}:JSON.parse(localStorage.getItem('fb.design.layout')||'{}');if(typeof was.panel==='boolean')LAYOUT.panel=was.panel;const v=JSON.parse(localStorage.getItem(LKEY())||'{}');if(typeof v.panel==='boolean')LAYOUT.panel=v.panel;if(typeof v.focus==='boolean'&&!PHONE.matches)LAYOUT.focus=v.focus}catch{}}readLayout();
 // the phone's places (the layout is in lab-studio.html): what is saved sits under the piece's name in the capsule, the next action is a pill
 // under it, the piece's steps, the views and the checklist are in the sheet its name opens, and every other action is in More's sheet. Each
 // goes back where it was when the screen is wide again (a phone turned on its side, a window made wider).
@@ -283,6 +286,7 @@ PHONE.addEventListener?.('change',()=>{readLayout();applyLayout()});
 const studioOpen=()=>!$('#app').classList.contains('hidden');
 function applyLayout({full=false}={}){phoneLayout();if(PHONE.matches)LAYOUT.focus=false;$('#app').dataset.panel=LAYOUT.panel?'on':'off';if(LAYOUT.focus&&studioOpen())document.documentElement.dataset.focus='1';else delete document.documentElement.dataset.focus;
   $('#panelBtn').setAttribute('aria-pressed',String(LAYOUT.panel));$('#focusBtn').setAttribute('aria-pressed',String(LAYOUT.focus));FF()?.layout?.(frameLayout());patLayout();
+  {const bk=$('#back'),say=bk.textContent.replace(/^[←\s]+/,'Back to ').trim();if(document.documentElement.dataset.focus){bk.setAttribute('aria-label',say);bk.title=say}else{bk.removeAttribute('title');if(!PHONE.matches)bk.removeAttribute('aria-label')}} // in Focus the way out is a chevron: it says where it goes
   try{localStorage.setItem(LKEY(),JSON.stringify(LAYOUT))}catch{}
   // full screen only on a press (browsers allow it only then), and left again with Focus
   if(full){const d=document,el=d.documentElement,on=d.fullscreenElement||d.webkitFullscreenElement;try{if(LAYOUT.focus&&!on)(el.requestFullscreen||el.webkitRequestFullscreen)?.call(el)?.catch?.(()=>{});else if(!LAYOUT.focus&&on)(d.exitFullscreen||d.webkitExitFullscreen)?.call(d)?.catch?.(()=>{})}catch{}}

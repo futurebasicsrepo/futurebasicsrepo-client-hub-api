@@ -6,6 +6,17 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { journey, ok, summary, api, jpeg, png, sql, stamp, forge, FX, sharp, S, codeFrom, sleep } from './lib.mjs';
 let playwright = null; try { playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright'); } catch {}
+// Off a phone the Studio opens in Focus (the drawing has the whole window; src/lab-studio-workspace.js). Most journeys here were written against
+// the classic layout, which is still one press away (the header, the menu, the tool rail), so every browser context starts as someone who chose
+// it. A journey that sets 'fb.design.layout.2' itself wins (its own start-up script runs after this one), and newContext({ studioDefault: true })
+// leaves the choice unmade: J294 checks that a first visit opens in Focus.
+if (playwright) { const launch = playwright.chromium.launch.bind(playwright.chromium);
+  playwright.chromium.launch = async (...a) => { const b = await launch(...a), nc = b.newContext.bind(b);
+    b.newContext = async (o = {}) => { const { studioDefault, ...rest } = o, ctx = await nc(rest);
+      if (!studioDefault) await ctx.addInitScript(() => { try { if (!localStorage.getItem('fb.design.layout.2')) localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: false })); } catch {} });
+      return ctx; };
+    b.newPage = async o => (await b.newContext(o)).newPage();
+    return b; }; }
 const BASE = 'http://127.0.0.1:3123', call = api(BASE);
 const room = (await call('/v1/public/start', { body: { email: `jt-${stamp}-${Math.random().toString(36).slice(2, 7)}@chaos.test`, name: 'Lab Admin', title: 'Lab runner', photos: [jpeg()] } })).json;
 const clientId = room.client?.id || sql(`select client_id from users where lower(email)='${room.email || ''}'`);
@@ -4891,7 +4902,7 @@ await journey('J293', 'A bag or shoe drawn in panels takes the Studio\'s tools: 
   try {
     ok(made.status === 201 && Boolean(art), '1. a tote from the library and a graphic in the library', { made: made.status, art });
     const ctx = await b.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true });
-    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
+    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
     await page.goto(`${BASE}/lab/studio?concept=${cid}&view=front`, { waitUntil: 'load' });
     const fl = page.frameLocator('#flatFrame'); await fl.locator('#art .panels path').first().waitFor({ timeout: 30000 });
@@ -4935,7 +4946,7 @@ await journey('J294', 'The tool palette in Focus: the rail becomes one glass doc
   const b = await playwright.chromium.launch(), errs = [];
   try {
     const ctx = await b.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true });
-    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
+    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
     await page.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'load' }); await page.waitForFunction(() => window.PALETTE && typeof TOOL === 'string', null, { timeout: 30000 }); await page.waitForTimeout(400);
     const n = await page.evaluate(() => ({ rail: document.querySelectorAll('.rail button[data-tool]').length, pal: document.querySelectorAll('#palette [data-pt]').length, railShown: getComputedStyle(document.querySelector('.rail')).display !== 'none', shown: !document.querySelector('#palette').hidden }));
@@ -4962,13 +4973,32 @@ await journey('J294', 'The tool palette in Focus: the rail becomes one glass doc
     // Focus is remembered (it was switched off above; the page's start-up puts it back on), and it belongs to a drawing: on the Studio's
     // list of concepts nothing is open, so there is no palette over the list and the console's own header is there to leave by
     await page.goto(`${BASE}/lab/studio`, { waitUntil: 'load' }); await page.waitForSelector('#pickC:not(.hidden)', { timeout: 15000 }); await page.waitForFunction(() => window.PALETTE, null, { timeout: 15000 }); await page.waitForSelector(`#pickList [data-pick="${cid}"]`, { timeout: 15000 });
-    const seen = () => page.evaluate(() => ({ focus: document.documentElement.dataset.focus || '', palette: !document.querySelector('#palette').hidden, pin: !document.querySelector('#palPin').hidden, header: (h => Boolean(h && h.getBoundingClientRect().height > 0))(document.querySelector('body>header')), kept: JSON.parse(localStorage.getItem('fb.design.layout') || '{}').focus }));
+    const seen = () => page.evaluate(() => ({ focus: document.documentElement.dataset.focus || '', palette: !document.querySelector('#palette').hidden, pin: !document.querySelector('#palPin').hidden, header: (h => Boolean(h && h.getBoundingClientRect().height > 0))(document.querySelector('body>header')), kept: JSON.parse(localStorage.getItem('fb.design.layout.2') || '{}').focus }));
     let at = await seen(); ok(!at.focus && !at.palette && !at.pin && at.header && at.kept === true, '9. on the list of concepts, with nothing open, Focus is not put on: no palette over the list, the page\'s header is there, and Focus is still kept for the next drawing', at);
     await page.keyboard.press('f'); await page.waitForTimeout(200); at = await seen(); ok(!at.focus && !at.palette && at.kept === true, '   and F does nothing there', at);
     await page.click(`#pickList [data-pick="${cid}"]`); await page.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await page.waitForFunction(() => !document.querySelector('#palette').hidden, null, { timeout: 15000 }).catch(() => {});
     at = await seen(); ok(at.focus === '1' && at.palette, '   a drawing opened from the list is in Focus again, with its palette', at);
     await page.locator('#palette [data-pt=ellipse]').click(); await page.waitForTimeout(300); ok(await page.evaluate(() => TOOL) === 'ellipse', '   and the palette works there');
     ok(!errs.length, '10. no page errors', errs.slice(0, 3));
+    // a first visit, with no layout chosen: off a phone the drawing has the whole window from the start. The panel's own choice from the old
+    // layout is carried over, the Focus button and F bring the classic layout back, and that choice is kept
+    const fc = await b.newContext({ viewport: { width: 1440, height: 900 }, studioDefault: true }), ferrs = [];
+    await fc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); if (!localStorage.getItem('fb.design.layout.2')) localStorage.setItem('fb.design.layout', JSON.stringify({ panel: false, focus: false })); } catch {} }, kyleT);
+    const fp = await fc.newPage(); fp.on('pageerror', e => ferrs.push(String(e)));
+    await fp.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'load' }); await fp.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await fp.waitForTimeout(500);
+    const first = () => fp.evaluate(() => ({ focus: document.documentElement.dataset.focus || '', header: (h => Boolean(h && h.getBoundingClientRect().height > 0))(document.querySelector('body>header')), menu: (m => Boolean(m && m.getBoundingClientRect().width > 0))(document.querySelector('.fbside')), palette: !document.querySelector('#palette').hidden, panel: document.getElementById('app').dataset.panel, pressed: document.getElementById('focusBtn').getAttribute('aria-pressed'), stage: document.getElementById('stage').getBoundingClientRect().width, vw: innerWidth, full: Boolean(document.fullscreenElement), kept: JSON.parse(localStorage.getItem('fb.design.layout.2') || '{}') }));
+    let fv = await first();
+    ok(fv.focus === '1' && !fv.header && !fv.menu && fv.palette && fv.pressed === 'true' && fv.stage >= fv.vw - 2 && !fv.full && fv.kept.focus === true, '11. a first visit off a phone opens in Focus: no header or menu, the drawing across the whole window, the palette out (and no full screen without a press)', fv);
+    ok(fv.panel === 'off' && fv.kept.panel === false, '   the panel stays the way it was left in the old layout', fv);
+    const out = await fp.evaluate(() => { const b = document.getElementById('back'), r = b.getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), pal = document.getElementById('palette').getBoundingClientRect(); return { w: r.width, inBar: r.left >= bar.left && r.right <= bar.right, label: b.getAttribute('aria-label'), href: b.getAttribute('href'), palTall: pal.height > pal.width, palLeft: pal.left < 40 }; });
+    ok(out.w >= 30 && out.inBar && /^Back to /.test(out.label || '') && out.href === '/lab#board', '   with the header and the menu away, a chevron at the head of the bar is the way out, and it says where it goes', out);
+    ok(out.palTall && out.palLeft, '   on a wide screen the palette starts down the left edge, so the drawing keeps its full height', out);
+    await fp.keyboard.press('f'); await fp.waitForTimeout(300); fv = await first();
+    ok(!fv.focus && fv.header && fv.menu && !fv.palette && fv.pressed === 'false' && fv.kept.focus === false, '   F brings the classic layout back: the header, the menu and the tool rail', fv);
+    await fp.reload({ waitUntil: 'load' }); await fp.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await fp.waitForTimeout(400); fv = await first();
+    ok(!fv.focus && fv.header && fv.kept.focus === false, '   and that choice is kept when the Studio opens again', fv);
+    await fp.click('#focusBtn'); await fp.waitForTimeout(300); fv = await first(); ok(fv.focus === '1' && fv.kept.focus === true, '   the Focus button puts it back', fv);
+    ok(!ferrs.length, '   no page errors', ferrs.slice(0, 3)); await fc.close();
   } finally { await b.close(); if (cid) await K(`/concepts/${cid}`, { method: 'DELETE' }); }
 });
 
@@ -4982,7 +5012,7 @@ await journey('J296', 'Trousers and shorts against their drawing, and a Studio w
     const b = await playwright.chromium.launch(), errs = [];
     try {
       const ctx = await b.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true });
-      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); localStorage.setItem('fb.studio.palette', JSON.stringify({ dock: 'left', shrunk: false })); } catch {} }, kyleT);
+      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); localStorage.setItem('fb.studio.palette', JSON.stringify({ dock: 'left', shrunk: false })); } catch {} }, kyleT);
       const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
       await page.goto(`${BASE}/lab/studio?concept=${cid}&view=pattern`, { waitUntil: 'load' });
       const pf = page.frameLocator('#patFrame'); await pf.locator('#drawnBox').waitFor({ timeout: 30000 });
@@ -5031,7 +5061,7 @@ await journey('J297', 'A turn edited by hand on the board: the piece\'s graphics
     const b = await playwright.chromium.launch(), errs = [];
     try {
       const ctx = await b.newContext({ viewport: { width: 1194, height: 834 }, hasTouch: true });
-      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
+      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
       const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
       await page.goto(`${BASE}/lab/studio?concept=${cid}&view=board`, { waitUntil: 'load' });
       const fig = page.locator('#bTurns figure[data-turn=model_back][role=button]'); await fig.waitFor({ timeout: 30000 });
