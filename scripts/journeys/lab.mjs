@@ -4769,6 +4769,21 @@ await journey('J279', 'The platform map in Sites & health: staff open it from th
     await p.click('#next'); await p.waitForFunction(() => /step 2 of/.test(document.querySelector('#panel').textContent) && location.hash === '#request');
     ok(true, '6. a flow lights its parts in order and steps on with Next, with its own link (#request)');
     ok(errs.length === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '   no errors and no sideways scroll', errs);
+    // Pack pictures: the page for the daily picture clean-up, beside the map in the same menu
+    await p.waitForSelector('a[href="/platform/pictures"]', { timeout: 15000 }); await p.goto(`${BASE}/platform/pictures`, { waitUntil: 'networkidle' });
+    await p.waitForSelector('#app:not(.hidden) .stat', { timeout: 30000 });
+    const pk = await p.evaluate(() => ({ stats: [...document.querySelectorAll('.stat')].map(e => e.querySelector('span').textContent), nums: [...document.querySelectorAll('.stat b')].every(e => /^[\d,]+$/.test(e.textContent)), stages: document.querySelectorAll('#steps li').length, note: document.querySelector('#runNote').textContent, trash: Boolean(document.querySelector('#trash .pic, #trash .empty')), runs: Boolean(document.querySelector('#runs table, #runs .empty')) }));
+    ok(pk.stats.join('|') === 'pictures stored|in use by a pack|unused, waiting|ready to take|in the trash' && pk.nums && pk.stages === 3 && /A run now would/.test(pk.note) && pk.trash && pk.runs, '7. Pack pictures is in the same menu: what is stored, in use, waiting, ready to take and in the trash, how it decides, the trash and the recent runs', pk);
+    await p.click('#runBtn'); await p.waitForFunction(() => /Done|already running/.test(document.querySelector('#runMsg').textContent) && !document.querySelector('#runBtn').disabled, null, { timeout: 30000 });
+    ok(await p.$('#runs table') !== null || /already running/.test(await p.textContent('#runMsg')), '   Run the clean-up now runs it and says what it took; the run joins the recent runs', await p.textContent('#runMsg'));
+    ok(errs.length === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '   no errors and no sideways scroll there either', errs);
+    const ph = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await ph.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); } catch {} }, kyleT);
+    const pp = await ph.newPage(); await pp.goto(`${BASE}/platform/pictures`, { waitUntil: 'networkidle' }); await pp.waitForSelector('#app:not(.hidden) .stat', { timeout: 30000 });
+    ok(await pp.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.stat, .card, #steps, #runBtn')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)), '   and on a phone it fits the screen', await pp.evaluate(() => document.documentElement.scrollWidth));
+    await ph.close();
+    const out = await b.newContext(); const so = await out.newPage(); await so.goto(`${BASE}/platform/pictures`, { waitUntil: 'networkidle' });
+    ok(await so.evaluate(() => !document.querySelector('#needSignin').classList.contains('hidden') && document.querySelector('#app').classList.contains('hidden') && !document.querySelector('.stat')), '   signed out, the page shows nothing but the way to sign in');
+    await out.close();
     await c.close();
   } finally { await b.close(); }
 });

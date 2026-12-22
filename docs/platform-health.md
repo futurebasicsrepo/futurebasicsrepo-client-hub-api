@@ -49,7 +49,14 @@ What keeps it from taking a picture that is needed:
 - **The trash puts things back.** A pack that refers to a taken picture gets it back the moment it is read, and every run puts back any picture in the trash that something refers to again. Both write a line to the server log, because neither should happen.
 - **One at a time.** Two servers never run it together.
 
-For staff: `GET /v1/admin/pack-pictures` shows the last run and what a run would take now (`unused`, `unusedBytes`), without taking anything. `POST /v1/admin/pack-pictures/sweep` runs one. The days can be changed with `PACK_PICTURE_GRACE_DAYS` (never below 2) and `PACK_PICTURE_TRASH_DAYS`. A picture already stored when this shipped starts its 7 days on that day, so the first pictures are taken a week later and the first room is freed a month after that.
+**The page: Sites & health → Pack pictures** (`/platform/pictures`, for anyone with Platform health turned on). It shows:
+
+- **Five figures:** pictures stored (and their size), in use by a pack, unused and still inside their 7 days, ready to take, and in the trash.
+- **The clean-up:** when it last ran, what it took and emptied, when it runs next, and a **Run the clean-up now** button. A failed daily run, or a run that had to put a picture back, is called out here.
+- **In the trash:** the 60 pictures taken most recently, each with a small preview, its size, when it was taken and when it goes for good, and a **Put back** button. A picture put back is stored again and has a fresh 7 days.
+- **Recent runs:** the last thirty, with how much was stored, taken, put back, emptied and freed.
+
+Opening the page reads every pack to work out what a run would take; it takes nothing. Behind it: `GET /v1/admin/platform/pictures`, `POST /v1/admin/platform/pictures/sweep`, `GET /v1/admin/platform/pictures/:hash/thumb` and `POST /v1/admin/platform/pictures/:hash/restore` (`src/platform-pictures-routes.js`). The days can be changed with `PACK_PICTURE_GRACE_DAYS` (never below 2) and `PACK_PICTURE_TRASH_DAYS`. A picture already stored when this shipped starts its 7 days on that day, so the first pictures are taken a week later and the first room is freed a month after that.
 
 Journey J341 checks all of this against a real database.
 
