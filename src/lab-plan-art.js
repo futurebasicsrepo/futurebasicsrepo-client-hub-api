@@ -54,5 +54,5 @@ export const PROGRESS = ['planned', 'in_concept', 'approved', 'tech_pack'];
 export function planPieces(lines, max = 12) {
   const live = (lines || []).filter(l => l.status !== 'dropped');
   const progress = Object.fromEntries(PROGRESS.map(s => [s, live.filter(l => l.status === s).length]));
-  return { pieces: live.slice(0, max).map(l => ({ name: l.name, category: l.category, status: l.status, art: pieceArt(l) })), more: Math.max(0, live.length - max), progress };
+  return { pieces: live.slice(0, max).map(l => ({ name: l.name, category: l.category, status: l.status, art: pieceArt(l), picture: l.picture || null })), more: Math.max(0, live.length - max), progress };
 }

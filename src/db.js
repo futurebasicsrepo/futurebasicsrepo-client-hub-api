@@ -293,6 +293,27 @@ export async function migrate() {
       revenue_cents bigint not null default 0
     );
     create index if not exists lab_sales_client on lab_sales (client_id);
+    -- beside the totals: units that came back, units by category and size (the size curve), and what is on hand a product now
+    alter table lab_sales add column if not exists returned integer not null default 0;
+    alter table lab_sales_imports add column if not exists stock_rows integer not null default 0;
+    create table if not exists lab_sales_sizes (
+      id bigserial primary key,
+      import_id uuid not null references lab_sales_imports(id) on delete cascade,
+      client_id uuid references clients(id) on delete cascade,
+      category text not null,
+      size text not null,
+      units integer not null default 0
+    );
+    create index if not exists lab_sales_sizes_client on lab_sales_sizes (client_id);
+    create table if not exists lab_sales_stock (
+      id bigserial primary key,
+      import_id uuid not null references lab_sales_imports(id) on delete cascade,
+      client_id uuid references clients(id) on delete cascade,
+      product text not null,
+      category text not null default 'other',
+      on_hand integer not null default 0
+    );
+    create index if not exists lab_sales_stock_client on lab_sales_stock (client_id);
     create index if not exists lab_sales_import on lab_sales (import_id);
     create table if not exists lab_concept_comments (
       id bigserial primary key,

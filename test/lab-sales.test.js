@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANNEL_IDS, channelOf, categoryOf, periodOf, moneyCents, productOf, parseSalesCsv, shopifyChannel, shopifyOrdersToRows, salesRead, salesDigest, SHOPIFY_SALES_QUERY } from '../src/lab-sales.js';
+import { CHANNEL_IDS, channelOf, categoryOf, periodOf, moneyCents, productOf, sizeOf, sizeSplit, parseSalesCsv, shopifyChannel, shopifyOrdersToRows, shopifyStockRows, salesRead, salesDigest, SHOPIFY_SALES_QUERY, SHOPIFY_STOCK_QUERY } from '../src/lab-sales.js';
 import { generateLines, salesBrief, trendRead, planFixture } from '../src/lab-plan.js';
 
 const ORDERS = `Name,Email,Financial Status,Paid at,Created at,Lineitem quantity,Lineitem name,Lineitem price,Source,Location
@@ -31,7 +31,8 @@ test('an order export becomes totals: no order number, email or customer is kept
   const r = parseSalesCsv(ORDERS); assert.ok(r.ok); assert.equal(r.read, 3); assert.equal(r.skipped, 1, 'the gift card is not a product sold');
   assert.deepEqual(r.rows.map(x => [x.product, x.category, x.channel, x.period, x.units, x.revenueCents]), [['Heavyweight Boxy Tee', 'tops', 'd2c', '2026-03', 2, 9600], ['Canvas Tote', 'bags', 'd2c', '2026-03', 1, 3000], ['Heavyweight Boxy Tee', 'tops', 'popup', '2026-03', 1, 4800]]);
   assert.ok(!/example\.test|#100/.test(JSON.stringify(r)), 'nothing that names an order or a person leaves the file');
-  for (const row of r.rows) assert.deepEqual(Object.keys(row).sort(), ['category', 'channel', 'period', 'product', 'revenueCents', 'units']);
+  for (const row of r.rows) assert.deepEqual(Object.keys(row).sort(), ['category', 'channel', 'period', 'product', 'returned', 'revenueCents', 'units']);
+  assert.deepEqual(r.sizes.sort((a, b) => a.size.localeCompare(b.size)), [{ category: 'tops', size: 'L', units: 1 }, { category: 'tops', size: 'M', units: 2 }], 'the size is read from the variant in the line name; a tote has none');
   assert.equal(r.channelFrom, 'the file'); assert.equal(r.columns.revenue, 'Lineitem price × quantity');
 });
 
@@ -74,4 +75,57 @@ test("a plan drafted for a room with sales is told them, and one without is not"
   assert.match(seen.user, /<sales>.*Coach Jacket.*<\/sales>/s); assert.match(seen.user, /Pop-ups/); assert.match(seen.user, /carry the best sellers forward/); assert.match(seen.user, /do not bring back the slowest/);
   await generateLines({ trends, size: 3, env, askImpl: ask }); assert.ok(!/<sales>/.test(seen.user), 'no sales, no sales block');
   assert.equal(salesBrief(null), ''); assert.equal(salesBrief({ unitsSold: 0 }), '');
+});
+
+test('a size is read however a store writes it', () => {
+  for (const [v, z] of [['Black / M', 'M'], ['Medium', 'M'], ['x-large', 'XL'], ['2XL', 'XXL'], ['XXL / Navy', 'XXL'], ['Olive / 32 / 30', '32'], ['US 10.5', '10.5'], ['One Size', 'OS'], ['Default Title', null], ['Black', null], ['', null], ['Size 9', '9'], ['99', null]]) assert.equal(sizeOf(v), z, v);
+});
+
+test('sizes, returns and stock are read beside the sales, and say what a plan needs to know', () => {
+  const file = `Product,Type,Month,Net quantity,Net sales,Size,Returned quantity
+Boxy Tee,Tops,2026-03,10,480,S,0
+Boxy Tee,Tops,2026-03,30,1440,M,1
+Boxy Tee,Tops,2026-03,40,1920,L,1
+Boxy Tee,Tops,2026-03,20,960,XL,0
+Cargo Pant,Pants,2026-03,6,720,32,2
+Cargo Pant,Pants,2026-03,10,1200,34,4
+Cargo Pant,Pants,2026-03,-1,-120,34,
+Cap,Hats,2026-03,25,875,One Size,0
+`;
+  const r = parseSalesCsv(file, { channel: 'd2c' }); assert.ok(r.ok); assert.equal(r.read, 7); assert.equal(r.returned, 9, 'the returned column and the return row both count');
+  assert.equal(r.columns.size, 'Size'); assert.equal(r.columns.returned, 'Returned quantity');
+  const stockFile = parseSalesCsv('Handle,Title,Option1 Value,SKU,Location,"Available (not editable)","On hand (current)"\nboxy-tee,Boxy Tee,S,A,Main,0,0\nboxy-tee,Boxy Tee,M,B,Main,0,0\ncargo-pant,Cargo Pant,32,C,Main,70,80\ncap,Cap,OS,D,Main,3,5\nscarf,Varsity Scarf,OS,E,Main,not stocked,40\n');
+  assert.ok(stockFile.ok); assert.equal(stockFile.columns.stock, 'On hand (current)'); assert.ok(!stockFile.rows.length, 'a stock file adds no sales');
+  assert.deepEqual(stockFile.stock.map(x => [x.product, x.onHand]), [['Boxy Tee', 0], ['Cargo Pant', 80], ['Cap', 5], ['Varsity Scarf', 40]], 'variants of one product add up to the product');
+  const read = salesRead(r.rows, { sizes: r.sizes, stock: stockFile.stock });
+  assert.equal(read.units, 141); assert.equal(read.returned, 9); assert.equal(read.returnRate, 6);
+  assert.deepEqual(read.comesBack.map(p => [p.product, p.returnRate]), [['Cargo Pant', 30.4]], 'a product that comes back a lot is named; one that barely does is not');
+  const tops = read.sizeCurves.find(c => c.id === 'tops'); assert.deepEqual(tops.sizes.map(z => [z.size, z.share]), [['S', 10], ['M', 30], ['L', 40], ['XL', 20]], 'the size curve runs small to large');
+  assert.deepEqual(read.sizeCurves.find(c => c.id === 'bottoms').sizes.map(z => z.size), ['32', '34']); assert.ok(!read.sizeCurves.some(c => c.id === 'headwear'), 'one size is not a curve');
+  assert.deepEqual(read.stock.soldOut.map(p => p.product), ['Boxy Tee'], 'sold with nothing left: it sold less than it could have');
+  assert.deepEqual(read.stock.sitting.map(p => [p.product, p.onHand, p.sellThrough]), [['Cargo Pant', 80, 17], ['Varsity Scarf', 40, 0]], 'more on hand than it sells, and a product that has not sold at all');
+  assert.equal(read.top.find(p => p.product === 'Cap').sellThrough, 83); assert.equal(read.stock.products, 4);
+  const d = salesDigest(read); assert.deepEqual(d.sizeCurves[0], { category: 'tops', sharePctBySize: { S: 10, M: 30, L: 40, XL: 20 } }); assert.equal(d.soldOut[0].name, 'Boxy Tee'); assert.equal(d.sittingInStock[0].name, 'Cargo Pant'); assert.equal(d.comesBackMost[0].name, 'Cargo Pant'); assert.equal(d.returnRatePct, 6);
+  assert.equal(salesDigest(salesRead(r.rows)).soldOut, undefined, 'with no stock read, the digest says nothing about stock');
+  // stock alone still reads (the panel shows it before any sales are added)
+  const only = salesRead([], { stock: stockFile.stock }); assert.equal(only.units, 0); assert.equal(only.stock.sitting.length, 2);
+});
+
+test("a piece's quantity is shared out across sizes the way the category sold, and always adds up", () => {
+  const curve = [{ size: 'S', share: 10 }, { size: 'M', share: 30 }, { size: 'L', share: 40 }, { size: 'XL', share: 20 }];
+  assert.deepEqual(sizeSplit(100, curve), [{ size: 'S', qty: 10 }, { size: 'M', qty: 30 }, { size: 'L', qty: 40 }, { size: 'XL', qty: 20 }]);
+  for (const n of [1, 7, 33, 97, 250]) assert.equal(sizeSplit(n, [{ size: 'S', share: 11.9 }, { size: 'M', share: 29.9 }, { size: 'L', share: 33 }, { size: 'XL', share: 18.1 }, { size: 'XXL', share: 7.1 }]).reduce((a, z) => a + z.qty, 0), n, `${n} adds up`);
+  assert.deepEqual(sizeSplit(3, curve).map(z => z.size), ['M', 'L', 'XL'], 'a small run goes to the sizes that sell');
+  assert.deepEqual(sizeSplit(0, curve), []); assert.deepEqual(sizeSplit(50, []), []); assert.deepEqual(sizeSplit(50, [{ size: 'OS', share: 100 }]), [], 'one size needs no split');
+});
+
+test("a Shopify read counts what came back, reads sizes from the variant, and the store's stock", () => {
+  assert.match(SHOPIFY_SALES_QUERY, /variantTitle/); assert.ok(!/customer|email|address|phone/i.test(SHOPIFY_STOCK_QUERY));
+  const out = shopifyOrdersToRows([{ createdAt: '2026-05-03T10:00:00Z', sourceName: 'web', tags: [], lineItems: { nodes: [
+    { title: 'Tee', variantTitle: 'Black / M', quantity: 3, currentQuantity: 2, discountedTotalSet: { shopMoney: { amount: '120.00' } } },
+    { title: 'Tee', variantTitle: 'Black / L', quantity: 1, currentQuantity: 0, discountedTotalSet: { shopMoney: { amount: '40.00' } } }] } }]);
+  assert.deepEqual(out.rows.map(x => [x.product, x.units, x.returned, x.revenueCents]), [['Tee', 2, 2, 8000]], 'two kept, two back (one line in full)'); assert.equal(out.returned, 2);
+  assert.deepEqual(out.sizes, [{ category: 'tops', size: 'M', units: 2 }]);
+  assert.deepEqual(shopifyStockRows([{ title: 'Tee', productType: 'Tops', totalInventory: 12, tracksInventory: true }, { title: 'Sticker', totalInventory: 0, tracksInventory: false }, { title: 'Oversold Cap', totalInventory: -3, tracksInventory: true }, { title: 'Gift Card', totalInventory: 0, tracksInventory: true }]),
+    [{ product: 'Tee', category: 'tops', onHand: 12 }, { product: 'Oversold Cap', category: 'headwear', onHand: 0 }], 'only products the store counts; oversold is none on hand');
 });
