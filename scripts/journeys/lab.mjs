@@ -4461,16 +4461,18 @@ await journey('J274', 'Easy on a phone: every step of a piece fits the step bar,
         const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await c.addInitScript(x => { try { localStorage.setItem('fb.admin.token', x); } catch {} }, kyleT);
         const p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(String(e)));
         const outside = () => p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); if (!(r.width && r.height) || s.visibility === 'hidden' || r.right <= innerWidth + 2) return false; let a = e.parentElement; while (a && a !== document.body) { if (/auto|scroll|hidden|clip/.test(getComputedStyle(a).overflowX)) return false; a = a.parentElement; } return true; }).length);
-        // the Studio: all five steps in view, and its buttons a thumb's size
-        await p.goto(`${BASE}/lab/studio?concept=${T}`, { waitUntil: 'networkidle' }); await p.waitForSelector('#pieceSteps a[data-step]', { timeout: 30000 }); await p.waitForTimeout(600);
+        // the Studio: the piece's name opens its steps as a sheet, all five in view, and its buttons a thumb's size
+        await p.goto(`${BASE}/lab/studio?concept=${T}`, { waitUntil: 'networkidle' }); await p.waitForFunction(() => document.querySelectorAll('#pieceSteps a[data-step]').length >= 5 && document.querySelector('#phoneNav'), null, { timeout: 30000 }); await p.waitForTimeout(600);
+        await p.tap('#app .bar .ttl'); await p.waitForFunction(() => document.querySelector('#phoneNav')?.getClientRects().length > 0);
         const steps = await p.$$eval('#pieceSteps a[data-step]', as => as.map(a => { const r = a.getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height }; }));
-        ok(steps.length >= 5 && steps.every(s => s.l >= 0 && s.r <= 390 && s.h >= 32), '1. on a phone every step of the piece fits the step bar, none cut at the edge', steps);
-        const tiny = await p.$$eval('#readyBtn,#save,#moreBtn,#panelBtn', bs => bs.filter(x => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 34).map(x => x.id));
-        ok(tiny.length === 0, '2. the Studio\'s buttons are a thumb\'s size', tiny);
-        // (the phone layout: Save, More and the fold sit on the name's row, with Panel there on the picture; the checklist sits with the views)
-        const row = await p.$$eval('#save,#moreBtn,#panelBtn,#phoneFold', bs => [...new Set(bs.filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)))]);
-        const withViews = await p.evaluate(() => { const a = document.querySelector('#readyBtn').getBoundingClientRect(), s = document.querySelector('#viewSeg').getBoundingClientRect(); return Math.abs((a.top + a.height / 2) - (s.top + s.height / 2)); });
-        ok(row.length === 1 && withViews <= 6 && !(await p.isVisible('#recipeBtn')), '   its actions sit on one row beside the name, and the checklist with the views', [row, withViews]);
+        ok(steps.length >= 5 && steps.every(s => s.l >= 0 && s.r <= 390 && s.h >= 32), '1. on a phone every step of the piece fits its row in the sheet its name opens, none cut at the edge', steps);
+        // (the phone layout: back, undo, redo, More and the panel sit in one capsule with the name; the checklist sits with the views in the sheet; Save is in More)
+        const inSheet = await p.evaluate(() => { const n = document.querySelector('#phoneNav'), h = s => n.querySelector(s)?.getBoundingClientRect().height || 0; return { list: h('#readyBtn'), views: h('#viewSeg') }; });
+        await p.tap('#phoneShade', { position: { x: 30, y: 110 } }); await p.waitForFunction(() => !document.querySelector('#phoneNav')?.getClientRects().length);
+        const tiny = await p.$$eval('#back,#undo,#redo,#moreBtn,#panelBtn', bs => bs.filter(x => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 34).map(x => x.id));
+        ok(tiny.length === 0 && inSheet.list >= 34, '2. the Studio\'s buttons are a thumb\'s size', [tiny, inSheet]);
+        const row = await p.$$eval('#back,#undo,#redo,#moreBtn,#panelBtn', bs => [...new Set(bs.filter(x => x.getClientRects().length).map(x => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)))]);
+        ok(row.length === 1 && inSheet.list > 0 && inSheet.views > 0 && !(await p.isVisible('#recipeBtn')) && !(await p.isVisible('#save')), '   its actions sit in one capsule beside the name, the checklist with the views in the sheet, and Save in More', [row, inSheet]);
         ok(await flatRecipe(p), '   and Edit recipe is with the garment, on the flats it opens on');
         // the concept list
         await p.goto(`${BASE}/lab/studio`, { waitUntil: 'networkidle' }); await p.waitForSelector('#pickList a', { timeout: 20000 });
