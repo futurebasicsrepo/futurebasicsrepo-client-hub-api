@@ -19,8 +19,8 @@
   const SIZED = { brush: 'size', eraser: 'esize', distress: 'dsize', liquify: 'size' };
   const INKED = ['brush', 'fill', 'text', 'rect', 'ellipse', 'polygon', 'star', 'line', 'pen', 'typepath'];
   function tools() {
-    const out = []; let grp = 0;
-    for (const el of $('.rail')?.children || []) { if (el.tagName === 'HR') { grp++; continue; } if (el.matches('button[data-tool]')) out.push({ t: el.dataset.tool, name: el.getAttribute('aria-label') || el.dataset.tool, title: el.title || '', svg: el.querySelector('svg')?.outerHTML || '', grp, pro: el.classList.contains('pro-only') }); }
+    const out = [], simple = $('#app')?.dataset.level === 'simple'; let grp = 0; // Simple keeps the essentials: the Pro tools rest here as they do on the rail
+    for (const el of $('.rail')?.children || []) { if (el.tagName === 'HR') { grp++; continue; } if (el.matches('button[data-tool]') && !(simple && el.classList.contains('pro-only'))) out.push({ t: el.dataset.tool, name: el.getAttribute('aria-label') || el.dataset.tool, title: el.title || '', svg: el.querySelector('svg')?.outerHTML || '', grp, pro: el.classList.contains('pro-only') }); }
     return out;
   }
   function swatches() {
@@ -120,6 +120,7 @@
     let t0 = '', c0 = '', s0 = '';
     setInterval(() => { if (!focusOn() && $('#palette')?.hidden && $('#palPin')?.hidden) return; const ok = can(), s = Object.values(SIZED).map(k => OPT?.[k]).join() + (typeof VMODE !== 'undefined' ? VMODE : '') + (ok ? '|' + [...ok].join() : ''); /* the tools the drawing takes are watched too: its frame can finish loading after the view changed, and the picture-only tools stayed undimmed until the next change of tool */ if (tool() !== t0 || cur() !== c0 || s !== s0) { t0 = tool(); c0 = cur(); s0 = s; paint(); } }, 250);
     new MutationObserver(() => apply()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-focus'] });
+    { const app = $('#app'); if (app) new MutationObserver(() => apply()).observe(app, { attributes: true, attributeFilter: ['data-level'] }); } // Simple or Pro changed: the palette lists that level's tools
     const st = $('.studio'); if (st) new MutationObserver(() => apply()).observe(st, { attributes: true, attributeFilter: ['data-v'] });
     window.addEventListener('resize', () => paint());
   }

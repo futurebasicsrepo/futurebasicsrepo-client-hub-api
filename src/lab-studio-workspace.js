@@ -145,6 +145,13 @@ async function setVMode(v,{push=true}={}){
   if(v==='picture'||v==='split')requestAnimationFrame(fit)}
 $$('#viewSeg [data-v]').forEach(b=>b.onclick=()=>setVMode(b.dataset.v));
 $('#moreBtn').onclick=()=>{if(PHONE.matches)return phoneSheet($('.bar').classList.contains('open')?null:'more');const o=$('.bar').classList.toggle('open');$('#moreBtn').setAttribute('aria-expanded',String(o))};
+// In Focus, More is a menu: it shuts once something in it is pressed (a button that opens its own list stays open, so the list can be read) and
+// on a press anywhere outside the bar. Left open, the capsule stayed three rows deep over the options and the panel's tabs. In the classic
+// layout More is a second row of the toolbar and stays as it was left; a phone has its own sheet.
+document.addEventListener('click',e=>{const bar=$('#app .bar');if(!bar?.classList.contains('open')||PHONE.matches||!document.documentElement.dataset.focus)return;
+  const inBar=e.target.closest?.('#app .bar'),hit=e.target.closest?.('button,a,[role=button]');
+  if(inBar&&(!hit||hit.id==='moreBtn'||hit.getAttribute('aria-haspopup')))return;
+  bar.classList.remove('open');$('#moreBtn').setAttribute('aria-expanded','false')},true); // at once (the press is already on its way to the button): a later tick left the menu open for a moment after the work was done
 const flatsOr=fn=>()=>{const f=FF();if(!f||!f.ready()){toast('The flats are still loading.');return}fn(f)};
 $('#specBtn').onclick=flatsOr(f=>f.sheet());$('#decoBtn').onclick=flatsOr(f=>f.deco());$('#washBtn').onclick=flatsOr(f=>f.wash?.());$('#packBtn').onclick=flatsOr(f=>f.pack());
 // ---------- fabrics, trims and labels on the garment (the concept's bill of materials), from the materials library; on the picture and the flats ----------

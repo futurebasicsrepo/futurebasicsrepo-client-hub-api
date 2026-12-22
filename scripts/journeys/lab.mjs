@@ -11,7 +11,24 @@ let playwright = null; try { playwright = createRequire(import.meta.url)(process
 // the capsule, and the chevron (#back) is the way out. A journey about the classic layout (the header, the menu, the tool rail, the whole step
 // bar) says so itself with CLASSIC below.
 const CLASSIC = () => { try { localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: false })); } catch {} };
-const BASE ='http://127.0.0.1:3123', call = api(BASE);
+// The Studio's controls, reached the way a designer reaches them in whichever layout the page is in (Focus off a phone, the phone's own layout
+// on one, the classic layout where a journey chose it):
+// - a tool: the palette where it is out, the rail otherwise
+const toolSel = async (page, t) => (await page.locator('#palette').isVisible().catch(() => false)) ? `#palette [data-pt="${t}"]` : `.rail [data-tool="${t}"]`;
+const pickTool = async (page, t, how = 'click') => page[how](await toolSel(page, t));
+// - whether a tool is offered: there to press, and not dimmed (the palette dims the tools a drawing cannot take, where the rail hides them)
+const toolOn = async (page, t) => { const sel = await toolSel(page, t); return await page.isVisible(sel) && !(await page.locator(sel).first().evaluate(b => b.classList.contains('pal-na'))); };
+// - Undo and Redo: on the palette in Focus, in the bar otherwise
+const histDo = async (page, which, how = 'click') => page[how]((await page.locator('#palette').isVisible().catch(() => false)) ? `#palette [data-pa=${which}]` : `#${which}`);
+// - a control of the bar: in Focus the less-used ones are under More, which is opened for the press (and shuts itself once something in it
+//   is pressed)
+const barDo = async (page, sel, how = 'click', ...args) => {
+  if (!(await page.isVisible(sel)) && await page.isVisible('#moreBtn')) { await page[how]('#moreBtn'); await page.waitForSelector(sel, { state: 'visible', timeout: 8000 }); }
+  return page[how](sel, ...args); };
+// - a step of the piece: the step bar where it shows; in Focus, Picture, Flats and Pattern are the view switcher (Concept and Tech pack stay as
+//   the capsule's two step pills)
+const stepTo = async (page, s, how = 'click') => { const sel = `#pieceSteps [data-step=${s}]`; return page[how](await page.isVisible(sel) ? sel : `#viewSeg [data-v=${s === 'flats' ? 'front' : s}]`); };
+const BASE = 'http://127.0.0.1:3123', call = api(BASE);
 const room = (await call('/v1/public/start', { body: { email: `jt-${stamp}-${Math.random().toString(36).slice(2, 7)}@chaos.test`, name: 'Lab Admin', title: 'Lab runner', photos: [jpeg()] } })).json;
 const clientId = room.client?.id || sql(`select client_id from users where lower(email)='${room.email || ''}'`);
 const staffRow = email => sql(`select id from users where lower(email)='${email}'`).split('\n')[0] || sql(`insert into users(client_id,email,name,role) values('${clientId}','${email}','${email.split('@')[0]}','admin') returning id`).split('\n')[0];
@@ -770,9 +787,9 @@ await journey('J211', 'Design Lab studio in a browser: open it from a concept, a
     ok(re.length === 6 && re.some(x => /text:BASICS DEPT/.test(x)) && re.some(x => x === 'image:brand:word'), 'after a reload the design is exactly as it was saved', re);
 
     // export for Illustrator: type stays type
-    await page.click('#expBtn'); const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-exp=svg]')]);
+    await barDo(page, '#expBtn'); const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-exp=svg]')]);
     const svg = readFileSync(await dl.path(), 'utf8'); ok(/^<\?xml/.test(svg) && (svg.match(/<g id=/g) || []).length === 6 && /<image /.test(svg), 'the SVG has one group per layer, for Illustrator', (svg.match(/<g id=/g) || []).length);
-    await page.click('#expBtn'); const [dp] = await Promise.all([page.waitForEvent('download'), page.click('[data-exp=png]')]); ok(/\.png$/.test(dp.suggestedFilename()), 'and the whole thing as a PNG');
+    await barDo(page, '#expBtn'); const [dp] = await Promise.all([page.waitForEvent('download'), page.click('[data-exp=png]')]); ok(/\.png$/.test(dp.suggestedFilename()), 'and the whole thing as a PNG');
 
     // use it
     const before = sql(`select md5(image) from lab_concepts where id='${c.id}'`);
@@ -1359,7 +1376,7 @@ await journey('J223', 'Reviewing together: a comment pinned to a spot on the pic
         await page.waitForSelector('#cd .big .pin', { timeout: 20000 }); ok((await page.locator('#cd .big .pin').count()) >= 3 && (await page.locator('#cd .cm .c .n').count()) >= 3, '8. the concept window shows every pin on the picture, numbered to the comments');
         await page.waitForFunction(() => /For the client/.test(document.querySelector('#shrIn')?.textContent || ''), null, { timeout: 15000 }); ok(/Turn off/.test(await page.innerText('#shrIn')), '   and the review links with a Turn off');
         await page.click('#cd [data-cclose]');
-        await page.goto(`${BASE}/lab/studio?concept=${c.id}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)'); await page.click('#verBtn'); await page.waitForSelector('#verList [data-vn="2"]', { timeout: 15000 });
+        await page.goto(`${BASE}/lab/studio?concept=${c.id}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)'); await barDo(page, '#verBtn'); await page.waitForSelector('#verList [data-vn="2"]', { timeout: 15000 });
         ok((await page.locator('#verList [data-vn]').count()) === 2, '9. the studio lists both versions'); await page.check('[data-vsel="1"]'); await page.check('[data-vsel="2"]'); await page.waitForSelector('#verCmp:not(.hidden)');
         await page.evaluate(() => { const r = document.querySelector('#verWipe'); r.value = '30'; r.dispatchEvent(new Event('input', { bubbles: true })); }); ok(/70%/.test(await page.evaluate(() => document.querySelector('#verB').style.clipPath)), '   two side by side with the wipe');
         await page.click('[data-vopen="1"]'); await page.waitForFunction(() => /Version 1 is on the canvas/.test(document.body.textContent), null, { timeout: 15000 }); ok(await page.evaluate(() => LAYERS.some(l => l.text === 'V ONE')), '   an old version opens with its layers to carry on from');
@@ -1421,6 +1438,7 @@ await journey('J225', 'Finding your way round the Lab: the Design Lab is one sec
       const b = await playwright.chromium.launch();
       try {
         const oc = await b.newContext({ viewport: { width: 1440, height: 950 } }); await oc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); } catch {} }, kyleT);
+        await oc.addInitScript(CLASSIC); // this journey is about the classic layout's whole step bar; the two step pills Focus keeps are checked in J294
         const page = await oc.newPage(), errs = []; page.on('pageerror', e => errs.push(String(e)));
         await page.goto(`${BASE}/lab`, { waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)'); await page.waitForSelector('.fbtabs [data-tabs="lab"] a', { state: 'visible' });
         const tabs = await page.$$eval('.fbtabs [data-tabs="lab"] a:not(.act)', els => els.map(e => e.textContent.trim())); // the parts; New design leads the row as its one action
@@ -1753,8 +1771,10 @@ await journey('J227', 'Every tool in the studio works: each rail tool and zoom b
 
     // 1. the rail and the zoom
     const tools = await page.$$eval('.rail [data-tool]', els => els.map(e => e.dataset.tool)); let railOk = 0;
-    // a tool that shares a group with others sits behind the one showing: open the group (a right click, as a hold on a tablet) and pick it
-    const pick = async t => { const sel = `.rail [data-tool="${t}"]`; if (await page.isVisible(sel)) return page.click(sel);
+    // in Focus every tool is laid out on the palette. On the rail (the classic layout), a tool that shares a group with others sits behind the
+    // one showing: open the group (a right click, as a hold on a tablet) and pick it
+    const pick = async t => { if (await page.locator('#palette').isVisible()) return page.click(`#palette [data-pt="${t}"]`);
+      const sel = `.rail [data-tool="${t}"]`; if (await page.isVisible(sel)) return page.click(sel);
       const head = await page.evaluate(x => { const g = document.querySelector(`.rail [data-tool="${x}"]`).dataset.grp; return [...document.querySelectorAll(`.rail [data-grp="${g}"]`)].find(b => !b.classList.contains('tg-off'))?.dataset.tool; }, t);
       await page.click(`.rail [data-tool="${head}"]`, { button: 'right' }); await page.click(`#toolFly [data-fly="${t}"]`); };
     for (const t of tools) { await pick(t);
@@ -1819,10 +1839,10 @@ await journey('J227', 'Every tool in the studio works: each rail tool and zoom b
     const f0 = await n(); await page.click('#fabDraw'); await page.waitForFunction(k => LAYERS.length === k + 1, f0, { timeout: 30000 }); ok((await sel()).name.startsWith('AI · Render the whole piece'), '   the fabric: Redraw the piece in it');
 
     // 6. the top bar
-    const u0 = await n(); await page.click('#undo'); ok(await n() === u0 - 1, '6. Undo'); await page.click('#redo'); ok(await n() === u0, '   Redo');
+    const u0 = await n(); await histDo(page, 'undo'); ok(await n() === u0 - 1, '6. Undo'); await histDo(page, 'redo'); ok(await n() === u0, '   Redo');
     await page.click('#save'); await page.waitForFunction(() => /^Saved/.test(document.getElementById('saved').textContent), null, { timeout: 15000 }); ok(true, '   Save');
-    for (const [k, re] of [['png', /\.png$/], ['svg', /-layers\.svg$/], ['layer', /\.png$/]]) { await page.click('#expBtn'); const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click(`#expPop [data-exp=${k}]`)]); ok(re.test(dl.suggestedFilename()), `   Export → ${k}`, dl.suggestedFilename()); }
-    await page.click('#verBtn'); await page.waitForSelector('#verDlg[open]'); await page.waitForFunction(() => !/Loading/.test(document.getElementById('verList').textContent)); const v0 = await page.locator('#verList [data-vn]').count(); await page.click('#verKeep'); await page.waitForFunction(k => document.querySelectorAll('#verList [data-vn]').length === k + 1, v0, { timeout: 20000 }); await page.click('#verDlg [data-verclose]'); ok(!(await page.evaluate(() => document.getElementById('verDlg').open)), '   Versions: keep one, close');
+    for (const [k, re] of [['png', /\.png$/], ['svg', /-layers\.svg$/], ['layer', /\.png$/]]) { await barDo(page, '#expBtn'); const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click(`#expPop [data-exp=${k}]`)]); ok(re.test(dl.suggestedFilename()), `   Export → ${k}`, dl.suggestedFilename()); }
+    await barDo(page, '#verBtn'); await page.waitForSelector('#verDlg[open]'); await page.waitForFunction(() => !/Loading/.test(document.getElementById('verList').textContent)); const v0 = await page.locator('#verList [data-vn]').count(); await page.click('#verKeep'); await page.waitForFunction(k => document.querySelectorAll('#verList [data-vn]').length === k + 1, v0, { timeout: 20000 }); await page.click('#verDlg [data-verclose]'); ok(!(await page.evaluate(() => document.getElementById('verDlg').open)), '   Versions: keep one, close');
     await page.click('#apply'); await page.waitForSelector('#askDlg[open]'); await page.click('#askYes'); await toastHas(/concept picture now/); ok(true, '   Use as the concept picture');
     await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP || '/tmp'}/lab-studio-all.png` }).catch(() => {});
     ok(errs.length === 0, 'no page errors', errs); await oc.close();
@@ -1887,7 +1907,7 @@ await journey('J228', 'The smaller items: custom fonts (uploaded once, set in ty
         const added = await page.evaluate(() => LAYERS.slice(-2).map(l => ({ kind: l.kind, name: l.name, w: l.raster.width, h: l.raster.height, painted: (() => { const d = l.raster.getContext('2d').getImageData(0, 0, l.raster.width, l.raster.height).data; let n = 0; for (let i = 3; i < d.length; i += 64) if (d[i] > 0) n++; return n; })() })));
         ok(added[0].name === 'sun' && added[1].name === 'wave' && added.every(l => l.kind === 'image' && l.w === 1024 && l.h === 1024 && l.painted > 0), '   each top-level piece is a picture layer at the canvas size, drawn', added);
         // 3D in the studio
-        await page.click('#tryBtn'); await page.waitForSelector('#tryDlg[open]'); await page.waitForSelector('#tryHost canvas', { timeout: 30000 });
+        await barDo(page, '#tryBtn'); await page.waitForSelector('#tryDlg[open]'); await page.waitForSelector('#tryHost canvas', { timeout: 30000 });
         ok(await page.evaluate(() => TRYVIEW && TRYVIEW.triangles === 12), '6. the 3D try-on opens on the model already made and shows it in our viewer');
         await page.waitForFunction(() => TRYVIEW && TRYVIEW.textured(), null, { timeout: 15000 }); ok(true, '   with the design painted on it');
         await page.click('#tryCanvas'); await page.waitForFunction(() => /being made/.test(document.getElementById('tryMsg').textContent), null, { timeout: 15000 });
@@ -2398,7 +2418,7 @@ await journey('J234', 'One Design workspace: a concept opens on its picture, and
       // while the flats fill the workspace the hidden picture and its layer list are not drawn; they catch up when the picture is shown
       const hid = await page.evaluate(async () => { draw(); paintLayers(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return { pic: Boolean(render.later), list: Boolean(paintLayers.later) }; });
       ok(hid.pic && hid.list, '   on the flats, the hidden picture and its layer list wait (nothing drawn out of sight)', hid);
-      await page.click('#pieceSteps [data-step=picture]'); ok(await page.isVisible('#stage') && !(await page.isVisible('#flatHost')) && !/view=/.test(page.url()), '6. Picture brings the layers back');
+      await stepTo(page, 'picture'); ok(await page.isVisible('#stage') && !(await page.isVisible('#flatHost')) && !/view=/.test(page.url()), '6. Picture brings the layers back');
       await page.waitForTimeout(300); ok(await page.evaluate(() => !render.later && !paintLayers.later && document.querySelectorAll('#pLayers .ly').length === LAYERS.length), '   and both are drawn as it comes back');
       await page.goto(`${BASE}/lab/flats?concept=${c.id}`); await page.waitForURL(/\/lab\/studio\?concept=.*view=front/, { timeout: 15000 }); await page.waitForSelector('#app[data-v=front]', { timeout: 20000 });
       ok(true, '7. the old flats address opens the same workspace on the flat front');
@@ -2428,19 +2448,19 @@ await journey('J235', 'Design, one placement model and two levels: a graphic\'s 
       await page.goto(`${BASE}/lab/studio?concept=${c.id}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#pLayers .ly', { timeout: 20000 }); await page.waitForFunction(() => !document.querySelector('#busy:not(.hidden)'));
       // levels
       ok(await page.getAttribute('#app', 'data-level') === 'pro' && await page.evaluate(() => Boolean(document.querySelector('.rail [data-tool=distress]')) && document.querySelector('.rail [data-tool=brush]').classList.contains('tg-has')), '2. Future Basics opens on Pro: every tool, distress among them (in the brush\'s group)');
-      await page.click('#levelSeg [data-level=simple]');
-      ok(!(await page.isVisible('.rail [data-tool=distress]')) && !(await page.isVisible('.rail [data-tool=warp]')) && !(await page.isVisible('#impBtn')) && await page.isVisible('.rail [data-tool=brush]') && await page.evaluate(() => localStorage.getItem('fb.design.level')) === 'simple', '   Simple keeps the essentials and puts distress, warp, the ruler and Illustrator import away, and is remembered');
+      await barDo(page, '#levelSeg [data-level=simple]');
+      ok(!(await toolOn(page, 'distress')) && !(await toolOn(page, 'warp')) && !(await page.isVisible('#impBtn')) && await toolOn(page, 'brush') && await page.evaluate(() => localStorage.getItem('fb.design.level')) === 'simple', '   Simple keeps the essentials and puts distress, warp, the ruler and Illustrator import away, and is remembered');
       await page.keyboard.press('d'); ok(await page.evaluate(() => TOOL) !== 'distress', '   and their shortcuts rest with them');
       await page.click('#viewSeg [data-v=front]'); const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); await F.waitForSelector('#pPl [data-q]', { timeout: 20000 });
       ok(await F.evaluate(() => document.documentElement.dataset.level) === 'simple' && !(await F.isVisible('.tabs [data-tab=pom]')) && !(await F.isVisible('#showPom')), '3. on the flats Simple puts the measurements table and points of measure away too');
-      await page.click('#levelSeg [data-level=pro]'); ok(await F.isVisible('.tabs [data-tab=pom]'), '   and Pro brings them back');
+      await barDo(page, '#levelSeg [data-level=pro]'); ok(await F.isVisible('.tabs [data-tab=pom]'), '   and Pro brings them back');
       // the checklist in the page
-      await page.click('#pieceSteps [data-step=picture]'); await page.waitForFunction(() => /Checklist \d+\/\d+/.test(document.getElementById('readyBtn').textContent), null, { timeout: 10000 });
+      await stepTo(page, 'picture'); await page.waitForFunction(() => /Checklist \d+\/\d+/.test(document.getElementById('readyBtn').textContent), null, { timeout: 10000 });
       await page.click('#readyBtn'); await page.waitForSelector('#readyPop:not(.hidden) .rd');
       ok((await page.locator('#readyPop .rd').count()) >= 7 && await page.locator('#readyPop .rd[data-ready=flats][data-state=todo]').count() === 1, '4. Checklist in the header: each item, done or to do, with where to fix it', await page.innerText('#readyBtn'));
       await page.click('#readyPop [data-ready=flats] [data-readygo]'); await page.waitForSelector('#app[data-v=front]'); ok(true, '   Go on the flats item opens the flats');
       // one placement model: a wordmark placed on the picture, then resized on the flats
-      await page.click('#pieceSteps [data-step=picture]');
+      await stepTo(page, 'picture');
       await page.click('.tabs [data-tab=add]'); await page.click('#pAdd [data-mark=word]'); await page.waitForFunction(() => LAYERS.length >= 2); await page.click('.tabs [data-tab=layers]'); await page.waitForSelector('#sizeRead');
       await page.fill('#pLayers [data-win]', '3.5'); await page.dispatchEvent('#pLayers [data-win]', 'change'); await page.selectOption('#pLayers [data-placement]', 'left chest');
       const lid = await page.evaluate(() => SEL);
@@ -2502,7 +2522,7 @@ await journey('J236', 'Charges off per room, and Design on an iPad with the Penc
       await page.goto(`${BASE}/lab/studio?concept=${c.id}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#pLayers .ly', { timeout: 20000 }); await page.waitForFunction(() => !document.querySelector('#busy:not(.hidden)'));
       const head = await page.evaluate(() => ({ man: document.querySelector('link[rel=manifest]')?.getAttribute('href'), apple: document.querySelector('meta[name=apple-mobile-web-app-capable]')?.content, icon: document.querySelector('link[rel=apple-touch-icon]')?.getAttribute('href'), over: document.documentElement.scrollWidth - innerWidth, btn: document.querySelector('.rail [data-tool=brush]').getBoundingClientRect().width }));
       ok(head.man === '/lab.webmanifest' && head.apple === 'yes' && head.icon && head.over <= 1 && head.btn >= 44, '   Design carries the home-screen tags, fits the iPad across, and its tools are a fingertip wide', head);
-      await page.tap('.rail [data-tool=brush]'); ok(await page.evaluate(() => TOOL) === 'brush' && await page.isVisible('#opts [data-press]'), '7. a tap picks the brush, with Pencil pressure on');
+      await pickTool(page, 'brush', 'tap'); ok(await page.evaluate(() => TOOL) === 'brush' && await page.isVisible('#opts [data-press]'), '7. a tap picks the brush, with Pencil pressure on');
       const cdp = await oc.newCDPSession(page), vb = await page.locator('#view').boundingBox();
       const pen = async (y, force) => { const x0 = vb.x + vb.width * .3, x1 = vb.x + vb.width * .7; await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force });
         for (let i = 1; i <= 12; i++) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0 + (x1 - x0) * i / 12, y, button: 'left', buttons: 1, pointerType: 'pen', force });
@@ -2528,7 +2548,7 @@ await journey('J236', 'Charges off per room, and Design on an iPad with the Penc
       ok(await F.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1 && await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, '10. the flats fit the iPad too');
       await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP || '/tmp'}/lab-ipad.png` }).catch(() => {});
       // portrait
-      await page.setViewportSize({ width: 834, height: 1194 }); await page.tap('#pieceSteps [data-step=picture]'); await page.waitForTimeout(300);
+      await page.setViewportSize({ width: 834, height: 1194 }); await stepTo(page, 'picture', 'tap'); await page.waitForTimeout(300);
       ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1 && await page.isVisible('#stage') , '11. turned upright, Design still fits');
       ok(errs.length === 0, 'no page errors', errs); await oc.close();
     } finally { await b.close(); }
@@ -2558,7 +2578,7 @@ await journey('J237', 'Graphics added on the flats come onto the picture, and th
       ok(took && took.source === 'studio' && !fl.some(q => q.id === added.id) && Math.abs(took.x - added.x) < .01 && Math.abs(took.y - added.y) < .01, '3. saved, the picture\'s layer takes the flats placement over: one record, still where it was put on the flats', [took, added]);
       await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#pLayers .ly', { state: 'attached', timeout: 20000 }); await page.waitForTimeout(1500);
       ok(await page.evaluate(id => LAYERS.filter(l => l.id === id).length, ly.id) === 1 && await page.evaluate(() => LAYERS.filter(l => l.fromFlat).length) === 1, '   opened again, it is there once, not twice');
-      await page.click('#pieceSteps [data-step=picture]'); await page.evaluate(id => { SEL = id; removeLayer(LAYERS.find(l => l.id === id)); }, ly.id); await page.click('#save'); await page.waitForFunction(() => !DIRTY, null, { timeout: 30000 });
+      await stepTo(page, 'picture'); await page.evaluate(id => { SEL = id; removeLayer(LAYERS.find(l => l.id === id)); }, ly.id); await page.click('#save'); await page.waitForFunction(() => !DIRTY, null, { timeout: 30000 });
       fl = (await K(`/concepts/${c.id}/flats`)).json.flat.placements;
       await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#pLayers .ly', { state: 'attached', timeout: 20000 }); await page.waitForTimeout(1500);
       ok(!fl.some(q => q.layer === ly.id) && await page.evaluate(() => LAYERS.filter(l => l.fromFlat).length) === 0, '4. taken off the picture, it comes off the flats and does not come back');
@@ -2581,8 +2601,8 @@ await journey('J237', 'Graphics added on the flats come onto the picture, and th
       const fz = await IF.evaluate(() => ({ z: FBFlats.zoom(), vb: document.querySelector('#canvas svg').getAttribute('viewBox'), base: document.querySelector('#canvas svg').dataset.base, fit: !document.getElementById('fzFit').classList.contains('hidden') }));
       ok(fz.z > 1.5 && fz.vb !== fz.base && fz.fit, '6. on the iPad two fingers pinch the flats to zoom in, and Fit appears', fz);
       await IF.tap('#fzFit'); ok(await IF.evaluate(() => FBFlats.zoom()) === 1, '   Fit shows the whole piece again');
-      await ip.tap('#pieceSteps [data-step=picture]'); await ip.waitForSelector('#pLayers .ly', { timeout: 20000 }); await ip.waitForFunction(() => !document.querySelector('#busy:not(.hidden)'));
-      await ip.tap('#expBtn'); await ip.tap('#expPop [data-exp=png]'); await ip.waitForSelector('#sheetDlg[open]', { timeout: 15000 });
+      await stepTo(ip, 'picture', 'tap'); await ip.waitForSelector('#pLayers .ly', { timeout: 20000 }); await ip.waitForFunction(() => !document.querySelector('#busy:not(.hidden)'));
+      await barDo(ip, '#expBtn', 'tap'); await ip.tap('#expPop [data-exp=png]'); await ip.waitForSelector('#sheetDlg[open]', { timeout: 15000 });
       ok(await ip.locator('#sheetDlg a[download]').count() === 1 && await ip.locator('#sheetDlg img').count() === 1, '7. installed, an export opens inside the app with the picture and Save, not as a download that leaves it');
       ok(ierrs.length === 0, 'no page errors on the iPad', ierrs); await ic.close();
     } finally { await b.close(); }
@@ -2707,15 +2727,15 @@ await journey('J240', 'Design on an iPad, as Kyle found it: the ruler takes any 
       const saved = (await K(`/concepts/${c.id}/flats`)).json.flat;
       ok(!saved.placements.some(q => q.source === 'studio'), '7. after Save it stays off the flat: the save no longer puts it back', saved.placements.map(q => q.source));
       // the same tools on the flat: the rail stays, the Pencil draws on the flat, Undo and Redo step through it, and Save keeps it for the tech pack
-      ok(await page.isVisible('.rail [data-tool=brush]') && !(await page.isVisible('.rail [data-tool=warp]')), '7b. on the flat the tool rail stays (warp, pick and the ruler, which only make sense on the picture, step aside)');
-      await page.click('.rail [data-tool=brush]'); ok(/Draws on the flat/.test(await page.innerText('#opts')), '   the brush says it draws on the flat');
+      ok(await toolOn(page, 'brush') && !(await toolOn(page, 'warp')), '7b. on the flat the tools stay (warp, pick and the ruler, which only make sense on the picture, step aside)');
+      await pickTool(page, 'brush'); ok(/Draws on the flat/.test(await page.innerText('#opts')), '   the brush says it draws on the flat');
       { const r = await page.evaluate(() => { const f = document.getElementById('flatFrame').getBoundingClientRect(), s = document.getElementById('flatFrame').contentDocument.querySelector('#canvas svg').getBoundingClientRect(); return { x: f.left + s.left, y: f.top + s.top, w: s.width, h: s.height }; });
         const at = (u, v) => [r.w * u, r.h * v];
         await pen(r, [at(.35, .3), at(.42, .36), at(.5, .42), at(.58, .46)]);
         ok(await F.evaluate(() => FBFlats.canUndo() && FBFlats.dirty()), '7c. a Pencil stroke draws on the flat');
-        ok(!(await page.$eval('#undo', b => b.disabled)), '   Undo is offered for it'); await page.click('#undo');
-        ok(await F.evaluate(() => { const m = FBFlats.marks(); return m.undo === 0 && m.redo === 1 && FBFlats.canRedo(); }), '   Undo takes it off, Redo is offered'); await page.click('#redo');
-        await page.click('.rail [data-tool=rect]'); await pen(r, [at(.3, .6), at(.45, .7), at(.6, .75)]);
+        ok(!(await page.$eval('#undo', b => b.disabled)), '   Undo is offered for it'); await histDo(page, 'undo');
+        ok(await F.evaluate(() => { const m = FBFlats.marks(); return m.undo === 0 && m.redo === 1 && FBFlats.canRedo(); }), '   Undo takes it off, Redo is offered'); await histDo(page, 'redo');
+        await pickTool(page, 'rect'); await pen(r, [at(.3, .6), at(.45, .7), at(.6, .75)]);
         await page.click('#save'); await page.waitForFunction(() => !DIRTY, null, { timeout: 30000 }); await page.waitForTimeout(400);
         const mk = (await K(`/concepts/${c.id}/flats`)).json.flat.markup;
         ok(mk?.front?.art && mk.front.w > 0 && sql(`select source from lab_art where id='${mk.front.art}'`) === 'flat', '7d. saved: what was drawn on the front is kept with the flat, laid over it in inches', mk);
@@ -2723,7 +2743,7 @@ await journey('J240', 'Design on an iPad, as Kyle found it: the ruler takes any 
         ok(sh.status === 200 && /preserveAspectRatio="none" pointer-events="none"/.test(sh.text), '   and the spec sheet (and so the tech pack) draws it', sh.status);
         await page.reload({ waitUntil: 'networkidle' }); const F2 = await (await page.waitForSelector('#flatFrame')).contentFrame(); await F2.waitForFunction(() => window.FBFlats?.ready(), null, { timeout: 20000 });
         ok(await F2.evaluate(() => { const c = document.querySelector('.mkw canvas'); return Boolean(c && c.width > 10); }), '   opened again, the drawing is back on the flat'); }
-      await page.click('.rail [data-tool=select]');
+      await pickTool(page, 'select');
       // fabrics, trims and labels from the library, added to the garment from Design (here from the flat's Garment tab; on the picture, from its fabric section)
       await flatMats(page); await page.waitForSelector('#matDlg[open] #matLib [data-madd]', { timeout: 15000 }); await page.waitForSelector('#matLib .mc svg[role="img"]');
       await page.click('#matLib [data-madd]'); await page.waitForSelector('#matOn [data-mp][data-role="main"]', { timeout: 15000 });
@@ -2750,12 +2770,12 @@ await journey('J240', 'Design on an iPad, as Kyle found it: the ruler takes any 
         ok(await page.evaluate(() => !document.documentElement.dataset.focus && document.getElementById('app').dataset.panel === 'on'), '   both come back with a press'); }
       // the whole window draws (not only the garment's frame), and two fingers on a graphic resize it
       { const Fd = await (await page.waitForSelector('#flatFrame')).contentFrame(); await Fd.waitForFunction(() => window.FBFlats?.ready(), null, { timeout: 20000 });
-        await page.click('.rail [data-tool=brush]');
+        await pickTool(page, 'brush');
         const r = await page.evaluate(() => { const f = document.getElementById('flatFrame').getBoundingClientRect(), s = document.getElementById('flatFrame').contentDocument.querySelector('#canvas svg').getBoundingClientRect(); return { x: f.left + s.left, y: f.top + s.top, w: s.width, h: s.height }; });
         await pen(r, [[r.w * .02, r.h * .5], [r.w * .05, r.h * .55], [r.w * .97, r.h * .6]]);
         const cover = await Fd.evaluate(() => { const c = document.querySelector('.mkw canvas').getBoundingClientRect(), s = document.querySelector('#canvas svg').getBoundingClientRect(), x = document.querySelector('.mkw canvas'), k = x.width / c.width, d = x.getContext('2d').getImageData(Math.max(0, (s.left + s.width * .03 - c.left) * k), (s.top + s.height * .52 - c.top) * k, 4, 4).data; return { l: c.left - s.left, r: s.right - c.right, ink: [...d].some((v, i) => i % 4 === 3 && v > 0) }; });
         ok(cover.l <= 1 && cover.r <= 1 && cover.ink, '7g. the Pencil draws across the whole window, out to its edges, not only inside the garment\'s frame', cover);
-        await page.click('.rail [data-tool=select]');
+        await pickTool(page, 'select');
         const n0 = await Fd.evaluate(() => FBFlats.placements().length); await Fd.click('.tabs [data-tab=pl]'); await Fd.click('#pPl [data-addmark=mark]'); await Fd.waitForFunction(n => FBFlats.placements().length > n, n0, { timeout: 10000 });
         const q = await Fd.evaluate(() => FBFlats.placements().filter(x => x.view === 'front').pop());
         if (q) {
@@ -2792,7 +2812,7 @@ await journey('J240', 'Design on an iPad, as Kyle found it: the ruler takes any 
       const sheet = await call(`/v1/lab/concepts/${c.id}/flats/sheet.svg`, { token: kyleT });
       ok(sheet.status === 200 && sheet.text.includes('data:image/png;base64'), '   and the spec sheet draws them', sheet.status);
       // on the picture: two fingers on the selected graphic resize it; elsewhere they zoom the view
-      await page.click('#pieceSteps [data-step=picture]'); await page.waitForTimeout(400); await page.click('.rail [data-tool=select]');
+      await stepTo(page, 'picture'); await page.waitForTimeout(400); await pickTool(page, 'select');
       const lay = await page.evaluate(() => { const l = LAYERS.find(x => !['base', 'paint', 'picture'].includes(x.kind) && x.visible); if (!l) return null; SEL = l.id; draw(); const r = document.getElementById('view').getBoundingClientRect(); return { id: l.id, s0: l.scale, z0: Z, h: HIST.length, x: r.left + l.x * Z + PX, y: r.top + l.y * Z + PY }; });
       // on the picture: a pinch on the empty stage zooms about the fingers, and a trackpad pinch (Safari's gesture events) zooms about the pointer
       { await page.evaluate(() => { SEL = null; draw(); }); const st = await page.evaluate(() => { const r = document.getElementById('view').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; });
@@ -2975,7 +2995,7 @@ await journey('J244', 'From scratch to pattern pieces: a hoodie started from not
     await page.goto(`${BASE}${made.json.studio}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#pLayers .ly', { timeout: 20000 }); await page.waitForFunction(() => !document.querySelector('#busy:not(.hidden)'));
     const st = await page.evaluate(() => ({ names: LAYERS.map(l => l.name), locked: LAYERS[1]?.locked, ppi: PPI, set: PPISET }));
     ok(st.names[0] === 'Paper' && /hoodie outline/i.test(st.names[1] || '') && st.locked && st.ppi > 10 && st.set, '5. Design opens on white paper with the hoodie\'s outline as a locked guide, and knows the inches from it', st);
-    await page.click('#pieceSteps [data-step=pattern]'); const F = await (await page.waitForSelector('#patFrame')).contentFrame(); await F.waitForFunction(() => window.FBPattern?.ready?.(), null, { timeout: 20000 });
+    await stepTo(page, 'pattern'); const F = await (await page.waitForSelector('#patFrame')).contentFrame(); await F.waitForFunction(() => window.FBPattern?.ready?.(), null, { timeout: 20000 });
     const rows = await F.locator('table.pcs tbody tr').count(); ok(rows >= 7 && /Pattern · Pullover hoodie/.test(await F.innerText('#sub')), '6. Pattern lists the pieces of the hoodie', rows);
     ok(await F.locator('#canvas [data-pid="front"]').count() === 1 && await F.innerText('#tLbl') === 'On the product', '   it opens on the product, made of its pieces');
     await F.click('#play'); await F.waitForFunction(() => document.getElementById('tLbl').textContent.startsWith('Cutting layout'), null, { timeout: 15000 });
@@ -3016,7 +3036,7 @@ await journey('J245', 'Footwear: a shoe started from scratch is drafted on its l
     const sn = (await K('/concepts/from-scratch', { body: { category: 'footwear', style: 'sneaker', name: `Scratch sneaker ${stamp}` } })).json;
     await page.goto(`${BASE}${sn.studio}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#pLayers .ly', { timeout: 20000 }); await page.waitForFunction(() => !document.querySelector('#busy:not(.hidden)'));
     ok(await page.evaluate(() => /court sneaker/i.test(LAYERS[1]?.name || '') && PPISET), '5. a sneaker from scratch opens on paper with the shoe\'s side as the guide, at real size');
-    await page.click('#pieceSteps [data-step=pattern]'); const F = await (await page.waitForSelector('#patFrame')).contentFrame(); await F.waitForFunction(() => window.FBPattern?.ready?.(), null, { timeout: 20000 });
+    await stepTo(page, 'pattern'); const F = await (await page.waitForSelector('#patFrame')).contentFrame(); await F.waitForFunction(() => window.FBPattern?.ready?.(), null, { timeout: 20000 });
     ok(/The last/.test(await F.innerText('#side')) && /Size run/.test(await F.innerText('#side')) && /Tooling/.test(await F.innerText('#side')) && await F.locator('#canvas [data-pid="vamp"]').count() === 2, '6. Pattern shows the shoe on its last, the last\'s numbers, the size run and the tooling');
     const texts = await F.innerText('#canvas');
     ok(['Lateral (outside)', 'Medial (inside)', 'Top', 'Bottom'].every(t => new RegExp(t.replace(/[()]/g, '\\$&')).test(texts)), '   the shoe as tech flats: outside, inside, top and bottom', texts);
@@ -4304,7 +4324,7 @@ await journey('J270', 'The recipe flow finished: a tee with a polo collar (drawn
         await p.waitForFunction(() => typeof LAYERS !== 'undefined' && LAYERS.length > 0 && document.querySelector('#busy').classList.contains('hidden'), null, { timeout: 20000 });
         const ly = await p.evaluate(() => LAYERS.map(l => [l.kind, l.name]));
         ok(ly[0]?.[0] === 'base' && ly[0][1] === 'Picture' && !ly.some(l => l[1] === 'Blank') && ly.some(l => l[1] === 'Word'), '   the new picture is the base, not the blank page it had, and the word laid on it stays on top', ly);
-        await p.waitForSelector('#recipeBtn:not(.hidden)', { timeout: 20000 }); await p.click('#recipeBtn'); await p.waitForURL(/\/lab\/recipe\?concept=/); await p.waitForFunction(() => document.querySelector('#open').textContent === 'Save the changes', null, { timeout: 15000 });
+        await p.waitForSelector('#recipeBtn:not(.hidden)', { timeout: 20000 }); await barDo(p, '#recipeBtn'); await p.waitForURL(/\/lab\/recipe\?concept=/); await p.waitForFunction(() => document.querySelector('#open').textContent === 'Save the changes', null, { timeout: 15000 });
         ok(await p.evaluate(() => document.querySelector('[data-base=hoodie]').getAttribute('aria-checked') === 'true' && document.querySelector('[data-addon=kangaroo]').getAttribute('aria-pressed') === 'true'), '   Edit recipe opens on the piece\'s own picks, ready to save');
         // fit it together: a tee with a chest pocket; widen the body and size the pocket with the sliders, and the drawing follows
         await p.goto(`${BASE}/lab/recipe?base=tee`, { waitUntil: 'networkidle' }); await p.waitForSelector('#fitBox [data-fit="m.width"]'); await p.click('[data-addon="chest-pocket"]'); await p.waitForSelector('[data-fit="chest-pocket.size"]');
@@ -4987,6 +5007,9 @@ await journey('J294', 'The tool palette in Focus: the rail becomes one glass doc
     const out = await fp.evaluate(() => { const b = document.getElementById('back'), r = b.getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), pal = document.getElementById('palette').getBoundingClientRect(); return { w: r.width, inBar: r.left >= bar.left && r.right <= bar.right, label: b.getAttribute('aria-label'), href: b.getAttribute('href'), palTall: pal.height > pal.width, palLeft: pal.left < 40 }; });
     ok(out.w >= 30 && out.inBar && /^Back to /.test(out.label || '') && out.href === '/lab#board', '   with the header and the menu away, a chevron at the head of the bar is the way out, and it says where it goes', out);
     ok(out.palTall && out.palLeft, '   on a wide screen the palette starts down the left edge, so the drawing keeps its full height', out);
+    const pills = await fp.evaluate(() => { const q = s => { const a = document.querySelector(s); if (!a) return null; const r = a.getBoundingClientRect(); return { w: Math.round(r.width), left: Math.round(r.left), href: a.getAttribute('href') }; }, seg = document.getElementById('viewSeg').getBoundingClientRect();
+      return { c: q('#pieceSteps a[data-step=concept]'), t: q('#pieceSteps a[data-step=techpack]'), mid: [...document.querySelectorAll('#pieceSteps a[data-step]')].filter(a => !['concept', 'techpack'].includes(a.dataset.step) && a.getClientRects().length).length, segL: Math.round(seg.left), segR: Math.round(seg.right) }; });
+    ok(pills.c && pills.t && pills.c.w > 0 && pills.t.w > 0 && pills.c.left < pills.segL && pills.t.left >= pills.segR - 1 && pills.mid === 0 && pills.c.href && pills.t.href, '   the step bar steps aside but its two ends stay in the capsule: Concept before the views and Tech pack after them', pills);
     await fp.keyboard.press('f'); await fp.waitForTimeout(300); fv = await first();
     ok(!fv.focus && fv.header && fv.menu && !fv.palette && fv.pressed === 'false' && fv.kept.focus === false, '   F brings the classic layout back: the header, the menu and the tool rail', fv);
     await fp.reload({ waitUntil: 'load' }); await fp.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await fp.waitForTimeout(400); fv = await first();
