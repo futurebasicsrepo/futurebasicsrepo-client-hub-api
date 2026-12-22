@@ -60,7 +60,7 @@ four groups:
 | **Library** | Sketch pack · Graphics & techniques · Materials |
 | **Research** | Research (staff only) |
 
-Each part is its own page: on `/lab`, Line plans, Concepts, Assortment and Research each show on their own. A client in their own Lab gets
+Each part is its own page: on `/lab`, Line plans, Concepts, Assortment and Research each show on their own. On **Line plans**, each plan is a tile that shows its pieces as small line drawings: the sketch each piece would start as, picked from its name and then its category (`src/lab-plan-art.js`), or its initial when the library has no drawing of it (a candle, a belt). A dot on a drawing says the piece is in design (ring), approved (light green) or a tech pack (green), and a bar under them shows how far the whole plan has come. The drawings come in one after another as a tile scrolls into view, and the whole tile opens its plan. A client in their own Lab gets
 the same row (`src/lab-nav.js`, served as `/lab/nav.js`), with **← Your hub** first and no Research. Opening the Studio from the tabs,
 without a concept, shows a concept picker, including the concepts that already have a tech pack.
 

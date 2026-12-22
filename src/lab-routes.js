@@ -17,6 +17,7 @@ import { scanBrand, scanDue, addByUrl, dailyCents } from './lab-scan.js';
 import { preparePhoto, readPhoto } from './lab-photo.js';
 import { randomUUID } from 'node:crypto';
 import { ROLES, cleanLine, lineWarnings, planSummary, generateLines, planCsv, marginOf, defaultCost } from './lab-plan.js';
+import { planPieces } from './lab-plan-art.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -187,8 +188,12 @@ export function registerLabRoutes(app, d) {
   // staff see every room's plans, each named with its room, and can narrow them to one room (?client=<id>, or ?client=none for Future Basics' own)
   app.get('/v1/lab/plans', { preHandler: pre }, async req => {
     const mine = own(req), q = String(req.query?.client || ''), room = mine || (UUID.test(q) ? q : null), ours = !mine && q === 'none';
-    return { plans: (await pool.query(`select p.*, k.name client_name, (select count(*) from lab_plan_lines l where l.plan_id=p.id and l.status<>'dropped') lines from lab_plans p left join clients k on k.id=p.client_id
-      where ($1::uuid is null or p.client_id=$1) and (not $2 or p.client_id is null) order by p.updated_at desc limit 100`, [room, ours])).rows.map(r => ({ ...planShape(r), clientName: mine ? undefined : r.client_name || null })) };
+    const rows = (await pool.query(`select p.*, k.name client_name, (select count(*) from lab_plan_lines l where l.plan_id=p.id and l.status<>'dropped') lines from lab_plans p left join clients k on k.id=p.client_id
+      where ($1::uuid is null or p.client_id=$1) and (not $2 or p.client_id is null) order by p.updated_at desc limit 100`, [room, ours])).rows;
+    // each plan's tile shows its pieces as small line drawings, and how far the plan has come (src/lab-plan-art.js)
+    const lines = rows.length ? (await pool.query(`select plan_id, name, category, status from lab_plan_lines where plan_id = any($1::uuid[]) and status<>'dropped' order by plan_id, sort, created_at`, [rows.map(r => r.id)])).rows : [];
+    const byPlan = new Map(); for (const l of lines) { if (!byPlan.has(l.plan_id)) byPlan.set(l.plan_id, []); byPlan.get(l.plan_id).push(l); }
+    return { plans: rows.map(r => ({ ...planShape(r), clientName: mine ? undefined : r.client_name || null, ...planPieces(byPlan.get(r.id) || []) })) };
   });
   app.post('/v1/lab/plans', { preHandler: pre }, async (req, reply) => {
     const name = clip(req.body?.name, 100); if (!name) return bad(reply, 'Give the plan a name');

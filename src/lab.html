@@ -220,6 +220,28 @@ dialog.cd{border:0;border-radius:24px;padding:0;width:min(980px,96vw);max-height
 #planView .prog,#planView .brd{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);border:1px solid var(--rim);box-shadow:inset 0 1px 0 #fff,0 0 0 1px rgba(20,20,22,.05),0 22px 44px -26px rgba(20,20,22,.4);border-radius:26px;padding:18px 20px;margin:0}
 #planView .prog h3,#planView .brd h4{font-size:20px;font-weight:500;letter-spacing:-.02em}#planView #pv-range{display:grid;gap:14px}#planView #pv-range .brd{margin-top:0!important}
 #planList .pl{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s,border-color .3s;border-radius:18px}
+/* a plan's tile: name and status, its pieces as small line drawings, how far it has come, then what to do with it */
+#planList .pl{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"nm chip acts" "pcs pcs pcs" "bar bar bar";align-items:center;gap:10px 12px;margin-top:0;padding:14px 16px;cursor:pointer}
+#planList .pl.on{cursor:default}
+#planList .pl .nm{grid-area:nm}#planList .pl>.chip{grid-area:chip;justify-self:end;align-self:start;margin-top:3px}#planList .placts{grid-area:acts;display:flex;gap:8px;align-items:center}
+#planList .placts [data-pdel]{border-color:transparent;background:none;color:var(--dim);padding-inline:8px}#planList .placts [data-pdel]:hover{color:#a02a20}
+#planList .placts [data-open]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.plp{grid-area:pcs;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px;margin:0 -2px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}.plp::-webkit-scrollbar{display:none}
+.plp-none{color:var(--dim);font-size:13px;padding:6px 0}
+.plpc{position:relative;flex:none;width:64px;height:64px;border-radius:14px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;overflow:hidden;scroll-snap-align:start;opacity:0;transform:translateY(8px) scale(.94);transition:opacity .45s ease,transform .5s cubic-bezier(.2,.8,.2,1),border-color .2s,box-shadow .25s;transition-delay:calc(var(--i,0)*45ms),calc(var(--i,0)*45ms),0s,0s}
+.pl.in .plpc{opacity:1;transform:none}
+.plpc img{width:86%;height:86%;object-fit:contain;display:block;mix-blend-mode:multiply;clip-path:inset(0 100% 0 0);transition:clip-path .7s cubic-bezier(.3,.7,.2,1);transition-delay:calc(var(--i,0)*45ms + 120ms)}
+.pl.in .plpc img{clip-path:inset(0 0 0 0)} /* each drawing is wiped in from the left, as if drawn */
+.plpc i{font:500 20px 'Space Grotesk',system-ui,sans-serif;font-style:normal;color:var(--dim)}
+.plpc:not([data-st=planned]):not(.plpc-more)::after{content:"";position:absolute;right:5px;bottom:5px;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid var(--ink)}
+.plp .plpc[data-st=approved]:not(.plpc-more)::after{background:#4bff9a;border-color:#12b864}.plp .plpc[data-st=tech_pack]:not(.plpc-more)::after{background:#12b864;border-color:#12b864}
+.plpc-more{background:var(--fog);border-color:transparent;font:500 12px 'IBM Plex Mono',monospace;color:var(--dim)}
+@media (hover:hover){#planList .pl:hover .plpc{border-color:rgba(20,20,22,.22)}.plpc:hover{transform:translateY(-3px)!important;box-shadow:0 10px 18px -12px rgba(20,20,22,.5);transition-delay:0s!important}}
+.plprog{grid-area:bar;display:flex;align-items:center;gap:12px;min-width:0}.plbar{flex:1;min-width:0;display:flex;gap:2px;height:5px;border-radius:999px;overflow:hidden;background:var(--fog);transform-origin:left;transform:scaleX(0);transition:transform .8s cubic-bezier(.2,.8,.2,1) .25s}.pl.in .plbar{transform:none}
+.plbar i{display:block;min-width:4px;background:rgba(20,20,22,.1)}.plbar i[data-st=in_concept]{background:var(--ink)}.plbar i[data-st=approved]{background:#4bff9a}.plbar i[data-st=tech_pack]{background:#12b864}
+.plsaid{flex:none;font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.04em;color:var(--dim);white-space:nowrap}
+@media (max-width:600px){#planList .pl{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nm chip" "pcs pcs" "bar bar" "acts acts";padding:14px}.plpc{width:58px;height:58px}#planList .placts [data-open],#planList .placts [data-pclose]{flex:1;min-height:42px}#planList .placts [data-pdel]{min-height:42px}}
+@media (prefers-reduced-motion:reduce){.plpc,.plpc img,.plbar{transition:none}}
 @media (hover:hover){#planList .pl:hover{transform:translateY(-1px);box-shadow:0 14px 30px -20px rgba(20,20,22,.45)}}
 @media (max-width:1080px){.pc{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pc-act{grid-column:1/-1}.pc .mkrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media (max-width:720px){.pc{grid-template-columns:minmax(0,1fr);padding:14px 14px 14px 22px}.pc .mkrow{grid-template-columns:minmax(0,1fr)}.pc-mx{grid-template-columns:repeat(2,minmax(0,1fr))}.pv-hero{padding:18px}.pv-add{border-radius:22px}.pv-add #newCat,.pv-add .btn{flex:1 1 140px}}
@@ -461,10 +483,22 @@ let CUR=null,PLANS_ALL=false;
 let PLAN_ROOM=(()=>{const v=new URLSearchParams(location.search).get('client')||'';return /^[0-9a-f-]{36}$/i.test(v)||v==='none'?v:''})(),PLAN_ROOMS=null;
 async function fillPlanRooms(){if(!PLAN_ROOMS){PLAN_ROOMS=(await api('/v1/lab/clients').catch(()=>({clients:[]}))).clients;const sel=$('#planRoom');sel.insertAdjacentHTML('beforeend',PLAN_ROOMS.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''));$('#planRoomRow').classList.remove('hidden')}$('#planRoom').value=PLAN_ROOM}
 document.addEventListener('change',e=>{if(e.target.id!=='planRoom')return;PLAN_ROOM=e.target.value;const u=new URL(location.href);if(PLAN_ROOM)u.searchParams.set('client',PLAN_ROOM);else u.searchParams.delete('client');history.replaceState(history.state,'',u);PLANS_ALL=true;loadPlans().catch(()=>{})});
+// a plan's tile: its pieces as small line drawings (the sketch each would start as, from the server: src/lab-plan-art.js), each marked with how far it has
+// come, and one bar for the whole plan. A piece the library has no drawing for (a candle, a belt) shows its initial.
+const PL_ST={planned:'planned',in_concept:'in design',approved:'approved',tech_pack:'tech pack'},PL_KEYS=['planned','in_concept','approved','tech_pack'];
+function planStrip(p){const pcs=p.pieces||[];if(!pcs.length)return '<span class="plp plp-none">No pieces yet</span>';
+  const g=p.progress||{},total=PL_KEYS.reduce((n,k)=>n+(g[k]||0),0)||1,under=(g.in_concept||0)+(g.approved||0)+(g.tech_pack||0);
+  const said=under?`${under} of ${total} under way${g.tech_pack?` · ${g.tech_pack} tech pack${g.tech_pack===1?'':'s'}`:g.approved?` · ${g.approved} approved`:''}`:'Not started';
+  return `<span class="plp" role="list" aria-label="Pieces in this plan">${pcs.map((c,i)=>`<span class="plpc" role="listitem" data-st="${esc(c.status)}" style="--i:${i}" title="${esc(c.name)} · ${PL_ST[c.status]||esc(c.status)}">${c.art?`<img src="${esc(c.art)}" alt="${esc(c.name)}" loading="lazy" decoding="async" draggable="false">`:`<i aria-label="${esc(c.name)}">${esc((c.name||'?').trim().slice(0,1).toUpperCase())}</i>`}</span>`).join('')}${p.more?`<span class="plpc plpc-more" role="listitem" style="--i:${pcs.length}">+${p.more}</span>`:''}</span>
+    <span class="plprog"><span class="plbar" role="img" aria-label="${esc(said)}">${['tech_pack','approved','in_concept','planned'].map(k=>g[k]?`<i data-st="${k}" style="flex:${g[k]}"></i>`:'').join('')}</span><span class="plsaid">${esc(said)}</span></span>`}
+// the drawings come in one after another as a tile scrolls into view (once), and are simply there when motion is turned down or the browser cannot watch
+let PLSEEN=null;function planReveal(){const tiles=[...document.querySelectorAll('#planList .pl')];if(!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches){tiles.forEach(t=>t.classList.add('in'));return}
+  if(PLSEEN)PLSEEN.disconnect();PLSEEN=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){e.target.classList.add('in');PLSEEN.unobserve(e.target)}},{rootMargin:'0px 0px -8% 0px'});tiles.forEach(t=>PLSEEN.observe(t))}
 async function loadPlans(keep){
   const j=await api('/v1/lab/plans'+(PLAN_ROOM?'?client='+encodeURIComponent(PLAN_ROOM):''));
   if(!O.client)await fillPlanRooms();
-  $('#planList').innerHTML=j.plans.map(p=>`<div class="pl ${CUR&&CUR.plan.id===p.id?'on':''}" data-plan="${p.id}"><span class="nm"><b>${esc(p.name)}</b><span class="sub">${p.clientName!==undefined?`<span class="room">${esc(p.clientName||'Future Basics')}</span> · `:''}${esc(p.season||'No season')} · ${p.lines} pieces · ${esc(when(p.updatedAt))}</span></span><span class="chip ${p.status==='approved'?'ok':''}">${p.status}</span>${CUR&&CUR.plan.id===p.id?'<button class="btn sm" type="button" data-pclose>Close</button>':'<button class="btn sm" type="button" data-open>Open</button>'}<button class="btn sm" type="button" data-pdel>Delete</button></div>`).join('')||'<p class="note">No plans yet. Describe an idea above and the assistant will draft one from the library.</p>';
+  $('#planList').innerHTML=j.plans.map(p=>`<div class="pl ${CUR&&CUR.plan.id===p.id?'on':''}" data-plan="${p.id}"><span class="nm"><b>${esc(p.name)}</b><span class="sub">${p.clientName!==undefined?`<span class="room">${esc(p.clientName||'Future Basics')}</span> · `:''}${esc(p.season||'No season')} · ${p.lines} pieces · ${esc(when(p.updatedAt))}</span></span><span class="chip ${p.status==='approved'?'ok':''}">${p.status}</span>${planStrip(p)}<span class="placts">${CUR&&CUR.plan.id===p.id?'<button class="btn sm" type="button" data-pclose>Close</button>':'<button class="btn sm" type="button" data-open>Open</button>'}<button class="btn sm" type="button" data-pdel>Delete</button></span></div>`).join('')||'<p class="note">No plans yet. Describe an idea above and the assistant will draft one from the library.</p>';
+  planReveal();
   // with a plan open, the list folds to that plan; the button brings the rest back (and opening another folds it again)
   const list=$('#planList'),folded=!!(CUR&&j.plans.some(p=>p.id===CUR.plan.id))&&j.plans.length>1&&!PLANS_ALL;list.classList.toggle('focus',folded);
   if(CUR&&j.plans.length>1)list.insertAdjacentHTML('beforeend',`<button class="btn sm plall" type="button" data-plall aria-expanded="${!folded}">${folded?`Show all ${j.plans.length} plans`:'Fold to the open plan'}</button>`);
@@ -640,6 +674,7 @@ document.addEventListener('click',async e=>{
   if(e.target.closest('[data-pclose]')){CUR=null;PLANS_ALL=false;clearTimeout(PLANPOLL);$('#planView').classList.add('hidden');loadPlans().catch(()=>{});return}
   if(e.target.closest('[data-plall]')){PLANS_ALL=!PLANS_ALL;loadPlans(true).catch(()=>{});return}
   if(pl&&e.target.closest('[data-open]')){PLANS_ALL=false;openPlan(pl.dataset.plan).then(()=>{const l=$('#planList');if(l)l.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}).catch(x=>alert(x.message));return}
+  if(pl&&pl.closest('#planList')&&!e.target.closest('button,a,input,select')&&!pl.classList.contains('on')){PLANS_ALL=false;openPlan(pl.dataset.plan).then(()=>{const l=$('#planList');if(l)l.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}).catch(x=>alert(x.message));return} // the tile itself opens its plan
   if(pl&&e.target.closest('[data-pdel]')){if(!confirm('Delete this plan and all its pieces?'))return;try{await api('/v1/lab/plans/'+pl.dataset.plan,{method:'DELETE'});if(CUR&&CUR.plan.id===pl.dataset.plan)CUR=null;await loadPlans()}catch(x){alert(x.message)}return}
   const tr=e.target.closest('.pc[data-line]');
   if(tr&&e.target.closest('[data-drop]')){const l=CUR.lines.find(x=>x.id===tr.dataset.line);putLine(tr,{status:l.status==='dropped'?'planned':'dropped'});return}
