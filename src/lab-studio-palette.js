@@ -168,7 +168,8 @@ html.pal-left .studio:not([data-v=split]) .size-dock{left:112px}html.pal-right .
 .pal-t:hover{color:#fff;transform:translateY(-3px)}.pal-t[aria-pressed=true]{transform:translateY(-10px);color:#141416;background:linear-gradient(180deg,#fafaf7,#d9d9d4);box-shadow:0 8px 18px rgba(0,0,0,.35)}
 .pal[data-dock=left] .pal-t,.pal[data-dock=right] .pal-t{width:50px;height:36px;border-radius:14px 8px 8px 14px;place-items:center start;padding:0 0 0 10px}.pal[data-dock=left] .pal-t[aria-pressed=true]{transform:translateX(10px)}.pal[data-dock=right] .pal-t[aria-pressed=true]{transform:translateX(-10px)}
 .pal-t.pal-na{opacity:.35}
-.pal-t.pal-na{opacity:.35}
+/* under a finger or a Pencil each tool is a fingertip across (44px), whichever edge the palette is on */
+@media (pointer:coarse){.pal-t{width:44px}.pal[data-dock=left] .pal-t,.pal[data-dock=right] .pal-t{width:52px;height:44px}}
 .pal-ink{position:absolute;left:9px;right:9px;bottom:16px;height:4px;border-radius:2px;box-shadow:0 0 0 1px rgba(255,255,255,.18)}.pal[data-dock=left] .pal-ink,.pal[data-dock=right] .pal-ink{left:auto;right:14px;top:9px;bottom:9px;width:4px;height:auto}
 .pal-t small{position:absolute;bottom:4px;left:0;right:0;text-align:center;font:500 9px 'IBM Plex Mono',monospace;opacity:.75}.pal[data-dock=left] .pal-t small,.pal[data-dock=right] .pal-t small{bottom:auto;left:auto;right:4px;width:auto}
 .pal-sep{flex:none;width:1px;height:34px;margin:0 6px 10px;background:rgba(255,255,255,.16)}.pal[data-dock=left] .pal-sep,.pal[data-dock=right] .pal-sep{width:34px;height:1px;margin:6px 0}
