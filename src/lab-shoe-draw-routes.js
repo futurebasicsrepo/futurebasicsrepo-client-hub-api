@@ -44,10 +44,10 @@ export const libraryOf = (category, id) => (category === 'footwear' ? librarySho
 export const libraryAny = id => libraryBag(id) || libraryShoe(id);
 
 export function registerLabShoeDrawRoutes(app, d) {
-  const { pool, authenticate, adminOnly, env = process.env, imageCfg = () => imageConfig(env), edit = openaiEdit, lab = null, log = console } = d;
+  const { pool, authenticate, adminOnly, env = process.env, imageCfg = () => imageConfig(env), edit = openaiEdit, lab = null, log = console, packStale = async () => {} } = d;
   const pre = [authenticate, adminOnly], bad = (reply, error, code = 422, extra = {}) => reply.code(code).send({ error, ...extra });
   const charge = async (req, o) => (lab ? lab.charge(req, o) : null), refund = async req => { try { await lab?.refund?.(req); } catch {} };
-  const concept = async id => (UUID.test(String(id)) ? (await pool.query('select id, name, category, status, twist, spec, (image is not null) has_image from lab_concepts where id=$1', [id])).rows[0] : null);
+  const concept = async id => (UUID.test(String(id)) ? (await pool.query('select id, name, category, status, twist, spec, product_id, (image is not null) has_image from lab_concepts where id=$1', [id])).rows[0] : null);
   const artPng = async id => (UUID.test(String(id)) ? (await pool.query('select png from lab_art where id=$1', [id])).rows[0]?.png || null : null); // a graphic placed on a drawing
   const running = new Map();
 
@@ -89,7 +89,7 @@ export function registerLabShoeDrawRoutes(app, d) {
             else await pool.query(`update lab_shoe_drawings set status='failed', note=$3, updated_at=now() where concept_id=$1 and view=$2`, [c.id, v, note]);
           } });
       } catch (e) { log.warn?.({ err: e.message }, 'shoe drawing failed'); await pool.query(`update lab_shoe_drawings set status='failed', note=$2, updated_at=now() where concept_id=$1 and status='pending'`, [c.id, `Could not be drawn: ${String(e.message).slice(0, 160)}`]); }
-      finally { running.delete(c.id); }
+      finally { running.delete(c.id); await packStale(c.id).catch(() => {}); } // drawn off the request: its tech pack follows (src/lab-pack-sync.js)
     })();
     running.set(c.id, job);
     return todo.length;
@@ -103,7 +103,7 @@ export function registerLabShoeDrawRoutes(app, d) {
   app.post('/v1/lab/concepts/:id/shoe-drawing', { preHandler: pre }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     if (!DRAWN[c.category]) return bad(reply, 'Drawings in panels are made for shoes and bags');
-    if (c.status === 'tech_pack') return bad(reply, 'This concept is already a tech pack', 409);
+    if (c.status === 'tech_pack' && !c.product_id) return bad(reply, 'This concept is already a tech pack', 409); // one linked to its product stays editable, like its flats: the pack keeps up with it
     const hasFirst = (await pool.query(`select 1 from lab_shoe_drawings where concept_id=$1 and view=$2 and status='ready'`, [c.id, firstOf(c.category)])).rowCount > 0;
     if (!c.has_image && !(hasFirst && !req.body?.redo)) return bad(reply, `This concept has no picture to draw the ${DRAWN[c.category].noun} from. Draw its picture first, or start it from the library.`, 409);
     if (!imageCfg().configured) return bad(reply, `No image model is connected, so the ${DRAWN[c.category].noun} cannot be drawn.`, 503);
@@ -119,7 +119,7 @@ export function registerLabShoeDrawRoutes(app, d) {
   const row = async (c, v) => (await pool.query(`select art, drawing, edited from lab_shoe_drawings where concept_id=$1 and view=$2 and status='ready'`, [c.id, v])).rows[0];
   app.put('/v1/lab/concepts/:id/shoe-drawing/:view', { preHandler: pre, bodyLimit: 4_000_000 }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404); const v = viewOf(req, reply, c); if (!v) return;
-    if (c.status === 'tech_pack') return bad(reply, 'This concept is already a tech pack', 409);
+    if (c.status === 'tech_pack' && !c.product_id) return bad(reply, 'This concept is already a tech pack', 409); // one linked to its product stays editable, like its flats: the pack keeps up with it
     const r = await row(c, v); if (!r?.drawing) return bad(reply, 'This view is not drawn yet', 409);
     const dw = cleanDrawing(req.body, r.drawing); if (!dw) return bad(reply, 'The drawing has no panels');
     await pool.query(`update lab_shoe_drawings set drawing=$3, edited=true, updated_at=now() where concept_id=$1 and view=$2`, [c.id, v, dw]);
@@ -162,7 +162,7 @@ export function registerLabShoeDrawRoutes(app, d) {
   app.post('/v1/lab/concepts/:id/shoe-drawing/from-library', { preHandler: pre }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     if (c.category !== 'bags' && c.category !== 'footwear') return bad(reply, 'A library bag or shoe starts a bag or footwear concept\'s drawing');
-    if (c.status === 'tech_pack') return bad(reply, 'This concept is already a tech pack', 409);
+    if (c.status === 'tech_pack' && !c.product_id) return bad(reply, 'This concept is already a tech pack', 409); // one linked to its product stays editable, like its flats: the pack keeps up with it
     if (running.has(c.id)) return bad(reply, `The ${c.category === 'footwear' ? 'shoe' : 'bag'} is being drawn already`, 409);
     const t = libraryOf(c.category, String(req.body?.template || '')); if (!t) return bad(reply, c.category === 'footwear' ? 'Unknown library shoe' : 'Unknown library bag', 404);
     await pool.query('delete from lab_shoe_drawings where concept_id=$1', [c.id]);

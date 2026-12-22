@@ -7,7 +7,7 @@ const enc=(c,t='image/png',q)=>window.FBEnc?FBEnc.url(c,t,q):Promise.resolve(c.t
 // the document as saved: what each layer is, now; its pictures are copied at the call and encoded together, so the page keeps drawing while they are made
 async function serialize(){const d={...(window.ILL?ILL.docData():{}),w:W,h:H,ppi:PPI,ppiSet:PPISET,selected:SEL,linked:[...LINKING]},wait=[];d.layers=LAYERS.map(l=>{const o={};for(const[k,v]of Object.entries(l))if(!k.startsWith('_')&&k!=='raster'&&k!=='dirty')o[k]=v;
   if(isRaster(l)&&(l.dirty||!l.src||l.kind==='paint'||l.raster._rid!==l._srcRid))wait.push(enc(l.raster).then(u=>{o.src=u}));return o});await Promise.all(wait);return d}
-async function save(){if(SAVING)return SAVING_P||true;SAVING_P=(async()=>{SAVING=true;try{return await saveNow()}finally{SAVING=false;showSaved();if(DIRTY&&!HOLD)autoSoon()}})();return SAVING_P}
+async function save(){if(SAVING)return SAVING_P||true;SAVING_P=(async()=>{SAVING=true;try{return await saveNow()}finally{SAVING=false;showSaved();if(DIRTY&&!HOLD)autoSoon();if(typeof packSoonUI==='function')packSoonUI(true)}})();return SAVING_P}
 let SAVING_P=null;
 async function saveNow(){const b=$('#save');b.disabled=true;$('#saved').className='saved';$('#saved').textContent='Saving…';
   try{if(!GMODE){const sent=await syncFlats({before:flatsFirst}).catch(x=>{toast('The flats did not take the graphics: '+x.message);return false});if(sent)reloadFlats()}const at=EDITS,doc=await serialize();let r;

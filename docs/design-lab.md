@@ -94,7 +94,7 @@ So line plan → concept → Studio → pattern → tech pack is one press per s
 - **One capsule along the top.** Back, the piece's name with what is saved under it, Undo, Redo, More (three dots) and the panel (the layers picture). The page header and the section tabs are put away while a piece is open; Back leads out.
 - **The piece's name opens where you are**, as a sheet from the foot: its steps (Concept, Picture, Flats, Pattern, Tech pack), what to show (Flat front, Flat back, Board) and the checklist. Choosing one closes the sheet.
 - **More is a sheet too**: Save first, then Versions, Download, 3D, the fabrics, the sheets, Import and Simple or Pro. The Studio saves by itself, so Save does not need a place on the screen.
-- **The next action is a pill** under the capsule (**Use as the concept picture**, **Send to the tech pack**), the only thing that sits on the drawing's corner.
+- **The next action is a pill** under the capsule (**Use as the concept picture**, and the **Tech pack** button once the piece has a pack), the only thing that sits on the drawing's corner.
 - **The tools are a dock along the foot**, where a thumb reaches: pictures only, the chosen tool dark, one row that scrolls sideways with the colour kept at its end. The tool's options ride in a capsule just above the dock, only for a tool that has any (the long hints are for a desk); the brush's size and opacity are a strip above that. Fingers pinch to zoom, so the zoom is just how far in it is and **Fit**.
 - **The drawing is fitted in the room between** the capsule and the dock, and stays there when the tool changes. The board scrolls under the capsule, two frames across.
 - **A flat has the same room.** Its size and what to show (placement measurements, points of measure, zoom) are one glass strip over its top, what the checks found ("Can be made as drawn") is a chip at its foot, and the long hint under it is left out.
@@ -314,7 +314,7 @@ The flats zoom too: two fingers pinch and move them, one finger moves them once 
 
 **A short screen.** On a screen 800 px tall or less and over 980 px wide (a 13-inch laptop, a browser with its toolbars showing; not an iPad on its side, which is 820), the Studio's brand bar gives its 72 px to the work: the Studio's own bar and the left menu start at the top. It holds only the wordmark there, and the left menu's first icon goes home. On Pattern at 1280 by 720 the working area goes from 493 to 565 px tall. The pattern's frame is sized to the row it is given on a wide screen, so the end of the Pattern page is always in reach (it ran 29 px past the bottom of the screen when the bar wrapped to two rows). Journey J301 checks both, and the pattern's colours.
 
-**The drawing has the whole window from the start.** Off a phone, a drawing opens in **Focus**: no page header, no console menu, the bars floating over the drawing as glass. Nobody has to find the button first. **Focus** (or `F`) brings the classic layout back (header, menu, tool rail), and that choice is kept (`fb.design.layout.2`; the panel's own choice is carried over from the older `fb.design.layout`). With the header and the step bar away, a round chevron at the head of the bar is the way out, back to Concepts (or wherever that drawing came from). Full screen is asked for only on a press, because browsers allow it only then.
+**The drawing has the whole window from the start.** Off a phone, a drawing opens in **Focus**: no page header, no console menu, the bars floating over the drawing as glass. Nobody has to find the button first. **Focus** (or `F`) brings the classic layout back (header, menu, tool rail), and that choice is kept (`fb.design.layout.2`; the panel's own choice is carried over from the older `fb.design.layout`). With the header and the step bar away, a round chevron at the head of the bar is the way out, back to Concepts (or wherever that drawing came from). The step bar itself steps aside, since the view switcher says where you are, but its two ends stay in the capsule as pills: **Concept** before the views and **Tech pack** after them. **More** is a menu in Focus: it shuts once something in it is pressed, or on a press anywhere outside the bar (in the classic layout it is a second row of the toolbar and stays as it was left). Full screen is asked for only on a press, because browsers allow it only then.
 
 **Room to draw.** **Panel** (or `\`) folds the right-hand panel away, on the picture and on both flats, so the drawing takes the width. **Focus** (or `F`) hides the page header, the console menu and the Guide switch, and asks for full screen where the browser allows it. The drawing (the picture, a flat or the pattern) then takes the whole screen and everything else floats over it in Liquid Glass (frosted, translucent): the bar is a capsule along the top with the essentials (the views, the checklist, Save, More, Panel, Focus; More opens the rest; the steps, Undo and Redo, which are on the rail, step aside), the tool rail is the tool palette (below), the tool's options a capsule under the bar, the panel a card on the right, and the zoom buttons, the size dock and, on the flats, their own size, measurements and zoom bar (a capsule at the foot) are glass too. The picture fits into the room the glass leaves. Side by side keeps its columns. Both are kept on the device for the next time Design opens, and a second press brings them back.
 
@@ -322,7 +322,9 @@ The flats zoom too: two fingers pinch and move them, one finger moves them once 
 
 **The tool palette** (`src/lab-studio-palette.js`, Focus only). In Focus the rail becomes a palette like a notes app's pencil case, the same
 on the picture, a garment's flats and a bag's or a shoe's drawing. Until someone moves it, it starts down the left edge of a wide screen (so
-the drawing keeps its full height) and along the top of an upright one:
+the drawing keeps its full height) and along the top of an upright one. It follows the rail's rules: in **Simple** it lists only that level's
+tools, on a garment's flat it dims the three that only work on the picture (Warp, Pick a colour, the Ruler), and under a finger or a Pencil
+each tool is 44px across:
 - **Open**, it is one dark glass dock: Undo and Redo, then every tool laid out in the rail's groups (none hidden in a group, so Polygon,
   Star, Distress, Width, Measure and the rest are each one tap), the tool in hand lifted, a coloured tip on the tools that draw in the
   colour, and the size on the brush, the eraser, Distress and Liquify; then the colours (the last used, black, white and the brand's) and
@@ -563,7 +565,7 @@ When nothing holds it up, the list offers **Send to the tech pack**; once it is 
   - **Graphics:** the marks, **A new graphic**, the library and the all-over print. **Open the graphic studio** opens the Studio on a clear canvas in a window over the piece (`/lab/studio?new=graphic&pick=1`; the Studio may be framed by itself, `frame-ancestors 'self'`). There you can draw, set type or make it with AI. **Put it on the garment** keeps it in the library and places it on the flat in view. **Upload artwork** (PNG, JPEG, WebP or SVG) does the same with a file of your own.
   - **Design**, as before.
   - **Garment:** **Fabrics, trims & labels** (the materials window) and **Edit recipe**, then **Wash & distress** and the piece.
-  - **Sheets:** the spec sheet, the decoration sheet and **Send to the tech pack**.
+  - **Sheets:** the spec sheet, the decoration sheet and the **Tech pack** (everything here reaches it by itself a moment after a save; see "The pack keeps up with the design by itself" in `docs/design-to-factory.md`).
   - **Measurements** (Pro).
 - **The board and components** (`src/lab-studio-board.js`, served at `/lab/studio-board.js`).
   - **Board** (in the view switch, or ⌘K "Show the board") lays every frame of the piece side by side, drawn from the design as it is: the picture, the flat front and back with their graphics, the flat in each of the concept's colourways, and the flat at each size when the artwork is graded. A frame opens its view. The flats come from the flats page's own drawing (`FBFlats.frame(view, {color, size})`, `renderSvg` with `plain` and `withArt`), so the board and the flats never disagree. The frame size slider sets how big they are.
@@ -2441,7 +2443,8 @@ screen, the drawing and the files agree. Routes: `src/lab-assembly-routes.js`; s
   picture is rendered with a depth buffer and ink lines where parts meet; balloons and the parts list stay vector. `?simple=1` gives the
   engineering's plain boxes and shells (a lighter STL). The last dozen products' shapes are kept in memory, so a second download is quick.
 
-- **Into the tech pack.** Files → *Send to the tech pack* (once the concept has a pack) lays the engineering into it (`packFromAssembly`,
+- **Into the tech pack.** Once the concept has a pack, saved engineering reaches its draft by itself with the rest of the design
+  (`src/lab-pack-sync.js`); Files → *Send to the tech pack* does it at once, and publishes the next version of a published pack. It lays the engineering in (`packFromAssembly`,
   merged by `src/lab-handoff.js`): the assembled and exploded views as sketches; every part, the board assembly and each cable as BOM
   lines (marked *From engineering*, with unit costs, which the pack hides from factories); the assembly steps, each tool (steel, cavities,
   side actions, weeks to T1, no tool cost) and the checks still open as construction lines; and for an electronic product its components

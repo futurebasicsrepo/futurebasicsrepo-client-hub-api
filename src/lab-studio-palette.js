@@ -19,8 +19,8 @@
   const SIZED = { brush: 'size', eraser: 'esize', distress: 'dsize', liquify: 'size' };
   const INKED = ['brush', 'fill', 'text', 'rect', 'ellipse', 'polygon', 'star', 'line', 'pen', 'typepath'];
   function tools() {
-    const out = []; let grp = 0;
-    for (const el of $('.rail')?.children || []) { if (el.tagName === 'HR') { grp++; continue; } if (el.matches('button[data-tool]')) out.push({ t: el.dataset.tool, name: el.getAttribute('aria-label') || el.dataset.tool, title: el.title || '', svg: el.querySelector('svg')?.outerHTML || '', grp, pro: el.classList.contains('pro-only') }); }
+    const out = [], simple = $('#app')?.dataset.level === 'simple'; let grp = 0; // Simple keeps the essentials: the Pro tools rest here as they do on the rail
+    for (const el of $('.rail')?.children || []) { if (el.tagName === 'HR') { grp++; continue; } if (el.matches('button[data-tool]') && !(simple && el.classList.contains('pro-only'))) out.push({ t: el.dataset.tool, name: el.getAttribute('aria-label') || el.dataset.tool, title: el.title || '', svg: el.querySelector('svg')?.outerHTML || '', grp, pro: el.classList.contains('pro-only') }); }
     return out;
   }
   function swatches() {
@@ -29,7 +29,10 @@
     return [...new Set([...r, ...base].map(x => String(x).toLowerCase()).filter(x => /^#[0-9a-f]{6}$/.test(x)))].slice(0, 6);
   }
   // on a bag's or a shoe's drawing some tools work only on the picture: those are dimmed, and say so
-  const can = () => { try { return typeof VMODE !== 'undefined' && (VMODE === 'front' || VMODE === 'back') && typeof FF === 'function' && FF()?.tools ? new Set(FF().tools()) : null; } catch { return null; } };
+  // which tools the drawing in front can take (null: all of them, the picture). A bag's or a shoe's drawing says for itself; a garment's flat
+  // takes everything but the three that only make sense on the picture (Warp, Pick a colour, the Ruler), which the rail hides there too.
+  const PIC_ONLY = new Set(['warp', 'pick', 'ruler']);
+  const can = () => { try { if (typeof VMODE === 'undefined' || (VMODE !== 'front' && VMODE !== 'back')) return null; const f = typeof FF === 'function' ? FF() : null; if (!f) return null; /* the drawing has not loaded: nothing is known yet */ if (f.tools) return new Set(f.tools()); return new Set(tools().map(x => x.t).filter(t => !PIC_ONLY.has(t))); } catch { return null; } };
   const cur = () => (typeof CUR === 'string' ? CUR : '#141416').toLowerCase(), tool = () => (typeof TOOL === 'string' ? TOOL : 'select');
   const sizeOf = t => { const k = SIZED[t]; return k && typeof OPT === 'object' && OPT[k] != null ? Math.round(OPT[k]) : null; };
   const ICON = { undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg>', redo: '<svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg>', more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>' };
@@ -120,6 +123,7 @@
     let t0 = '', c0 = '', s0 = '';
     setInterval(() => { if (!focusOn() && $('#palette')?.hidden && $('#palPin')?.hidden) return; const ok = can(), s = Object.values(SIZED).map(k => OPT?.[k]).join() + (typeof VMODE !== 'undefined' ? VMODE : '') + (ok ? '|' + [...ok].join() : ''); /* the tools the drawing takes are watched too: its frame can finish loading after the view changed, and the picture-only tools stayed undimmed until the next change of tool */ if (tool() !== t0 || cur() !== c0 || s !== s0) { t0 = tool(); c0 = cur(); s0 = s; paint(); } }, 250);
     new MutationObserver(() => apply()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-focus'] });
+    { const app = $('#app'); if (app) new MutationObserver(() => apply()).observe(app, { attributes: true, attributeFilter: ['data-level'] }); } // Simple or Pro changed: the palette lists that level's tools
     const st = $('.studio'); if (st) new MutationObserver(() => apply()).observe(st, { attributes: true, attributeFilter: ['data-v'] });
     window.addEventListener('resize', () => paint());
   }
@@ -153,6 +157,7 @@ html[data-focus] .studio:not([data-v=split]) .side{right:calc(10px + var(--pal-r
 html[data-focus] .studio:not([data-v=split]) .zoom{bottom:calc(12px + var(--pal-b,0px));right:calc(12px + var(--pal-r,0px))}
 html.pal-left .studio:not([data-v=split]) .size-dock{left:112px}html.pal-right .studio:not([data-v=split]) .size-dock{left:auto;right:112px}
 .pal,.pal-pin,.pal-menu{--g:rgba(24,24,27,.8);--gl:rgba(255,255,255,.14);color:#f4f4f2;background:var(--g);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);border:1px solid var(--gl);box-shadow:0 18px 44px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.12)}
+html[data-moving] :is(.pal,.pal-pin){-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(24,24,27,.94)} /* a gesture on the drawing: the dock stops frosting what is under it until it ends (src/lab-studio.html) */
 .pal{position:fixed;z-index:60;display:flex;align-items:center;gap:10px;padding:10px 16px 10px 14px;border-radius:44px;max-width:calc(100vw - 24px);font:500 12px/1 'Space Grotesk',system-ui,sans-serif;transition:transform .32s cubic-bezier(.2,.9,.25,1.15),box-shadow .2s}
 .pal[hidden],.pal-pin[hidden]{display:none!important}
 .pal[data-dock=top]{top:112px;left:50%;translate:-50% 0}.pal[data-dock=bottom]{bottom:14px;left:50%;translate:-50% 0}
@@ -167,7 +172,8 @@ html.pal-left .studio:not([data-v=split]) .size-dock{left:112px}html.pal-right .
 .pal-t:hover{color:#fff;transform:translateY(-3px)}.pal-t[aria-pressed=true]{transform:translateY(-10px);color:#141416;background:linear-gradient(180deg,#fafaf7,#d9d9d4);box-shadow:0 8px 18px rgba(0,0,0,.35)}
 .pal[data-dock=left] .pal-t,.pal[data-dock=right] .pal-t{width:50px;height:36px;border-radius:14px 8px 8px 14px;place-items:center start;padding:0 0 0 10px}.pal[data-dock=left] .pal-t[aria-pressed=true]{transform:translateX(10px)}.pal[data-dock=right] .pal-t[aria-pressed=true]{transform:translateX(-10px)}
 .pal-t.pal-na{opacity:.35}
-.pal-t.pal-na{opacity:.35}
+/* under a finger or a Pencil each tool is a fingertip across (44px), whichever edge the palette is on */
+@media (pointer:coarse){.pal-t{width:44px}.pal[data-dock=left] .pal-t,.pal[data-dock=right] .pal-t{width:52px;height:44px}}
 .pal-ink{position:absolute;left:9px;right:9px;bottom:16px;height:4px;border-radius:2px;box-shadow:0 0 0 1px rgba(255,255,255,.18)}.pal[data-dock=left] .pal-ink,.pal[data-dock=right] .pal-ink{left:auto;right:14px;top:9px;bottom:9px;width:4px;height:auto}
 .pal-t small{position:absolute;bottom:4px;left:0;right:0;text-align:center;font:500 9px 'IBM Plex Mono',monospace;opacity:.75}.pal[data-dock=left] .pal-t small,.pal[data-dock=right] .pal-t small{bottom:auto;left:auto;right:4px;width:auto}
 .pal-sep{flex:none;width:1px;height:34px;margin:0 6px 10px;background:rgba(255,255,255,.16)}.pal[data-dock=left] .pal-sep,.pal[data-dock=right] .pal-sep{width:34px;height:1px;margin:6px 0}

@@ -154,12 +154,15 @@ export const washPictures = async (p, views, o = {}, width = FLAT_PX) => Object.
   return [v, { washHref: dataPng(await sharp(layer.png).composite([{ input: mask.png, blend: 'dest-in' }]).png().toBuffer()), washAt: layer.washAt }];
 }))).filter(Boolean));
 
+import { createPackSync, packSig } from './lab-pack-sync.js';
+import { pomBaseOf } from './lab-handoff.js';
+
 export function registerLabFlatsRoutes(app, d) {
   const { pool, authenticate, adminOnly, attachArtwork, applyHandoff, log = console, env = process.env, imageCfg = () => imageConfig(env), editImpl = openaiEdit , pickImpl = callJsonSchema, lab = null, extraFiles = null } = d; // extraFiles(id): the pattern and engineering files, for the piece's downloads
   const own = req => lab?.scope?.(req) || null, charge = async (req, o) => (lab ? lab.charge(req, o) : null); // a client's room: its own quotes, its AI meter
   const pre = [authenticate, adminOnly], bad = (reply, error, code = 422, extra = {}) => reply.code(code).send({ error, ...extra });
   const actorOf = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
-  const concept = async id => (UUID.test(String(id)) ? (await pool.query('select c.id, c.name, c.category, c.status, c.spec, c.twist, c.product_id, c.price_cents, c.cost_cents, c.qty, c.updated_at, c.client_id, p.name plan_name, (select name from clients where id=c.client_id) brand from lab_concepts c left join lab_plans p on p.id=c.plan_id where c.id=$1', [id])).rows[0] : null);
+  const concept = async id => (UUID.test(String(id)) ? (await pool.query('select c.id, c.name, c.category, c.status, c.spec, c.twist, c.product_id, c.price_cents, c.cost_cents, c.qty, c.updated_at, c.client_id, c.pack_stale_at, c.pack_sync, p.name plan_name, (select name from clients where id=c.client_id) brand from lab_concepts c left join lab_plans p on p.id=c.plan_id where c.id=$1', [id])).rows[0] : null);
   // the techniques a piece may be made with: a Future Basics piece, all of ours; a client's piece, its room's own plus the built-in starter set
   // (each with what it is made on: cloth where it says nothing; a piece offers the ones made on its own surface, src/lab-flats.js techniqueFits)
   const techniques = async (cid = null) => (await pool.query('select id, key, kind, name, base, finish, rules, surfaces from lab_techniques where not archived and ((client_id is null and ($1::uuid is null or builtin)) or client_id=$1) order by builtin desc, name', [UUID.test(String(cid || '')) ? cid : null])).rows.map(t => ({ ...t, rules: cleanRules(t.rules || {}, t.base), surfaces: cleanSurfaces(t.surfaces) || ['cloth'] }));
@@ -841,10 +844,11 @@ export function registerLabFlatsRoutes(app, d) {
   }
   const png = async (svg, width) => dataPng(await flatPng(svg, width).flatten({ background: '#ffffff' }).png().toBuffer());
   // everything the tech pack takes from the flats (src/lab-handoff.js lays it into the pack)
-  async function handoff(c) {
+  async function handoff(c, { clearMaterials = false } = {}) {
     const items = await files(c);
-    // what the concept is made of goes with it, flats or no flats
-    const picks = Array.isArray(c.spec?.materials) ? c.spec.materials : [], materials = picks.length ? packRows(picks, c.category) : null, colourways = cleanColourways(c.spec?.colourways);
+    // what the concept is made of goes with it, flats or no flats. A piece whose materials were all taken off sends none, so the rows the
+    // library put in the pack last time come out of it (clearMaterials: it had some then); a piece that never had any leaves the pack's own alone
+    const picks = Array.isArray(c.spec?.materials) ? c.spec.materials : [], materials = picks.length ? packRows(picks, c.category) : clearMaterials ? { bom: [], labels: [] } : null, colourways = cleanColourways(c.spec?.colourways);
     // each label whose face was designed in the studio goes in as its own picture, so the factory sees the artwork
     const labelSketches = [];
     for (const pk of picks.filter(x => x.kind === 'tag')) {
@@ -926,7 +930,64 @@ export function registerLabFlatsRoutes(app, d) {
     return { sketches, files: [{ name: 'Tech flats · every view', image: await png(sheet, 2400) }], construction: [{ area: 'Pattern', detail: `${pat.label}, ${pat.size}: drafted in the Design Lab.` }, ...(pat.spec.logos || []).map(l => ({ area: `Logo · ${l.name}`, detail: logoWords(pat, l) })), ...pat.notes.map(n => ({ area: foot ? 'Footwear' : 'Plush', detail: String(n).slice(0, 400) }))].slice(0, 40),
       sizes: foot ? sizeRun(pat.spec).map(r => String(r.size)).slice(0, 14) : ['One size'] };
   }
-  const sendToPack = async (c, productId = c.product_id) => { const h = await handoff(c); return h ? applyHandoff(productId, h) : null; };
+  // Lay the design into the pack's draft: the flats (or a shoe's, a bag's, a plush's tech flats), the materials and colourways, and the
+  // engineering where the piece has any. `auto` is the pack keeping up by itself after a save (src/lab-pack-sync.js): a measurement changed in
+  // the pack since the last time stays unless the flats changed it too. Sent by hand, the flats' measurements are the pack's again.
+  // What went is recorded on the concept (pack_sync), so the next time can tell what changed where.
+  const sendToPack = async (c, productId = c.product_id, { auto = false } = {}) => {
+    const was = c.pack_sync || {}, eng = d.engineering ? await d.engineering(c.id).catch(e => { log.warn?.({ err: e.message }, 'engineering for the pack failed'); return null; }) : null;
+    const h0 = await handoff(c, { clearMaterials: Boolean(was.hadMaterials) }), h = h0 || (eng ? { files: [], lab: {} } : null); if (!h) return null;
+    if (eng) h.lab.engineering = eng;
+    if (auto && was.pom) h.lab.pomBase = was.pom;
+    const sent = await applyHandoff(productId, h, { by: auto ? was.by || null : null }); if (!sent) return null;
+    const mats = h.lab.materials;
+    await pool.query(`update lab_concepts set pack_sync = coalesce(pack_sync, '{}'::jsonb) || $2::jsonb where id = $1`, [c.id, JSON.stringify({ pom: pomBaseOf(h.lab.pom) || was.pom || null, hadMaterials: Boolean(mats && (mats.bom.length || mats.labels.length)), at: new Date().toISOString(), error: null, tries: 0 })]).catch(e => log.warn?.({ err: e.message }, 'what went to the pack was not recorded'));
+    return sent;
+  };
+  // ---- the pack keeps up with the design by itself ----
+  // everything the pack takes from the design, as one string: the concept's own words and numbers, and when each of its drawings was last saved
+  const packSignature = async c => {
+    const one = async (q, a = [c.id]) => (await pool.query(q, a).catch(() => ({ rows: [] }))).rows[0] || null, picks = (Array.isArray(c.spec?.materials) ? c.spec.materials : []).map(m => m.id).filter(x => UUID.test(String(x)));
+    return packSig([c.name, c.category, c.spec, c.price_cents, c.cost_cents, c.qty, c.plan_name,
+      await one('select updated_at from lab_flats where concept_id=$1'), await one('select updated_at from lab_patterns where concept_id=$1'), await one('select updated_at from lab_assemblies where concept_id=$1'),
+      await one(`select count(*)::int n, max(updated_at) at from lab_shoe_drawings where concept_id=$1 and status='ready'`),
+      await one(`select md5(coalesce(string_agg(row_to_json(q)::text, '' order by q.id), '')) h from lab_decor_quotes q where concept_id=$1`),
+      picks.length ? await one(`select md5(coalesce(string_agg(m.id::text || coalesce(m.spec::text, ''), '' order by m.id), '')) h from lab_materials m where m.id = any($1::uuid[])`, [picks]) : null]);
+  };
+  const packSync = applyHandoff ? createPackSync({ pool, log, load: concept, signature: packSignature, send: c => sendToPack(c, c.product_id, { auto: true }),
+    // the assistant is drafting the pack: it merges its draft into the same row, so the design waits its turn
+    busy: async c => (await pool.query(`select 1 from tech_packs where product_id=$1 and ai_status='pending'`, [c.product_id]).catch(() => ({ rowCount: 0 }))).rowCount > 0,
+    idleMs: Number(env.PACK_SYNC_IDLE_MS) || 20000, maxWaitMs: Number(env.PACK_SYNC_MAX_MS) || 120000, sweepMs: env.PACK_SYNC_SWEEP_MS === '0' ? 0 : Number(env.PACK_SYNC_SWEEP_MS) || 60000 }) : null;
+  const packStale = (id, by = null) => (packSync && UUID.test(String(id || '')) ? packSync.stale(id, by).catch(e => { log.warn?.({ err: e.message }, 'the tech pack was not marked as behind'); return false; }) : Promise.resolve(false));
+  // Every saved change to a piece goes through a request under /v1/lab/concepts/:id/, so one hook marks its pack as behind: a new kind of
+  // design save is covered the day it is written. A request that changed nothing the pack takes (a comment, a share link) costs one comparison
+  // when the pause comes (packSignature). Sending, and the pack's own routes, are not design changes; nor is the Studio's layers document, which
+  // saves every few seconds while someone paints and reaches the pack only as the picture, when it is used (pictureToPack).
+  if (packSync) app.addHook('onResponse', async (req, reply) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || reply.statusCode >= 300) return;
+    const m = /^\/v1\/lab\/concepts\/([0-9a-f-]{36})\/(?!flats\/tech-pack|assembly\/tech-pack|tech-pack|pack-sync|comments|share|studio(?:$|\?|\/versions|\/restore|\/apply))/i.exec(req.url || ''); if (!m) return;
+    await packStale(m[1], actorOf(req));
+  });
+  // where the pack stands against the design, for the page: behind (a save has not reached it yet), working, and once it is published, what
+  // has changed since the version the factory has
+  const packState = async c => {
+    const st = await packSync.status(c.id), tp = c.product_id ? (await pool.query('select version, published_at from tech_packs where product_id=$1 order by created_at desc limit 1', [c.product_id])).rows[0] : null;
+    const changes = tp?.published_at && d.packChanges && !st.behind ? await d.packChanges(c.product_id).catch(() => null) : null;
+    return { ...st, productId: c.product_id || null, published: Boolean(tp?.published_at), version: tp?.published_at ? tp.version : null, changes: (changes || []).slice(0, 12).map(x => `${x.section}: ${x.label}`), changed: changes ? changes.length : null };
+  };
+  app.get('/v1/lab/concepts/:id/pack-sync', { preHandler: pre }, async (req, reply) => {
+    const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404); // a room reaches only its own concepts (src/lab-access.js)
+    if (!packSync) return { hasPack: Boolean(c.product_id), behind: false, working: false, at: null, error: null, productId: c.product_id || null, published: false, version: null, changes: [], changed: null };
+    return packState(c);
+  });
+  // bring it up to date now: the designer is about to open the pack, or send it
+  app.post('/v1/lab/concepts/:id/pack-sync', { preHandler: pre }, async (req, reply) => {
+    const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404); // a room reaches only its own concepts (src/lab-access.js)
+    if (!c.product_id) return bad(reply, 'This concept has no tech pack yet. Approve it and send it to a tech pack first.', 409);
+    if (!packSync) return bad(reply, 'Tech packs are not kept up to date on this service', 501);
+    const r = await packSync.now(c.id); if (r?.error) return bad(reply, `The tech pack could not be brought up to date: ${r.error}`, 502);
+    return packState(await concept(c.id));
+  });
   app.post('/v1/lab/concepts/:id/flats/tech-pack', { preHandler: pre }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     if (!c.product_id) return bad(reply, 'This concept has no tech pack yet. Approve it and send it to a tech pack first.', 409);
@@ -1207,5 +1268,5 @@ export function registerLabFlatsRoutes(app, d) {
     return dlSendFile(reply, zip(out), 'application/zip', `${dlSlugOf(c.name)}-files.zip`);
   });
 
-  return { flatThumb: async id => { const c = await concept(id); return c ? flatThumb(c) : null; }, thumbSoonById: async id => { const c = await concept(id).catch(() => null); if (c) thumbSoon(c, 200); }, flatPictures: async id => { const c = await concept(id); return c ? flatPictures(c) : null; }, startCheck, productionFiles: async id => { const c = await concept(id); return c ? productionFiles(c) : { files: [], notes: [] }; }, sheetSvg: async id => { const c = await concept(id); const sh = c && await sheet(c); return sh?.svg || null; }, files: async id => { const c = await concept(id); return c ? files(c) : []; }, sendToPack: async (id, productId) => { const c = await concept(id); return c ? sendToPack(c, productId) : null; } };
+  return { flatThumb: async id => { const c = await concept(id); return c ? flatThumb(c) : null; }, thumbSoonById: async id => { const c = await concept(id).catch(() => null); if (c) thumbSoon(c, 200); }, flatPictures: async id => { const c = await concept(id); return c ? flatPictures(c) : null; }, startCheck, productionFiles: async id => { const c = await concept(id); return c ? productionFiles(c) : { files: [], notes: [] }; }, sheetSvg: async id => { const c = await concept(id); const sh = c && await sheet(c); return sh?.svg || null; }, files: async id => { const c = await concept(id); return c ? files(c) : []; }, sendToPack: async (id, productId) => { const c = await concept(id); return c ? sendToPack(c, productId) : null; }, packStale, packNow: async id => (packSync ? packSync.now(id) : null), packSyncStop: () => packSync?.stop() };
 }

@@ -289,5 +289,8 @@ export function registerLabAssemblyRoutes(app, d) {
     for (const q of qs) if (await learnFromQuote(q).catch(() => null)) n++;
     return { learnt: n, quotes: qs.length, factors: await calibration(true) };
   });
-  return { load, productionFiles, learnFromQuote };
+  // what the tech pack takes from the engineering (src/lab-handoff.js lab.engineering), for the pack keeping up with the design by itself
+  // (src/lab-pack-sync.js): null until the engineering has been saved
+  const handoff = async id => { const L = await load(id); if (!L?.saved) return null; const P = packFromAssembly(engineer(L.spec)); return { ...P, sketches: await packPictures(L).catch(() => []) }; };
+  return { load, productionFiles, learnFromQuote, handoff };
 }

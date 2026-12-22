@@ -600,6 +600,11 @@ export async function migrate() {
     -- flat's front, or the flat it starts as when none is saved; an empty one when the piece has no flat)
     alter table lab_concepts add column if not exists flat_thumb bytea;
     alter table lab_concepts add column if not exists image_at timestamptz;
+    -- the tech pack keeps up with the design by itself (src/lab-pack-sync.js): when a saved change last left the pack behind (null: up to date),
+    -- and what was laid into it last time (its signature, the measurements sent, when, and the last error)
+    alter table lab_concepts add column if not exists pack_stale_at timestamptz;
+    alter table lab_concepts add column if not exists pack_sync jsonb not null default '{}'::jsonb;
+    create index if not exists lab_concepts_pack_stale on lab_concepts (pack_stale_at) where pack_stale_at is not null;
     create or replace function lab_concept_image_at() returns trigger language plpgsql as $$
       begin if tg_op = 'INSERT' then if new.image is not null then new.image_at := now(); end if;
       elsif new.image is distinct from old.image then new.image_at := case when new.image is null then null else now() end; end if; return new; end $$;

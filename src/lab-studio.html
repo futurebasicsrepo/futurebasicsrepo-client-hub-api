@@ -47,7 +47,16 @@ html[data-focus] .studio:not([data-v=split]) .bar>[data-lab-menu],html[data-focu
 html[data-focus] .studio:not([data-v=split]) .size-dock{left:76px}
 /* the capsule keeps the essentials (where you are, the checklist, Save, More, Panel, Focus); More opens the rest in it; the steps, Undo and Redo
    (on the rail) and the saved notes step aside */
-html[data-focus] .studio:not([data-v=split]) .bar :is(#pieceSteps,#undo,#redo,.saved){display:none!important}
+html[data-focus] .studio:not([data-v=split]) .bar :is(#undo,#redo,.saved){display:none!important}
+/* in Focus the step bar steps aside (the views say where you are), but the two ends of the work stay one press away:
+   Concept before the views and Tech pack after them, as two quiet pills of the capsule */
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps:not(.hidden),html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps :is(ol,li){display:contents!important}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps :is(.up,li:not(:has(a[data-step=concept],a[data-step=techpack]))){display:none!important}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps li:before{display:none}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step]{flex:none;padding:6px 12px;border:1px solid rgba(20,20,22,.14);border-radius:999px;background:rgba(255,255,255,.55);color:#141416;font:600 13px/1.2 'Space Grotesk',system-ui,sans-serif;white-space:nowrap}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step] .n{display:none}
+html[data-focus] .studio:not([data-v=split]) .bar>*{order:3}html[data-focus] .studio:not([data-v=split]) .bar>#back,html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step=concept]{order:0}
+html[data-focus] .studio:not([data-v=split]) .bar>#viewSeg{order:1}html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step=techpack]{order:2}
 html[data-focus] .studio:not([data-v=split]) #moreBtn{display:inline-flex}
 /* Focus is where a drawing opens, and the header, the menu and the piece's step bar are away: the way out is a round chevron at the head of the bar */
 html[data-focus] .studio:not([data-v=split]) .bar>#back{display:inline-flex!important;flex:none;width:34px;height:34px;min-height:0;padding:0;border:0;border-radius:50%;font-size:0;color:transparent;background-color:transparent;background-repeat:no-repeat;background-position:center;background-size:20px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141416' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 5l-7 7 7 7'/%3E%3C/svg%3E")}
@@ -65,6 +74,10 @@ html[data-focus] .studio[data-panel=on]:not([data-v=split]) .zoom{right:362px}
 html[data-focus] .studio:not([data-v=split]) .size-dock{border-radius:22px}
 html[data-focus] .studio:not([data-v=split]) .stage{background-color:var(--stage)}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){html[data-focus] .studio :is(.bar,.rail,.opts,.side,.zoom,.size-dock){background:var(--glass-hi)}}
+/* While the drawing is being moved, sized, panned or pinched (html[data-moving], src/lab-studio-core.js) the glass stops frosting what is
+   under it: every frame of the gesture had to blur the picture again under each bar, which put Focus over the Studio's frame budget
+   (scripts/perf). The bars turn a plain near-white for the gesture and frost again when it ends. */
+html[data-focus][data-moving] .studio:not([data-v=split]) :is(.bar,.rail,.opts,.side,.zoom,.size-dock){-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(250,250,247,.93)}
 /* on a phone the toolbar keeps the piece's steps, its name, Save and the panel; the rest folds behind More */
 #moreBtn{display:none}/* a phone: a menu from the header (the Checklist, Export) opens as a sheet across the bottom of the screen, never hanging off an edge */
 @media(max-width:700px){.bar .menu .pop,.bar #readyPop{position:fixed;left:12px;right:12px;top:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:auto;min-width:0;max-height:72dvh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;z-index:60;box-shadow:0 -8px 40px rgba(20,20,22,.22)}
@@ -375,7 +388,7 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
     <button class="fold btn sm flat-only in-panel" id="specBtn" type="button" title="The flats, measured, as a printable spec sheet">Spec sheet</button>
     <button class="fold btn sm flat-only in-panel" id="washBtn" type="button" title="The wash (stone, acid, snow, enzyme, PP spray, bleach…) and the distressing, drawn on the flats and written on the tech pack">Wash &amp; distress</button>
     <button class="fold btn sm flat-only in-panel" id="decoBtn" type="button" title="One page per graphic for the decorator: size, Pantones, technique, cost, where it goes">Decoration sheet</button>
-    <button class="btn go sm flat-only hidden" id="packBtn" type="button">Send to the tech pack</button>
+    <button class="btn q sm hidden" id="packBtn" type="button" data-pack="ok">Tech pack ✓</button>
   </div>
   <nav class="rail" aria-label="Tools">
     <button type="button" class="rail-x" id="railNames" title="Show what each tool does" aria-label="Show what each tool does" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h7"/></svg></button>

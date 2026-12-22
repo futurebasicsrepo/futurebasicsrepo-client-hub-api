@@ -25,7 +25,7 @@ const shape = r => ({ photo: photoOf(r), photoCredit: creditOf(photoById(photoOf
 const COLS = 'id, key, kind, name, code, supplier, price_cents, unit, moq, lead_days, spec, colours, notes, (swatch is not null) has_swatch, builtin, updated_at, client_id, (select coalesce(nullif(u.name,\'\'), split_part(u.email,\'@\',1)) from users u where u.id=lab_materials.created_by) by_name, (select name from clients cl where cl.id=lab_materials.client_id) room_name';
 
 export function registerLabMaterialsRoutes(app, d) {
-  const { pool, authenticate, adminOnly, lab = null, log = console, ready = Promise.resolve() } = d;
+  const { pool, authenticate, adminOnly, lab = null, log = console, ready = Promise.resolve(), packStale = async () => {} } = d;
   // a room's library: the materials its team adds, plus the built-in starter set it reads and uses but cannot change. Future Basics staff see every room's
   const own = req => lab?.scope?.(req) || null, mine = (req, m) => (own(req) ? m.client_id === own(req) : true);
   const pre = [authenticate, adminOnly], bad = (reply, error, code = 422) => reply.code(code).send({ error });
@@ -73,8 +73,9 @@ export function registerLabMaterialsRoutes(app, d) {
     const r = (await pool.query(`update lab_materials set kind=$2,name=$3,code=$4,supplier=$5,price_cents=$6,unit=$7,moq=$8,lead_days=$9,spec=$10,colours=$11,notes=$12,updated_at=now() where id=$1 returning ${COLS}`,
       [cur.id, x.kind, x.name, x.code, x.supplier, x.priceCents, x.unit, x.moq, x.leadDays, x.spec, JSON.stringify(withPantone(x.colours)), x.notes])).rows[0];
     // pieces that use it carry its new name, price and spec
-    await pool.query(`update lab_concepts set spec = jsonb_set(spec, '{materials}', (select coalesce(jsonb_agg(case when m->>'id'=$1 then m || $2::jsonb else m end), '[]'::jsonb) from jsonb_array_elements(spec->'materials') m)) where spec->'materials' @> $3::jsonb`,
+    const used = await pool.query(`update lab_concepts set spec = jsonb_set(spec, '{materials}', (select coalesce(jsonb_agg(case when m->>'id'=$1 then m || $2::jsonb else m end), '[]'::jsonb) from jsonb_array_elements(spec->'materials') m)) where spec->'materials' @> $3::jsonb returning id, product_id`,
       [cur.id, JSON.stringify({ name: x.name, unitCents: x.priceCents, unit: x.unit, code: x.code, supplier: x.supplier, spec: x.spec }), JSON.stringify([{ id: cur.id }])]);
+    for (const u of used.rows) if (u.product_id) await packStale(u.id); // and their tech packs follow (src/lab-pack-sync.js)
     return { material: { ...shape(r), editable: true } };
   });
   app.delete('/v1/lab/materials/:id', { preHandler: pre }, async (req, reply) => {

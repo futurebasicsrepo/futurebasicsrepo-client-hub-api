@@ -131,7 +131,7 @@
         { target: '#viewSeg', title: 'Front or back', do: 'Switch between the flat front and back here; Picture in the step bar takes you back to the picture.', why: 'Graphics placed on the picture land on the flats at their size when you switch or save.' },
         { target: '#flatHost', title: 'The flats and their panel', do: 'Drag a logo or graphic: its inches from the HPS and centre front follow. On the right: Placements, Design (colour, pockets, pleats, stitch lines, AI redraws), Garment (style, fit, the sketch) and Measurements.', why: 'This is how a sample room measures, so the factory reads it the same way.' },
         { target: '#save', title: 'Save and check', do: 'Press Save: the flats and the picture are saved together.', why: 'It checks everything can be made: on the piece, clear of seams and zips, within the technique.', done: 'click', after: 'Saved.' },
-        { target: ['#packBtn:not(.hidden)', '#specBtn'], title: 'Send it on', do: 'Print the spec sheet or the decoration sheet, or once it is a tech pack, press “Send to the tech pack”.', why: 'The pack takes the measurements, the sketches and every placement.' }
+        { target: ['#packBtn:not(.hidden)', '#specBtn'], title: 'Send it on', do: 'Print the spec sheet or the decoration sheet. Once it is a tech pack, the Tech pack button says where the pack stands and opens it.', why: 'The pack takes the measurements, the sketches and every placement by itself, a moment after each save.' }
       ],
       next: { tour: 'tp-factory', label: 'Publish, send to a factory, review samples' }
     },
