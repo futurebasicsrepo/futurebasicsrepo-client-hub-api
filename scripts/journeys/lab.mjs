@@ -2699,7 +2699,7 @@ await journey('J240', 'Design on an iPad, as Kyle found it: the ruler takes any 
       // the ruler's length: any number, 0.54 included
       ok(await page.evaluate(() => { const i = document.getElementById('rulerIn'); i.value = '0.54'; return i.checkValidity(); }), '3. the ruler takes 0.54 in (it said "Enter a valid value")');
       // a Pencil stroke whose lift was never reported, then a new one
-      await page.click('[data-tool=brush]');
+      await pickTool(page, 'brush');
       const n0 = await page.evaluate(() => LAYERS.length);
       const stroke = await page.evaluate(() => { const v = document.getElementById('view'), r = v.getBoundingClientRect(), at = (t, id, x, y) => v.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'pen', isPrimary: true, bubbles: true, clientX: r.left + x, clientY: r.top + y, pressure: .6, buttons: t === 'pointerup' ? 0 : 1 }));
         at('pointerdown', 41, 200, 200); at('pointermove', 41, 230, 210); // lifted, but the iPad never said so
@@ -2714,7 +2714,7 @@ await journey('J240', 'Design on an iPad, as Kyle found it: the ruler takes any 
         await pen(r, [[300, 260], [330, 280], [360, 300], [400, 320]]);
         ok(await page.evaluate(r0 => { const l = LAYERS.find(x => x.id === SEL); return l?.kind === 'paint' && l.raster._rid !== r0; }, rid0) && await page.evaluate(() => DRAG === null), '4b. a real Pencil stroke on the picture lands on the canvas and paints'); }
       // a wordmark on the chest, shown on the flats, then removed there
-      await page.click('[data-tool=select]');
+      await pickTool(page, 'select');
       await page.click('.tabs [data-tab=add]'); await page.click('#pAdd [data-mark=word]'); await page.waitForFunction(() => LAYERS.some(l => l.kind !== 'base' && l.kind !== 'paint' && l.kind !== 'picture')); await page.click('.tabs [data-tab=layers]'); await page.waitForSelector('#sizeRead');
       await page.fill('#pLayers [data-win]', '3.5'); await page.dispatchEvent('#pLayers [data-win]', 'change'); await page.selectOption('#pLayers [data-placement]', 'left chest');
       await page.click('#save'); await page.waitForFunction(() => !DIRTY, null, { timeout: 30000 });
@@ -2760,14 +2760,15 @@ await journey('J240', 'Design on an iPad, as Kyle found it: the ruler takes any 
       { const w0 = await page.evaluate(() => document.getElementById('flatFrame').contentDocument.querySelector('#canvas svg').getBoundingClientRect().width);
         await page.click('#panelBtn'); await page.waitForTimeout(300);
         const fl = await page.evaluate(() => { const d = document.getElementById('flatFrame').contentDocument; return { side: getComputedStyle(d.querySelector('.side')).display, w: d.querySelector('#canvas svg').getBoundingClientRect().width }; });
-        await page.click('#focusBtn'); await page.waitForTimeout(300);
+        // Focus is how the Studio opens off a phone, so it is already on: nothing to press
         const fo = await page.evaluate(() => ({ header: getComputedStyle(document.querySelector('body>header')).display, h: document.getElementById('app').getBoundingClientRect().height, vh: innerHeight, vw: innerWidth, flat: document.getElementById('flatHost').getBoundingClientRect().width, rail: getComputedStyle(document.querySelector('.rail')).position, glass: /blur/.test(getComputedStyle(document.querySelector('.bar')).backdropFilter || getComputedStyle(document.querySelector('.bar')).webkitBackdropFilter || '') }));
-        ok(fl.side === 'none' && fl.w > w0 && fo.header === 'none' && fo.h >= fo.vh - 2, '7f. Panel folds the right side away (the flat grows) and Focus hides the header and menu so Design fills the screen', { w0, fl, fo });
-        ok(fo.flat >= fo.vw - 2 && fo.rail === 'absolute' && fo.glass, '   in Focus the flat spans the whole screen and the bar and the tool rail float over it in glass', fo);
+        ok(fl.side === 'none' && fl.w > w0 && fo.header === 'none' && fo.h >= fo.vh - 2, '7f. Panel folds the right side away (the flat grows), and in Focus, where the Studio opens, there is no header or menu: Design fills the screen', { w0, fl, fo });
+        ok(fo.flat >= fo.vw - 2 && fo.rail === 'absolute' && fo.glass, '   in Focus the flat spans the whole screen and the bar and the tools float over it in glass', fo);
         await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)');
         ok(await page.evaluate(() => document.documentElement.dataset.focus === '1' && document.getElementById('app').dataset.panel === 'off'), '   and the layout is kept when Design opens again');
         await page.click('#focusBtn'); await page.click('#panelBtn');
-        ok(await page.evaluate(() => !document.documentElement.dataset.focus && document.getElementById('app').dataset.panel === 'on'), '   both come back with a press'); }
+        ok(await page.evaluate(() => !document.documentElement.dataset.focus && document.getElementById('app').dataset.panel === 'on' && document.querySelector('body>header').getBoundingClientRect().height > 0), '   a press each brings the classic layout (its header and menu) and the panel back');
+        await page.click('#focusBtn'); await page.waitForTimeout(300); ok(await page.evaluate(() => document.documentElement.dataset.focus === '1'), '   and Focus again with another'); }
       // the whole window draws (not only the garment's frame), and two fingers on a graphic resize it
       { const Fd = await (await page.waitForSelector('#flatFrame')).contentFrame(); await Fd.waitForFunction(() => window.FBFlats?.ready(), null, { timeout: 20000 });
         await pickTool(page, 'brush');
