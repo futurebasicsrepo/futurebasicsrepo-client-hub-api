@@ -2630,8 +2630,10 @@ await journey('J341', 'Pack pictures nothing refers to any more are cleared out:
   const shown = async () => (await draftOf(room.token, id)).techPack.data.sketches[0].image;
   const put = async img => { const d = (await draftOf(room.token, id)).techPack.data; d.sketches[0].image = img; return call(`/v1/products/${id}/tech-pack/draft`, { method: 'PUT', token: room.token, body: { data: d } }); };
   const point = h => sql(`update tech_packs set data=jsonb_set(data,'{sketches,0,image}','"fbblob:${h}"') where product_id='${id}'`); // the database's own hand: no write through the service
-  const sweep = async () => { for (let i = 0; i < 40; i++) { const r = await adm('/v1/admin/pack-pictures/sweep', { method: 'POST' }); if (!r.json.skipped) return r.json; await sleep(250); } return {}; }; // the daily job may be mid-run
-  ok((await call('/v1/admin/pack-pictures')).status === 401 && (await call('/v1/admin/pack-pictures', { token: room.token })).status === 403 && (await call('/v1/admin/pack-pictures/sweep', { method: 'POST', token: room.token })).status === 403, '1. only staff can look at, or run, the clean-up');
+  const sweep = async () => { for (let i = 0; i < 40; i++) { const r = await adm('/v1/admin/platform/pictures/sweep', { method: 'POST' }); if (!r.json.skipped) return r.json; await sleep(250); } return {}; }; // the daily job may be mid-run
+  const P = '/v1/admin/platform/pictures', H0 = 'a'.repeat(64);
+  ok((await call(P)).status === 401 && (await call(`${P}/${H0}/thumb`)).status === 401 && (await call(P, { token: room.token })).status === 403 && (await call(`${P}/sweep`, { method: 'POST', token: room.token })).status === 403 && (await call(`${P}/${H0}/restore`, { method: 'POST', token: room.token })).status === 403 && (await call(`${P}/${H0}/thumb`, { token: room.token })).status === 403, '1. only staff can look at the clean-up, run it, see a picture or put one back');
+  const page = await call('/platform/pictures'); ok(page.status === 200 && /<title>Pack pictures<\/title>/.test(page.text) && /console-nav\.js/.test(page.text) && !/fbblob:|[0-9a-f]{64}/.test(page.text), '   the page is an empty shell that asks for the sign-in itself');
   // a pack's picture is replaced: the old one is left behind
   const A = await bigJpeg(640, 480), B = await bigJpeg(720, 540);
   ok((await put(A)).status === 200, '2. the client puts a picture in their pack'); const a = refOf(), readA = await shown();
@@ -2642,12 +2644,19 @@ await journey('J341', 'Pack pictures nothing refers to any more are cleared out:
   ok(s.ok && s.graceDays === 7 && s.trashDays === 30 && has('pack_blobs', a), '4. a clean-up straight away leaves it: a picture is only taken after a week unused', [s.graceDays, s.trashDays, s.trashed]);
   // a week on, for the replaced picture and for the one the pack shows
   sql(`update pack_blobs set seen_at=now()-interval '8 days', created_at=now()-interval '8 days' where hash in ('${a}','${b}')`);
-  const look = (await adm('/v1/admin/pack-pictures')).json;
-  ok(look.now.dry === true && look.now.unused >= 1 && look.now.unusedBytes > 0 && look.now.referenced >= 1 && look.now.tables > 100 && has('pack_blobs', a), '5. staff can see what a run would take, and how much room it frees, without taking anything', [look.now.unused, look.now.unusedBytes, look.now.tables]);
+  const look = (await adm(P)).json;
+  ok(look.now.dry === true && look.now.unused >= 1 && look.now.unusedBytes > 0 && look.now.unreferenced >= look.now.unused && look.now.referenced >= 1 && look.now.tables > 100 && look.graceDays === 7 && look.trashDays === 30 && Array.isArray(look.trash) && Array.isArray(look.runs) && has('pack_blobs', a), '5. the Pack pictures page shows what a run would take, and how much room it frees, without taking anything', [look.now.unused, look.now.unusedBytes, look.now.tables]);
   s = await sweep();
   ok(s.trashed >= 1 && !has('pack_blobs', a) && has('pack_blobs_trash', a), '6. the clean-up takes the picture nothing refers to, into the trash', [s.trashed, s.trashedBytes]);
   ok(has('pack_blobs', b) && await shown() === readB, '   and leaves the one the pack shows, however old: the pack reads exactly as before');
-  ok(((await adm('/v1/admin/pack-pictures')).json.last || {}).trashed === s.trashed, '   the last run is kept for staff to read');
+  const after = (await adm(P)).json, mine = after.trash.find(t => t.hash === a);
+  ok((after.last || {}).trashed === s.trashed && after.runs[0]?.trashed === s.trashed && mine && mine.size > 0 && new Date(mine.goesAt) - new Date(mine.trashedAt) === 30 * 86400000, '   the page lists it in the trash, with the day it goes for good, and keeps the run', [after.runs.length, mine && mine.goesAt]);
+  const th = await fetch(`${BASE}${P}/${a}/thumb`, { headers: { Authorization: 'Bearer ' + staff } }), tb = Buffer.from(await th.arrayBuffer());
+  ok(th.status === 200 && /webp/.test(th.headers.get('content-type')) && tb.subarray(0, 4).toString() === 'RIFF' && tb.length < 60000 && (await adm(`${P}/${H0}/thumb`)).status === 404, '   with a small preview of the picture', [th.status, tb.length]);
+  // Put back, from the page
+  ok((await adm(`${P}/${a}/restore`, { method: 'POST' })).status === 200 && has('pack_blobs', a) && !has('pack_blobs_trash', a) && (await adm(`${P}/${a}/restore`, { method: 'POST' })).status === 404, '   Put back stores it again (and a picture that is not in the trash cannot be put back)');
+  s = await sweep(); ok(has('pack_blobs', a), '   and it then has a fresh week: the next run leaves it');
+  sql(`update pack_blobs set seen_at=now()-interval '8 days' where hash='${a}'`); s = await sweep(); ok(has('pack_blobs_trash', a), '   a week on, unused still, it is taken again');
   // as if the clean-up had been wrong: the pack refers to the taken picture again
   point(a);
   ok(await shown() === readA && has('pack_blobs', a) && !has('pack_blobs_trash', a), '7. a pack that still refers to a taken picture gets it back from the trash the moment it is read, whole');

@@ -16,6 +16,7 @@ import { basename, extname, join } from 'node:path';
 import sharp from 'sharp';
 import { migrate, pool, migratePackPictures, packBlobs, sweepPackPictures } from './db.js';
 import { storedForm } from './pack-blobs.js';
+import { registerPlatformPicturesRoutes } from './platform-pictures-routes.js';
 import { setSink, recordRequest, trackJob, declareJob, trackedFetch, timed, reportError, snapshot as telemetrySnapshot, overallStatus } from './telemetry.js';
 import { buildQueues, AUTO_RETRY_LIMIT } from './queues.js';
 import { runSpecCheck, imageConfig, referencePhotos as packPhotos } from './check.js';
@@ -6947,12 +6948,20 @@ const offerJob = jobEvery('Offer sweep', 5 * 60 * 1000, runOfferSweep);
 // a week unused, then a month in the trash before they are gone for good (src/pack-blob-sweep.js). Staff can see what a run would take, and run one.
 const runPictureSweep = async (opts = {}) => {
   const r = await sweepPackPictures({ graceDays: Number(process.env.PACK_PICTURE_GRACE_DAYS) || 7, trashDays: Number(process.env.PACK_PICTURE_TRASH_DAYS) || 30, log: app.log, ...opts });
-  if (!r.dry && !r.skipped) await setSetting('packPicturesSwept', { at: new Date().toISOString(), ...r }).catch(() => {});
+  if (!r.dry && !r.skipped) {
+    const at = new Date().toISOString();
+    await setSetting('packPicturesSwept', { at, ...r }).catch(() => {});
+    // the last thirty runs, for the Pack pictures page: how much is stored, and what each run took, put back and emptied
+    const runs = (await getSetting('packPicturesRuns').catch(() => null)) || [];
+    await setSetting('packPicturesRuns', [{ at, pictures: r.pictures, bytes: r.bytes, trashed: r.trashed, trashedBytes: r.trashedBytes, restored: r.restored, purged: r.purged, purgedBytes: r.purgedBytes, inTrash: r.inTrash, inTrashBytes: r.inTrashBytes }, ...runs].slice(0, 30)).catch(() => {});
+  }
   return r;
 };
-jobEvery('Pack picture clean-up', 24 * 3600 * 1000, async () => { const r = await runPictureSweep(); if (r.trashed || r.purged) app.log.info(r, 'pack pictures cleared out'); return (r.trashed || 0) + (r.purged || 0); }, { delay: 20 * 60 * 1000 });
-app.get('/v1/admin/pack-pictures', { preHandler: [authenticate, adminOnly] }, async () => ({ last: (await getSetting('packPicturesSwept')) || null, now: await runPictureSweep({ dry: true }) }));
-app.post('/v1/admin/pack-pictures/sweep', { preHandler: [authenticate, adminOnly] }, async () => ({ ok: true, ...(await runPictureSweep()) }));
+const PICTURE_JOB = 'Pack picture clean-up';
+jobEvery(PICTURE_JOB, 24 * 3600 * 1000, async () => { const r = await runPictureSweep(); if (r.trashed || r.purged) app.log.info(r, 'pack pictures cleared out'); return (r.trashed || 0) + (r.purged || 0); }, { delay: 20 * 60 * 1000 });
+// Sites & health → Pack pictures: the page staff watch it on
+app.get('/platform/pictures',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./platform-pictures.html',import.meta.url),'utf8')));
+registerPlatformPicturesRoutes(app, { pool, authenticate, adminOnly, getSetting, runSweep: runPictureSweep, firstRunAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(), jobInfo: () => telemetrySnapshot().jobs.find(j => j.name === PICTURE_JOB) || null });
 // The CRM stays in step with the hub: clients, leads and the people who sign in for them are contacts, tagged client / lead / tech-pack.
 // SALES_AUTO=off: runs are processed only when asked (POST /v1/sales/automations/process). The journeys set it on every server: they share one
 // database, and a server with no email key that processed a run by itself held its email back six hours ("email is not set up yet"), a

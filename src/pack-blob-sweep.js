@@ -23,7 +23,7 @@ export const MIN_GRACE_DAYS = Math.ceil((2 * TOUCH_MS) / DAY);
 
 export async function sweepPackPictures({ connect, graceDays = 7, trashDays = 30, batch = 100, pauseMs = 20, dry = false, log = console, onTaken = null } = {}) {
   graceDays = Math.max(MIN_GRACE_DAYS, Number(graceDays) || 7); trashDays = Math.max(1, Number(trashDays) || 30);
-  const out = { dry, graceDays, trashDays, tables: 0, columns: 0, referenced: 0, pictures: 0, bytes: 0, unused: 0, unusedBytes: 0, trashed: 0, trashedBytes: 0, restored: 0, purged: 0, purgedBytes: 0, inTrash: 0, inTrashBytes: 0 };
+  const out = { dry, graceDays, trashDays, tables: 0, columns: 0, referenced: 0, pictures: 0, bytes: 0, unreferenced: 0, unreferencedBytes: 0, unused: 0, unusedBytes: 0, trashed: 0, trashedBytes: 0, restored: 0, purged: 0, purgedBytes: 0, inTrash: 0, inTrashBytes: 0 };
   const client = await connect();
   let locked = false;
   try {
@@ -58,6 +58,8 @@ export async function sweepPackPictures({ connect, graceDays = 7, trashDays = 30
       }
       const all = (await client.query(`select count(*)::int n, coalesce(sum(size),0)::bigint bytes from pack_blobs`)).rows[0];
       out.pictures = all.n; out.bytes = Number(all.bytes);
+      const idle = (await client.query(`select count(*)::int n, coalesce(sum(size),0)::bigint bytes from pack_blobs where hash <> all($1::text[])`, [[...refs]])).rows[0];
+      out.unreferenced = idle.n; out.unreferencedBytes = Number(idle.bytes); // stored and nothing refers to it: old enough to take (unused, below) or still inside its grace
       old = (await client.query(`select hash, size from pack_blobs where seen_at < now() - make_interval(days => $1) and created_at < now() - make_interval(days => $1)`, [graceDays])).rows;
       binned = (await client.query(`select t.hash from pack_blobs_trash t where not exists (select 1 from pack_blobs b where b.hash = t.hash)`)).rows.map(r => r.hash);
       await client.query('commit');

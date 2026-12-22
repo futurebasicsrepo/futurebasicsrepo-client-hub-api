@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Pack pictures</title>
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+@import url('/fonts/fonts.css');
+:root{--paper:#f5f5f2;--sheet:#fff;--ink:#141416;--ink2:#4c4c52;--ink3:#727278;--rule:rgba(20,20,22,.14);--rule2:#ececE8;
+  --sig:#17603a;--sig-soft:#dcf5e6;--warn:#8a5a00;--warn-soft:#f6ecd8;--bad:#a3261a;--bad-soft:#fbe6e3;--cue:#4bff9a;
+  --f-display:'Space Grotesk',system-ui,sans-serif;--f-body:'Space Grotesk',system-ui,sans-serif;--f-mono:'IBM Plex Mono',ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+html{background:var(--paper)}body{margin:0;color:var(--ink);font:400 14.5px/1.55 var(--f-body);background:var(--paper);min-height:100vh}
+button{font:inherit}.hidden{display:none!important}
+header.top{height:72px;background:rgba(20,20,22,.96);color:#fff;padding:0 clamp(16px,4vw,48px);display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+.wordmark{display:flex;align-items:center;gap:12px;position:relative;text-decoration:none;color:inherit;text-transform:uppercase;letter-spacing:.08em}
+.wordmark:after{content:"";position:absolute;left:0;bottom:-7px;width:64px;height:2px;background:var(--cue)}
+.brand-logo{display:block;width:200px;max-width:34vw;height:auto;max-height:30px}.brand-suffix{font:500 10px 'IBM Plex Mono',monospace;white-space:nowrap}
+.gatebox{max-width:620px;margin:40px auto;background:#fff;border:1px solid var(--rule);border-radius:22px;padding:22px}
+.gatebox a{display:inline-flex;margin-top:12px;border:1px solid var(--ink);border-radius:999px;padding:8px 15px;text-decoration:none;color:var(--ink);font-weight:600}
+.wrap{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:26px;padding:26px clamp(16px,3vw,36px) 110px}
+.wrap>*{min-width:0}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.2vw,46px);font-weight:500;letter-spacing:-.035em;line-height:1.04}
+h2{font-size:21px;font-weight:600;letter-spacing:-.015em}
+.lede{max-width:68ch;color:var(--ink2);margin:10px 0 0}
+.eyebrow{font:500 11px/1 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink3)}
+.note{color:var(--ink3);font-size:13px;margin:0}
+.num{font-variant-numeric:tabular-nums}
+/* the five figures */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:var(--sheet);border:1px solid var(--rule);border-radius:14px;padding:14px 16px;display:grid;gap:2px;align-content:start}
+.stat b{font:600 27px/1.1 var(--f-display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat span{color:var(--ink2);font-size:13.5px}
+.stat small{color:var(--ink3);font-size:12.5px}
+.stat.take{background:var(--sig-soft);border-color:color-mix(in srgb,var(--sig) 30%,var(--rule))}
+/* the run card */
+.card{background:var(--sheet);border:1px solid var(--rule);border-radius:14px;padding:18px 20px;display:grid;gap:14px}
+.run{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;justify-content:space-between}
+.run dl{display:flex;flex-wrap:wrap;gap:10px 30px;margin:0}
+.run dt{font:500 11px/1.3 var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+.run dd{margin:2px 0 0;font-weight:500}
+.btn{border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:999px;padding:10px 18px;font-weight:600;cursor:pointer;min-height:42px}
+.btn.q{background:var(--sheet);color:var(--ink);border-color:var(--rule);padding:7px 13px;min-height:36px;font-size:13px}
+.btn:hover{opacity:.9}.btn.q:hover{border-color:var(--ink3);opacity:1}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:focus-visible,a:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+.msg{border-radius:10px;padding:9px 13px;font-size:13.5px}
+.msg.ok{background:var(--sig-soft);color:var(--sig)}.msg.bad{background:var(--bad-soft);color:var(--bad)}.msg.warn{background:var(--warn-soft);color:var(--warn)}
+/* how it decides */
+.stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0;border:1px solid var(--rule);border-radius:14px;overflow:hidden;background:var(--sheet);margin:0;padding:0;list-style:none}
+.stages li{padding:14px 16px;border-right:1px solid var(--rule2);border-bottom:1px solid var(--rule2);display:grid;gap:4px;align-content:start}
+.stages b{font:600 15px/1.25 var(--f-display)}
+.stages span{color:var(--ink2);font-size:13.5px}
+.stages small{font:500 11px/1.3 var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+/* the trash */
+.head{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+.pic{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;overflow:hidden;display:grid;grid-template-rows:auto 1fr}
+.pic .im{aspect-ratio:1;position:relative;overflow:hidden;background:var(--rule2);display:grid;place-items:center;color:var(--ink3);font-size:12px}
+.pic .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+.pic .tx{padding:10px 12px 12px;display:grid;gap:8px;align-content:space-between}
+.pic p{margin:0;font-size:12.5px;color:var(--ink2);line-height:1.4}
+.pic p b{color:var(--ink);font-weight:600}
+.empty{background:var(--sheet);border:1px dashed var(--rule);border-radius:14px;padding:22px;color:var(--ink2)}
+/* recent runs */
+.tablebox{overflow-x:auto;background:var(--sheet);border:1px solid var(--rule);border-radius:14px}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:13.5px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--rule2);white-space:nowrap}
+th{font:500 11px/1.3 var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink3)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+@media (max-width:560px){.run{align-items:stretch}.run .btn{width:100%}.stat{padding:12px 13px}.stat b{font-size:23px}.stat:first-child{grid-column:1/-1}}
+@media (prefers-reduced-motion:no-preference){.pic{transition:opacity .25s}.pic.going{opacity:.35}}
+</style>
+<script src="/feedback.js"></script>
+<link rel="stylesheet" href="/cue.css">
+</head>
+<body>
+<header class="top">
+  <a class="wordmark" href="/home" aria-label="Work home"><img class="brand-logo" src="https://thefuturebasics.com/cdn/shop/files/future_basics_true_vector_fixed.svg?v=1775278873&amp;width=360" alt="Future Basics"><span class="brand-suffix">/ Pack pictures</span></a>
+</header>
+<div id="needSignin" class="gatebox hidden"><h1>Sign in to the work console first</h1><p class="note">This page uses your work console sign-in.</p><a href="/admin">Open the work console</a></div>
+<div id="loading" class="gatebox"><p class="note" style="font-size:14.5px;color:var(--ink2)">Reading every pack for the pictures it uses…</p></div>
+<div class="wrap hidden" id="app">
+  <header>
+    <div class="eyebrow">Sites &amp; health · storage</div>
+    <h1>Pack pictures</h1>
+    <p class="lede">Every sketch, flat, rendering and photo in a tech pack is stored once. When a design changes, its old pictures are left with nothing using them. A clean-up clears those out once a day, and this page shows what it holds and what it will take next.</p>
+  </header>
+
+  <section class="stats" id="stats" aria-label="Storage now"></section>
+
+  <section class="card" aria-label="The clean-up">
+    <div class="run">
+      <dl id="runFacts"></dl>
+      <button class="btn" id="runBtn" type="button">Run the clean-up now</button>
+    </div>
+    <div id="runMsg" class="msg hidden" role="status"></div>
+    <p class="note" id="runNote"></p>
+  </section>
+
+  <section aria-label="How it decides" style="display:grid;gap:12px">
+    <h2>How it decides</h2>
+    <ol class="stages" id="steps"></ol>
+    <p class="note">A picture in any published version is always in use, so a version a factory has never loses a picture.</p>
+  </section>
+
+  <section aria-label="In the trash" style="display:grid;gap:12px">
+    <div class="head"><h2>In the trash</h2><span class="note" id="trashNote"></span></div>
+    <div class="grid" id="trash"></div>
+  </section>
+
+  <section aria-label="Recent runs" style="display:grid;gap:12px">
+    <h2>Recent runs</h2>
+    <div id="runs"></div>
+  </section>
+</div>
+
+<script src="/console-nav.js" defer></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const n = x => Number(x || 0).toLocaleString();
+const size = b => { b = Number(b || 0); if (b < 1024) return b + ' B'; const u = ['KB', 'MB', 'GB', 'TB']; let i = -1; do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1); return (b >= 100 ? Math.round(b) : b.toFixed(1)) + ' ' + u[i]; };
+const plural = (k, one, many = one + 's') => `${n(k)} ${k === 1 ? one : many}`;
+const ago = t => { const s = (Date.now() - new Date(t).getTime()) / 1000; if (s < 90) return 'just now'; if (s < 5400) return Math.round(s / 60) + ' minutes ago'; if (s < 129600) return Math.round(s / 3600) + ' hours ago'; return Math.round(s / 86400) + ' days ago'; };
+const until = t => { const s = (new Date(t).getTime() - Date.now()) / 1000; if (s <= 0) return 'at the next run'; if (s < 5400) return 'in ' + Math.max(1, Math.round(s / 60)) + ' minutes'; if (s < 129600) return 'in ' + Math.round(s / 3600) + ' hours'; return 'in ' + Math.round(s / 86400) + ' days'; };
+const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+let T = '', D = null;
+const call = (path, opts = {}) => fetch('/v1/admin/platform/pictures' + path, { ...opts, headers: { Authorization: 'Bearer ' + T, ...(opts.headers || {}) } });
+const say = (text, kind = 'ok') => { const m = $('#runMsg'); m.textContent = text; m.className = 'msg ' + kind; };
+
+function paint() {
+  const d = D, now = d.now, inUse = Math.max(0, now.pictures - now.unreferenced), waiting = Math.max(0, now.unreferenced - now.unused);
+  $('#stats').innerHTML = [
+    ['', n(now.pictures), 'pictures stored', size(now.bytes)],
+    ['', n(inUse), 'in use by a pack', 'drafts, published packs and versions'],
+    ['', n(waiting), 'unused, waiting', waiting ? `inside their ${d.graceDays} days, so not taken yet` : `none inside their ${d.graceDays} days`],
+    ['take', n(now.unused), 'ready to take', now.unused ? size(now.unusedBytes) + ' · unused for ' + d.graceDays + ' days' : 'nothing has been unused for ' + d.graceDays + ' days'],
+    ['', n(now.inTrash), 'in the trash', now.inTrash ? size(now.inTrashBytes) + ' · freed after ' + d.trashDays + ' days there' : 'empty'],
+  ].map(([c, b, s, sm]) => `<div class="stat ${c}"><b>${b}</b><span>${esc(s)}</span><small>${esc(sm)}</small></div>`).join('');
+  const last = d.last, job = d.job, next = job && job.nextAt ? new Date(job.nextAt) : null;
+  $('#runFacts').innerHTML = [
+    ['Last run', last ? `${esc(day(last.at))} · ${esc(ago(last.at))}` : 'Not run yet'],
+    ['It took', last ? `${plural(last.trashed, 'picture')} (${size(last.trashedBytes)})` : '—'],
+    ['Emptied from the trash', last ? `${plural(last.purged, 'picture')} (${size(last.purgedBytes)})` : '—'],
+    ['Next run', next ? esc(until(next)) : 'once a day'],
+  ].map(([k, v]) => `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`).join('');
+  $('#runNote').textContent = now.unused
+    ? `A run now would move ${plural(now.unused, 'picture')} (${size(now.unusedBytes)}) to the trash. Nothing is deleted for good until it has been there ${d.trashDays} days.`
+    : `A run now would take nothing: no picture has been unused for ${d.graceDays} days.`;
+  if (job && job.lastError) say('The last daily run failed: ' + job.lastError, 'bad');
+  else if (last && last.restored) say(`The last run put ${plural(last.restored, 'picture')} back from the trash because a pack was using ${last.restored === 1 ? 'it' : 'them'} again.`, 'warn');
+  $('#steps').innerHTML = [
+    ['Step 1', 'Unused', 'No draft, published pack or version uses the picture any more. Nothing happens yet.'],
+    ['Step 2 · after ' + d.graceDays + ' days', 'Taken to the trash', `If nothing has used it for ${d.graceDays} days, it moves to the trash. A pack that turns out to need it gets it back by itself.`],
+    ['Step 3 · after ' + d.trashDays + ' more days', 'Gone for good', `After ${d.trashDays} days in the trash it is deleted, and its room is freed.`],
+  ].map(([k, b, s]) => `<li><small>${esc(k)}</small><b>${esc(b)}</b><span>${esc(s)}</span></li>`).join('');
+  $('#trashNote').textContent = d.trash.length ? `${plural(now.inTrash, 'picture')} · ${size(now.inTrashBytes)}${d.trashMore ? ` · showing the ${d.trash.length} taken most recently` : ''}` : '';
+  $('#trash').innerHTML = d.trash.length ? d.trash.map(p => `<article class="pic" data-hash="${p.hash}">
+      <div class="im" data-thumb="${p.hash}" role="img" aria-label="Picture taken ${esc(ago(p.trashedAt))}"></div>
+      <div class="tx"><p><b>${size(p.size)}</b> · taken ${esc(ago(p.trashedAt))}<br>Gone for good ${esc(until(p.goesAt))}</p>
+      <button class="btn q" type="button" data-back="${p.hash}">Put back</button></div></article>`).join('')
+    : `<div class="empty" style="grid-column:1/-1">Nothing is in the trash. Pictures the clean-up takes wait here for ${d.trashDays} days, and can be put back until then.</div>`;
+  thumbs();
+  $('#runs').innerHTML = d.runs.length ? `<div class="tablebox"><table><thead><tr><th>Run</th><th class="n">Stored</th><th class="n">Size</th><th class="n">Taken</th><th class="n">Put back</th><th class="n">Emptied</th><th class="n">Freed</th></tr></thead><tbody>${d.runs.map(r =>
+      `<tr><td>${esc(day(r.at))}</td><td class="n">${n(r.pictures)}</td><td class="n">${size(r.bytes)}</td><td class="n">${n(r.trashed)}</td><td class="n">${n(r.restored)}</td><td class="n">${n(r.purged)}</td><td class="n">${size(r.purgedBytes)}</td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="empty">No runs yet. The first one is about 20 minutes after the service starts.</div>`;
+}
+// the pictures need the sign-in, so each is fetched and shown from memory, a few at a time
+async function thumbs() {
+  const todo = [...document.querySelectorAll('[data-thumb]')];
+  const one = async () => { for (let el; (el = todo.shift());) { try { const r = await call(`/${el.dataset.thumb}/thumb`); if (!r.ok) throw 0; const img = new Image(); img.alt = ''; img.src = URL.createObjectURL(await r.blob()); el.replaceChildren(img); } catch { el.textContent = 'No preview'; } } };
+  await Promise.all([one(), one(), one(), one()]);
+}
+async function load() {
+  const r = await call('');
+  if (r.status === 401) return fail();
+  if (r.status === 403) { const j = await r.json().catch(() => ({})); return fail(j.code === 'MODULE_ACCESS' ? 'Platform health is not turned on for you' : 'Staff only'); }
+  if (!r.ok) return fail('Pack pictures could not load. Try again in a moment.');
+  D = await r.json();
+  $('#loading').classList.add('hidden'); $('#app').classList.remove('hidden'); paint();
+}
+const fail = m => { $('#loading').classList.add('hidden'); $('#app').classList.add('hidden'); $('#needSignin').classList.remove('hidden'); if (m) $('#needSignin h1').textContent = m; };
+$('#runBtn').onclick = async () => {
+  const b = $('#runBtn'); b.disabled = true; b.textContent = 'Running…';
+  try {
+    const r = await call('/sweep', { method: 'POST' }), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'The clean-up did not run.');
+    await load();
+    say(j.skipped ? 'A clean-up was already running. Give it a minute and look again.' : j.trashed || j.purged || j.restored
+      ? `Done. ${plural(j.trashed, 'picture')} taken to the trash (${size(j.trashedBytes)}), ${plural(j.purged, 'picture')} emptied from it${j.restored ? `, ${plural(j.restored, 'picture')} put back` : ''}.`
+      : 'Done. There was nothing to take.', j.skipped ? 'warn' : 'ok');
+  } catch (e) { say(e.message, 'bad'); }
+  b.disabled = false; b.textContent = 'Run the clean-up now';
+};
+$('#trash').addEventListener('click', async e => {
+  const b = e.target.closest('[data-back]'); if (!b) return;
+  const card = b.closest('.pic'); b.disabled = true; card.classList.add('going');
+  try {
+    const r = await call(`/${b.dataset.back}/restore`, { method: 'POST' }), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'That picture could not be put back.');
+    await load(); say(`Put back. It is stored again and has ${D.graceDays} days before it can be taken.`);
+  } catch (err) { card.classList.remove('going'); b.disabled = false; say(err.message, 'bad'); }
+});
+(async () => { try { T = localStorage.getItem('fb.admin.token') || ''; } catch {} if (!T) return fail(); try { await load(); } catch { fail('Pack pictures could not load. Try again in a moment.'); } })();
+</script>
+</body>
+</html>
