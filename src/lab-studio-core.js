@@ -365,6 +365,10 @@ function gestMove(){const[a,b]=[...PTRS.values()];if(!a||!b||!GEST)return;const 
   if(!GEST.doc){const[ux,uy]=vturn(GEST.rm[0]-cx,GEST.rm[1]-cy,-GEST.VR0);GEST.doc=[(cx+ux-GEST.PX)/GEST.Z,(cy+uy-GEST.PY)/GEST.Z]}
   const[vx2,vy2]=vturn(m[0]-cx,m[1]-cy,-nr);FITTED=false;VR=nr;Z=nz;PX=cx+vx2-Z*GEST.doc[0];PY=cy+vy2-Z*GEST.doc[1];draw()}
 function cancelTouchStroke(){const g=DRAG;if(!g)return;strokeEnd(false);if(g.mode==='stroke'&&g.orig){g.l.raster=g.orig;g.l.raster._rid=RID++}DRAG=null;draw()}
+// A gesture on the drawing is under way (html[data-moving]): the glass floating over it in Focus stops frosting until it ends (src/lab-studio.html)
+{const root=document.documentElement;let t=0;const on=()=>{clearTimeout(t);if(!root.dataset.moving)root.dataset.moving='1'},off=()=>{clearTimeout(t);t=setTimeout(()=>{delete root.dataset.moving},160)};
+  view.addEventListener('pointerdown',on,true);addEventListener('pointerup',off,true);addEventListener('pointercancel',off,true);
+  for(const g of ['wheel','gesturestart','gesturechange'])view.addEventListener(g,()=>{on();off()},{capture:true,passive:true})}
 view.addEventListener('pointerdown',e=>{
   if(!D)return;VIEWONLY=0;VRECT=null;cursorPaint(null);if(document.activeElement?.matches?.('input,textarea,select'))document.activeElement.blur(); // the picture takes the keys back from a field in the panel
   const[qx,qy]=pt(e);

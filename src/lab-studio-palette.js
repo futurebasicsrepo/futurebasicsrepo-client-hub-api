@@ -157,6 +157,7 @@ html[data-focus] .studio:not([data-v=split]) .side{right:calc(10px + var(--pal-r
 html[data-focus] .studio:not([data-v=split]) .zoom{bottom:calc(12px + var(--pal-b,0px));right:calc(12px + var(--pal-r,0px))}
 html.pal-left .studio:not([data-v=split]) .size-dock{left:112px}html.pal-right .studio:not([data-v=split]) .size-dock{left:auto;right:112px}
 .pal,.pal-pin,.pal-menu{--g:rgba(24,24,27,.8);--gl:rgba(255,255,255,.14);color:#f4f4f2;background:var(--g);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);border:1px solid var(--gl);box-shadow:0 18px 44px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.12)}
+html[data-moving] :is(.pal,.pal-pin){-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(24,24,27,.94)} /* a gesture on the drawing: the dock stops frosting what is under it until it ends (src/lab-studio.html) */
 .pal{position:fixed;z-index:60;display:flex;align-items:center;gap:10px;padding:10px 16px 10px 14px;border-radius:44px;max-width:calc(100vw - 24px);font:500 12px/1 'Space Grotesk',system-ui,sans-serif;transition:transform .32s cubic-bezier(.2,.9,.25,1.15),box-shadow .2s}
 .pal[hidden],.pal-pin[hidden]{display:none!important}
 .pal[data-dock=top]{top:112px;left:50%;translate:-50% 0}.pal[data-dock=bottom]{bottom:14px;left:50%;translate:-50% 0}
