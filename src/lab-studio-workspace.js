@@ -111,7 +111,7 @@ $('#flatPicGo').onclick=async()=>{const b=$('#flatPicGo');if(HOLD)return;
     // what the check of the new picture found goes with the page that opens next
     try{sessionStorage.setItem('fb.picCheck.'+CID,JSON.stringify(r?.check||null))}catch{}location.href=`/lab/studio?concept=${CID}&view=picture`}catch{HOLD=false}finally{busy()}};
 function paintReady(){const b=$('#readyBtn');if(!READY){b.textContent='Checklist';return}
-  b.textContent=READY.isPack?'Tech pack ✓':`Checklist ${READY.done}/${READY.total}`;b.classList.toggle('ok',READY.ready);
+  b.textContent=READY.isPack?'Checklist ✓':`Checklist ${READY.done}/${READY.total}`;b.classList.toggle('ok',READY.ready);
   $('#readyList').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:14px">${READY.isPack?'It is a tech pack':READY.ready?'Ready for the tech pack':'Before the tech pack'}</b>${READY.next?`<a class="btn sm go" href="${esc(READY.next.href)}" data-readynext>${esc(READY.next.label)}</a>`:''}</div>`
     +READY.items.map(i=>`<div class="rd" data-ready="${esc(i.id)}" data-state="${i.state}"><span class="st ${i.state}" aria-label="${i.state==='done'?'Done':i.state==='todo'?'To do':'Worth a look'}"></span><b>${esc(i.label)}</b>${i.state==='done'?'<span></span>':i.go?.view?`<button class="btn sm q" type="button" data-readygo="${esc(i.go.view)}">Go</button>`:i.go?.href?`<a class="btn sm q" href="${esc(i.go.href)}">Open</a>`:'<span></span>'}<small>${esc(i.note)}</small></div>`).join('')}
 $('#readyBtn').onclick=e=>{e.stopPropagation();const p=$('#readyPop'),open=p.classList.toggle('hidden');$('#readyBtn').setAttribute('aria-expanded',String(!open));if(!open)loadReady()};
@@ -298,7 +298,7 @@ const PHONE_MOVES=[['#saved','ttl'],['#fsaved','ttl'],['#apply','act'],['#tagAdd
   ['#pieceSteps','nav'],['#viewSeg','nav'],['#readyWrap','nav'],['.bar [data-lab-menu]','nav'],
   ['#save','more'],['#recipeBtn','more'],['#verBtn','more'],['.bar .dl-menu','more'],['#tryBtn','more'],['#matBtn','more'],['#specBtn','more'],['#washBtn','more'],['#decoBtn','more'],['#impBtn','more'],['#levelSeg','more']];
 function phoneLayout(){const on=PHONE.matches,bar=$('#app .bar');if(!bar)return;
-  let act=$('#phoneAct');if(!act){act=document.createElement('div');act.id='phoneAct';bar.append(act);
+  let act=$('#phoneAct');if(!act){act=document.createElement('div');act.id='phoneAct';bar.append(act);try{new ResizeObserver(()=>palRoom()).observe(act)}catch{}
     const sheet=(id,label,html)=>{const d=document.createElement('div');d.id=id;d.setAttribute('role','dialog');d.setAttribute('aria-label',label);d.innerHTML=html;bar.append(d);return d};
     const nav=sheet('phoneNav','This piece','<p class="ph-name"></p><p class="ph-sub"></p>'),more=sheet('phoneMore','More','');
     const shade=document.createElement('button');shade.type='button';shade.id='phoneShade';shade.setAttribute('aria-label','Close');shade.tabIndex=-1;bar.append(shade);shade.addEventListener('click',()=>phoneSheet(null));
@@ -333,7 +333,8 @@ function applyLayout({full=false}={}){phoneLayout();if(PHONE.matches)LAYOUT.focu
 function patLayout(){try{const r=$('#patFrame')?.contentDocument?.documentElement;if(r){r.dataset.panel=LAYOUT.panel?'on':'off';if(LAYOUT.focus)r.dataset.focus='1';else delete r.dataset.focus}}catch{}palRoom()}
 // the room the tool palette takes on its edge, handed to the frames (the flats, a drawing, the pattern) as --pal-l/t/r/b, and the picture fitted round it
 let PALZ={l:0,t:0,r:0,b:0};
-function palRoom(){for(const f of ['#flatFrame','#patFrame']){try{const r=$(f)?.contentDocument?.documentElement;if(r)for(const [a,v] of Object.entries(PALZ))r.style.setProperty(`--pal-${a}`,v+'px')}catch{}}}
+// room the frames leave: for the palette, and on a phone for the pill under the top bar (Tech pack, Apply), which sits over the frame's own strip
+function palRoom(){const act=$('#phoneAct'),aw=PHONE.matches&&act?Math.ceil(act.getBoundingClientRect().width):0;for(const f of ['#flatFrame','#patFrame']){try{const r=$(f)?.contentDocument?.documentElement;if(r){for(const [a,v] of Object.entries(PALZ))r.style.setProperty(`--pal-${a}`,v+'px');r.style.setProperty('--act-r',(aw?aw+8:0)+'px')}}catch{}}}
 window.FBLAYOUT=z=>{PALZ=z;palRoom();if(VMODE==='picture'&&typeof FITTED!=='undefined'&&FITTED)requestAnimationFrame(()=>fit())};
 $('#flatFrame')?.addEventListener('load',()=>setTimeout(()=>{palRoom();FF()?.layout?.(frameLayout())},0));
 $('#patFrame')?.addEventListener('load',patLayout);
