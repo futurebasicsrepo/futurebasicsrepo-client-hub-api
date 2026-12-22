@@ -47,7 +47,16 @@ html[data-focus] .studio:not([data-v=split]) .bar>[data-lab-menu],html[data-focu
 html[data-focus] .studio:not([data-v=split]) .size-dock{left:76px}
 /* the capsule keeps the essentials (where you are, the checklist, Save, More, Panel, Focus); More opens the rest in it; the steps, Undo and Redo
    (on the rail) and the saved notes step aside */
-html[data-focus] .studio:not([data-v=split]) .bar :is(#pieceSteps,#undo,#redo,.saved){display:none!important}
+html[data-focus] .studio:not([data-v=split]) .bar :is(#undo,#redo,.saved){display:none!important}
+/* in Focus the step bar steps aside (the views say where you are), but the two ends of the work stay one press away:
+   Concept before the views and Tech pack after them, as two quiet pills of the capsule */
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps:not(.hidden),html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps :is(ol,li){display:contents!important}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps :is(.up,li:not(:has(a[data-step=concept],a[data-step=techpack]))){display:none!important}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps li:before{display:none}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step]{flex:none;padding:6px 12px;border:1px solid rgba(20,20,22,.14);border-radius:999px;background:rgba(255,255,255,.55);color:#141416;font:600 13px/1.2 'Space Grotesk',system-ui,sans-serif;white-space:nowrap}
+html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step] .n{display:none}
+html[data-focus] .studio:not([data-v=split]) .bar>*{order:3}html[data-focus] .studio:not([data-v=split]) .bar>#back,html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step=concept]{order:0}
+html[data-focus] .studio:not([data-v=split]) .bar>#viewSeg{order:1}html[data-focus] .studio:not([data-v=split]) .bar #pieceSteps a[data-step=techpack]{order:2}
 html[data-focus] .studio:not([data-v=split]) #moreBtn{display:inline-flex}
 /* Focus is where a drawing opens, and the header, the menu and the piece's step bar are away: the way out is a round chevron at the head of the bar */
 html[data-focus] .studio:not([data-v=split]) .bar>#back{display:inline-flex!important;flex:none;width:34px;height:34px;min-height:0;padding:0;border:0;border-radius:50%;font-size:0;color:transparent;background-color:transparent;background-repeat:no-repeat;background-position:center;background-size:20px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141416' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 5l-7 7 7 7'/%3E%3C/svg%3E")}

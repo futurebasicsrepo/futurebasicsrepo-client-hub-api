@@ -6,18 +6,12 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { journey, ok, summary, api, jpeg, png, sql, stamp, forge, FX, sharp, S, codeFrom, sleep } from './lib.mjs';
 let playwright = null; try { playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright'); } catch {}
-// Off a phone the Studio opens in Focus (the drawing has the whole window; src/lab-studio-workspace.js). Most journeys here were written against
-// the classic layout, which is still one press away (the header, the menu, the tool rail), so every browser context starts as someone who chose
-// it. A journey that sets 'fb.design.layout.2' itself wins (its own start-up script runs after this one), and newContext({ studioDefault: true })
-// leaves the choice unmade: J294 checks that a first visit opens in Focus.
-if (playwright) { const launch = playwright.chromium.launch.bind(playwright.chromium);
-  playwright.chromium.launch = async (...a) => { const b = await launch(...a), nc = b.newContext.bind(b);
-    b.newContext = async (o = {}) => { const { studioDefault, ...rest } = o, ctx = await nc(rest);
-      if (!studioDefault) await ctx.addInitScript(() => { try { if (!localStorage.getItem('fb.design.layout.2')) localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: false })); } catch {} });
-      return ctx; };
-    b.newPage = async o => (await b.newContext(o)).newPage();
-    return b; }; }
-const BASE = 'http://127.0.0.1:3123', call = api(BASE);
+// Off a phone the Studio opens in Focus (the drawing has the whole window; src/lab-studio-workspace.js), and the journeys here open it the way
+// a designer finds it: the tools are the palette (#palette [data-pt]), the views are #viewSeg, Concept and Tech pack are the two step pills in
+// the capsule, and the chevron (#back) is the way out. A journey about the classic layout (the header, the menu, the tool rail, the whole step
+// bar) says so itself with CLASSIC below.
+const CLASSIC = () => { try { localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: false })); } catch {} };
+const BASE ='http://127.0.0.1:3123', call = api(BASE);
 const room = (await call('/v1/public/start', { body: { email: `jt-${stamp}-${Math.random().toString(36).slice(2, 7)}@chaos.test`, name: 'Lab Admin', title: 'Lab runner', photos: [jpeg()] } })).json;
 const clientId = room.client?.id || sql(`select client_id from users where lower(email)='${room.email || ''}'`);
 const staffRow = email => sql(`select id from users where lower(email)='${email}'`).split('\n')[0] || sql(`insert into users(client_id,email,name,role) values('${clientId}','${email}','${email.split('@')[0]}','admin') returning id`).split('\n')[0];
@@ -4982,7 +4976,7 @@ await journey('J294', 'The tool palette in Focus: the rail becomes one glass doc
     ok(!errs.length, '10. no page errors', errs.slice(0, 3));
     // a first visit, with no layout chosen: off a phone the drawing has the whole window from the start. The panel's own choice from the old
     // layout is carried over, the Focus button and F bring the classic layout back, and that choice is kept
-    const fc = await b.newContext({ viewport: { width: 1440, height: 900 }, studioDefault: true }), ferrs = [];
+    const fc = await b.newContext({ viewport: { width: 1440, height: 900 } }), ferrs = [];
     await fc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); if (!localStorage.getItem('fb.design.layout.2')) localStorage.setItem('fb.design.layout', JSON.stringify({ panel: false, focus: false })); } catch {} }, kyleT);
     const fp = await fc.newPage(); fp.on('pageerror', e => ferrs.push(String(e)));
     await fp.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'load' }); await fp.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await fp.waitForTimeout(500);
