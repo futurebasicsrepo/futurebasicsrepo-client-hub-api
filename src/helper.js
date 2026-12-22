@@ -49,7 +49,7 @@
       id: 'lab-plan', title: 'Plan a line and make concepts',
       match: () => path() === '/lab' && shown('#app') && !$('#cd[open]'),
       steps: [
-        { target: '#fbTabs', title: 'The Design Lab', do: 'Its parts are the tabs across the top, in the order the work goes: Line plans, Concepts, the Studio, the Assortment, then the libraries (the sketch pack, graphics, materials) and Research (what the market is doing).', why: 'Everything starts from a read of the market, so the line has a reason for every piece.' },
+        { target: '#fbTabs', title: 'The Design Lab', do: 'Its parts are the tabs across the top, in four groups: plan (Line plans, the Assortment), design (Concepts, the Studio, the Recipe menu), the libraries (the sketch pack, graphics, materials) and Research (what the market is doing). On a phone the groups are the dock along the foot of the screen.', why: 'Everything starts from a read of the market, so the line has a reason for every piece.' },
         { target: '#planForm [name="name"]', title: 'Start a line plan', do: 'Name the plan and the season, say the idea in a sentence, then press the button to draw it.', why: 'The plan sets the pieces, their roles, the price ladder and the margins before anything is designed.', done: 'input', after: 'Named.' },
         { target: '#planList', title: 'Open a plan', wait: 'Your plans appear here.', do: 'Open a plan to see its pieces, prices and margins.', why: 'Change a price, a quantity or a role and the margins follow.' },
         { target: '#pClient', title: 'Who it is for', optional: true, do: 'Leave it as our own line, or pick the client it is for, add their brand in a sentence, and tick “Show it in their hub” when it is ready.', why: 'A client’s line is designed in their brand, and they approve each piece in their hub.' },
@@ -656,10 +656,10 @@ dialog .fbh-tog.on{display:none}
     mouse.classList.toggle('l', face < 0);
     group.style.transform = `translate(${Math.round(gx - ox)}px,${Math.round(gy - oy)}px)`;
   }
-  // a page can have its own bar along the bottom (the tech pack's tabs on a phone): sit above it, never on top of it
+  // a page can have its own bar along the bottom (the tech pack's tabs on a phone, the Lab's dock): sit above it, never on top of it
   function clearBottom() {
-    const tb = $('#tabs'); let b = 14;
-    if (tb && shown(tb)) { const r = tb.getBoundingClientRect(); if (r.top > innerHeight * 0.5 && r.height < innerHeight * 0.3) b = Math.round(innerHeight - r.top + 12); }
+    let b = 14;
+    for (const id of ['#tabs', '#fbDock', '#labDock']) { const tb = $(id); if (tb && shown(tb)) { const r = tb.getBoundingClientRect(); if (r.top > innerHeight * 0.5 && r.height < innerHeight * 0.3) b = Math.max(b, Math.round(innerHeight - r.top + 12)); } }
     if (root.style.getPropertyValue('--fbb') !== b + 'px') root.style.setProperty('--fbb', b + 'px');
   }
   function tick() {

@@ -1,5 +1,6 @@
 // The Design Lab's own navigation (served as /lab/nav.js), in two parts:
-//   - the Lab's tabs: Line plans · Concepts · Studio · Assortment · Sketch pack · Graphics & techniques · Materials (· Research). For Future Basics
+//   - the Lab's tabs, in their groups: Line plans · Assortment | Concepts · Studio · Recipe menu | Sketch pack · Graphics & techniques · Materials
+//     (| Research). On a phone the groups are a dock along the foot and the row keeps the parts of the group you are in. For Future Basics
 //     staff the work console draws them (console-nav.js, the Design Lab section's tabs), so <nav class="labnav"> stays empty; a client in their own
 //     Lab has no console, so it gets the same row here, with the way back to their hub first and without Research.
 //   - a piece's step bar: where a concept is in the work, each step one press away, the same on the concept, in the Studio and on the tech pack:
@@ -8,10 +9,13 @@
 //     are on; onStep(step, event) may handle a step in place (the Studio switches its view without a page load) and returns true when it did.
 (function () {
   const TABS = [
-    { id: 'plans', label: 'Line plans', href: '/lab#plans' }, { id: 'board', label: 'Concepts', href: '/lab#board' }, { id: 'studio', label: 'Studio', href: '/lab/studio' },
-    { id: 'assort', label: 'Assortment', href: '/lab#assort' }, { id: 'recipe', label: 'Recipe menu', href: '/lab/recipe' }, { id: 'sketches', label: 'Sketch pack', href: '/lab/sketches' }, { id: 'library', label: 'Graphics & techniques', href: '/lab/library' },
-    { id: 'materials', label: 'Materials', href: '/lab/materials' }, { id: 'found', label: 'Research', href: '/lab#research', staff: true }
+    { id: 'plans', label: 'Line plans', href: '/lab#plans', group: 'Plan' }, { id: 'assort', label: 'Assortment', href: '/lab#assort', group: 'Plan' },
+    { id: 'board', label: 'Concepts', href: '/lab#board', group: 'Design' }, { id: 'studio', label: 'Studio', href: '/lab/studio', group: 'Design' }, { id: 'recipe', label: 'Recipe menu', href: '/lab/recipe', group: 'Design' },
+    { id: 'sketches', label: 'Sketch pack', href: '/lab/sketches', group: 'Library' }, { id: 'library', label: 'Graphics & techniques', href: '/lab/library', group: 'Library' }, { id: 'materials', label: 'Materials', href: '/lab/materials', group: 'Library' },
+    { id: 'found', label: 'Research', href: '/lab#research', group: 'Research', staff: true }
   ];
+  // the groups the parts are in (the console's tabs use the same ones, src/console-nav.js), each with its picture for the phone's dock
+  const GROUP_ICON = { Plan: '<path d="M4 5h16v14H4z"/><path d="M4 10h16M9 10v9"/>', Design: '<path d="M4 20l4.5-1L19.5 8l-3.5-3.5L5 15.5z"/><path d="M13.5 7l3.5 3.5"/>', Library: '<path d="M5 4.5h10.5a3 3 0 013 3V20H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h10.5"/>', Hub: '<path d="M4 11l8-6.5 8 6.5"/><path d="M6 10v9.5h12V10"/>' };
   const STEPS = [
     { id: 'concept', label: 'Concept', hint: 'The concept: its picture, its check against what inspired it, approve it' },
     { id: 'picture', label: 'Picture', hint: 'The picture as layers: paint, type, graphics, AI changes' },
@@ -22,8 +26,20 @@
   // a client's room (signed in at their hub, not the console)
   const isClient = () => { try { return document.documentElement.dataset.labClient === '1' || (!localStorage.getItem('fb.admin.token') && Boolean(localStorage.getItem('fb.client.token'))); } catch { return false; } };
   const CSS = `.labnav{position:sticky;top:72px;z-index:12;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -4px 12px;padding:10px 4px;background:var(--fog,#f5f5f2);align-items:center;font:500 13px/1.3 'Space Grotesk',system-ui,sans-serif}.labnav::-webkit-scrollbar{display:none}.labnav:empty{display:none}
-.labnav a{flex:none;border:1px solid rgba(20,20,22,.14);background:#fff;border-radius:999px;padding:6px 13px;text-decoration:none;color:#141416;font-weight:600;white-space:nowrap}.labnav a:hover{background:#efefeb}.labnav a.on{background:#141416;border-color:#141416;color:#fff}.labnav a:focus-visible{outline:2px solid #141416;outline-offset:2px}
+.labnav a{flex:none;border:1px solid rgba(20,20,22,.14);background:#fff;border-radius:999px;padding:6px 12px;text-decoration:none;color:#141416;font-weight:600;white-space:nowrap}.labnav a:hover{background:#efefeb}.labnav a.on{background:#141416;border-color:#141416;color:#fff}.labnav a:focus-visible{outline:2px solid #141416;outline-offset:2px}
 .labnav a.hub{border-color:transparent;background:none;padding-left:4px}
+.labnav .grp{flex:none;width:1px;height:18px;margin:0 4px;background:rgba(20,20,22,.16);font-size:0;font-style:normal;overflow:hidden}
+.labdock{display:none}.foldmore{display:none}
+@media(max-width:700px){p.fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+ .foldmore:not([hidden]){display:inline-block;appearance:none;border:0;background:none;padding:4px 0;margin:0 0 6px;min-height:28px;font:500 12.5px 'Space Grotesk',system-ui,sans-serif;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.hero .foldmore{color:#c9c9cf}
+.labnav .grp,.labnav a.away,.labnav a.new,.labnav a.hub{display:none}
+ body:has(.labdock:not([hidden])){padding-bottom:calc(84px + env(safe-area-inset-bottom,0px));--fbb:calc(82px + env(safe-area-inset-bottom,0px))}
+ .labdock:not([hidden]){display:flex;position:fixed;z-index:30;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));height:62px;align-items:center;justify-content:space-around;gap:2px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 12px 36px rgba(20,20,22,.16),0 0 0 1px rgba(20,20,22,.08),inset 0 1px 0 rgba(255,255,255,.85);font:500 10.5px/1 'Space Grotesk',system-ui,sans-serif}
+ .labdock a{flex:1 1 0;min-width:0;display:grid;justify-items:center;gap:5px;padding:7px 2px;border-radius:18px;color:#727278;text-decoration:none;-webkit-tap-highlight-color:transparent}
+ .labdock a svg{width:22px;height:22px;display:block}.labdock a.on{color:#141416}.labdock a:active{background:rgba(20,20,22,.07)}
+ .labdock a.act{flex:none;width:48px;height:48px;padding:0;border-radius:50%;background:#141416;color:#fff;place-items:center;font-size:26px;font-weight:400;line-height:1}
+ .labdock a:focus-visible{outline:2px solid #141416;outline-offset:2px}
+ body:has(#app.studio:not(.hidden)) .labdock{display:none!important}}
 .labsteps{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap;font:500 13px/1.2 'Space Grotesk',system-ui,sans-serif}
 .labsteps .up{flex:none;color:#141416;text-decoration:none;font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 8px;border-radius:10px}.labsteps .up:hover{background:#efefeb}
 .labsteps ol{position:relative;list-style:none;margin:0;padding:3px;display:flex;gap:2px;background:#fff;border:1px solid rgba(20,20,22,.14);border-radius:999px;overflow-x:auto;scrollbar-width:none}.labsteps ol::-webkit-scrollbar{display:none}
@@ -42,7 +58,19 @@
   function render(el) {
     style(); if (!isClient()) { el.innerHTML = ''; el.hidden = true; return; }
     const cur = current(el); el.hidden = false; el.setAttribute('aria-label', 'Design Lab');
-    el.innerHTML = `<a class="hub" href="/#lab">← Your hub</a><a class="new" href="/lab?new=1" data-new-design>+ New design</a>` + TABS.filter(t => !t.staff).map(t => `<a href="${t.href}" class="${t.id === cur ? 'on' : ''}"${t.id === cur ? ' aria-current="page"' : ''}>${esc(t.label)}</a>`).join('');
+    const mine = TABS.filter(t => !t.staff), grp = (mine.find(t => t.id === cur) || {}).group || '';
+    el.innerHTML = `<a class="hub" href="/#lab">← Your hub</a><a class="new" href="/lab?new=1" data-new-design>+ New design</a>` + mine.map((t, i) => `${!i || mine[i - 1].group !== t.group ? `<i class="grp">${esc(t.group)}</i>` : ''}<a href="${t.href}" class="${t.id === cur ? 'on' : ''}${grp && t.group !== grp ? ' away' : ''}"${t.id === cur ? ' aria-current="page"' : ''}>${esc(t.label)}</a>`).join('');
+    dock(mine, grp, cur);
+  }
+  // a client's phone: the groups as a dock along the foot, the way an app has (New design in the middle, the hub at its end); the row above
+  // then keeps only the parts of the group you are in. Each group opens on the part last opened there.
+  function dock(mine, grp, cur) {
+    if (window.top !== window) return; // a Lab page inside the Studio's frame: the Studio has its own dock of tools
+    let d = document.getElementById('labDock'); if (!d) { d = document.createElement('nav'); d.id = 'labDock'; d.className = 'labdock'; d.setAttribute('aria-label', 'Design Lab'); document.body.appendChild(d); }
+    const cur_ = mine.find(t => t.id === cur); if (cur_) { try { sessionStorage.setItem('fb.grp.lab.' + cur_.group, cur_.href); } catch {} }
+    const svg = g => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GROUP_ICON[g] || ''}</svg>`;
+    const one = g => { const parts = mine.filter(t => t.group === g); let last = ''; try { last = sessionStorage.getItem('fb.grp.lab.' + g) || ''; } catch {} const to = parts.find(t => t.href === last) || parts[0]; return `<a href="${to.href}" class="${g === grp ? 'on' : ''}"${g === grp ? ' aria-current="true"' : ''}>${svg(g)}<span>${esc(g)}</span></a>`; };
+    d.innerHTML = one('Plan') + one('Design') + `<a class="act" href="/lab?new=1" data-new-design aria-label="New design"><span aria-hidden="true">+</span></a>` + one('Library') + `<a href="/#lab">${svg('Hub')}<span>Hub</span></a>`;
   }
   // the step bar
   // hard goods, toys, home objects and electronics are engineered as 3D parts, not cut from a pattern: the same step, named for what it is
@@ -130,12 +158,20 @@
     if (!CATS) { CATS = await call('/v1/lab/overview').then(o => o.categories || []).catch(() => []); const sel = d.querySelector('select[name=category]'); sel.innerHTML = CATS.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('') || '<option value="other">Other</option>'; }
     d.querySelector('input[name=name]').focus();
   }
+  // a phone: a page's opening paragraph (and each section's) folds to two lines with More under it, so the work is on the first screen.
+  // The button shows only where the words really run past two lines; a wider screen keeps every word.
+  const fold = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => { const p = e.target, b = p.nextElementSibling; if (!b || !b.classList.contains('foldmore') || !p.clientHeight) return; if (p.classList.contains('fold')) b.hidden = p.scrollHeight <= p.clientHeight + 2; })) : null;
+  function folds() { if (!fold || !document.querySelector('nav.labnav') || window.top !== window) return; // the Lab's own pages only: not the tech pack, not a page inside the Studio's frame
+    document.querySelectorAll('nav.labnav ~ p.note, .sec > .hd > p.note, section.hero > p').forEach(p => { if (p.dataset.fold) return; p.dataset.fold = '1'; p.classList.add('fold');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'foldmore'; b.hidden = true; b.textContent = 'More'; b.setAttribute('aria-expanded', 'false');
+      b.addEventListener('click', () => { const shut = p.classList.toggle('fold'); b.textContent = shut ? 'More' : 'Less'; b.setAttribute('aria-expanded', String(!shut)); });
+      p.after(b); fold.observe(p); }); }
   document.addEventListener('click', e => { const t = e.target.closest('[data-new-design]'); if (!t || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openNew(); });
   // a toolbar's old "Lab ▾" button (data-lab-menu) is gone: the step bar and the console's tabs lead everywhere it did
   function boot() {
     // arrived from the hub's New design (or any ?new=1): open it once, and take the flag off the address
     const q = new URLSearchParams(location.search); if (q.get('new') === '1' && TOKEN()) { q.delete('new'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); setTimeout(openNew, 300); }
-    document.querySelectorAll('nav.labnav').forEach(render); document.querySelectorAll('[data-lab-menu]').forEach(b => b.remove()); if (location.pathname === '/lab') window.addEventListener('hashchange', () => document.querySelectorAll('nav.labnav').forEach(render)); }
+    document.querySelectorAll('nav.labnav').forEach(render); folds(); document.querySelectorAll('[data-lab-menu]').forEach(b => b.remove()); if (location.pathname === '/lab') window.addEventListener('hashchange', () => document.querySelectorAll('nav.labnav').forEach(render)); }
   // The Lab's pictures (sketches, masks, material photos) and scripts travel on a 12-hour cookie (src/guard.js). A page left open longer
   // still works through its sign-in, but every new picture it asks for (a cloth recoloured, a sketch swapped) would come back refused and
   // blank. So an open page renews the cookie: when it loads, every 30 minutes, and when it comes back into view after a while.

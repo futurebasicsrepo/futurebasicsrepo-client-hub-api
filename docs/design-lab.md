@@ -50,11 +50,29 @@ From a shop's own feed: the share of sizes sold out, weighted by how recently th
 
 ## Finding your way round
 
-The Design Lab is one section of the work console (`docs/work-console-nav.md`). Its parts are the tabs across the top of every Lab page, in the
-order the work goes: **Line plans · Concepts · Studio · Assortment · Sketch pack · Graphics & techniques · Materials · Research**. Each is
-its own page: on `/lab`, Line plans, Concepts, Assortment and Research each show on their own. A client in their own Lab gets the same row
-(`src/lab-nav.js`, served as `/lab/nav.js`), with **← Your hub** first and no Research. Opening the Studio from the tabs, without a concept,
-shows a concept picker, including the concepts that already have a tech pack.
+The Design Lab is one section of the work console (`docs/work-console-nav.md`). Its parts are the tabs across the top of every Lab page, in
+four groups:
+
+| Group | Parts |
+|---|---|
+| **Plan** | Line plans · Assortment |
+| **Design** | Concepts · Studio · Recipe menu |
+| **Library** | Sketch pack · Graphics & techniques · Materials |
+| **Research** | Research (staff only) |
+
+Each part is its own page: on `/lab`, Line plans, Concepts, Assortment and Research each show on their own. A client in their own Lab gets
+the same row (`src/lab-nav.js`, served as `/lab/nav.js`), with **← Your hub** first and no Research. Opening the Studio from the tabs,
+without a concept, shows a concept picker, including the concepts that already have a tech pack.
+
+- **On a wide screen** the whole row shows, a hairline between the groups (their names appear where the row has room, from 1640px wide).
+  The row fits a 1440px laptop with the menu open, without scrolling.
+- **On a phone** the groups are a dock along the foot of the screen, the way an app has: **Plan · Design · + · Library · Research** for
+  staff (`#fbDock`, `src/console-nav.js`) and **Plan · Design · + · Library · Hub** for a client (`#labDock`, `src/lab-nav.js`). The round
+  **+** in the middle is New design. The row at the top keeps only the parts of the group you are in, and each group opens on the part
+  you last had open there. The dock is hidden while a piece is open in the Studio, which has its own dock of tools. The help tab and the
+  recipe menu's preview ride above it.
+- **A phone's first screen is the work.** On `/lab` the tabs lead, the hero is a short card with its figures in one row to swipe, and
+  every page's opening paragraph (and each section's) folds to two lines with **More** under it. A wider screen keeps every word.
 
 **A piece's step bar.** Wherever a concept is open, the same bar says where it is in the work and makes every step one press away:
 

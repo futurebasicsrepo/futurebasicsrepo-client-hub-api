@@ -15,7 +15,7 @@ So there is one place for "where am I" (the dark section on the left, the dark t
 | Inbox | Messages, Chats | `/admin#inbox`, `/sales#chats` |
 | Clients | Clients, Projects, Waiting on approval, Production attention, Factories, Contracts, Fair contacts, Assistant learning | `/admin#clientsHead`, `/home#projPanel`, `/admin#approvals`, `/admin#production`, `/factories`, `/contracts`, `/admin#partnersSection`, `/admin#assistantLearning` |
 | Sales | Today, Pipeline, Contacts, Tasks, Opportunities, Intelligence, Site prototypes, Builds showcase, Automations, Press | `/sales#today|pipeline|contacts|tasks|opportunities|automations|press`, `/intel`, `/prototypes`, `/builds/admin#builds` |
-| Design Lab | Line plans, Concepts, Studio, Assortment, Sketch pack, Graphics & techniques, Materials, Research | `/lab#plans`, `/lab#board`, `/lab/studio`, `/lab#assort`, `/lab/sketches`, `/lab/library`, `/lab/materials`, `/lab#research` |
+| Design Lab | Plan: Line plans, Assortment. Design: Concepts, Studio, Recipe menu. Library: Sketch pack, Graphics & techniques, Materials. Research: Research | `/lab#plans`, `/lab#assort`, `/lab#board`, `/lab/studio`, `/lab/recipe`, `/lab/sketches`, `/lab/library`, `/lab/materials`, `/lab#research` |
 | Money | Money (only for the people it is open to) | `/money` |
 | Sites & health | Platform health, Connections | `/platform`, `/admin#connections` |
 | Settings | Team access, Brand and assets, Payment gate | `/team`, `/brand`, `/admin#accessPanel` |
@@ -43,5 +43,6 @@ A page with its own way through can leave the tab row out with `<html data-fbtab
 - **Badges** mirror counts the page already draws (`#mcCount` Messages, `#chatCount` Chats, `#taskCount` Tasks, `#oppCount` Opportunities, `#newCount` Builds showcase): on the part, and added up on its section.
 - **Desktop:** "Collapse" shrinks the sidebar to an icon rail, with a dot on a section that has something waiting (remembered; a client's room and the Studio start collapsed).
 - **Phone:** a button in the header opens the menu as a tray: an ink sheet over the screen with the eight sections in big light type, joined by lines to one dot, the current one underlined in cue, and a close button (Escape closes it too). The tab row stays across the top and scrolls sideways. The look is described in [daylight.md](daylight.md).
+- **Groups:** a section with many parts can sort them into groups: give each part a `group` in `NAV` (the Design Lab has Plan, Design, Library and Research). On a wide screen a hairline separates the groups, and their names show from 1640px wide. On a phone the groups become a dock along the foot of the screen (`#fbDock`), with the section's one action as the round button in the middle; the tab row keeps only the parts of the group you are in, and a group opens on the part last opened there. A section without groups has no dock.
 
-To add a part, add it to its section in `NAV` at the top of `console-nav.js`.
+To add a part, add it to its section in `NAV` at the top of `console-nav.js`. Give it a `group` if its section has them.

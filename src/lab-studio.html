@@ -229,7 +229,7 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
 @media(max-width:700px){
   html:has(#app:not(.hidden)),html:has(#app:not(.hidden)) body{height:100dvh;overflow:hidden}
   body:has(#app:not(.hidden)){padding:0!important}
-  body:has(#app:not(.hidden))>header,body:has(#app:not(.hidden)) #fbTabs,body:has(#app:not(.hidden)) .fbh-tog:not(.on){display:none!important}
+  body:has(#app:not(.hidden))>header,body:has(#app:not(.hidden)) :is(#fbTabs,#fbDock),body:has(#app:not(.hidden)) .fbh-tog:not(.on){display:none!important}
   #app.studio{display:block;position:fixed;inset:0;height:auto;overflow:hidden;--top:calc(8px + env(safe-area-inset-top,0px));--foot:calc(8px + env(safe-area-inset-bottom,0px));--cap:48px;--dock:56px}
   /* the drawing (or the flats, the pattern, the board) under it all */
   #app .mid{position:absolute;inset:0;display:block}

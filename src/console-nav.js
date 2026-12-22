@@ -48,15 +48,15 @@
       { label: 'Automations', href: '/sales#automations', module: 'automations', words: 'emails rules' },
       { label: 'Press', href: '/sales#press', module: 'press', words: 'pitch media releases' }] },
     { id: 'lab', label: 'Design Lab', key: 'Design Lab', icon: 'brand', also: ['/lab'], action: { label: 'New design', href: '/lab?new=1', data: 'data-new-design' }, items: [
-      { label: 'Line plans', href: '/lab#plans', module: 'lab', words: 'season assortment plan' },
-      { label: 'Concepts', href: '/lab#board', module: 'lab', words: 'board approve' },
-      { label: 'Studio', href: '/lab/studio', module: 'lab', also: ['/lab/flats', '/lab/shoe-flats', '/lab/pattern'], words: 'design picture flats pattern draw' },
-      { label: 'Assortment', href: '/lab#assort', module: 'lab', words: 'assortment board range' },
-      { label: 'Recipe menu', href: '/lab/recipe', module: 'lab', words: 'recipe base add-ons pockets colour system pick design by picking' },
-      { label: 'Sketch pack', href: '/lab/sketches', module: 'lab', words: 'flat sketches templates parts' },
-      { label: 'Graphics & techniques', href: '/lab/library', module: 'lab', words: 'graphics artwork embroidery print fonts' },
-      { label: 'Materials', href: '/lab/materials', module: 'lab', words: 'fabrics trims tags swatches' },
-      { label: 'Research', href: '/lab#research', module: 'lab', also: ['/lab#library', '/lab#trends', '/lab#brands', '/lab#code'], words: 'pieces we found trends brands brand code what is moving' }] },
+      { label: 'Line plans', href: '/lab#plans', module: 'lab', group: 'Plan', words: 'season assortment plan' },
+      { label: 'Assortment', href: '/lab#assort', module: 'lab', group: 'Plan', words: 'assortment board range' },
+      { label: 'Concepts', href: '/lab#board', module: 'lab', group: 'Design', words: 'board approve' },
+      { label: 'Studio', href: '/lab/studio', module: 'lab', group: 'Design', also: ['/lab/flats', '/lab/shoe-flats', '/lab/pattern'], words: 'design picture flats pattern draw' },
+      { label: 'Recipe menu', href: '/lab/recipe', module: 'lab', group: 'Design', words: 'recipe base add-ons pockets colour system pick design by picking' },
+      { label: 'Sketch pack', href: '/lab/sketches', module: 'lab', group: 'Library', words: 'flat sketches templates parts' },
+      { label: 'Graphics & techniques', href: '/lab/library', module: 'lab', group: 'Library', words: 'graphics artwork embroidery print fonts' },
+      { label: 'Materials', href: '/lab/materials', module: 'lab', group: 'Library', words: 'fabrics trims tags swatches' },
+      { label: 'Research', href: '/lab#research', module: 'lab', group: 'Research', also: ['/lab#library', '/lab#trends', '/lab#brands', '/lab#code'], words: 'pieces we found trends brands brand code what is moving' }] },
     { id: 'money', label: 'Money', icon: 'coin', items: [
       { label: 'Money', href: '/money', gated: 'money', words: 'invoices payouts ledger' }] },
     { id: 'health', label: 'Sites & health', icon: 'pulse', items: [
@@ -115,6 +115,20 @@ body.fbcollapsed .fbside .quick input,body.fbcollapsed .fbjump{display:none}body
 .fbdlg input,.fbdlg select,.fbdlg textarea{font:400 15px 'Space Grotesk',system-ui,sans-serif;letter-spacing:0;text-transform:none;color:#141416;border:1px solid rgba(20,20,22,.2);border-radius:12px;padding:10px 12px;background:#fff;width:100%}
 .fbdlg .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center}.fbdlg .row .err{margin-right:auto;color:#9a2419;font-size:13px}
 .fbdlg button{border:1px solid #141416;background:#fff;color:#141416;border-radius:999px;padding:10px 18px;font:600 14px 'Space Grotesk',system-ui,sans-serif;cursor:pointer}.fbdlg button.go{background:#141416;color:#fff}.fbdlg button:disabled{opacity:.5;cursor:default}
+/* a group's name shows where the row has room for it; on a narrower screen it is a hairline between the groups, so the row still fits */
+.fbtabs .grp{flex:none;width:1px;height:18px;margin:0 6px;background:rgba(20,20,22,.16);font:500 0/1 'IBM Plex Mono',monospace;font-style:normal;letter-spacing:.14em;text-transform:uppercase;color:#727278;overflow:hidden}
+@media(min-width:1640px){.fbtabs .grp{width:auto;height:auto;margin:0 2px 0 8px;background:none;font-size:10px;line-height:1.3;overflow:visible}}.fbtabs .grp:first-of-type{margin-left:4px}.fbtabs [data-tabs]:has(.grp)>b{display:none} /* the groups' names say enough: the section's own is in the header */
+.fbdock{display:none}
+@media(max-width:700px){
+ .fbtabs .grp,.fbtabs a[data-away],body.fbdocked .fbtabs a.act{display:none}
+ body.fbnav.fbdocked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px));--fbb:calc(82px + env(safe-area-inset-bottom,0px))} /* --fbb: the help tab rides above the dock */
+ .fbdock:not([hidden]){display:flex;position:fixed;z-index:30;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));height:62px;align-items:center;justify-content:space-around;gap:2px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 12px 36px rgba(20,20,22,.16),0 0 0 1px rgba(20,20,22,.08),inset 0 1px 0 rgba(255,255,255,.85);font:500 10.5px/1 'Space Grotesk',system-ui,sans-serif}
+ .fbdock a{flex:1 1 0;min-width:0;display:grid;justify-items:center;gap:5px;padding:7px 2px;border-radius:18px;color:#727278;text-decoration:none;-webkit-tap-highlight-color:transparent}
+ .fbdock a[hidden]{display:none}.fbdock a svg{width:22px;height:22px;display:block}.fbdock a.on{color:#141416}.fbdock a:active{background:rgba(20,20,22,.07)}
+ .fbdock a.act{flex:none;width:48px;height:48px;padding:0;border-radius:50%;background:#141416;color:#fff;place-items:center;font-size:26px;font-weight:400;line-height:1}
+ .fbdock a:focus-visible{outline:2px solid #141416;outline-offset:2px}
+ html[data-fbtabs="off"] .fbdock{display:none}
+}
 .fbside .bdg[hidden],.fbtabs .bdg[hidden]{display:none!important}
 .fbside .bdg,.fbtabs .bdg{margin-left:auto;background:#d8451f;color:#fff;border-radius:999px;font:500 10px 'IBM Plex Mono',monospace;padding:1px 7px;min-width:20px;text-align:center}.fbtabs .bdg{margin-left:0}
 .fbside .foot{padding:8px 10px 14px;border-top:1px solid rgba(20,20,22,.14)}
@@ -169,7 +183,7 @@ body.fbcollapsed .fbside a .dot{position:absolute;top:6px;right:8px;width:8px;he
 @media(prefers-reduced-motion:reduce){.fbside,body.fbnav{transition:none}body.fbopen .fbside nav a,body.fbopen .fbfan path{animation:none}.fbfan path{stroke-dashoffset:0}}
 `;
 
-  const attrs = it => `data-nav="${esc(it.key || it.label)}" data-href="${esc(it.href)}"${it.gated ? ` data-gated="${esc(it.gated)}" hidden` : ''}${it.module ? ` data-module="${esc(it.module)}" hidden` : ''}${it.owner ? ' data-owner="1" hidden' : ''}`;
+  const attrs = it => `data-nav="${esc(it.key || it.label)}" data-href="${esc(it.href)}"${it.group ? ` data-grp="${esc(it.group)}"` : ''}${it.gated ? ` data-gated="${esc(it.gated)}" hidden` : ''}${it.module ? ` data-module="${esc(it.module)}" hidden` : ''}${it.owner ? ' data-owner="1" hidden' : ''}`;
   function render() {
     return `<div class="quick"><button type="button" class="start" id="fbStart" title="Start a tech pack for a client"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Start a tech pack</span></button><input type="search" id="fbJump" placeholder="Jump to…  ( / )" autocomplete="off" aria-label="Jump to a page" aria-controls="fbJumpList"><div class="fbjump" id="fbJumpList" role="listbox" hidden></div></div>
     <nav aria-label="Work console">${NAV.map(n => `<a href="${esc(n.items[0].href)}" data-section="${n.id}" data-href="${esc(n.items[0].href)}" title="${esc(n.label)}">${svg(n.icon)}<span class="lbl">${esc(n.label)}</span><span class="bdg" data-sum hidden></span><span class="dot" data-sum-dot hidden></span>${n.id === 'settings' ? '<span class="bdg" data-waiting hidden></span>' : ''}</a>`).join('')}</nav>
@@ -179,7 +193,16 @@ body.fbcollapsed .fbside a .dot{position:absolute;top:6px;right:8px;width:8px;he
   // the tab row: every section's parts are drawn once (so a person's access hides them the same way) and only the current section's show
   function renderTabs() {
     // a section's one action (Design Lab: New design) leads its row, in cue, before the parts
-    return NAV.map(n => `<div data-tabs="${n.id}" hidden style="display:contents"><b>${esc(n.label)}</b>${n.action ? `<a class="act" href="${esc(n.action.href)}" ${n.action.data || ''}><span aria-hidden="true">+</span> ${esc(n.action.label)}</a>` : ''}${n.items.map(it => `<a href="${esc(it.href)}" ${attrs(it)}>${esc(it.label)}${it.badge ? `<span class="bdg" data-badge="${esc(it.badge)}" hidden></span>` : ''}</a>`).join('')}</div>`).join('');
+    return NAV.map(n => `<div data-tabs="${n.id}" hidden style="display:contents"><b>${esc(n.label)}</b>${n.action ? `<a class="act" href="${esc(n.action.href)}" ${n.action.data || ''}><span aria-hidden="true">+</span> ${esc(n.action.label)}</a>` : ''}${n.items.map((it, i) => `${it.group && (!i || n.items[i - 1].group !== it.group) ? `<i class="grp" data-grp-name="${esc(it.group)}">${esc(it.group)}</i>` : ''}<a href="${esc(it.href)}" ${attrs(it)}>${esc(it.label)}${it.badge ? `<span class="bdg" data-badge="${esc(it.badge)}" hidden></span>` : ''}</a>`).join('')}</div>`).join('');
+  }
+  // A section whose parts are in groups (the Design Lab: Plan, Design, Library, Research) gets a dock along the foot of a phone, the way an
+  // app has: one press per group, the section's action (New design) in the middle. The tab row then shows only the parts of the group you are in.
+  const GROUP_ICON = { Plan: '<path d="M4 5h16v14H4z"/><path d="M4 10h16M9 10v9"/>', Design: '<path d="M4 20l4.5-1L19.5 8l-3.5-3.5L5 15.5z"/><path d="M13.5 7l3.5 3.5"/>', Library: '<path d="M5 4.5h10.5a3 3 0 013 3V20H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h10.5"/>', Research: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.6-4.6"/>' };
+  const groupsOf = n => [...new Set(n.items.map(it => it.group).filter(Boolean))];
+  function renderDock() {
+    return NAV.filter(n => groupsOf(n).length > 1).map(n => { const gs = groupsOf(n), mid = Math.ceil(gs.length / 2);
+      const one = g => `<a href="#" data-dock-grp="${esc(g)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GROUP_ICON[g] || '<circle cx="12" cy="12" r="3"/>'}</svg><span>${esc(g)}</span></a>`;
+      return `<div data-dock="${n.id}" hidden style="display:contents">${gs.slice(0, mid).map(one).join('')}${n.action ? `<a class="act" href="${esc(n.action.href)}" ${n.action.data || ''} aria-label="${esc(n.action.label)}"><span aria-hidden="true">+</span></a>` : ''}${gs.slice(mid).map(one).join('')}</div>`; }).join('');
   }
 
   // where you are: the part whose address matches best (its path and #section, then any other address that belongs to it), and its section
@@ -204,6 +227,13 @@ body.fbcollapsed .fbside a .dot{position:absolute;top:6px;right:8px;width:8px;he
       tabs.querySelectorAll('[data-tabs]').forEach(g => { g.hidden = g.dataset.tabs !== w.section; g.style.display = g.hidden ? 'none' : 'contents'; });
       const shown = tabs.querySelector(`[data-tabs="${w.section}"]`), visible = shown ? [...shown.querySelectorAll('a:not(.act)')].filter(a => !a.hidden).length : 0;
       tabs.hidden = visible < 2;
+      // the group you are in: on a phone the row keeps only its parts, and the dock marks it and leads to each group's part (the one last opened there)
+      const grp = (w.item && w.item.group) || '', dock = document.getElementById('fbDock'), mine = dock && dock.querySelector(`[data-dock="${w.section}"]`);
+      if (grp) { try { sessionStorage.setItem(`fb.grp.${w.section}.${grp}`, w.item.href); } catch {} }
+      if (shown) shown.querySelectorAll('a[data-grp]').forEach(a => { if (grp && a.dataset.grp !== grp) a.dataset.away = '1'; else delete a.dataset.away; });
+      if (dock) { dock.querySelectorAll('[data-dock]').forEach(g => { g.hidden = g !== mine; g.style.display = g.hidden ? 'none' : 'contents'; }); dock.hidden = !mine || tabs.hidden; document.body.classList.toggle('fbdocked', !dock.hidden);
+        if (mine) mine.querySelectorAll('a[data-dock-grp]').forEach(a => { const g = a.dataset.dockGrp, parts = [...shown.querySelectorAll('a[data-grp]')].filter(x => x.dataset.grp === g && !x.hidden); let last = ''; try { last = sessionStorage.getItem(`fb.grp.${w.section}.${g}`) || ''; } catch {}
+          const to = parts.find(x => x.dataset.href === last) || parts[0]; a.hidden = !to; if (to) { a.href = to.getAttribute('href'); a.dataset.href = to.dataset.href; } const on = g === grp; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }); }
       tabs.querySelectorAll('a[data-href]').forEach(a => { const on = Boolean(w.item) && a.dataset.href === w.item.href; a.classList.toggle('on', on); if (on) { a.setAttribute('aria-current', 'page'); if (!a.dataset.seen) { a.dataset.seen = '1'; try { a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch {} } } else { a.removeAttribute('aria-current'); delete a.dataset.seen; } });
     }
     return Boolean(w.item);
@@ -373,6 +403,7 @@ const autoCollapse = () => { if (!chosen()) { let touch = false; try { touch = m
     const tabs = document.createElement('nav'); tabs.className = 'fbtabs'; tabs.id = 'fbTabs'; tabs.setAttribute('aria-label', 'In this section'); tabs.hidden = true; tabs.innerHTML = renderTabs();
     if (head) head.insertAdjacentElement('afterend', tabs); else document.body.prepend(tabs);
     tabs.addEventListener('click', go);
+    const dock = document.createElement('nav'); dock.className = 'fbdock'; dock.id = 'fbDock'; dock.setAttribute('aria-label', 'The parts of this section'); dock.hidden = true; dock.innerHTML = renderDock(); document.body.appendChild(dock); dock.addEventListener('click', go);
     if (head) { const b = document.createElement('button'); b.className = 'fbburger'; b.type = 'button'; b.setAttribute('aria-label', 'Menu'); b.setAttribute('aria-controls', 'fbSide'); b.setAttribute('aria-expanded', 'false'); b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'; b.addEventListener('click', () => { const o = document.body.classList.toggle('fbopen'); b.setAttribute('aria-expanded', String(o)); if (o) { requestAnimationFrame(drawFan); const c = document.getElementById('fbClose'); if (c) c.focus({ preventScroll: true }); } }); head.prepend(b); }
     side.addEventListener('click', go);
     document.getElementById('fbClose').addEventListener('click', () => { closeDrawer(); const b = document.querySelector('.fbburger'); if (b) b.focus(); });

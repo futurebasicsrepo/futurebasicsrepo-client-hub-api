@@ -41,6 +41,8 @@ graphics, and it comes out as a tech pack that a factory can quote from and make
 
 The ones to lead with are first.
 
+**How the Lab is laid out on a phone (useful for any screen recording):** it moves like an app. A dock along the foot of the screen has **Plan · Design · + · Library · Hub**, and the round **+** in the middle is New design. Plan holds Line plans and Assortment; Design holds Concepts, the Studio and the Recipe menu; Library holds the Sketch pack, Graphics & techniques and Materials. Each page opens on its work: long introductions fold to two lines with More under them.
+
 ### Recipe menu (lead with this)
 `/lab/recipe`. Design by picking, the way you would order food.
 
