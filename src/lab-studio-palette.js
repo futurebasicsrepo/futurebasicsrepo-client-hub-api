@@ -29,7 +29,10 @@
     return [...new Set([...r, ...base].map(x => String(x).toLowerCase()).filter(x => /^#[0-9a-f]{6}$/.test(x)))].slice(0, 6);
   }
   // on a bag's or a shoe's drawing some tools work only on the picture: those are dimmed, and say so
-  const can = () => { try { return typeof VMODE !== 'undefined' && (VMODE === 'front' || VMODE === 'back') && typeof FF === 'function' && FF()?.tools ? new Set(FF().tools()) : null; } catch { return null; } };
+  // which tools the drawing in front can take (null: all of them, the picture). A bag's or a shoe's drawing says for itself; a garment's flat
+  // takes everything but the three that only make sense on the picture (Warp, Pick a colour, the Ruler), which the rail hides there too.
+  const PIC_ONLY = new Set(['warp', 'pick', 'ruler']);
+  const can = () => { try { if (typeof VMODE === 'undefined' || (VMODE !== 'front' && VMODE !== 'back')) return null; const f = typeof FF === 'function' ? FF() : null; if (!f) return null; /* the drawing has not loaded: nothing is known yet */ if (f.tools) return new Set(f.tools()); return new Set(tools().map(x => x.t).filter(t => !PIC_ONLY.has(t))); } catch { return null; } };
   const cur = () => (typeof CUR === 'string' ? CUR : '#141416').toLowerCase(), tool = () => (typeof TOOL === 'string' ? TOOL : 'select');
   const sizeOf = t => { const k = SIZED[t]; return k && typeof OPT === 'object' && OPT[k] != null ? Math.round(OPT[k]) : null; };
   const ICON = { undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg>', redo: '<svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg>', more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>' };
