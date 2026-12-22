@@ -10,7 +10,8 @@
 (function () {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const KEY = 'fb.studio.palette', esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  let S = { dock: 'top', shrunk: false, bx: 14, by: 120 }; try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* private window */ }
+  // where it starts, until someone moves it: down the left edge of a wide screen (the drawing keeps its full height), along the top of an upright one
+  let S = { dock: innerWidth >= innerHeight ? 'left' : 'top', shrunk: false, bx: 14, by: 120 }; try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* private window */ }
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* fine */ } };
   // in Focus, on the picture and the flats (a garment's, or a bag's or a shoe's drawing): the Pattern and the Board have no use for drawing tools
   const focusOn = () => Boolean(document.documentElement.dataset.focus) && !$('#app')?.classList.contains('hidden') && ['picture', 'front', 'back'].includes($('.studio')?.dataset.v || 'picture');

@@ -74,6 +74,24 @@ input[type=color]{width:42px;height:34px;border:1px solid var(--line);border-rad
 [data-embed][data-focus] aside{position:fixed;z-index:31;right:calc(10px + var(--pal-r,0px));top:66px;bottom:calc(10px + var(--pal-b,0px));width:350px;border-radius:24px}
 [data-embed][data-focus] .zoom{position:fixed;bottom:calc(12px + var(--pal-b,0px));right:calc(14px + var(--pal-r,0px))}[data-embed][data-focus][data-panel=on] .zoom{right:calc(372px + var(--pal-r,0px))}
 [data-embed][data-focus] .hintline{position:fixed;left:calc(max(78px,var(--pal-l,0px)) + 6px);bottom:calc(66px + var(--pal-b,0px))}
+#sideX,#sideShade{display:none}
+/* A phone, inside the Studio: the drawing has the frame. The views are one glass strip over its top (its name is in the Studio's capsule, and
+   Undo, Redo and Save are the Studio's), the zoom is a chip at its foot, and the panel is a sheet the Studio's panel button brings up. */
+@media(max-width:700px){
+  [data-embed=full] body{overflow:hidden}
+  [data-embed=full] .wrap{display:block;position:relative;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+  [data-embed=full] .stage{position:absolute;inset:0;padding:0;display:block}
+  [data-embed=full] .canvas{position:absolute;inset:56px 4px 48px;min-height:0;border:0;border-radius:0;background:transparent}
+  [data-embed=full] .bar{position:absolute;z-index:30;top:4px;left:8px;right:8px;width:max-content;max-width:calc(100% - 16px);margin-inline:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;min-height:44px;padding:4px 8px;border:0;border-radius:999px;background:rgba(255,255,255,.74);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 10px 28px rgba(20,20,22,.12),0 0 0 1px rgba(20,20,22,.08),inset 0 1px 0 rgba(255,255,255,.85)}
+  [data-embed=full] .bar::-webkit-scrollbar{display:none}[data-embed=full] .bar>*{flex:none}
+  [data-embed=full] .bar :is(.ttl,#undo,#redo,#save,.saved){display:none}
+  [data-embed=full] .bar .seg{flex-wrap:nowrap;border-color:transparent;background:transparent}[data-embed=full] .bar .seg button{min-height:34px;white-space:nowrap}
+  [data-embed=full] .zoom{position:absolute;z-index:29;right:8px;bottom:6px}
+  [data-embed=full] .hintline{display:none}
+  [data-embed=full] aside{position:absolute;z-index:41;left:0;right:0;bottom:0;height:min(74%,600px);border:0;border-radius:24px 24px 0 0;background:#fff;box-shadow:0 -12px 50px rgba(20,20,22,.28);overflow-y:auto;overscroll-behavior:contain;padding-bottom:40px}
+  [data-embed=full][data-panel=on] #sideX{display:grid;place-items:center;position:absolute;z-index:42;right:10px;bottom:calc(min(74%,600px) + 8px);width:38px;height:38px;border:0;border-radius:50%;background:#fff;box-shadow:0 6px 18px rgba(20,20,22,.2);font-size:16px;line-height:1;cursor:pointer;padding:0}
+  [data-embed=full][data-panel=on] #sideShade{display:block;position:absolute;inset:0;z-index:40;border:0;padding:0;background:rgba(20,20,22,.32)}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -87,7 +105,9 @@ input[type=color]{width:42px;height:34px;border:1px solid var(--line);border-rad
 <div class="wrap"><div class="stage"><div class="canvas" id="stage"></div>
   <div class="zoom" id="zoom" role="group" aria-label="Zoom"><button type="button" data-z="out" aria-label="Zoom out">−</button><output id="zv">100%</output><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="fit">Fit</button></div>
   <div class="hintline" id="hint" role="status"></div></div>
-<aside id="side"></aside></div>
+<button type="button" id="sideShade" aria-label="Close the panel" tabindex="-1"></button>
+<aside id="side"></aside>
+<button type="button" id="sideX" aria-label="Close the panel">✕</button></div>
 <script src="/feedback.js"></script>
 <script type="module">
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -363,7 +383,7 @@ function act(a){const dw=cur();if(['zin','zout','z100','zfit'].includes(a)){cons
   touch();paint()}
 
 // ---- what the Studio calls (the same as the garment flats: src/lab-flats.html)
-if(EMBED)window.FBFlats={refresh:()=>{if(!DIRTY.size)load().catch(()=>{})},dirty:()=>DIRTY.size>0,ready:()=>Boolean(D),save:()=>(DIRTY.size?save():Promise.resolve(true)),view:()=>VIEW,
+if(EMBED)window.FBFlats={sheet:true,refresh:()=>{if(!DIRTY.size)load().catch(()=>{})},dirty:()=>DIRTY.size>0,ready:()=>Boolean(D),save:()=>(DIRTY.size?save():Promise.resolve(true)),view:()=>VIEW,
   setView:v=>{const to=D?.noun==='bag'?v:v==='back'?'back':v==='front'?(VIEW==='back'?D?.first:VIEW):v;if(D&&(D.kinds||[]).some(k=>k.id===to)){VIEW=to;SEL=null;GSEL=null;paint()}},
   mode:m=>{document.documentElement.dataset.embed=m==='compact'?'compact':'full';applyCam()},
   // the Studio's Panel and Focus: the panel folds away; Focus floats this page's bar, the panel and the zoom in glass around the drawing
@@ -375,6 +395,9 @@ if(EMBED)window.FBFlats={refresh:()=>{if(!DIRTY.size)load().catch(()=>{})},dirty
   sheet:()=>openSheet(),deco:()=>toast('Place a logo or graphic on the drawing from the panel: Graphics, Add from the library.'),pack:()=>toPack(),canPack:()=>false,unsupported:()=>'',
   placements:()=>[],saved:()=>DIRTY.size===0,select:()=>{},check:()=>({saved:DIRTY.size===0}),
   undo:()=>$('#undo').click(),redo:()=>$('#redo').click(),canUndo:()=>HIST.length>0,canRedo:()=>FUT.length>0,marks:()=>({undo:HIST.length,redo:FUT.length})};
+// a phone, in the Studio: the panel is a sheet; its ✕ and a tap on the drawing behind it close it through the Studio, which keeps the choice
+for(const id of ['sideX','sideShade'])$('#'+id)?.addEventListener('click',()=>{const h=HOST();if(h?.panel)h.panel(false);else document.documentElement.dataset.panel='off'});
+if(EMBED)try{const L=HOST()?.frameLayout?.();if(L)window.FBFlats.layout(L)}catch{}
 // every drawn view on one sheet, in a new tab
 async function openSheet(){const views=(D?.kinds||[]).filter(k=>DW[k.id]);if(!views.length){toast(`Draw the ${D?.noun||'piece'} first`);return}
   if(DIRTY.size&&!(await save()))return;

@@ -61,10 +61,31 @@ table.pcs tr[data-pid]{cursor:pointer}table.pcs tr.on{background:#effff6}
 [data-focus] .wrap{padding-top:64px;min-height:100vh;box-sizing:border-box}[data-focus] .side{max-height:calc(100vh - 64px)}
 [data-focus] #canvas{padding-bottom:72px}[data-focus] #canvas svg{max-height:calc(100vh - 64px - 130px)}
 [data-focus] .toast{bottom:76px}
+/* A phone, inside the Design workspace's frame (data-embed, set below): the drawing has the frame. What to show, Explode it, the size and
+   More are one glass strip over its top (the piece's name is in the workspace's own bar), the slider a thin line under it, and the panel
+   a sheet over the drawing: the workspace's panel button opens it, the ✕ or a tap on the drawing behind closes it. */
+#sideX,#sideShade{display:none}
+@media(max-width:700px){
+  [data-embed] body{overflow:hidden}
+  [data-embed] #app{position:relative;height:100vh;height:100dvh;overflow:hidden}
+  [data-embed] .bar{position:absolute;z-index:30;top:4px;left:8px;right:8px;width:max-content;max-width:calc(100% - 16px);margin-inline:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;gap:6px;min-height:44px;padding:4px 6px;border:0;border-radius:999px;background:rgba(255,255,255,.74);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 10px 28px rgba(20,20,22,.12),0 0 0 1px rgba(20,20,22,.08),inset 0 1px 0 rgba(255,255,255,.85)}
+  [data-embed] .bar::-webkit-scrollbar{display:none}[data-embed] .bar>*{flex:none}[data-embed] .bar .ttl{display:none}
+  [data-embed] .bar .btn{min-height:34px;padding:5px 12px;font-size:13px}[data-embed] .bar .seg{border:0;background:rgba(20,20,22,.06)}[data-embed] .bar .seg button{padding:5px 10px;font-size:12.5px}
+  [data-embed] .bar.open{flex-wrap:wrap;border-radius:22px;justify-content:center;width:auto}
+  [data-embed] .wrap{display:block;position:absolute;inset:0;min-height:0}
+  [data-embed] .stage{position:absolute;inset:0;display:flex;flex-direction:column;padding-top:54px}
+  [data-embed] .scrub{flex:none;background:none;border:0;padding:4px 14px;gap:6px 8px}[data-embed] .scrub .lbl{display:none}
+  [data-embed] #canvas{flex:1 1 0;min-height:0;padding:4px 6px 10px}[data-embed] #canvas svg{max-height:none;height:100%}
+  [data-embed] .wrap>aside.side{position:absolute;z-index:41;left:0;right:0;bottom:0;height:min(74%,600px);max-height:none;border:0;border-radius:24px 24px 0 0;box-shadow:0 -12px 50px rgba(20,20,22,.28);padding:14px 16px 40px;overscroll-behavior:contain}
+  [data-embed][data-panel=on] #sideX{display:grid;place-items:center;position:absolute;z-index:42;right:10px;bottom:calc(min(74%,600px) + 8px);width:38px;height:38px;border:0;border-radius:50%;background:#fff;box-shadow:0 6px 18px rgba(20,20,22,.2);font-size:16px;line-height:1;cursor:pointer;padding:0}
+  [data-embed][data-panel=on] #sideShade{display:block;position:absolute;inset:0;z-index:40;border:0;padding:0;background:rgba(20,20,22,.32)}
+  [data-embed] .toast{bottom:14px}
+}
 </style>
 <link rel="stylesheet" href="/cue.css">
 </head>
 <body>
+<script>if(window.top!==window)document.documentElement.dataset.embed='full' // inside the Design workspace's frame</script>
 <div id="app">
   <div class="bar">
     <div class="ttl"><b id="ttl">Pattern</b><span id="sub">Loading…</span></div>
@@ -86,7 +107,9 @@ table.pcs tr[data-pid]{cursor:pointer}table.pcs tr.on{background:#effff6}
       <div class="scrub hidden" id="ktools" role="toolbar" aria-label="Sketch"><button class="btn sm q" type="button" data-k="pen" aria-pressed="true">Pen</button><button class="btn sm q" type="button" data-k="erase" aria-pressed="false">Eraser</button><button class="btn sm q" type="button" data-k="shape" aria-pressed="false" title="Reshape any line: yours, a seam, or the model's own (drag its dot)">Reshape</button><button class="btn sm q" type="button" data-k="seam" aria-pressed="false" title="Make a line you drew into a seam that cuts the piece it crosses">Make a seam</button><button class="btn sm q" type="button" data-k="place" aria-pressed="false" title="Drag a paper sketch to line it up under its view">Move sketch</button><span class="inks" role="group" aria-label="Ink"><button type="button" data-ink="#3a3a3c" aria-label="Graphite" style="background:#3a3a3c"></button><button type="button" data-ink="#c2410c" aria-label="Red" style="background:#c2410c"></button><button type="button" data-ink="#2a6df4" aria-label="Blue" style="background:#2a6df4"></button><button type="button" data-ink="#17603a" aria-label="Green" style="background:#17603a"></button></span><select class="t" id="kSize" aria-label="Line"><option value="0.015">Fine</option><option value="0.03" selected>Medium</option><option value="0.06">Bold</option></select><button class="btn sm q" type="button" data-ka="undo" disabled>Undo</button><select class="t hidden" id="kReach" aria-label="How much of the line follows"><option value="0.25">Bend close</option><option value="0.8" selected>Bend soft</option><option value="2">Bend wide</option></select><button class="btn sm q hidden" type="button" data-ka="smooth">Smooth</button><button class="btn sm q hidden" type="button" data-ka="unseam" title="The seam goes back to a hand line, and the piece is whole again">Back to a sketch</button><select class="t hidden" id="kModel" aria-label="The model's line"></select><button class="btn sm go hidden" type="button" data-ka="fit" title="The model's line moves to where your line is, and the shoe is drafted again">Make it the model's line</button><button class="btn sm q hidden" type="button" data-ka="del">Delete</button><select class="t hidden" id="kPiece" aria-label="Piece to cut"></select><button class="btn sm go hidden" type="button" data-ka="cut">Cut the piece along it</button><span class="lbl" id="kHint"></span></div>
       <div id="canvas" aria-live="polite"></div>
     </div>
+    <button type="button" id="sideShade" aria-label="Close the panel" tabindex="-1"></button>
     <aside class="side" id="side"></aside>
+    <button type="button" id="sideX" aria-label="Close the panel">✕</button>
   </div>
 </div>
 <script src="/feedback.js"></script>
@@ -110,6 +133,8 @@ const TOKEN=()=>{try{return localStorage.getItem('fb.admin.token')||localStorage
 async function api(path,o={}){const r=await fetch(path,{method:o.method||(o.body?'POST':'GET'),headers:{Authorization:'Bearer '+TOKEN(),...(o.body?{'Content-Type':'application/json'}:{})},body:o.body?JSON.stringify(o.body):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Something went wrong'),{status:r.status});return j}
 const toast=m=>{const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),2600)};
 const CID=new URLSearchParams(location.search).get('concept')||'',HOST=()=>{try{return parent!==window?parent.FBDesign:null}catch{return null}};
+// on a phone, in the workspace's frame, the panel is a sheet: its own ways to close it
+for(const id of ['sideX','sideShade'])$('#'+id)?.addEventListener('click',()=>{const h=HOST();if(h?.panel)h.panel(false);else document.documentElement.dataset.panel='off'});
 const FILL={upper:'#e6d8c3',overlay:'#d9c2a3',foam:'#f3efc9',stiffener:'#dcdfe6',reinforcement:'#e4e1d6',membrane:'#d3e3ea',strobel:'#e1ddd3',insulation:'#f2ead8',rubber:'#bdbdb8',eva:'#e8e8e2',elastic:'#cfd6c8',self:'#e9e4d8',pile:'#efe2cf',leather:'#d8c3a8',rib:'#d6e4ef',lining:'#e6dcef',fusing:'#f1efe6',pocketing:'#e3ecdf',board:'#dcdcdc',knit:'#e0e9d6',contrast:'#f3d3cc',felt:'#f1e2b8'};
 let PAT0=null,EDIT=false,EP=null,SELP=[],SEAM={a:null,b:null},EH=[],EHI=-1,DRAG=null,D=null,PAT=null,SPEC=null,SIZE='M',T=0,ANIM=0,SEL=null,DIRTY=false,RD=null,RDBUSY=false,RV=null,PICURL='',SHOWPIC=true;
 const r3=v=>Math.round(v*1000)/1000,P=pts=>'M'+pts.map(q=>`${r3(q[0])} ${r3(q[1])}`).join(' L')+' Z';

@@ -6,6 +6,17 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { journey, ok, summary, api, jpeg, png, sql, stamp, forge, FX, sharp, S, codeFrom, sleep } from './lib.mjs';
 let playwright = null; try { playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright'); } catch {}
+// Off a phone the Studio opens in Focus (the drawing has the whole window; src/lab-studio-workspace.js). Most journeys here were written against
+// the classic layout, which is still one press away (the header, the menu, the tool rail), so every browser context starts as someone who chose
+// it. A journey that sets 'fb.design.layout.2' itself wins (its own start-up script runs after this one), and newContext({ studioDefault: true })
+// leaves the choice unmade: J294 checks that a first visit opens in Focus.
+if (playwright) { const launch = playwright.chromium.launch.bind(playwright.chromium);
+  playwright.chromium.launch = async (...a) => { const b = await launch(...a), nc = b.newContext.bind(b);
+    b.newContext = async (o = {}) => { const { studioDefault, ...rest } = o, ctx = await nc(rest);
+      if (!studioDefault) await ctx.addInitScript(() => { try { if (!localStorage.getItem('fb.design.layout.2')) localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: false })); } catch {} });
+      return ctx; };
+    b.newPage = async o => (await b.newContext(o)).newPage();
+    return b; }; }
 const BASE = 'http://127.0.0.1:3123', call = api(BASE);
 const room = (await call('/v1/public/start', { body: { email: `jt-${stamp}-${Math.random().toString(36).slice(2, 7)}@chaos.test`, name: 'Lab Admin', title: 'Lab runner', photos: [jpeg()] } })).json;
 const clientId = room.client?.id || sql(`select client_id from users where lower(email)='${room.email || ''}'`);
@@ -70,7 +81,8 @@ const flatSheets = async F => { await F.click('.tabs [data-tab=sheets]'); return
 // on the flats, the fabrics, trims and labels window opens from the Garment tab
 const flatMats = async page => { const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); await F.waitForSelector('.tabs [data-tab=garment]', { timeout: 20000 }); await F.click('.tabs [data-tab=garment]'); await F.click('[data-mats]'); };
 // a recipe piece on its flats: Edit recipe is in the flats' Garment tab (on the picture it is in the top bar)
-const flatRecipe = async page => { const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); await F.waitForSelector('.tabs [data-tab=garment]', { timeout: 20000 });
+// (on a phone the flats' panel is a sheet that starts closed: the workspace's panel button opens it)
+const flatRecipe = async page => { const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); if (await page.evaluate(() => matchMedia('(max-width:700px)').matches && document.querySelector('#app').dataset.panel !== 'on')) await page.click('#panelBtn', { timeout: 20000 }); await F.waitForSelector('.tabs [data-tab=garment]', { timeout: 20000 });
   return F.evaluate(() => { document.querySelector('.tabs [data-tab=garment]').click(); return Boolean(document.querySelector('#pGarment a[href*="/lab/recipe?concept="]')); }); };
 const SCAN = async (id) => (await K(`/brands/${id}/scan?wait=1`, { method: 'POST', body: {} }));
 // a brand on the watchlist; a refusal says why, rather than leaving the next line to read a property of nothing
@@ -1419,7 +1431,8 @@ await journey('J225', 'Finding your way round the Lab: the Design Lab is one sec
         await page.goto(`${BASE}/lab`, { waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)'); await page.waitForSelector('.fbtabs [data-tabs="lab"] a', { state: 'visible' });
         const tabs = await page.$$eval('.fbtabs [data-tabs="lab"] a:not(.act)', els => els.map(e => e.textContent.trim())); // the parts; New design leads the row as its one action
         ok(/New design/.test(await page.innerText('.fbtabs [data-tabs="lab"] a.act')), '   New design leads the row');
-        ok(tabs.join(',') === 'Line plans,Concepts,Studio,Assortment,Recipe menu,Sketch pack,Graphics & techniques,Materials,Research' && await page.locator('nav.labnav a').count() === 0 && await page.locator('[data-lab-menu]').count() === 0, '2. the Lab\'s parts are the one row of tabs across the top (no second Lab menu on the page)', tabs);
+        ok(tabs.join(',') === 'Line plans,Assortment,Concepts,Studio,Recipe menu,Sketch pack,Graphics & techniques,Materials,Research' && await page.locator('nav.labnav a').count() === 0 && await page.locator('[data-lab-menu]').count() === 0, '2. the Lab\'s parts are the one row of tabs across the top, in their groups: plan, design, library, research (no second Lab menu on the page)', tabs);
+        ok((await page.$$eval('.fbtabs [data-tabs="lab"] .grp', els => els.map(e => e.textContent.trim()))).join(',') === 'Plan,Design,Library,Research' && await page.locator('#fbDock').isHidden() && await page.evaluate(() => { const t = document.getElementById('fbTabs'); return t.scrollWidth <= t.clientWidth + 1; }), '   each group is marked in the row, the whole row fits a laptop without scrolling, and there is no dock on a wide screen');
         ok(/Line plans/.test(await page.innerText('.fbtabs a.on')) && await page.isVisible('#plans') && !(await page.isVisible('#board')) && !(await page.isVisible('#library')), '   the Lab opens on Line plans, on its own: the concepts and the research are their own tabs');
         await page.click('.fbtabs a[data-href="/lab#board"]'); await page.waitForFunction(() => document.getElementById('board').offsetParent && !document.getElementById('plans').offsetParent);
         ok(/Concepts/.test(await page.innerText('.fbtabs a.on')) && page.url().endsWith('#board'), '   Concepts shows the board on its own, the address follows');
@@ -1463,6 +1476,24 @@ await journey('J225', 'Finding your way round the Lab: the Design Lab is one sec
         await page.goto(`${BASE}/lab/flats`, { waitUntil: 'networkidle' }); await page.waitForURL(/\/lab\/studio/, { timeout: 15000 }); await page.waitForSelector('#pickC:not(.hidden)', { timeout: 15000 }); await page.waitForSelector(`#pickList [data-pick="${c.id}"]`, { timeout: 15000 });
         ok(/Studio/.test(await page.innerText('.fbtabs a.on')), '6. the old flats address lands on the Studio picker, with Studio marked');
         ok(!errs.length, 'no page errors', errs);
+        // a phone: the groups are a dock along the foot, the way an app has; the row keeps only the parts of the group you are in
+        const pc = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
+        const ph = await pc.newPage(), perrs = []; ph.on('pageerror', e => perrs.push(String(e)));
+        await ph.goto(`${BASE}/lab`, { waitUntil: 'networkidle' }); await ph.waitForSelector('#app:not(.hidden)'); await ph.waitForSelector('#fbDock a', { state: 'visible' });
+        const seen = () => ph.$$eval('.fbtabs [data-tabs="lab"] a', els => els.filter(e => e.getClientRects().length).map(e => e.textContent.trim()));
+        const dock = () => ph.$$eval('#fbDock a', els => els.filter(e => e.getClientRects().length).map(e => (e.classList.contains('act') ? 'New design' : e.textContent.trim()) + (e.classList.contains('on') ? '*' : '')));
+        ok((await dock()).join(',') === 'Plan*,Design,New design,Library,Research' && (await seen()).join(',') === 'Line plans,Assortment', '7. on a phone the groups are a dock along the foot (Plan, Design, New design, Library, Research) and the row keeps the parts of the group you are in', [await dock(), await seen()]);
+        ok(await ph.evaluate(() => { const d = document.getElementById('fbDock').getBoundingClientRect(), t = document.getElementById('fbTabs').getBoundingClientRect(); return d.bottom <= innerHeight && d.top > innerHeight - 90 && d.left >= 0 && d.right <= innerWidth && t.bottom < d.top && document.documentElement.scrollWidth <= innerWidth + 1; }), '   the dock sits inside the foot of the screen and nothing sticks out sideways');
+        ok(await ph.evaluate(() => { const p = document.querySelector('section.hero > p'), b = p.nextElementSibling, s = document.querySelector('.hero .stats').getBoundingClientRect(); return p.classList.contains('fold') && b.classList.contains('foldmore') && !b.hidden && p.clientHeight < 60 && s.height < 60; }), '   the opening words fold to two lines with More under them, and the figures are one row');
+        await ph.click('section.hero > p + .foldmore'); ok(await ph.evaluate(() => { const p = document.querySelector('section.hero > p'), b = p.nextElementSibling; return !p.classList.contains('fold') && b.textContent === 'Less' && b.getAttribute('aria-expanded') === 'true' && p.scrollHeight <= p.clientHeight + 2; }), '   More opens them in full');
+        await ph.tap('#fbDock a[data-dock-grp="Design"]'); await ph.waitForFunction(() => document.getElementById('board').offsetParent && !document.getElementById('plans').offsetParent);
+        ok((await dock()).join(',') === 'Plan,Design*,New design,Library,Research' && (await seen()).join(',') === 'Concepts,Studio,Recipe menu' && ph.url().endsWith('#board'), '8. Design in the dock opens the concepts, and the row is now Concepts, Studio, Recipe menu', [await dock(), await seen(), ph.url()]);
+        await ph.tap('.fbtabs a[data-href="/lab/recipe"]'); await ph.waitForURL(/\/lab\/recipe/, { timeout: 15000 }); await ph.waitForSelector('#fbDock a.on', { state: 'visible' });
+        ok(/\/lab\/recipe$/.test(await ph.getAttribute('#fbDock a[data-dock-grp="Design"]', 'href') || ''), '   a group remembers the part you last had open: Design now leads to the recipe menu', await ph.getAttribute('#fbDock a[data-dock-grp="Design"]', 'href'));
+        await ph.tap('#fbDock a.act'); await ph.waitForSelector('#fbNew[open]', { timeout: 10000 }); ok(true, '   the round button in the middle of the dock is New design'); await ph.click('#fbNew [data-close]');
+        await ph.tap('#fbDock a[data-dock-grp="Library"]'); await ph.waitForURL(/\/lab\/sketches/, { timeout: 15000 }); await ph.waitForSelector('#fbDock a.on', { state: 'visible' });
+        ok((await seen()).join(',') === 'Sketch pack,Graphics & techniques,Materials' && await ph.evaluate(() => { const p = document.querySelector('nav.labnav ~ p.note'); return p.classList.contains('fold') && !p.nextElementSibling.hidden; }), '9. Library opens the sketch pack with its three parts in the row, its long opening folded', await seen());
+        ok(!perrs.length, '   no page errors on the phone', perrs); await pc.close();
       } finally { await b.close(); }
     }
   } finally { await cleanup(brands, plan.plan?.id); }
@@ -3698,7 +3729,10 @@ await journey('J261', 'One way in for everyone: staff and a client each find New
     ok(/New design/.test(await cp.innerText('#lab .lab-pills a[href="/lab?new=1"]')), '6. the hub\'s Design Lab leads with New design');
     await cp.click('#lab .lab-pills a[href="/lab?new=1"]'); await cp.waitForSelector('#fbNew[open]', { timeout: 15000 });
     ok(!/new=1/.test(cp.url()), '   it opens New design in the Lab (and leaves the address clean)', cp.url());
-    await cp.click('#fbNew [data-close]'); ok(await cp.locator('nav.labnav a.new').first().isVisible(), '7. and New design leads the client\'s own Lab row');
+    await cp.click('#fbNew [data-close]');
+    ok(await cp.locator('#labDock a.act[data-new-design]').isVisible() && (await cp.$$eval('#labDock a', els => els.map(e => e.classList.contains('act') ? 'New design' : e.textContent.trim()))).join(',') === 'Plan,Design,New design,Library,Hub' && await cp.locator('nav.labnav a.new').first().isHidden(), '7. and New design is the round button in the middle of the client\'s own dock (Plan, Design, New design, Library, Hub)');
+    await cp.tap('#labDock a.act'); await cp.waitForSelector('#fbNew[open]', { timeout: 10000 }); await cp.click('#fbNew [data-close]');
+    ok(await cp.evaluate(() => { const d = document.getElementById('labDock').getBoundingClientRect(); return d.bottom <= innerHeight && d.top > innerHeight - 90 && document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('nav.labnav a')].filter(a => a.getClientRects().length).map(a => a.textContent.trim()).join(',') === 'Line plans,Assortment'; }), '   the dock sits in the foot of the screen and their row keeps the parts of the group they are in');
     await cp.goto(`${BASE}/lab/studio?start=scratch`, { waitUntil: 'networkidle' }); await cp.waitForSelector('#scratchF');
     await cp.waitForFunction(() => document.activeElement?.id === 'scName', null, { timeout: 5000 }).catch(() => {});
     ok(await cp.evaluate(() => document.activeElement?.id === 'scName'), '8. From scratch lands on the blank-page form, ready to name it');
@@ -4461,16 +4495,18 @@ await journey('J274', 'Easy on a phone: every step of a piece fits the step bar,
         const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await c.addInitScript(x => { try { localStorage.setItem('fb.admin.token', x); } catch {} }, kyleT);
         const p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(String(e)));
         const outside = () => p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); if (!(r.width && r.height) || s.visibility === 'hidden' || r.right <= innerWidth + 2) return false; let a = e.parentElement; while (a && a !== document.body) { if (/auto|scroll|hidden|clip/.test(getComputedStyle(a).overflowX)) return false; a = a.parentElement; } return true; }).length);
-        // the Studio: all five steps in view, and its buttons a thumb's size
-        await p.goto(`${BASE}/lab/studio?concept=${T}`, { waitUntil: 'networkidle' }); await p.waitForSelector('#pieceSteps a[data-step]', { timeout: 30000 }); await p.waitForTimeout(600);
+        // the Studio: the piece's name opens its steps as a sheet, all five in view, and its buttons a thumb's size
+        await p.goto(`${BASE}/lab/studio?concept=${T}`, { waitUntil: 'networkidle' }); await p.waitForFunction(() => document.querySelectorAll('#pieceSteps a[data-step]').length >= 5 && document.querySelector('#phoneNav'), null, { timeout: 30000 }); await p.waitForTimeout(600);
+        await p.tap('#app .bar .ttl'); await p.waitForFunction(() => document.querySelector('#phoneNav')?.getClientRects().length > 0);
         const steps = await p.$$eval('#pieceSteps a[data-step]', as => as.map(a => { const r = a.getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height }; }));
-        ok(steps.length >= 5 && steps.every(s => s.l >= 0 && s.r <= 390 && s.h >= 32), '1. on a phone every step of the piece fits the step bar, none cut at the edge', steps);
-        const tiny = await p.$$eval('#readyBtn,#save,#moreBtn,#panelBtn', bs => bs.filter(x => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 34).map(x => x.id));
-        ok(tiny.length === 0, '2. the Studio\'s buttons are a thumb\'s size', tiny);
-        // (the phone layout: Save, More and the fold sit on the name's row, with Panel there on the picture; the checklist sits with the views)
-        const row = await p.$$eval('#save,#moreBtn,#panelBtn,#phoneFold', bs => [...new Set(bs.filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)))]);
-        const withViews = await p.evaluate(() => { const a = document.querySelector('#readyBtn').getBoundingClientRect(), s = document.querySelector('#viewSeg').getBoundingClientRect(); return Math.abs((a.top + a.height / 2) - (s.top + s.height / 2)); });
-        ok(row.length === 1 && withViews <= 6 && !(await p.isVisible('#recipeBtn')), '   its actions sit on one row beside the name, and the checklist with the views', [row, withViews]);
+        ok(steps.length >= 5 && steps.every(s => s.l >= 0 && s.r <= 390 && s.h >= 32), '1. on a phone every step of the piece fits its row in the sheet its name opens, none cut at the edge', steps);
+        // (the phone layout: back, undo, redo, More and the panel sit in one capsule with the name; the checklist sits with the views in the sheet; Save is in More)
+        const inSheet = await p.evaluate(() => { const n = document.querySelector('#phoneNav'), h = s => n.querySelector(s)?.getBoundingClientRect().height || 0; return { list: h('#readyBtn'), views: h('#viewSeg') }; });
+        await p.tap('#phoneShade', { position: { x: 30, y: 110 } }); await p.waitForFunction(() => !document.querySelector('#phoneNav')?.getClientRects().length);
+        const tiny = await p.$$eval('#back,#undo,#redo,#moreBtn,#panelBtn', bs => bs.filter(x => x.getBoundingClientRect().height && x.getBoundingClientRect().height < 34).map(x => x.id));
+        ok(tiny.length === 0 && inSheet.list >= 34, '2. the Studio\'s buttons are a thumb\'s size', [tiny, inSheet]);
+        const row = await p.$$eval('#back,#undo,#redo,#moreBtn,#panelBtn', bs => [...new Set(bs.filter(x => x.getClientRects().length).map(x => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)))]);
+        ok(row.length === 1 && inSheet.list > 0 && inSheet.views > 0 && !(await p.isVisible('#recipeBtn')) && !(await p.isVisible('#save')), '   its actions sit in one capsule beside the name, the checklist with the views in the sheet, and Save in More', [row, inSheet]);
         ok(await flatRecipe(p), '   and Edit recipe is with the garment, on the flats it opens on');
         // the concept list
         await p.goto(`${BASE}/lab/studio`, { waitUntil: 'networkidle' }); await p.waitForSelector('#pickList a', { timeout: 20000 });
@@ -4866,7 +4902,7 @@ await journey('J293', 'A bag or shoe drawn in panels takes the Studio\'s tools: 
   try {
     ok(made.status === 201 && Boolean(art), '1. a tote from the library and a graphic in the library', { made: made.status, art });
     const ctx = await b.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true });
-    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
+    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
     await page.goto(`${BASE}/lab/studio?concept=${cid}&view=front`, { waitUntil: 'load' });
     const fl = page.frameLocator('#flatFrame'); await fl.locator('#art .panels path').first().waitFor({ timeout: 30000 });
@@ -4910,7 +4946,7 @@ await journey('J294', 'The tool palette in Focus: the rail becomes one glass doc
   const b = await playwright.chromium.launch(), errs = [];
   try {
     const ctx = await b.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true });
-    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
+    await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
     const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
     await page.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'load' }); await page.waitForFunction(() => window.PALETTE && typeof TOOL === 'string', null, { timeout: 30000 }); await page.waitForTimeout(400);
     const n = await page.evaluate(() => ({ rail: document.querySelectorAll('.rail button[data-tool]').length, pal: document.querySelectorAll('#palette [data-pt]').length, railShown: getComputedStyle(document.querySelector('.rail')).display !== 'none', shown: !document.querySelector('#palette').hidden }));
@@ -4937,13 +4973,32 @@ await journey('J294', 'The tool palette in Focus: the rail becomes one glass doc
     // Focus is remembered (it was switched off above; the page's start-up puts it back on), and it belongs to a drawing: on the Studio's
     // list of concepts nothing is open, so there is no palette over the list and the console's own header is there to leave by
     await page.goto(`${BASE}/lab/studio`, { waitUntil: 'load' }); await page.waitForSelector('#pickC:not(.hidden)', { timeout: 15000 }); await page.waitForFunction(() => window.PALETTE, null, { timeout: 15000 }); await page.waitForSelector(`#pickList [data-pick="${cid}"]`, { timeout: 15000 });
-    const seen = () => page.evaluate(() => ({ focus: document.documentElement.dataset.focus || '', palette: !document.querySelector('#palette').hidden, pin: !document.querySelector('#palPin').hidden, header: (h => Boolean(h && h.getBoundingClientRect().height > 0))(document.querySelector('body>header')), kept: JSON.parse(localStorage.getItem('fb.design.layout') || '{}').focus }));
+    const seen = () => page.evaluate(() => ({ focus: document.documentElement.dataset.focus || '', palette: !document.querySelector('#palette').hidden, pin: !document.querySelector('#palPin').hidden, header: (h => Boolean(h && h.getBoundingClientRect().height > 0))(document.querySelector('body>header')), kept: JSON.parse(localStorage.getItem('fb.design.layout.2') || '{}').focus }));
     let at = await seen(); ok(!at.focus && !at.palette && !at.pin && at.header && at.kept === true, '9. on the list of concepts, with nothing open, Focus is not put on: no palette over the list, the page\'s header is there, and Focus is still kept for the next drawing', at);
     await page.keyboard.press('f'); await page.waitForTimeout(200); at = await seen(); ok(!at.focus && !at.palette && at.kept === true, '   and F does nothing there', at);
     await page.click(`#pickList [data-pick="${cid}"]`); await page.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await page.waitForFunction(() => !document.querySelector('#palette').hidden, null, { timeout: 15000 }).catch(() => {});
     at = await seen(); ok(at.focus === '1' && at.palette, '   a drawing opened from the list is in Focus again, with its palette', at);
     await page.locator('#palette [data-pt=ellipse]').click(); await page.waitForTimeout(300); ok(await page.evaluate(() => TOOL) === 'ellipse', '   and the palette works there');
     ok(!errs.length, '10. no page errors', errs.slice(0, 3));
+    // a first visit, with no layout chosen: off a phone the drawing has the whole window from the start. The panel's own choice from the old
+    // layout is carried over, the Focus button and F bring the classic layout back, and that choice is kept
+    const fc = await b.newContext({ viewport: { width: 1440, height: 900 }, studioDefault: true }), ferrs = [];
+    await fc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); if (!localStorage.getItem('fb.design.layout.2')) localStorage.setItem('fb.design.layout', JSON.stringify({ panel: false, focus: false })); } catch {} }, kyleT);
+    const fp = await fc.newPage(); fp.on('pageerror', e => ferrs.push(String(e)));
+    await fp.goto(`${BASE}/lab/studio?concept=${cid}&view=picture`, { waitUntil: 'load' }); await fp.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await fp.waitForTimeout(500);
+    const first = () => fp.evaluate(() => ({ focus: document.documentElement.dataset.focus || '', header: (h => Boolean(h && h.getBoundingClientRect().height > 0))(document.querySelector('body>header')), menu: (m => Boolean(m && m.getBoundingClientRect().width > 0))(document.querySelector('.fbside')), palette: !document.querySelector('#palette').hidden, panel: document.getElementById('app').dataset.panel, pressed: document.getElementById('focusBtn').getAttribute('aria-pressed'), stage: document.getElementById('stage').getBoundingClientRect().width, vw: innerWidth, full: Boolean(document.fullscreenElement), kept: JSON.parse(localStorage.getItem('fb.design.layout.2') || '{}') }));
+    let fv = await first();
+    ok(fv.focus === '1' && !fv.header && !fv.menu && fv.palette && fv.pressed === 'true' && fv.stage >= fv.vw - 2 && !fv.full && fv.kept.focus === true, '11. a first visit off a phone opens in Focus: no header or menu, the drawing across the whole window, the palette out (and no full screen without a press)', fv);
+    ok(fv.panel === 'off' && fv.kept.panel === false, '   the panel stays the way it was left in the old layout', fv);
+    const out = await fp.evaluate(() => { const b = document.getElementById('back'), r = b.getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), pal = document.getElementById('palette').getBoundingClientRect(); return { w: r.width, inBar: r.left >= bar.left && r.right <= bar.right, label: b.getAttribute('aria-label'), href: b.getAttribute('href'), palTall: pal.height > pal.width, palLeft: pal.left < 40 }; });
+    ok(out.w >= 30 && out.inBar && /^Back to /.test(out.label || '') && out.href === '/lab#board', '   with the header and the menu away, a chevron at the head of the bar is the way out, and it says where it goes', out);
+    ok(out.palTall && out.palLeft, '   on a wide screen the palette starts down the left edge, so the drawing keeps its full height', out);
+    await fp.keyboard.press('f'); await fp.waitForTimeout(300); fv = await first();
+    ok(!fv.focus && fv.header && fv.menu && !fv.palette && fv.pressed === 'false' && fv.kept.focus === false, '   F brings the classic layout back: the header, the menu and the tool rail', fv);
+    await fp.reload({ waitUntil: 'load' }); await fp.waitForFunction(() => window.PALETTE && typeof TOOL === 'string' && !document.querySelector('#app').classList.contains('hidden'), null, { timeout: 30000 }); await fp.waitForTimeout(400); fv = await first();
+    ok(!fv.focus && fv.header && fv.kept.focus === false, '   and that choice is kept when the Studio opens again', fv);
+    await fp.click('#focusBtn'); await fp.waitForTimeout(300); fv = await first(); ok(fv.focus === '1' && fv.kept.focus === true, '   the Focus button puts it back', fv);
+    ok(!ferrs.length, '   no page errors', ferrs.slice(0, 3)); await fc.close();
   } finally { await b.close(); if (cid) await K(`/concepts/${cid}`, { method: 'DELETE' }); }
 });
 
@@ -4957,7 +5012,7 @@ await journey('J296', 'Trousers and shorts against their drawing, and a Studio w
     const b = await playwright.chromium.launch(), errs = [];
     try {
       const ctx = await b.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true });
-      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); localStorage.setItem('fb.studio.palette', JSON.stringify({ dock: 'left', shrunk: false })); } catch {} }, kyleT);
+      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.studio.names', '0'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); localStorage.setItem('fb.studio.palette', JSON.stringify({ dock: 'left', shrunk: false })); } catch {} }, kyleT);
       const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
       await page.goto(`${BASE}/lab/studio?concept=${cid}&view=pattern`, { waitUntil: 'load' });
       const pf = page.frameLocator('#patFrame'); await pf.locator('#drawnBox').waitFor({ timeout: 30000 });
@@ -5006,7 +5061,7 @@ await journey('J297', 'A turn edited by hand on the board: the piece\'s graphics
     const b = await playwright.chromium.launch(), errs = [];
     try {
       const ctx = await b.newContext({ viewport: { width: 1194, height: 834 }, hasTouch: true });
-      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
+      await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); localStorage.setItem('fb.design.level', 'pro'); localStorage.setItem('fb.design.layout.2', JSON.stringify({ panel: true, focus: true })); } catch {} }, kyleT);
       const page = await ctx.newPage(); page.on('pageerror', e => errs.push(String(e)));
       await page.goto(`${BASE}/lab/studio?concept=${cid}&view=board`, { waitUntil: 'load' });
       const fig = page.locator('#bTurns figure[data-turn=model_back][role=button]'); await fig.waitFor({ timeout: 30000 });
@@ -5922,6 +5977,33 @@ await journey('J328', 'A product that was not made in the Lab (a client\'s own m
       const fr = await pp.evaluate(() => { const q = document.querySelector('#flatHost').getBoundingClientRect(), a = document.querySelector('#phoneAct'); return { top: Math.round(q.top), h: Math.round(q.height), vh: innerHeight, act: a.innerText.replace(/\s+/g, ' ').trim(), docH: document.documentElement.scrollHeight }; });
       ok(fr.h >= fr.vh * 0.7 && fr.docH <= fr.vh + 1 && /Send to the tech pack/.test(fr.act), '10. the flat front has the room between the capsule and the dock, with Send to the tech pack as its pill', fr);
       if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(600); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-flat.png` }); }
+      // the flat has its frame to itself: its panel is a sheet the capsule's panel button opens and its own ✕ closes
+      const FL = await (await pp.waitForSelector('#flatFrame')).contentFrame(), inFlat = () => FL.evaluate(() => { const r = s => { const q = document.querySelector(s)?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; }; return { vh: innerHeight, vw: innerWidth, tools: r('.tools'), art: r('.canvas svg'), side: r('.side'), help: r('#helpLine'), status: r('#status') }; });
+      await pp.waitForFunction(() => document.querySelector('#app').classList.contains('fsheet') && document.querySelector('#panelBtn').getClientRects().length > 0, null, { timeout: 15000 });
+      const fa = await inFlat(); ok(fa.side === null && fa.help === null && fa.tools && fa.tools.h <= 52 && fa.art && fa.art.h >= fa.vh * 0.75 && fa.art.top >= fa.tools.bottom && fa.status && fa.status.bottom <= fa.vh, '11. on a phone the flat has its frame to itself: one strip of controls over its top, the check as a chip at its foot, no panel under it', fa);
+      await pp.tap('#panelBtn'); await FL.waitForFunction(() => document.querySelector('.side')?.getClientRects().length > 0); const fb = await inFlat();
+      ok(fb.side && fb.side.bottom >= fb.vh - 1 && fb.side.w === fb.vw && fb.side.top >= fb.vh * 0.2 && await FL.locator('.tabs [data-tab=garment]').isVisible(), '    the panel button opens the flat\'s panel as a sheet over it', fb.side);
+      await FL.locator('#sideX').tap(); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off'); ok((await inFlat()).side === null, '    and its ✕ closes it');
+      // the pattern the same way
+      await pp.evaluate(() => document.querySelector('#pieceSteps a[data-step=pattern]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'pattern' && document.querySelector('#patFrame')?.contentDocument?.querySelector('#canvas svg'), null, { timeout: 30000 });
+      const PT = await (await pp.waitForSelector('#patFrame')).contentFrame(), inPat = () => PT.evaluate(() => { const r = s => { const q = document.querySelector(s)?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; }; return { vh: innerHeight, vw: innerWidth, bar: r('.bar'), name: r('.bar .ttl'), canvas: r('#canvas'), side: r('#side'), docH: document.documentElement.scrollHeight }; });
+      const pa = await inPat(); ok(pa.side === null && pa.name === null && pa.bar && pa.bar.h <= 52 && pa.canvas && pa.canvas.h >= pa.vh * 0.7 && pa.docH <= pa.vh + 1, '12. the pattern too: one strip over its top (the name is in the capsule), the drawing in the rest, no panel under it', pa);
+      await pp.tap('#panelBtn'); await PT.waitForFunction(() => document.querySelector('#side')?.getClientRects().length > 0); const pb = await inPat();
+      ok(pb.side && pb.side.bottom >= pb.vh - 1 && pb.side.w === pb.vw, '    and its panel is a sheet from the panel button', pb.side);
+      await PT.locator('#sideShade').tap({ position: { x: 30, y: 70 } }); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off'); ok((await inPat()).side === null, '    closed by a tap on the drawing behind it');
+      // a bag's (and a shoe's) drawing the same way: it is drawn in panels on its own page in the same frame
+      const bag = await K('/concepts/from-library-bag', { body: { template: 'bag-tote' } }), bid = bag.json.concept?.id;
+      try {
+        await pp.goto(`${BASE}/lab/studio?concept=${bid}&view=front`, { waitUntil: 'load' }); await pp.waitForFunction(() => document.querySelector('#flatFrame')?.contentWindow?.FBFlats?.ready?.() && document.querySelector('#app').classList.contains('fsheet'), null, { timeout: 30000 });
+        const BG = pp.frames().find(x => x.url().includes('/lab/shoe-flats')); await BG.waitForSelector('#stage svg', { timeout: 20000 });
+        const inBag = () => BG.evaluate(() => { const r = s => { const q = document.querySelector(s)?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; }; return { vh: innerHeight, vw: innerWidth, bar: r('.bar'), name: r('.bar .ttl'), save: r('#save'), views: [...document.querySelectorAll('#views button')].filter(x => x.getClientRects().length).length, canvas: r('.canvas'), side: r('aside'), zoom: r('.zoom'), docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight }; });
+        const ba = await inBag();
+        ok(ba.side === null && ba.name === null && ba.save === null && ba.views >= 2 && ba.bar && ba.bar.h <= 52 && ba.canvas && ba.canvas.h >= ba.vh * 0.7 && ba.canvas.top >= ba.bar.bottom && ba.zoom && ba.zoom.bottom <= ba.vh && ba.docW <= ba.vw + 1 && ba.docH <= ba.vh + 1, '13. a bag\'s drawing too: its views are one strip over its top (its name, Undo and Save are the Studio\'s), the drawing has the rest, no panel under it', ba);
+        await pp.tap('#panelBtn'); await BG.waitForFunction(() => document.querySelector('aside')?.getClientRects().length > 0); const bb = await inBag();
+        ok(bb.side && bb.side.bottom >= bb.vh - 1 && bb.side.w === bb.vw && bb.side.top >= bb.vh * 0.2 && /Panels/.test(await BG.innerText('aside')), '    the panel button opens its panel as a sheet', bb.side);
+        await BG.locator('#sideX').tap(); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off'); ok((await inBag()).side === null, '    and its ✕ closes it');
+        await BG.locator('#views button >> nth=1').tap(); await pp.waitForTimeout(500); ok(await BG.evaluate(() => document.querySelector('#views button[aria-pressed=true]') === document.querySelectorAll('#views button')[1] && Boolean(document.querySelector('#stage svg'))), '    and the strip changes the view');
+      } finally { if (bid) await K(`/concepts/${bid}`, { method: 'DELETE' }); }
       ok(!errs.length, 'no page errors', errs);
     } finally { await b.close(); }
   } finally {

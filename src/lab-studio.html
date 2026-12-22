@@ -49,6 +49,9 @@ html[data-focus] .studio:not([data-v=split]) .size-dock{left:76px}
    (on the rail) and the saved notes step aside */
 html[data-focus] .studio:not([data-v=split]) .bar :is(#pieceSteps,#undo,#redo,.saved){display:none!important}
 html[data-focus] .studio:not([data-v=split]) #moreBtn{display:inline-flex}
+/* Focus is where a drawing opens, and the header, the menu and the piece's step bar are away: the way out is a round chevron at the head of the bar */
+html[data-focus] .studio:not([data-v=split]) .bar>#back{display:inline-flex!important;flex:none;width:34px;height:34px;min-height:0;padding:0;border:0;border-radius:50%;font-size:0;color:transparent;background-color:transparent;background-repeat:no-repeat;background-position:center;background-size:20px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141416' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 5l-7 7 7 7'/%3E%3C/svg%3E")}
+html[data-focus] .studio:not([data-v=split]) .bar>#back:hover{background-color:rgba(20,20,22,.08)}
 html[data-focus] #app.steps:not([data-v=split]) #viewSeg :is([data-v=picture],[data-v=pattern]){display:inline-block} /* with the steps put away, the views carry Picture and Pattern again */
 html[data-focus] .studio:not([data-v=split]) .bar:not(.open) :is(.fold:not(#focusBtn),#recipeBtn){display:none!important}
 html[data-focus] .studio:not([data-v=split]) .bar.open{flex-wrap:wrap;border-radius:24px;justify-content:center;row-gap:6px}
@@ -229,7 +232,7 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
 @media(max-width:700px){
   html:has(#app:not(.hidden)),html:has(#app:not(.hidden)) body{height:100dvh;overflow:hidden}
   body:has(#app:not(.hidden)){padding:0!important}
-  body:has(#app:not(.hidden))>header,body:has(#app:not(.hidden)) #fbTabs,body:has(#app:not(.hidden)) .fbh-tog:not(.on){display:none!important}
+  body:has(#app:not(.hidden))>header,body:has(#app:not(.hidden)) :is(#fbTabs,#fbDock),body:has(#app:not(.hidden)) .fbh-tog:not(.on){display:none!important}
   #app.studio{display:block;position:fixed;inset:0;height:auto;overflow:hidden;--top:calc(8px + env(safe-area-inset-top,0px));--foot:calc(8px + env(safe-area-inset-bottom,0px));--cap:48px;--dock:56px}
   /* the drawing (or the flats, the pattern, the board) under it all */
   #app .mid{position:absolute;inset:0;display:block}
@@ -255,7 +258,7 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
   #app .bar>#moreBtn{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23141416'%3E%3Ccircle cx='5' cy='12' r='1.9'/%3E%3Ccircle cx='12' cy='12' r='1.9'/%3E%3Ccircle cx='19' cy='12' r='1.9'/%3E%3C/svg%3E")}
   #app .bar>:is(#undo,#redo)[disabled]{opacity:.3}
   #app .bar>#panelBtn[aria-pressed=true],#app .bar.open>#moreBtn{background-color:rgba(20,20,22,.1)}
-  #app:is([data-v=front],[data-v=back],[data-v=pattern]) .bar>#panelBtn{display:none!important} /* a framed page keeps its own panel under its drawing */
+  #app:is([data-v=front],[data-v=back]):not(.fsheet) .bar>#panelBtn{display:none!important} /* a shoe's or a bag's drawing keeps its own panel under it; the flats and the pattern open theirs as a sheet */
   #app:is([data-v=pattern],[data-v=board]) .bar>:is(#undo,#redo){display:none!important}
   /* the piece: its name, what is saved under it, and a chevron; pressing it opens where you are */
   #app .bar>.ttl{flex:1 1 0;min-width:0;margin:0;padding:0 6px 0 2px;height:40px;display:grid;grid-template-columns:minmax(0,auto) 14px 1fr;align-content:center;column-gap:4px;line-height:1.15;cursor:pointer;border-radius:999px;-webkit-tap-highlight-color:transparent}

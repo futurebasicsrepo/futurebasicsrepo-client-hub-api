@@ -41,6 +41,8 @@ graphics, and it comes out as a tech pack that a factory can quote from and make
 
 The ones to lead with are first.
 
+**How the Lab is laid out on a phone (useful for any screen recording):** it moves like an app. A dock along the foot of the screen has **Plan · Design · + · Library · Hub**, and the round **+** in the middle is New design. Plan holds Line plans and Assortment; Design holds Concepts, the Studio and the Recipe menu; Library holds the Sketch pack, Graphics & techniques and Materials. Each page opens on its work: long introductions fold to two lines with More under them.
+
 ### Recipe menu (lead with this)
 `/lab/recipe`. Design by picking, the way you would order food.
 
@@ -67,7 +69,7 @@ already has show as "on the sketch".
 ### The Studio (the design workspace)
 `/lab/studio`. One workspace with four views of a piece: the picture, the flat front, the flat back, and the pattern or engineering.
 
-- **On a phone:** the drawing has the whole screen, like a drawing app. One glass capsule floats along the top (back, the piece's name, undo, redo, more, layers), the tools sit in a dock along the foot under a thumb, and everything else comes up as a sheet: the piece's steps from its name, the other actions from More, and Layers, Add and AI from the layers button.
+- **On a phone:** the drawing has the whole screen, like a drawing app. One glass capsule floats along the top (back, the piece's name, undo, redo, more, layers), the tools sit in a dock along the foot under a thumb, and everything else comes up as a sheet: the piece's steps from its name, the other actions from More, and the panel from the layers button (Layers, Add and AI on the picture; the graphics, garment and measurements on a flat; the pattern's settings on the pattern).
 - **Your own mock-up, with your own graphic:** open a product that came with its picture and its flat carries the graphic from that picture, cut off the cloth and placed at size. No Future Basics logo is put on a client's own piece.
 
 - On the flats: **Colour a part**, in the Garment panel (pick a swatch, tap a sleeve and both sleeves take the colour, right to their seams; a tap on a rib takes the whole band; zoom in and a belt loop or a pocket takes it on its own)
@@ -104,7 +106,7 @@ already has show as "on the sketch".
 - **A new graphic, right on the flats:** open the graphic studio from the panel, draw or make it with AI, and **Put it on the garment**; or upload your own artwork.
 - **Make the turns from the flats** draws the piece on a model from four sides, every logo and graphic in place, and **Make the walk** films the model walking in it, right on the board; tap a turn to see it full screen and zoom in on the details, and **Edit** it: drag the logo into place on the photo, paint over a part and say what to change, and Apply works it into the cloth.
 - **iPad and Apple Pencil:** pressure, palm rejection, pinch, pan and a two-finger turn of the picture and the flat (it snaps square; Fit straightens it). Undo and redo sit at the top of the tool rail, and the rail can show each tool's name and what it does. The brush has eight tips (round, pencil, ink pen, marker, airbrush, calligraphy, chalk, spray) and the eraser a hard and a soft one, each with its own size on a big slider beside the canvas. It can be kept on the home screen like an app.
-- **Focus, full screen to design in:** one press (or `F`) and the picture or the flat takes the whole screen; the bar, the tools, the options and the panel float over it in Liquid Glass, frosted and out of the way.
+- **Focus, the whole window to design in:** on a laptop or an iPad a drawing opens this way from the start, and one press (or `F`) switches to the classic layout and back. The picture or the flat takes the whole screen; the bar, the tools, the options and the panel float over it in Liquid Glass, frosted and out of the way.
 - **The tool palette:** in Focus every tool sits in one glass dock like a pencil case, the tool in hand lifted, the colours beside it; drag it to any edge, or drop it in a corner and it shrinks to one round button. The same palette works on the picture, the flats and a bag's or shoe's drawing.
 - **Draw the picture from the flats:** one tap turns the coloured flat into a concept picture.
 - Every detail from the recipe can be moved, resized, recoloured or removed on the flats. **Edit recipe** reopens the menu with the piece's

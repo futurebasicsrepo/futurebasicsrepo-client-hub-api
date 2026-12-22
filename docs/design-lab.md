@@ -50,11 +50,29 @@ From a shop's own feed: the share of sizes sold out, weighted by how recently th
 
 ## Finding your way round
 
-The Design Lab is one section of the work console (`docs/work-console-nav.md`). Its parts are the tabs across the top of every Lab page, in the
-order the work goes: **Line plans · Concepts · Studio · Assortment · Sketch pack · Graphics & techniques · Materials · Research**. Each is
-its own page: on `/lab`, Line plans, Concepts, Assortment and Research each show on their own. A client in their own Lab gets the same row
-(`src/lab-nav.js`, served as `/lab/nav.js`), with **← Your hub** first and no Research. Opening the Studio from the tabs, without a concept,
-shows a concept picker, including the concepts that already have a tech pack.
+The Design Lab is one section of the work console (`docs/work-console-nav.md`). Its parts are the tabs across the top of every Lab page, in
+four groups:
+
+| Group | Parts |
+|---|---|
+| **Plan** | Line plans · Assortment |
+| **Design** | Concepts · Studio · Recipe menu |
+| **Library** | Sketch pack · Graphics & techniques · Materials |
+| **Research** | Research (staff only) |
+
+Each part is its own page: on `/lab`, Line plans, Concepts, Assortment and Research each show on their own. A client in their own Lab gets
+the same row (`src/lab-nav.js`, served as `/lab/nav.js`), with **← Your hub** first and no Research. Opening the Studio from the tabs,
+without a concept, shows a concept picker, including the concepts that already have a tech pack.
+
+- **On a wide screen** the whole row shows, a hairline between the groups (their names appear where the row has room, from 1640px wide).
+  The row fits a 1440px laptop with the menu open, without scrolling.
+- **On a phone** the groups are a dock along the foot of the screen, the way an app has: **Plan · Design · + · Library · Research** for
+  staff (`#fbDock`, `src/console-nav.js`) and **Plan · Design · + · Library · Hub** for a client (`#labDock`, `src/lab-nav.js`). The round
+  **+** in the middle is New design. The row at the top keeps only the parts of the group you are in, and each group opens on the part
+  you last had open there. The dock is hidden while a piece is open in the Studio, which has its own dock of tools. The help tab and the
+  recipe menu's preview ride above it.
+- **A phone's first screen is the work.** On `/lab` the tabs lead, the hero is a short card with its figures in one row to swipe, and
+  every page's opening paragraph (and each section's) folds to two lines with **More** under it. A wider screen keeps every word.
 
 **A piece's step bar.** Wherever a concept is open, the same bar says where it is in the work and makes every step one press away:
 
@@ -78,8 +96,10 @@ So line plan → concept → Studio → pattern → tech pack is one press per s
 - **More is a sheet too**: Save first, then Versions, Download, 3D, the fabrics, the sheets, Import and Simple or Pro. The Studio saves by itself, so Save does not need a place on the screen.
 - **The next action is a pill** under the capsule (**Use as the concept picture**, **Send to the tech pack**), the only thing that sits on the drawing's corner.
 - **The tools are a dock along the foot**, where a thumb reaches: pictures only, the chosen tool dark, one row that scrolls sideways with the colour kept at its end. The tool's options ride in a capsule just above the dock, only for a tool that has any (the long hints are for a desk); the brush's size and opacity are a strip above that. Fingers pinch to zoom, so the zoom is just how far in it is and **Fit**.
-- **The drawing is fitted in the room between** the capsule and the dock, and stays there when the tool changes. A flat or the pattern (pages in a frame) take the same room; the board scrolls under the capsule, two frames across.
-- **The panel is a sheet.** Layers, Add and AI slide up over the drawing from the foot of the screen, and close with the ✕ or a tap on the drawing behind. It starts closed. On the flats and the pattern their own panel stays under the drawing in the frame's scroll, and the panel is not offered.
+- **The drawing is fitted in the room between** the capsule and the dock, and stays there when the tool changes. The board scrolls under the capsule, two frames across.
+- **A flat has the same room.** Its size and what to show (placement measurements, points of measure, zoom) are one glass strip over its top, what the checks found ("Can be made as drawn") is a chip at its foot, and the long hint under it is left out.
+- **The pattern too.** What to show (Product, Exploded, Cutting layout), Explode it, the size and More are one strip over its top, with the product-to-pattern slider a thin line under it. The piece's name is not repeated: it is in the capsule.
+- **The panel is a sheet, on every view.** The panel button in the capsule opens it over the drawing from the foot of the screen: Layers, Add and AI on the picture; Graphics, Design, Garment, Sheets and Measurements on a flat; the pattern's own panel on the pattern. The ✕ or a tap on the drawing behind closes it. It starts closed. A shoe's or a bag's drawing works the same way (`src/lab-shoe-flats.html`): its views are one strip over its top, its zoom a chip at its foot, and its panel (panels, graphics, colours, lines) the sheet.
 
 Journey J328 opens the Studio on a phone and checks each of these.
 
@@ -294,12 +314,15 @@ The flats zoom too: two fingers pinch and move them, one finger moves them once 
 
 **A short screen.** On a screen 800 px tall or less and over 980 px wide (a 13-inch laptop, a browser with its toolbars showing; not an iPad on its side, which is 820), the Studio's brand bar gives its 72 px to the work: the Studio's own bar and the left menu start at the top. It holds only the wordmark there, and the left menu's first icon goes home. On Pattern at 1280 by 720 the working area goes from 493 to 565 px tall. The pattern's frame is sized to the row it is given on a wide screen, so the end of the Pattern page is always in reach (it ran 29 px past the bottom of the screen when the bar wrapped to two rows). Journey J301 checks both, and the pattern's colours.
 
+**The drawing has the whole window from the start.** Off a phone, a drawing opens in **Focus**: no page header, no console menu, the bars floating over the drawing as glass. Nobody has to find the button first. **Focus** (or `F`) brings the classic layout back (header, menu, tool rail), and that choice is kept (`fb.design.layout.2`; the panel's own choice is carried over from the older `fb.design.layout`). With the header and the step bar away, a round chevron at the head of the bar is the way out, back to Concepts (or wherever that drawing came from). Full screen is asked for only on a press, because browsers allow it only then.
+
 **Room to draw.** **Panel** (or `\`) folds the right-hand panel away, on the picture and on both flats, so the drawing takes the width. **Focus** (or `F`) hides the page header, the console menu and the Guide switch, and asks for full screen where the browser allows it. The drawing (the picture, a flat or the pattern) then takes the whole screen and everything else floats over it in Liquid Glass (frosted, translucent): the bar is a capsule along the top with the essentials (the views, the checklist, Save, More, Panel, Focus; More opens the rest; the steps, Undo and Redo, which are on the rail, step aside), the tool rail is the tool palette (below), the tool's options a capsule under the bar, the panel a card on the right, and the zoom buttons, the size dock and, on the flats, their own size, measurements and zoom bar (a capsule at the foot) are glass too. The picture fits into the room the glass leaves. Side by side keeps its columns. Both are kept on the device for the next time Design opens, and a second press brings them back.
 
 **Focus is the drawing's.** Whether Focus is on is kept for next time, and it is put on only when something is open to draw on. On the Studio's list of concepts (and the sign-in notice) it is not: the page keeps its header and menu, there is no palette, and `F` does nothing. Left on there, the palette floated over the list with nothing under it, so its tools did nothing, and the header was hidden. Opening a drawing from the list puts Focus back.
 
 **The tool palette** (`src/lab-studio-palette.js`, Focus only). In Focus the rail becomes a palette like a notes app's pencil case, the same
-on the picture, a garment's flats and a bag's or a shoe's drawing:
+on the picture, a garment's flats and a bag's or a shoe's drawing. Until someone moves it, it starts down the left edge of a wide screen (so
+the drawing keeps its full height) and along the top of an upright one:
 - **Open**, it is one dark glass dock: Undo and Redo, then every tool laid out in the rail's groups (none hidden in a group, so Polygon,
   Star, Distress, Width, Measure and the rest are each one tap), the tool in hand lifted, a coloured tip on the tools that draw in the
   colour, and the size on the brush, the eraser, Distress and Liquify; then the colours (the last used, black, white and the brand's) and
