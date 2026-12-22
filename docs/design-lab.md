@@ -78,8 +78,10 @@ So line plan → concept → Studio → pattern → tech pack is one press per s
 - **More is a sheet too**: Save first, then Versions, Download, 3D, the fabrics, the sheets, Import and Simple or Pro. The Studio saves by itself, so Save does not need a place on the screen.
 - **The next action is a pill** under the capsule (**Use as the concept picture**, **Send to the tech pack**), the only thing that sits on the drawing's corner.
 - **The tools are a dock along the foot**, where a thumb reaches: pictures only, the chosen tool dark, one row that scrolls sideways with the colour kept at its end. The tool's options ride in a capsule just above the dock, only for a tool that has any (the long hints are for a desk); the brush's size and opacity are a strip above that. Fingers pinch to zoom, so the zoom is just how far in it is and **Fit**.
-- **The drawing is fitted in the room between** the capsule and the dock, and stays there when the tool changes. A flat or the pattern (pages in a frame) take the same room; the board scrolls under the capsule, two frames across.
-- **The panel is a sheet.** Layers, Add and AI slide up over the drawing from the foot of the screen, and close with the ✕ or a tap on the drawing behind. It starts closed. On the flats and the pattern their own panel stays under the drawing in the frame's scroll, and the panel is not offered.
+- **The drawing is fitted in the room between** the capsule and the dock, and stays there when the tool changes. The board scrolls under the capsule, two frames across.
+- **A flat has the same room.** Its size and what to show (placement measurements, points of measure, zoom) are one glass strip over its top, what the checks found ("Can be made as drawn") is a chip at its foot, and the long hint under it is left out.
+- **The pattern too.** What to show (Product, Exploded, Cutting layout), Explode it, the size and More are one strip over its top, with the product-to-pattern slider a thin line under it. The piece's name is not repeated: it is in the capsule.
+- **The panel is a sheet, on every view.** The panel button in the capsule opens it over the drawing from the foot of the screen: Layers, Add and AI on the picture; Graphics, Design, Garment, Sheets and Measurements on a flat; the pattern's own panel on the pattern. The ✕ or a tap on the drawing behind closes it. It starts closed. A shoe's or a bag's drawing still keeps its panel under the drawing.
 
 Journey J328 opens the Studio on a phone and checks each of these.
 

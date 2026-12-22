@@ -70,7 +70,8 @@ const flatSheets = async F => { await F.click('.tabs [data-tab=sheets]'); return
 // on the flats, the fabrics, trims and labels window opens from the Garment tab
 const flatMats = async page => { const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); await F.waitForSelector('.tabs [data-tab=garment]', { timeout: 20000 }); await F.click('.tabs [data-tab=garment]'); await F.click('[data-mats]'); };
 // a recipe piece on its flats: Edit recipe is in the flats' Garment tab (on the picture it is in the top bar)
-const flatRecipe = async page => { const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); await F.waitForSelector('.tabs [data-tab=garment]', { timeout: 20000 });
+// (on a phone the flats' panel is a sheet that starts closed: the workspace's panel button opens it)
+const flatRecipe = async page => { const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); if (await page.evaluate(() => matchMedia('(max-width:700px)').matches && document.querySelector('#app').dataset.panel !== 'on')) await page.click('#panelBtn', { timeout: 20000 }); await F.waitForSelector('.tabs [data-tab=garment]', { timeout: 20000 });
   return F.evaluate(() => { document.querySelector('.tabs [data-tab=garment]').click(); return Boolean(document.querySelector('#pGarment a[href*="/lab/recipe?concept="]')); }); };
 const SCAN = async (id) => (await K(`/brands/${id}/scan?wait=1`, { method: 'POST', body: {} }));
 // a brand on the watchlist; a refusal says why, rather than leaving the next line to read a property of nothing
@@ -5924,6 +5925,20 @@ await journey('J328', 'A product that was not made in the Lab (a client\'s own m
       const fr = await pp.evaluate(() => { const q = document.querySelector('#flatHost').getBoundingClientRect(), a = document.querySelector('#phoneAct'); return { top: Math.round(q.top), h: Math.round(q.height), vh: innerHeight, act: a.innerText.replace(/\s+/g, ' ').trim(), docH: document.documentElement.scrollHeight }; });
       ok(fr.h >= fr.vh * 0.7 && fr.docH <= fr.vh + 1 && /Send to the tech pack/.test(fr.act), '10. the flat front has the room between the capsule and the dock, with Send to the tech pack as its pill', fr);
       if (process.env.JOURNEY_SHOT_DIR) { await pp.waitForTimeout(600); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j328-phone-flat.png` }); }
+      // the flat has its frame to itself: its panel is a sheet the capsule's panel button opens and its own ✕ closes
+      const FL = await (await pp.waitForSelector('#flatFrame')).contentFrame(), inFlat = () => FL.evaluate(() => { const r = s => { const q = document.querySelector(s)?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; }; return { vh: innerHeight, vw: innerWidth, tools: r('.tools'), art: r('.canvas svg'), side: r('.side'), help: r('#helpLine'), status: r('#status') }; });
+      await pp.waitForFunction(() => document.querySelector('#app').classList.contains('fsheet') && document.querySelector('#panelBtn').getClientRects().length > 0, null, { timeout: 15000 });
+      const fa = await inFlat(); ok(fa.side === null && fa.help === null && fa.tools && fa.tools.h <= 52 && fa.art && fa.art.h >= fa.vh * 0.75 && fa.art.top >= fa.tools.bottom && fa.status && fa.status.bottom <= fa.vh, '11. on a phone the flat has its frame to itself: one strip of controls over its top, the check as a chip at its foot, no panel under it', fa);
+      await pp.tap('#panelBtn'); await FL.waitForFunction(() => document.querySelector('.side')?.getClientRects().length > 0); const fb = await inFlat();
+      ok(fb.side && fb.side.bottom >= fb.vh - 1 && fb.side.w === fb.vw && fb.side.top >= fb.vh * 0.2 && await FL.locator('.tabs [data-tab=garment]').isVisible(), '    the panel button opens the flat\'s panel as a sheet over it', fb.side);
+      await FL.locator('#sideX').tap(); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off'); ok((await inFlat()).side === null, '    and its ✕ closes it');
+      // the pattern the same way
+      await pp.evaluate(() => document.querySelector('#pieceSteps a[data-step=pattern]').click()); await pp.waitForFunction(() => document.querySelector('#app').dataset.v === 'pattern' && document.querySelector('#patFrame')?.contentDocument?.querySelector('#canvas svg'), null, { timeout: 30000 });
+      const PT = await (await pp.waitForSelector('#patFrame')).contentFrame(), inPat = () => PT.evaluate(() => { const r = s => { const q = document.querySelector(s)?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; }; return { vh: innerHeight, vw: innerWidth, bar: r('.bar'), name: r('.bar .ttl'), canvas: r('#canvas'), side: r('#side'), docH: document.documentElement.scrollHeight }; });
+      const pa = await inPat(); ok(pa.side === null && pa.name === null && pa.bar && pa.bar.h <= 52 && pa.canvas && pa.canvas.h >= pa.vh * 0.7 && pa.docH <= pa.vh + 1, '12. the pattern too: one strip over its top (the name is in the capsule), the drawing in the rest, no panel under it', pa);
+      await pp.tap('#panelBtn'); await PT.waitForFunction(() => document.querySelector('#side')?.getClientRects().length > 0); const pb = await inPat();
+      ok(pb.side && pb.side.bottom >= pb.vh - 1 && pb.side.w === pb.vw, '    and its panel is a sheet from the panel button', pb.side);
+      await PT.locator('#sideShade').tap({ position: { x: 30, y: 70 } }); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off'); ok((await inPat()).side === null, '    closed by a tap on the drawing behind it');
       ok(!errs.length, 'no page errors', errs);
     } finally { await b.close(); }
   } finally {

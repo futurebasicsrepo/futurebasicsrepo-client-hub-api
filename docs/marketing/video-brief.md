@@ -67,7 +67,7 @@ already has show as "on the sketch".
 ### The Studio (the design workspace)
 `/lab/studio`. One workspace with four views of a piece: the picture, the flat front, the flat back, and the pattern or engineering.
 
-- **On a phone:** the drawing has the whole screen, like a drawing app. One glass capsule floats along the top (back, the piece's name, undo, redo, more, layers), the tools sit in a dock along the foot under a thumb, and everything else comes up as a sheet: the piece's steps from its name, the other actions from More, and Layers, Add and AI from the layers button.
+- **On a phone:** the drawing has the whole screen, like a drawing app. One glass capsule floats along the top (back, the piece's name, undo, redo, more, layers), the tools sit in a dock along the foot under a thumb, and everything else comes up as a sheet: the piece's steps from its name, the other actions from More, and the panel from the layers button (Layers, Add and AI on the picture; the graphics, garment and measurements on a flat; the pattern's settings on the pattern).
 - **Your own mock-up, with your own graphic:** open a product that came with its picture and its flat carries the graphic from that picture, cut off the cloth and placed at size. No Future Basics logo is put on a client's own piece.
 
 - On the flats: **Colour a part**, in the Garment panel (pick a swatch, tap a sleeve and both sleeves take the colour, right to their seams; a tap on a rib takes the whole band; zoom in and a belt loop or a pocket takes it on its own)

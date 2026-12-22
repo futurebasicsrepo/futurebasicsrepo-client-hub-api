@@ -104,6 +104,28 @@ textarea.t{min-height:64px;resize:vertical}
 /* Simple, set by the Design workspace: the essentials; Pro shows everything */
 [data-level=simple] .lv-pro{display:none!important}
 [data-embed=compact] .wrap{grid-template-columns:1fr}[data-embed=compact] .side,[data-embed=compact] .stage>.msg{display:none}[data-embed=compact] .stage{padding:10px}
+/* A phone, inside the Design workspace's frame: the flat has the frame to itself. The size and what to show are one glass strip over its
+   top, what the checks found is a chip at its foot, and the panel (Graphics, Design, Garment, Sheets, Measurements) is a sheet over the
+   flat: the workspace's panel button opens it, the ✕ or a tap on the flat behind closes it. */
+#sideX,#sideShade{display:none}
+@media(max-width:700px){
+  [data-embed=full] body{overflow:hidden}
+  [data-embed=full] .wrap{display:block;position:relative;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+  [data-embed=full] .stage{position:absolute;inset:0;padding:0;display:block}
+  [data-embed=full] .canvas{position:absolute;inset:56px 4px 44px;border:0;border-radius:0;background:transparent}
+  [data-embed=full] :is(.canvas,.fzw)>svg{width:100%;height:100%;max-height:none}
+  [data-embed=full] .stage>p.msg{display:none}
+  [data-embed=full] .tools{position:absolute;z-index:30;top:4px;left:8px;right:8px;width:max-content;max-width:calc(100% - 16px);margin-inline:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;gap:12px;min-height:44px;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.74);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 10px 28px rgba(20,20,22,.12),0 0 0 1px rgba(20,20,22,.08),inset 0 1px 0 rgba(255,255,255,.85)}
+  [data-embed=full] .tools::-webkit-scrollbar{display:none}[data-embed=full] .tools>*{flex:none}[data-embed=full] .tools .chk{white-space:nowrap}
+  [data-embed=full] .tools select.t{min-height:34px;padding:4px 8px}[data-embed=full] .fzc{border:0;background:none;padding:0}
+  [data-embed=full] .status{position:absolute;z-index:29;left:8px;bottom:6px;max-width:calc(100% - 16px);padding:6px 12px;border-radius:999px;font-size:12px;gap:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 18px rgba(20,20,22,.1)}
+  [data-embed=full] .side{position:absolute;z-index:41;left:0;right:0;bottom:0;height:min(74%,600px);border:0;border-radius:24px 24px 0 0;box-shadow:0 -12px 50px rgba(20,20,22,.28);overflow:hidden}
+  [data-embed=full] .side>.tabs{overflow-x:auto;scrollbar-width:none}[data-embed=full] .side>.tabs::-webkit-scrollbar{display:none}
+  [data-embed=full] .side>.tabs button[data-tab]{flex:1 0 auto;padding:14px 8px;font-size:12.5px}
+  [data-embed=full] .pane{max-height:none;height:100%;padding-bottom:40px;overscroll-behavior:contain}
+  [data-embed=full][data-panel=on] #sideX{display:grid;place-items:center;position:absolute;z-index:42;right:10px;bottom:calc(min(74%,600px) + 8px);width:38px;height:38px;border:0;border-radius:50%;background:#fff;box-shadow:0 6px 18px rgba(20,20,22,.2);font-size:16px;line-height:1;cursor:pointer;padding:0}
+  [data-embed=full][data-panel=on] #sideShade{display:block;position:absolute;inset:0;z-index:40;border:0;padding:0;background:rgba(20,20,22,.32)}
+}
 @media print{header,.bar,.side,.tools,#fbSide,.fbside{display:none!important}.wrap{grid-template-columns:1fr}body{background:#fff}}
 /* the cloth: the library's fabrics as photo tiles in the garment's colour; coloured panels: a row each with its colour, name and Remove */
 .cloths{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px;max-height:340px;overflow-y:auto;padding:2px}
@@ -139,10 +161,12 @@ textarea.t{min-height:64px;resize:vertical}
       <div class="canvas" id="canvas"></div>
       <p class="msg" id="helpLine">Drag a logo, graphic or detail to move it; its measurements follow. Measured from the high point of the shoulder (HPS) and the centre front (CF), as a sample room measures. On the front, the viewer's right is the wearer's left.</p>
     </div>
+    <button type="button" id="sideShade" aria-label="Close the panel" tabindex="-1"></button>
     <aside class="side">
       <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="pl" aria-selected="true">Graphics</button><button type="button" role="tab" data-tab="design" aria-selected="false">Design</button><button type="button" role="tab" data-tab="garment" aria-selected="false">Garment</button><button type="button" role="tab" data-tab="sheets" aria-selected="false">Sheets</button><button type="button" role="tab" data-tab="pom" aria-selected="false" class="lv-pro">Measurements</button></div>
       <div class="pane" id="pPl"></div><div class="pane hidden" id="pDesign"></div><div class="pane hidden" id="pGarment"></div><div class="pane hidden" id="pSheets"></div><div class="pane hidden" id="pPom"></div>
     </aside>
+    <button type="button" id="sideX" aria-label="Close the panel">✕</button>
   </div>
 </div>
 <script>try{if(!localStorage.getItem('fb.admin.token')&&localStorage.getItem('fb.client.token'))document.documentElement.dataset.labClient='1'}catch{}</script>
@@ -1046,7 +1070,7 @@ async function redrawFromPicture(b){const n=$('#picNote'),label=b.textContent;b.
     if(dr.look){if(dr.look.neckline){P.neckline=dr.look.neckline;setNeckMeasures()}if(dr.look.wash)P.wash=dr.look.wash;if(dr.look.distress)P.distress=dr.look.distress;if(dr.look.cropped)P.options={...(P.options||{}),cropped:true}}
     n?.classList.add('hidden');b.disabled=false;b.textContent=label;touch();paint();$('#cSub').textContent=`${pieceWords()} · drawn from the picture${dr.words?.length?`, built with ${dr.words.join(', ').toLowerCase()}`:''}: check it, then save`}catch(x){b.disabled=false;b.textContent=label;if(P){touch();paint()}alert(x.message)}}
 // what the Design workspace calls: is anything unsaved, save, which side shows, the full panel or the drawing alone, the sheets and the tech pack
-if(EMBED)window.FBFlats={refresh:()=>refreshFlat(),replaceGraphic:(pl,id,name)=>replaceGraphic(pl,id,name),outline:w=>mkOutline(w),outlineLevel:()=>{const m=MK[VIEW];return m?.ol&&m.ol.ver===m.ver?m.ol.level:0},addGraphic:(id,name)=>addGraphic(id,name),wash:()=>{if(!P)return;tab('garment');setTimeout(()=>{const el=$('#washSec');el?.scrollIntoView({block:'start',behavior:'smooth'});el?.classList.add('flash');setTimeout(()=>el?.classList.remove('flash'),1400);$('#wType')?.focus()},50)},clothChanged:()=>loadCloth().then(()=>{draw();if(TAB==='design')paintDesign()}),dirty:()=>Boolean(D&&P&&DIRTY),ready:()=>Boolean(D&&P),save:()=>(D&&P?save():Promise.resolve(true)),view:()=>VIEW,setView:v=>{if(P&&(v==='front'||v==='back'))setView(v)},viewLabels:()=>(P?{front:viewLabel(P.style,'front'),back:viewLabel(P.style,'back'),wrap:wrapStyle(P.style)}:null),
+if(EMBED)window.FBFlats={sheet:true, /* on a phone the panel is a sheet the workspace opens and this page closes */refresh:()=>refreshFlat(),replaceGraphic:(pl,id,name)=>replaceGraphic(pl,id,name),outline:w=>mkOutline(w),outlineLevel:()=>{const m=MK[VIEW];return m?.ol&&m.ol.ver===m.ver?m.ol.level:0},addGraphic:(id,name)=>addGraphic(id,name),wash:()=>{if(!P)return;tab('garment');setTimeout(()=>{const el=$('#washSec');el?.scrollIntoView({block:'start',behavior:'smooth'});el?.classList.add('flash');setTimeout(()=>el?.classList.remove('flash'),1400);$('#wType')?.focus()},50)},clothChanged:()=>loadCloth().then(()=>{draw();if(TAB==='design')paintDesign()}),dirty:()=>Boolean(D&&P&&DIRTY),ready:()=>Boolean(D&&P),save:()=>(D&&P?save():Promise.resolve(true)),view:()=>VIEW,setView:v=>{if(P&&(v==='front'||v==='back'))setView(v)},viewLabels:()=>(P?{front:viewLabel(P.style,'front'),back:viewLabel(P.style,'back'),wrap:wrapStyle(P.style)}:null),
   mode:m=>{document.documentElement.dataset.embed=m==='compact'?'compact':'full';if(P)draw()},sheet:()=>$('#sheet').click(),deco:()=>$('#decoSheet').click(),pack:()=>$('#toPack').click(),
   canPack:()=>!$('#toPack').classList.contains('hidden'),unsupported:()=>D?.unsupported||'',
   // the placements, in inches on the garment: the one record of where each graphic goes and how big it is
@@ -1062,6 +1086,9 @@ if(EMBED)window.FBFlats={refresh:()=>refreshFlat(),replaceGraphic:(pl,id,name)=>
   frame:(view,{color,size}={})=>{if(!P)return '';const sz=size||P.size,pls=PL.map(q=>{if(!q.grade)return q;const g=q.grade.find(x=>x.sizes.includes(sz));return g?{...q,w:g.w,h:g.h,y:q.y-q.h/2+g.h/2}:q});return renderSvg(color?{...P,color}:P,view,{maskHref:MASK_URL,placements:pls,hrefs:HREF,size:sz,showPom:false,showDims:false,scale:0,editHrefs:EHREF,alloverHref:AOHREF,plain:true,withArt:true,texture:clothTex(),tags:tagsOn()})},
   sizes:()=>[...document.querySelectorAll('#size option')].map(o=>o.value).filter(Boolean),graded:()=>Boolean(P&&PL.some(q=>q.grade)),size:()=>P?.size||'',colourways:()=>D?.colourways||[],
   level:m=>{document.documentElement.dataset.level=m==='simple'?'simple':'pro';if(m==='simple'&&TAB==='pom')tab('pl');if(m==='simple'&&MODE==='stitch'){MODE=null;DRAFT=[];if(P)paint()}}};
+// on a phone the panel is a sheet: its own ways to close it, and the workspace's layout read once at the start (it is told again whenever it changes)
+for(const id of ['sideX','sideShade'])$('#'+id)?.addEventListener('click',()=>{const h=HOST();if(h?.panel)h.panel(false);else document.documentElement.dataset.panel='off'});
+if(EMBED)try{const L=HOST()?.frameLayout?.();if(L)window.FBFlats.layout(L)}catch{}
 boot();
 </script>
 </body>

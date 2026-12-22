@@ -255,7 +255,7 @@ body.typing .rail-names,body.typing #flatPicBar{display:none!important}
   #app .bar>#moreBtn{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23141416'%3E%3Ccircle cx='5' cy='12' r='1.9'/%3E%3Ccircle cx='12' cy='12' r='1.9'/%3E%3Ccircle cx='19' cy='12' r='1.9'/%3E%3C/svg%3E")}
   #app .bar>:is(#undo,#redo)[disabled]{opacity:.3}
   #app .bar>#panelBtn[aria-pressed=true],#app .bar.open>#moreBtn{background-color:rgba(20,20,22,.1)}
-  #app:is([data-v=front],[data-v=back],[data-v=pattern]) .bar>#panelBtn{display:none!important} /* a framed page keeps its own panel under its drawing */
+  #app:is([data-v=front],[data-v=back]):not(.fsheet) .bar>#panelBtn{display:none!important} /* a shoe's or a bag's drawing keeps its own panel under it; the flats and the pattern open theirs as a sheet */
   #app:is([data-v=pattern],[data-v=board]) .bar>:is(#undo,#redo){display:none!important}
   /* the piece: its name, what is saved under it, and a chevron; pressing it opens where you are */
   #app .bar>.ttl{flex:1 1 0;min-width:0;margin:0;padding:0 6px 0 2px;height:40px;display:grid;grid-template-columns:minmax(0,auto) 14px 1fr;align-content:center;column-gap:4px;line-height:1.15;cursor:pointer;border-radius:999px;-webkit-tap-highlight-color:transparent}
