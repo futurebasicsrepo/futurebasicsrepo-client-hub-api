@@ -14,7 +14,7 @@ import { gzip as gzipCb, gzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { basename, extname, join } from 'node:path';
 import sharp from 'sharp';
-import { migrate, pool, migratePackPictures, packBlobs } from './db.js';
+import { migrate, pool, migratePackPictures, packBlobs, sweepPackPictures } from './db.js';
 import { storedForm } from './pack-blobs.js';
 import { setSink, recordRequest, trackJob, declareJob, trackedFetch, timed, reportError, snapshot as telemetrySnapshot, overallStatus } from './telemetry.js';
 import { buildQueues, AUTO_RETRY_LIMIT } from './queues.js';
@@ -6943,6 +6943,16 @@ if(!(await getSetting('packPicturesMoved'))){
 // Background jobs, each tracked so the platform page can show when it last ran and whether it failed.
 const jobEvery = (name, every, fn, { delay = null } = {}) => { const run = trackJob(name, every, fn); setInterval(run, every).unref(); if (delay) setTimeout(run, delay).unref(); return run; };
 const offerJob = jobEvery('Offer sweep', 5 * 60 * 1000, runOfferSweep);
+// Pack pictures nothing refers to any more (the flats, renderings and artwork a design left behind when it changed) are cleared out once a day:
+// a week unused, then a month in the trash before they are gone for good (src/pack-blob-sweep.js). Staff can see what a run would take, and run one.
+const runPictureSweep = async (opts = {}) => {
+  const r = await sweepPackPictures({ graceDays: Number(process.env.PACK_PICTURE_GRACE_DAYS) || 7, trashDays: Number(process.env.PACK_PICTURE_TRASH_DAYS) || 30, log: app.log, ...opts });
+  if (!r.dry && !r.skipped) await setSetting('packPicturesSwept', { at: new Date().toISOString(), ...r }).catch(() => {});
+  return r;
+};
+jobEvery('Pack picture clean-up', 24 * 3600 * 1000, async () => { const r = await runPictureSweep(); if (r.trashed || r.purged) app.log.info(r, 'pack pictures cleared out'); return (r.trashed || 0) + (r.purged || 0); }, { delay: 20 * 60 * 1000 });
+app.get('/v1/admin/pack-pictures', { preHandler: [authenticate, adminOnly] }, async () => ({ last: (await getSetting('packPicturesSwept')) || null, now: await runPictureSweep({ dry: true }) }));
+app.post('/v1/admin/pack-pictures/sweep', { preHandler: [authenticate, adminOnly] }, async () => ({ ok: true, ...(await runPictureSweep()) }));
 // The CRM stays in step with the hub: clients, leads and the people who sign in for them are contacts, tagged client / lead / tech-pack.
 // SALES_AUTO=off: runs are processed only when asked (POST /v1/sales/automations/process). The journeys set it on every server: they share one
 // database, and a server with no email key that processed a run by itself held its email back six hours ("email is not set up yet"), a

@@ -68,7 +68,7 @@ table.pcs tr[data-pid]{cursor:pointer}table.pcs tr.on{background:#effff6}
 @media(max-width:700px){
   [data-embed] body{overflow:hidden}
   [data-embed] #app{position:relative;height:100vh;height:100dvh;overflow:hidden}
-  [data-embed] .bar{position:absolute;z-index:30;top:4px;left:8px;right:8px;width:max-content;max-width:calc(100% - 16px);margin-inline:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;gap:6px;min-height:44px;padding:4px 6px;border:0;border-radius:999px;background:rgba(255,255,255,.74);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 10px 28px rgba(20,20,22,.12),0 0 0 1px rgba(20,20,22,.08),inset 0 1px 0 rgba(255,255,255,.85)}
+  [data-embed] .bar{position:absolute;z-index:30;top:4px;left:8px;right:calc(8px + var(--act-r,0px));width:max-content;max-width:calc(100% - 16px - var(--act-r,0px));margin-inline:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;gap:6px;min-height:44px;padding:4px 6px;border:0;border-radius:999px;background:rgba(255,255,255,.74);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);box-shadow:0 10px 28px rgba(20,20,22,.12),0 0 0 1px rgba(20,20,22,.08),inset 0 1px 0 rgba(255,255,255,.85)}
   [data-embed] .bar::-webkit-scrollbar{display:none}[data-embed] .bar>*{flex:none}[data-embed] .bar .ttl{display:none}
   [data-embed] .bar .btn{min-height:34px;padding:5px 12px;font-size:13px}[data-embed] .bar .seg{border:0;background:rgba(20,20,22,.06)}[data-embed] .bar .seg button{padding:5px 10px;font-size:12.5px}
   [data-embed] .bar.open{flex-wrap:wrap;border-radius:22px;justify-content:center;width:auto}

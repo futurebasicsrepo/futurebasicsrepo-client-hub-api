@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toBlob, fromBlob, storedForm, externalize, collectRefs, resolveRefs, isRef, createBlobLayer, BLOB_MIN_CHARS } from '../src/pack-blobs.js';
+import { toBlob, fromBlob, storedForm, externalize, collectRefs, resolveRefs, isRef, createBlobLayer, BLOB_MIN_CHARS, TOUCH_MS } from '../src/pack-blobs.js';
 
 const picture = (seed, kb = 6) => `data:image/jpeg;base64,${Buffer.from(Array.from({ length: kb * 1024 }, (_, i) => (i * 31 + seed * 7) % 251)).toString('base64')}`;
 const A = picture(1), B = picture(2);
 
 // an in-memory stand-in for the database: pack_blobs, and one json column
 function fakeDb() {
-  const blobs = new Map(), calls = [], stored = new Map();
+  const blobs = new Map(), calls = [], stored = new Map(), trash = new Map(), seen = [], sent = []; // seen: pictures marked as used; sent: pictures whose bytes went to the database
   const rawQuery = async (text, values) => {
     calls.push(text.split(/\s+/).slice(0, 3).join(' '));
-    if (/^insert into pack_blobs/.test(text)) { const [hash, mime, kind, bytes, size] = values; if (!blobs.has(hash)) blobs.set(hash, { hash, mime, kind, bytes, size }); return { rows: [] }; }
+    if (/^insert into pack_blobs/.test(text)) { const [hash, mime, kind, bytes, size] = values; if (!blobs.has(hash)) blobs.set(hash, { hash, mime, kind, bytes, size }); sent.push(hash); return { rows: [] }; }
+    if (/from pack_blobs_trash/.test(text)) { const back = values[0].filter(h => trash.has(h)).map(h => trash.get(h)); for (const r of back) { trash.delete(r.hash); blobs.set(r.hash, r); } return { rows: back }; }
+    if (/^with t as \(select hash, seen_at from pack_blobs/.test(text)) { const there = values[0].filter(h => blobs.has(h)); seen.push(...there); return { rows: there.map(hash => ({ hash })) }; } // marked as seen
     if (/from pack_blobs/.test(text)) return { rows: values[0].filter(h => blobs.has(h)).map(h => blobs.get(h)) };
     throw new Error('unexpected ' + text);
   };
@@ -20,7 +22,7 @@ function fakeDb() {
     const v = JSON.parse(stored.get('row'));
     return { rows: [{ id: 'x', data: v, label: 'fbblob:' + '0'.repeat(64) }], fields: [{ name: 'id', dataTypeID: 25 }, { name: 'data', dataTypeID: 3802 }, { name: 'label', dataTypeID: 25 }] };
   };
-  return { rawQuery, run, blobs, calls, stored };
+  return { rawQuery, run, blobs, calls, stored, trash, seen, sent };
 }
 
 test('a big picture becomes a short reference and comes back as exactly the same string', () => {
@@ -125,4 +127,58 @@ test('a checked-out connection stores and reads its pictures on itself, never as
   const back = await q('select data from t');
   assert.equal(back.rows[0].data.hero, A, 'and it reads back whole, through the same connection');
   assert.deepEqual(pool.calls, []);
+});
+
+// What keeps the sweep (src/pack-blob-sweep.js) from ever taking a picture a write is about to use.
+test('a write marks every picture it uses as seen: its bytes go once, and a process asks again only after a day', async () => {
+  let clock = 1_000_000; const db = fakeDb(), layer = createBlobLayer(db.rawQuery, { now: () => clock }), run = layer.wrap(db.run);
+  const pack = { sketches: [{ image: A }, { image: B }] }, a = toBlob(A).row.hash, b = toBlob(B).row.hash;
+  await run('insert into t(data) values($1)', [pack]);
+  assert.deepEqual(db.sent.slice().sort(), [a, b].sort(), 'new pictures: their bytes are stored'); assert.deepEqual(db.seen, [], 'and there was nothing to mark');
+  const asked = db.calls.length; await run('insert into t(data) values($1)', [pack]); clock += TOUCH_MS - 1000; await run('insert into t(data) values($1)', [pack]);
+  assert.equal(db.calls.length, asked, 'inside a day the database is not asked about them again');
+  clock += 2000; await run('insert into t(data) values($1)', [pack]);
+  assert.deepEqual(db.seen.slice().sort(), [a, b].sort(), 'a day on, both are marked as seen again'); assert.equal(db.sent.length, 2, 'without sending their bytes a second time');
+});
+
+test('a picture another server stored, or one only read here, is marked by the first write that uses it; one that is gone is stored again', async () => {
+  const db = fakeDb(), other = createBlobLayer(db.rawQuery), mine = createBlobLayer(db.rawQuery), b = toBlob(A);
+  await other.save(new Map([[b.row.hash, b.row]])); assert.equal(db.sent.length, 1);
+  await mine.hydrate({ rows: [{ data: { image: b.ref } }], fields: [{ name: 'data', dataTypeID: 3802 }] }); // read here: that is not a use
+  await mine.save(new Map([[b.row.hash, b.row]]));
+  assert.deepEqual(db.seen, [b.row.hash], 'the first write here marks it as seen'); assert.equal(db.sent.length, 1, 'and sends no bytes: it is there already');
+  const third = createBlobLayer(db.rawQuery); db.blobs.clear(); await third.save(new Map([[b.row.hash, b.row]]));
+  assert.equal(db.sent.length, 2, 'a picture that is not there is stored in full'); assert.ok(db.blobs.has(b.row.hash));
+});
+
+test('inside a transaction nothing is taken on trust: every write marks its pictures, so a rolled-back mark is never relied on', async () => {
+  const pool = fakeDb(), conn = fakeDb(), layer = createBlobLayer(pool.rawQuery), b = toBlob(A).row;
+  conn.blobs.set(b.hash, b);
+  const own = async (text, values) => (/^(begin|commit|rollback)/i.test(text) ? { rows: [], fields: [] } : /pack_blobs/.test(text) ? conn.rawQuery(text, values) : conn.run(text, values));
+  const q = layer.wrap(own, { own: true });
+  await q('begin'); await q('insert into t(data) values($1)', [{ hero: A }]); await q('insert into t(data) values($1)', [{ hero: A }]); await q('commit');
+  assert.deepEqual(conn.seen, [b.hash, b.hash], 'both writes marked it, on the transaction\'s own connection'); assert.deepEqual(pool.calls, []);
+  await q('insert into t(data) values($1)', [{ hero: A }]); await q('insert into t(data) values($1)', [{ hero: A }]);
+  assert.equal(conn.seen.length, 3, 'outside one, the first write marks it and the next trusts that for a day');
+});
+
+test('a picture the sweep took while a pack still referred to it comes back from the trash on the first read, and says so', async () => {
+  const errors = [], db = fakeDb(), layer = createBlobLayer(db.rawQuery, { log: { error: m => errors.push(m) } }), b = toBlob(A);
+  db.trash.set(b.row.hash, b.row);
+  const res = await layer.hydrate({ rows: [{ data: { sketches: [{ image: b.ref }] } }], fields: [{ name: 'data', dataTypeID: 3802 }] });
+  assert.equal(res.rows[0].data.sketches[0].image, A, 'the pack reads whole');
+  assert.ok(db.blobs.has(b.row.hash) && !db.trash.has(b.row.hash), 'and the picture is back where it belongs');
+  assert.ok(errors.length === 1 && /trash/.test(errors[0]), errors.join());
+});
+
+test('what the sweep took is forgotten here: the next read looks for it (and finds it in the trash), the next write stores it', async () => {
+  const errors = [], db = fakeDb(), layer = createBlobLayer(db.rawQuery, { log: { error: m => errors.push(m) } }), b = toBlob(A), row = () => ({ rows: [{ data: { image: b.ref } }], fields: [{ name: 'data', dataTypeID: 3802 }] });
+  await layer.save(new Map([[b.row.hash, b.row]])); await layer.hydrate(row());
+  db.trash.set(b.row.hash, db.blobs.get(b.row.hash)); db.blobs.delete(b.row.hash); // the sweep takes it
+  assert.equal((await layer.hydrate(row())).rows[0].data.image, A, 'until told, this process still answers from memory');
+  assert.ok(db.trash.has(b.row.hash));
+  layer.forget([b.row.hash]); assert.equal(layer.stats().cachedPictures, 0);
+  assert.equal((await layer.hydrate(row())).rows[0].data.image, A); assert.ok(db.blobs.has(b.row.hash) && !db.trash.has(b.row.hash), 'told, it looks, and the picture comes back');
+  db.blobs.delete(b.row.hash); layer.forget([b.row.hash]); await layer.save(new Map([[b.row.hash, b.row]]));
+  assert.ok(db.blobs.has(b.row.hash), 'and a write stores it again instead of trusting that it is there');
 });
