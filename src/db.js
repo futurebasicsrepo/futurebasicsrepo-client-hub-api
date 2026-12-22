@@ -265,6 +265,35 @@ export async function migrate() {
     );
     create index if not exists lab_concepts_plan_idx on lab_concepts (plan_id, created_at desc);
     create index if not exists lab_concepts_line_idx on lab_concepts (line_id);
+    -- a room's sales for line planning (src/lab-sales.js): each file or store read, and its totals (units and revenue a product, a channel and a
+    -- month). client_id null is Future Basics' own. No order, customer or address is kept.
+    create table if not exists lab_sales_imports (
+      id uuid primary key default gen_random_uuid(),
+      client_id uuid references clients(id) on delete cascade,
+      source text not null check (source in ('upload','shopify')),
+      label text not null default '',
+      rows integer not null default 0,
+      units integer not null default 0,
+      revenue_cents bigint not null default 0,
+      period_from text,
+      period_to text,
+      note text not null default '',
+      created_by uuid,
+      created_at timestamptz not null default now()
+    );
+    create table if not exists lab_sales (
+      id bigserial primary key,
+      import_id uuid not null references lab_sales_imports(id) on delete cascade,
+      client_id uuid references clients(id) on delete cascade,
+      product text not null,
+      category text not null default 'other',
+      channel text not null default 'other',
+      period text,
+      units integer not null default 0,
+      revenue_cents bigint not null default 0
+    );
+    create index if not exists lab_sales_client on lab_sales (client_id);
+    create index if not exists lab_sales_import on lab_sales (import_id);
     create table if not exists lab_concept_comments (
       id bigserial primary key,
       concept_id uuid not null references lab_concepts(id) on delete cascade,

@@ -220,6 +220,25 @@ dialog.cd{border:0;border-radius:24px;padding:0;width:min(980px,96vw);max-height
 #planView .prog,#planView .brd{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);border:1px solid var(--rim);box-shadow:inset 0 1px 0 #fff,0 0 0 1px rgba(20,20,22,.05),0 22px 44px -26px rgba(20,20,22,.4);border-radius:26px;padding:18px 20px;margin:0}
 #planView .prog h3,#planView .brd h4{font-size:20px;font-weight:500;letter-spacing:-.02em}#planView #pv-range{display:grid;gap:14px}#planView #pv-range .brd{margin-top:0!important}
 #planList .pl{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s,border-color .3s;border-radius:18px}
+/* the room's sales, for planning: what is held, and what it says (one hue, every bar labelled, so nothing rests on colour) */
+.sales{margin-top:16px;border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}.sales>*{min-width:0}
+.sales-hd{display:flex;gap:8px 14px;align-items:baseline;flex-wrap:wrap}.sales-hd h3{margin:0;font-size:16px}.sales-hd .sub{flex:1 1 220px}
+.sales-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.sales-add select.t{width:auto;max-width:100%;flex:0 1 auto}.sales-add .msg{flex:1 0 100%}.sales-add .msg:empty{display:none}
+.sales-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.sales-fig{background:var(--fog);border-radius:14px;padding:10px 12px;min-width:0}.sales-fig b{display:block;font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums}.sales-fig span{font-size:12px;color:var(--dim)}
+.sales-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px 26px}.sales-cols>div{min-width:0}.sales h4{margin:0 0 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);font-weight:600}
+.sbar{display:grid;grid-template-columns:minmax(72px,34%) minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px;padding:3px 0}.sbar>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sbar i{display:block;height:8px;border-radius:4px;background:var(--fog);overflow:hidden}.sbar i::after{content:"";display:block;height:100%;width:calc(var(--w)*1%);background:var(--cue-line);border-radius:4px;transform-origin:left;transform:scaleX(0);transition:transform .7s cubic-bezier(.2,.8,.2,1) calc(var(--i,0)*45ms)}
+.sales.in .sbar i::after{transform:none}.sbar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
+.smon{display:flex;align-items:flex-end;gap:3px;height:74px}.smon span{flex:1 1 0;min-width:3px;height:calc(var(--h)*1%);min-height:2px;background:var(--cue-line);border-radius:3px 3px 0 0;transform-origin:bottom;transform:scaleY(0);transition:transform .6s cubic-bezier(.2,.8,.2,1) calc(var(--i,0)*30ms)}
+.sales.in .smon span{transform:none}.smon span.pk{background:var(--ink)}.smon-ax{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:4px}
+.stop{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scroll-snap-type:x proximity}
+.stopc{flex:0 0 132px;scroll-snap-align:start;border:1px solid var(--line);border-radius:14px;padding:8px;display:grid;gap:4px;align-content:start;min-width:0;opacity:0;transform:translateY(8px);transition:opacity .45s calc(var(--i,0)*50ms),transform .45s cubic-bezier(.2,.8,.2,1) calc(var(--i,0)*50ms)}
+.sales.in .stopc{opacity:1;transform:none}.stopc .pic{aspect-ratio:1;border-radius:10px;background:#fff;display:grid;place-items:center;overflow:hidden;position:relative}.stopc .pic img{width:100%;height:100%;object-fit:contain}.stopc .pic i{font-style:normal;font-size:26px;color:var(--dim)}
+.stopc .rk{position:absolute;top:4px;left:4px;font-size:11px;background:var(--ink);color:#fff;border-radius:999px;min-width:18px;height:18px;display:grid;place-items:center;padding:0 5px}
+.stopc b{font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.stopc span{font-size:12px;color:var(--dim)}
+.ssrc{display:grid;gap:6px}.ssrc>div{display:flex;gap:6px 10px;align-items:baseline;flex-wrap:wrap;font-size:13px}.ssrc>div>span:first-child{flex:1 1 220px;min-width:0}.ssrc .sub{display:block}
+.salesuse{display:flex;gap:8px;align-items:center;font-size:13px;flex:1 0 100%}.salesuse input{width:18px;height:18px;accent-color:var(--cue-line)}
+@media(prefers-reduced-motion:reduce){.sbar i::after,.smon span,.stopc{transition:none}}
 /* a plan's tile: name and status, its pieces as small line drawings, how far it has come, then what to do with it */
 #planList .pl{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"nm chip acts" "pcs pcs pcs" "bar bar bar";align-items:center;gap:10px 12px;margin-top:0;padding:14px 16px;cursor:pointer}
 #planList .pl.on{cursor:default}
@@ -282,7 +301,8 @@ dialog.cd{border:0;border-radius:24px;padding:0;width:min(980px,96vw);max-height
       <div class="panel">
         <form class="form" id="planForm"><div class="two"><label><span>Plan name</span><input class="t" name="name" maxlength="100" placeholder="Fall 2027 capsule" required></label><label><span>Season</span><input class="t" name="season" maxlength="40" placeholder="Fall 2027"></label></div>
           <label><span>The idea (optional)</span><textarea class="t" name="brief" maxlength="800" placeholder="A heritage-leaning capsule for guys who dress in quiet, well-cut basics. Lean on outerwear and knit."></textarea></label>
-          <div class="row" style="align-items:flex-end"><label><span>Pieces</span><select class="t" name="size" style="width:96px"><option>1</option><option>3</option><option>6</option><option>8</option><option selected>12</option><option>16</option><option>24</option></select></label><button class="btn go" type="submit" id="planGo">Draft the plan</button><button class="btn" type="button" id="planBlank">Start blank</button><span class="msg" id="planMsg" role="status"></span></div></form>
+          <div class="row" style="align-items:flex-end"><label><span>Pieces</span><select class="t" name="size" style="width:96px"><option>1</option><option>3</option><option>6</option><option>8</option><option selected>12</option><option>16</option><option>24</option></select></label><button class="btn go" type="submit" id="planGo">Draft the plan</button><button class="btn" type="button" id="planBlank">Start blank</button><label class="salesuse hidden" id="planUseSales"><input type="checkbox" name="useSales" checked> <span>Shape the draft with this room's sales</span></label><span class="msg" id="planMsg" role="status"></span></div></form>
+        <div class="sales hidden" id="salesBox" aria-label="Sales data"></div>
         <div class="row plroom hidden" id="planRoomRow" style="margin-top:16px;align-items:center;gap:8px"><label class="note" for="planRoom">Rooms</label><select class="t" id="planRoom" style="width:auto;max-width:100%"><option value="">Every room</option><option value="none">Future Basics only</option></select></div>
         <div class="plans" id="planList" style="margin-top:12px"></div>
         <div id="planView" class="hidden" style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px"></div>
@@ -482,7 +502,7 @@ let CUR=null,PLANS_ALL=false;
 // staff see every room's plans: each plan names its room, and the list narrows to one room (?client=<id> opens on it, as the work console's room does)
 let PLAN_ROOM=(()=>{const v=new URLSearchParams(location.search).get('client')||'';return /^[0-9a-f-]{36}$/i.test(v)||v==='none'?v:''})(),PLAN_ROOMS=null;
 async function fillPlanRooms(){if(!PLAN_ROOMS){PLAN_ROOMS=(await api('/v1/lab/clients').catch(()=>({clients:[]}))).clients;const sel=$('#planRoom');sel.insertAdjacentHTML('beforeend',PLAN_ROOMS.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(''));$('#planRoomRow').classList.remove('hidden')}$('#planRoom').value=PLAN_ROOM}
-document.addEventListener('change',e=>{if(e.target.id!=='planRoom')return;PLAN_ROOM=e.target.value;const u=new URL(location.href);if(PLAN_ROOM)u.searchParams.set('client',PLAN_ROOM);else u.searchParams.delete('client');history.replaceState(history.state,'',u);PLANS_ALL=true;loadPlans().catch(()=>{})});
+document.addEventListener('change',e=>{if(e.target.id!=='planRoom')return;PLAN_ROOM=e.target.value;const u=new URL(location.href);if(PLAN_ROOM)u.searchParams.set('client',PLAN_ROOM);else u.searchParams.delete('client');history.replaceState(history.state,'',u);PLANS_ALL=true;loadPlans().catch(()=>{});loadSales()});
 // a plan's tile: its pieces as small line drawings (the sketch each would start as, from the server: src/lab-plan-art.js), each marked with how far it has
 // come, and one bar for the whole plan. A piece the library has no drawing for (a candle, a belt) shows its initial.
 const PL_ST={planned:'planned',in_concept:'in design',approved:'approved',tech_pack:'tech pack'},PL_KEYS=['planned','in_concept','approved','tech_pack'];
@@ -498,7 +518,7 @@ async function loadPlans(keep){
   const j=await api('/v1/lab/plans'+(PLAN_ROOM?'?client='+encodeURIComponent(PLAN_ROOM):''));
   if(!O.client)await fillPlanRooms();
   $('#planList').innerHTML=j.plans.map(p=>`<div class="pl ${CUR&&CUR.plan.id===p.id?'on':''}" data-plan="${p.id}"><span class="nm"><b>${esc(p.name)}</b><span class="sub">${p.clientName!==undefined?`<span class="room">${esc(p.clientName||'Future Basics')}</span> · `:''}${esc(p.season||'No season')} · ${p.lines} pieces · ${esc(when(p.updatedAt))}</span></span><span class="chip ${p.status==='approved'?'ok':''}">${p.status}</span>${planStrip(p)}<span class="placts">${CUR&&CUR.plan.id===p.id?'<button class="btn sm" type="button" data-pclose>Close</button>':'<button class="btn sm" type="button" data-open>Open</button>'}<button class="btn sm" type="button" data-pdel>Delete</button></span></div>`).join('')||'<p class="note">No plans yet. Describe an idea above and the assistant will draft one from the library.</p>';
-  planReveal();
+  planReveal();if(!keep&&!SALES)loadSales();
   // with a plan open, the list folds to that plan; the button brings the rest back (and opening another folds it again)
   const list=$('#planList'),folded=!!(CUR&&j.plans.some(p=>p.id===CUR.plan.id))&&j.plans.length>1&&!PLANS_ALL;list.classList.toggle('focus',folded);
   if(CUR&&j.plans.length>1)list.insertAdjacentHTML('beforeend',`<button class="btn sm plall" type="button" data-plall aria-expanded="${!folded}">${folded?`Show all ${j.plans.length} plans`:'Fold to the open plan'}</button>`);
@@ -688,9 +708,40 @@ document.addEventListener('click',async e=>{
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='planForm')return;e.preventDefault();
   const f=e.target,m=$('#planMsg'),go=$('#planGo');m.className='msg';m.textContent='The assistant is drafting the plan from the library. This takes up to a minute…';go.disabled=true;
-  try{CUR=await api('/v1/lab/plans/generate',{body:{name:f.name.value,season:f.season.value,brief:f.brief.value,size:Number(f.size.value)}});drawPlan();await loadPlans(true);m.textContent='Drafted. Change anything you like.';$('#planView').scrollIntoView({behavior:'smooth',block:'start'})}
+  try{CUR=await api('/v1/lab/plans/generate',{body:{name:f.name.value,season:f.season.value,brief:f.brief.value,size:Number(f.size.value),useSales:f.useSales.checked,clientId:salesRoom()||undefined}});drawPlan();await loadPlans(true);m.textContent=SALES?.read&&f.useSales.checked?'Drafted from the library and what sold. Change anything you like.':'Drafted. Change anything you like.';$('#planView').scrollIntoView({behavior:'smooth',block:'start'})}
   catch(x){m.className='msg bad';m.textContent=x.message}go.disabled=false;
 });
+
+/* ---------- the room's sales, for planning ---------- */
+// What sold shapes the draft: an uploaded export or a connected Shopify store (src/lab-sales.js). Only totals are held, never an order or a customer.
+let SALES=null;
+const salesRoom=()=>O.client?'':(/^[0-9a-f-]{36}$/i.test(PLAN_ROOM)?PLAN_ROOM:''),salesQ=()=>salesRoom()?'?client='+encodeURIComponent(salesRoom()):'';
+const sUsd=c=>'$'+Math.round((c||0)/100).toLocaleString('en-US'),sNum=n=>Number(n||0).toLocaleString('en-US');
+const sYm=p=>{if(!p)return '';const [y,m]=p.split('-');return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m)-1]+' '+y};
+async function loadSales(){try{SALES=await api('/v1/lab/sales'+salesQ())}catch{SALES=null}drawSales()}
+function drawSales(msg,bad){const box=$('#salesBox');if(!box)return;if(!SALES){box.classList.add('hidden');return}box.classList.remove('hidden','in');
+  const r=SALES.read,who=O.client?'your':(SALES.room?esc(SALES.room.name)+'’s':'Future Basics’'),ch=SALES.channels||[];
+  const bars=(rows,lab)=>rows.map((x,i)=>`<div class="sbar" style="--i:${i}"><span title="${esc(lab(x))}">${esc(lab(x))}</span><i style="--w:${Math.max(x.share,1)}"></i><em>${x.share}%</em></div>`).join('');
+  const peak=new Set((r?.peak||[]).map(n=>n.slice(0,3))),mx=Math.max(1,...(r?.months||[]).map(m=>m.revenueCents||m.units));
+  const add=`<div class="sales-add"><label class="btn sm go" for="salesFile">Upload a sales file</label><input type="file" id="salesFile" accept=".csv,.tsv,.txt,text/csv" hidden>
+    <select class="t" id="salesChannel" aria-label="Where these sales were made"><option value="">Sold in: as the file says</option>${ch.map(c=>`<option value="${c.id}">Sold in: ${esc(c.label)}</option>`).join('')}</select>
+    ${(SALES.shopify||[]).map(s=>`<button class="btn sm" type="button" data-sales-shop="${esc(s.id)}">Read ${esc(s.name)}</button>`).join('')}${(SALES.shopify||[]).length?`<select class="t" id="salesMonths" aria-label="How far back to read"><option value="6">Last 6 months</option><option value="12" selected>Last 12 months</option><option value="24">Last 24 months</option></select>`:''}
+    <span class="msg${bad?' bad':''}" id="salesMsg" role="status">${esc(msg||'')}</span></div>`;
+  const src=(SALES.imports||[]).length?`<div><h4>Where it came from</h4><div class="ssrc">${SALES.imports.map(m=>`<div><span><b>${esc(m.label)}</b> · ${m.source==='shopify'?'Shopify store':'file'} · ${sNum(m.units)} sold${m.from?` · ${esc(sYm(m.from))}${m.to&&m.to!==m.from?' to '+esc(sYm(m.to)):''}`:''}<span class="sub">${esc(m.note)}</span></span><button class="btn sm" type="button" data-sales-del="${m.id}">Remove</button></div>`).join('')}</div></div>`:'';
+  box.innerHTML=`<div class="sales-hd"><h3>Sales data</h3><span class="sub">${r?`What ${who} customers bought${r.from?`, ${esc(sYm(r.from))}${r.to!==r.from?' to '+esc(sYm(r.to)):''}`:''}. The assistant plans from it.`:`Add ${who} sales and the assistant plans from what customers bought: every channel, from the online store to retail, pop-ups, events and wholesale. Only totals are kept (units and revenue by product, channel and month), never an order or a customer.`}</span></div>
+    ${r?`<div class="sales-figs"><div class="sales-fig"><b>${sNum(r.units)}</b><span>units sold</span></div><div class="sales-fig"><b>${sUsd(r.revenueCents)}</b><span>revenue</span></div><div class="sales-fig"><b>${sNum(r.products)}</b><span>products</span></div>${r.peak?.length?`<div class="sales-fig"><b style="font-size:16px;line-height:1.5">${esc(r.peak.join(' and '))}</b><span>strongest months</span></div>`:''}</div>
+    <div><h4>Best sellers</h4><div class="stop" role="list">${r.top.map((p,i)=>`<div class="stopc" role="listitem" style="--i:${i}"><span class="pic"><span class="rk">${i+1}</span>${p.art?`<img src="${esc(p.art)}" alt="" loading="lazy" decoding="async" draggable="false">`:`<i>${esc((p.product||'?').slice(0,1).toUpperCase())}</i>`}</span><b title="${esc(p.product)}">${esc(p.product)}</b><span>${sNum(p.units)} sold${p.avgPriceCents?` · ${sUsd(p.avgPriceCents)} each`:''}</span><span>${esc(p.channels.slice(0,2).map(id=>ch.find(c=>c.id===id)?.label||id).join(', '))}</span></div>`).join('')}</div></div>
+    <div class="sales-cols"><div><h4>Where it sold</h4>${bars(r.channels,x=>x.label)}</div><div><h4>What sold</h4>${bars(r.categories.slice(0,7),x=>x.label)}</div>
+    ${r.months.length>1?`<div><h4>Month by month</h4><div class="smon" role="img" aria-label="Revenue by month, ${esc(sYm(r.from))} to ${esc(sYm(r.to))}${r.peak?.length?'; strongest in '+esc(r.peak.join(' and ')):''}">${r.months.map((m,i)=>`<span style="--h:${Math.max(3,Math.round((m.revenueCents||m.units)/mx*100))};--i:${i}" class="${peak.has(sYm(m.period).slice(0,3))?'pk':''}" title="${esc(sYm(m.period))}: ${sUsd(m.revenueCents)}, ${sNum(m.units)} sold"></span>`).join('')}</div><div class="smon-ax"><span>${esc(sYm(r.from))}</span><span>${esc(sYm(r.to))}</span></div></div>`:''}</div>`:''}
+    ${add}${src}`;
+  $('#planUseSales')?.classList.toggle('hidden',!r);requestAnimationFrame(()=>requestAnimationFrame(()=>box.classList.add('in')))}
+document.addEventListener('change',async e=>{if(e.target.id!=='salesFile')return;const f=e.target.files?.[0];if(!f)return;const channel=$('#salesChannel')?.value||'';
+  if(f.size>20_000_000){drawSales('That file is over 20 MB. Export a shorter period, or a report by product.',true);return}
+  drawSales('Reading '+f.name+'…');try{const j=await api('/v1/lab/sales/upload',{body:{text:await f.text(),name:f.name,channel,client:salesRoom()||undefined}});SALES=j;drawSales(`Added ${f.name}: ${sNum(j.import.units)} sold across ${sNum(j.import.rows)} product-months.`)}catch(x){drawSales(x.message,true)}});
+document.addEventListener('click',async e=>{const shop=e.target.closest('[data-sales-shop]'),del=e.target.closest('[data-sales-del]');if(!shop&&!del)return;
+  if(del){if(!confirm('Take these sales out of planning?'))return;try{SALES=await api('/v1/lab/sales/imports/'+del.dataset.salesDel,{method:'DELETE'});drawSales('Removed.')}catch(x){drawSales(x.message,true)}return}
+  const months=Number($('#salesMonths')?.value)||12,name=shop.textContent.replace(/^Read /,'');drawSales(`Reading ${name}'s orders. A busy store takes a minute…`);
+  try{const j=await api('/v1/lab/sales/shopify',{body:{storeId:shop.dataset.salesShop==='own'?undefined:shop.dataset.salesShop,months,client:salesRoom()||undefined}});SALES=j;drawSales(`Read ${name}: ${sNum(j.import.units)} sold.${j.partial?' The store has more orders than one read takes; choose a shorter period for the newest.':''}`,!!j.partial)}catch(x){drawSales(x.message,true)}});
 
 /* ---------- concepts ---------- */
 let BOARD={status:'',plan:'',line:''},CONC=[],BCOUNTS={},OPENID=null,IMGURL='',BOPT={marks:[],logoTechniques:[],graphicPlaces:[],graphicTechniques:[]},CGFX=[];

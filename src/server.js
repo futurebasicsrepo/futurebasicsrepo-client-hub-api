@@ -67,6 +67,7 @@ import { registerSalesOpportunityRoutes } from './sales-opportunities-routes.js'
 import { registerIntelRoutes, seedIntel } from './intel-routes.js';
 import { registerIntelRoomRoutes, runRooms as intelRooms } from './intel-room.js';
 import { registerLabRoutes, seedLab } from './lab-routes.js';
+import { registerLabSalesRoutes } from './lab-sales-routes.js';
 import { registerLabConceptRoutes } from './lab-concept-routes.js';
 import { registerLabViewRoutes } from './lab-view-routes.js';
 import { registerLabShoeDrawRoutes } from './lab-shoe-draw-routes.js';
@@ -833,6 +834,9 @@ registerGuard(app, { secret, authenticate, labGate, stillValid: sessionStillVali
 registerLabArtRoutes(app, { pool, ...labDeps, art: labArt });
 const lab=registerLabRoutes(app, { pool, ...labDeps, getSetting, setSetting, log: app.log, art: labArt,
   ...(process.env.PROTOTYPE_TEST_ORIGIN ? { delayMs: 0, crawlOpts: { lookup: async () => [{ address: '93.184.216.34' }], fetchImpl: (u, o) => { const x = new URL(u); return fetch(process.env.PROTOTYPE_TEST_ORIGIN + x.pathname + x.search, { ...o, headers: { ...(o && o.headers), 'x-original-host': x.hostname } }); } } } : {}) });
+// A room's own sales for line planning: an uploaded export, or the orders of its connected Shopify store (Future Basics' own store for our room).
+registerLabSalesRoutes(app, { pool, ...labDeps, liveStores: id => liveStores(id), storeExec: s => storeExec(s), log: app.log,
+  ownStore: shopifyConfigured() ? { shop: process.env.SHOPIFY_STORE_DOMAIN || 'the Future Basics store', exec: (q, v) => shopifyGraphql(q, v) } : null });
 // Concepts: an approved one becomes a product in the Future Basics room, with its tech pack drafted from the concept (createClientProduct, shared with the console).
 const learnLabTaste = () => learnTaste({ pool, getSetting, setSetting });
 // a tech pack a client makes from their own Lab concept is their draft to finish in the hub's editor, not one waiting on Future Basics to publish

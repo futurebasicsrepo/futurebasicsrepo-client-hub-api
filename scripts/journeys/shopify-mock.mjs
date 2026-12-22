@@ -43,7 +43,7 @@ http.createServer(async (req, res) => {
     return send(res, 201, { ids: made }); }
   // orders placed in a merchant's store (its employees): { token, orders: [{ lines: [{ productId, quantity }], cancelled?, createdAt?, failRefund? }] }
   if (url === '/__mock/merchant-orders' && req.method === 'POST') { const x = JSON.parse(body || '{}'), M = pmap(x.token); state.mOrders = state.mOrders || new Map(); const list = state.mOrders.get(x.token) || []; const made = [];
-    for (const q of x.orders || []) { const n = ++state.n; const o = { id: `gid://shopify/Order/${n}`, name: `#M${n}`, createdAt: q.createdAt || new Date().toISOString(), cancelledAt: q.cancelled ? new Date().toISOString() : null, failRefund: q.failRefund === true, refunds: [],
+    for (const q of x.orders || []) { const n = ++state.n; const o = { id: `gid://shopify/Order/${n}`, name: `#M${n}`, createdAt: q.createdAt || new Date().toISOString(), cancelledAt: q.cancelled ? new Date().toISOString() : null, failRefund: q.failRefund === true, refunds: [], sourceName: q.source || 'web', tags: q.tags || [], location: q.location || null, test: q.test === true,
       lines: (q.lines || []).map(l => { const p = M.get(l.productId); return { id: `gid://shopify/LineItem/${++state.n}`, productId: l.productId, quantity: l.quantity, current: l.quantity, price: Number(p?.variants?.[0]?.price || 0) }; }) };
       list.push(o); made.push(o.name); }
     state.mOrders.set(x.token, list); return send(res, 201, { orders: made }); }
@@ -108,6 +108,10 @@ http.createServer(async (req, res) => {
   if (name === 'StoreRunOrders') { const m = String(variables.q || '').match(/created_at:>='([^']+)' created_at:<='([^']+)'/) || []; state.runQueries = (state.runQueries || 0) + 1;
     const nodes = mOrders().filter(o => (!m[1] || o.createdAt >= m[1]) && (!m[2] || o.createdAt <= m[2])).map(o => ({ id: o.id, name: o.name, createdAt: o.createdAt, cancelledAt: o.cancelledAt, lineItems: { nodes: o.lines.map(lineOut) } }));
     return send(res, 200, { data: { orders: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } }); }
+  // ---- sales for line planning (lab-sales.js): a page of orders at a time, with no customer on them ----
+  if (name === 'LabSales') { state.salesQueries = (state.salesQueries || 0) + 1; const since = (String(variables.q || '').match(/created_at:>=(\S+)/) || [])[1] || '', all = mOrders().filter(o => o.createdAt.slice(0, 10) >= since), from = Number(variables.after || 0), page = all.slice(from, from + variables.first), more = from + variables.first < all.length;
+    return send(res, 200, { data: { orders: { pageInfo: { hasNextPage: more, endCursor: more ? String(from + variables.first) : null }, nodes: page.map(o => ({ createdAt: o.createdAt, cancelledAt: o.cancelledAt, test: o.test, sourceName: o.sourceName, tags: o.tags, retailLocation: o.location ? { name: o.location } : null,
+      lineItems: { nodes: o.lines.map(l => ({ title: P.get(l.productId)?.title || 'Unknown', quantity: l.quantity, currentQuantity: l.current, isGiftCard: false, discountedTotalSet: { shopMoney: { amount: (l.price * l.quantity).toFixed(2) } }, product: { productType: '' } })) } })) } } }); }
   if (name === 'StoreRunRefundPlan') { const o = mOrders().find(y => y.id === variables.id); if (!o) return send(res, 200, { data: { order: null } });
     const amt = (variables.lines || []).reduce((a, l) => { const li = o.lines.find(y => y.id === l.lineItemId); return a + (li ? li.price * l.quantity : 0); }, 0).toFixed(2);
     return send(res, 200, { data: { order: { id: o.id, name: o.name, suggestedRefund: { amountSet: { shopMoney: { amount: amt, currencyCode: 'USD' } }, suggestedTransactions: [{ gateway: 'shopify_payments', kind: 'SUGGESTED_REFUND', amountSet: { shopMoney: { amount: amt, currencyCode: 'USD' } }, parentTransaction: { id: `gid://shopify/OrderTransaction/${o.id.split('/').pop()}` } }] } } } }); }

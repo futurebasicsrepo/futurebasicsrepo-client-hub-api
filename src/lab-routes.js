@@ -18,6 +18,8 @@ import { preparePhoto, readPhoto } from './lab-photo.js';
 import { randomUUID } from 'node:crypto';
 import { ROLES, cleanLine, lineWarnings, planSummary, generateLines, planCsv, marginOf, defaultCost } from './lab-plan.js';
 import { planPieces } from './lab-plan-art.js';
+import { salesRead, salesDigest } from './lab-sales.js';
+import { salesRows } from './lab-sales-routes.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -206,7 +208,9 @@ export function registerLabRoutes(app, d) {
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
     const trends = await trendsFor(180); if (!trends.total) return bad(reply, 'The library is empty. Read some brands first, then plan from what they make.', 409);
     const cats = Array.isArray(b.categories) ? b.categories.map(String).filter(c => CATEGORY_IDS.includes(c)) : [];
-    let out; try { out = await generateLines({ trends, code: await loadCode(), brief: b.brief, season: b.season, size: Number(b.size) || 12, categories: cats, askImpl, env, fetchImpl }); } catch (e) { return bad(reply, e.message, 502); }
+    // the room's own sales steer the draft when it has any (and the person has not said to leave them out): a client's room is its own; staff name the room
+    const salesRoom = own(req) || (UUID.test(String(b.clientId || '')) ? b.clientId : null), sold = b.useSales === false ? [] : await salesRows(pool, salesRoom), sales = sold.length ? salesDigest(salesRead(sold)) : null;
+    let out; try { out = await generateLines({ trends, code: await loadCode(), brief: b.brief, season: b.season, size: Number(b.size) || 12, categories: cats, sales, askImpl, env, fetchImpl }); } catch (e) { return bad(reply, e.message, 502); }
     if (!out.lines.length) return bad(reply, 'The assistant did not come back with a usable plan. Try again, or name fewer categories.', 502);
     const cid = own(req), plan = (await pool.query(`insert into lab_plans(name,season,brief,summary,cost_cents,created_by,client_id,brand) values($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [name, clip(b.season, 40), clip(b.brief, 800), out.summary, Math.max(out.costCents, 0.001), actorOf(req), cid, cid ? await roomBrand(cid) : null])).rows[0];
     let sort = 0; for (const l of out.lines) await pool.query(`insert into lab_plan_lines(plan_id,category,role,name,brief,twist,rationale,price_cents,cost_cents,qty,refs,sort) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [plan.id, l.category, l.role, l.name, l.brief, l.twist, l.rationale, l.priceCents, l.costCents, l.qty, l.refs, sort++]);

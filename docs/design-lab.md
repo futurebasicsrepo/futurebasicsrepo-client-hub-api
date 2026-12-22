@@ -138,6 +138,20 @@ A plan is a season's assortment: pieces with a **role** (core, trend, hero, entr
 
 Everything is editable on the page: name, category, role, price, cost, quantity, drop and restore, add a piece, rename, mark the plan approved, delete it, and **download it as a CSV** (quoted for spreadsheets; a cell that starts like a formula is neutralised).
 
+### Sales data: the room's own sales steer the plan
+
+On the Line plans page, **Sales data** takes what the room has actually sold, so the draft starts from its own customers as well as from the library.
+
+- **Upload a sales file.** A CSV export: Shopify's orders export, a sales-by-product report, a till (POS) report, a wholesale order sheet. The columns are found by name (Product, Item, Title or Style; Quantity or Units; Net sales, Total or Price; a date or a month; a channel, source or location; a product type). Sizes and colours of one product count as one product. Total rows, returns and gift cards are left out. A file with no channel in it is filed under the one the person picks.
+- **Read a Shopify store.** A room with a connected store (the hub's **Your Shopify store**) gets a **Read** button: its orders for the last 6, 12 or 24 months, up to 3,000 orders a read, cancelled and test orders left out, returned units not counted. Reading again replaces the last read of that store. For Future Basics' own room, staff read our own store.
+- **Every channel.** Each sale is filed as online store, own retail, pop-ups, events, wholesale, social and marketplaces, or other. A till sale at a location named as a pop-up or an event counts as one; an order tagged wholesale, and a Shopify draft order (an invoiced order), count as wholesale.
+- **Only totals are kept.** Units and revenue for a product, a channel and a month (`lab_sales`), and one line for each file or read (`lab_sales_imports`). No order number, customer, email or address is stored, and the Shopify read does not ask for them.
+- **What the page shows.** Units, revenue, products and the strongest months; the best sellers with the line drawing each would start as; where it sold; what sold by category; month by month; and each file or read with **Remove**.
+- **What the assistant does with it.** With **Shape the draft with this room's sales** ticked (it is by default once there are sales), the draft is told the best sellers, the channel and category shares, average prices, the slowest pieces and the strongest months. It is asked to carry best sellers forward and evolve them, size each category by what sold, price near what customers paid, plan for the channels that sell (a pop-up or an event wants easy-to-carry pieces and an entry price; wholesale wants pieces that hold margin at a stockist's price), not bring back the slowest, and say so in a piece's rationale.
+- **Rooms stay apart.** A client sees and changes only their own room's sales. Staff name the room with the **Rooms** filter; with none chosen it is Future Basics' own.
+
+The reading is `src/lab-sales.js`; the routes are `src/lab-sales-routes.js` (`/v1/lab/sales`). Journey J342 covers it.
+
 ### Landed cost and margin
 
 Until a concept becomes a real tech pack, landed cost is an **estimate**: the brand code's cost ratio (default 28% of the shelf price) times the price. A piece's cost stays empty, so the estimate follows the brand code if you change it, until you type the real cost; clearing it goes back to the estimate. Once a concept becomes a tech pack (Lab L3) the bill of materials gives the true landed cost. The brand code also holds the **lowest acceptable gross margin** (default 60%).
