@@ -17,6 +17,9 @@ import { scanBrand, scanDue, addByUrl, dailyCents } from './lab-scan.js';
 import { preparePhoto, readPhoto } from './lab-photo.js';
 import { randomUUID } from 'node:crypto';
 import { ROLES, cleanLine, lineWarnings, planSummary, generateLines, planCsv, marginOf, defaultCost } from './lab-plan.js';
+import { planPieces, pieceArt } from './lab-plan-art.js';
+import { salesDigest, sizeSplit } from './lab-sales.js';
+import { roomSalesRead } from './lab-sales-routes.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -175,7 +178,13 @@ export function registerLabRoutes(app, d) {
     const ids = [...new Set(rows.flatMap(r => r.refs || []))], refs = new Map();
     if (ids.length) for (const r of (await pool.query(`select i.id, i.title, i.url, i.image_url, b.name brand from lab_items i left join lab_brands b on b.id=i.brand_id where i.id = any($1::uuid[])`, [ids])).rows) refs.set(r.id, { id: r.id, title: r.title, url: r.url, imageUrl: r.image_url, brand: r.brand || '' });
     const cc = new Map((await pool.query(`select line_id, count(*)::int n, count(*) filter (where status in ('approved','tech_pack'))::int approved, (array_agg(product_id) filter (where product_id is not null))[1] product_id from lab_concepts where plan_id=$1 and line_id is not null group by line_id`, [id])).rows.map(r => [r.line_id, r]));
-    const lines = rows.map(r => ({ ...lineShape(r, ladders, econ, anchor, refs), conceptCount: cc.get(r.id)?.n || 0, approvedConcepts: cc.get(r.id)?.approved || 0, productId: cc.get(r.id)?.product_id || null }));
+    // each piece's picture: the concept that has come furthest (its own render), else the sketch it would start as; and its quantity shared out
+    // across sizes the way the room's own sales of that category run, when it has any
+    const pics = new Map((await pool.query(`select distinct on (line_id) line_id, id from lab_concepts where plan_id=$1 and line_id is not null and status<>'rejected' and (thumb is not null or flat_thumb is not null)
+      order by line_id, (status in ('approved','tech_pack')) desc, updated_at desc`, [id])).rows.map(r => [r.line_id, r.id]));
+    const curves = new Map(((await roomSalesRead(pool, plan.client_id).catch(() => null))?.sizeCurves || []).map(c => [c.id, c.sizes]));
+    const lines = rows.map(r => ({ ...lineShape(r, ladders, econ, anchor, refs), conceptCount: cc.get(r.id)?.n || 0, approvedConcepts: cc.get(r.id)?.approved || 0, productId: cc.get(r.id)?.product_id || null,
+      art: pieceArt(r), picture: pics.get(r.id) || null, sizes: r.status === 'dropped' ? [] : sizeSplit(r.qty, curves.get(r.category)) }));
     return { plan: planShape({ ...plan, lines: rows.length }), program: plan.program || null, lines, summary: planSummary(lines.map(l => ({ ...l })), ladders, econ, anchor), ladders, economics: econ, anchor, roles: ROLES };
   }
   const touch = id => pool.query('update lab_plans set updated_at=now() where id=$1', [id]);
@@ -187,8 +196,14 @@ export function registerLabRoutes(app, d) {
   // staff see every room's plans, each named with its room, and can narrow them to one room (?client=<id>, or ?client=none for Future Basics' own)
   app.get('/v1/lab/plans', { preHandler: pre }, async req => {
     const mine = own(req), q = String(req.query?.client || ''), room = mine || (UUID.test(q) ? q : null), ours = !mine && q === 'none';
-    return { plans: (await pool.query(`select p.*, k.name client_name, (select count(*) from lab_plan_lines l where l.plan_id=p.id and l.status<>'dropped') lines from lab_plans p left join clients k on k.id=p.client_id
-      where ($1::uuid is null or p.client_id=$1) and (not $2 or p.client_id is null) order by p.updated_at desc limit 100`, [room, ours])).rows.map(r => ({ ...planShape(r), clientName: mine ? undefined : r.client_name || null })) };
+    const rows = (await pool.query(`select p.*, k.name client_name, (select count(*) from lab_plan_lines l where l.plan_id=p.id and l.status<>'dropped') lines from lab_plans p left join clients k on k.id=p.client_id
+      where ($1::uuid is null or p.client_id=$1) and (not $2 or p.client_id is null) order by p.updated_at desc limit 100`, [room, ours])).rows;
+    // each plan's tile shows its pieces as small line drawings, and how far the plan has come (src/lab-plan-art.js)
+    const lines = rows.length ? (await pool.query(`select l.plan_id, l.name, l.category, l.status,
+      (select c.id from lab_concepts c where c.line_id=l.id and c.status<>'rejected' and (c.thumb is not null or c.flat_thumb is not null) order by (c.status in ('approved','tech_pack')) desc, c.updated_at desc limit 1) picture
+      from lab_plan_lines l where l.plan_id = any($1::uuid[]) and l.status<>'dropped' order by l.plan_id, l.sort, l.created_at`, [rows.map(r => r.id)])).rows : [];
+    const byPlan = new Map(); for (const l of lines) { if (!byPlan.has(l.plan_id)) byPlan.set(l.plan_id, []); byPlan.get(l.plan_id).push(l); }
+    return { plans: rows.map(r => ({ ...planShape(r), clientName: mine ? undefined : r.client_name || null, ...planPieces(byPlan.get(r.id) || []) })) };
   });
   app.post('/v1/lab/plans', { preHandler: pre }, async (req, reply) => {
     const name = clip(req.body?.name, 100); if (!name) return bad(reply, 'Give the plan a name');
@@ -201,7 +216,9 @@ export function registerLabRoutes(app, d) {
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
     const trends = await trendsFor(180); if (!trends.total) return bad(reply, 'The library is empty. Read some brands first, then plan from what they make.', 409);
     const cats = Array.isArray(b.categories) ? b.categories.map(String).filter(c => CATEGORY_IDS.includes(c)) : [];
-    let out; try { out = await generateLines({ trends, code: await loadCode(), brief: b.brief, season: b.season, size: Number(b.size) || 12, categories: cats, askImpl, env, fetchImpl }); } catch (e) { return bad(reply, e.message, 502); }
+    // the room's own sales steer the draft when it has any (and the person has not said to leave them out): a client's room is its own; staff name the room
+    const salesRoom = own(req) || (UUID.test(String(b.clientId || '')) ? b.clientId : null), sold = b.useSales === false ? null : await roomSalesRead(pool, salesRoom), sales = sold?.units ? salesDigest(sold) : null;
+    let out; try { out = await generateLines({ trends, code: await loadCode(), brief: b.brief, season: b.season, size: Number(b.size) || 12, categories: cats, sales, askImpl, env, fetchImpl }); } catch (e) { return bad(reply, e.message, 502); }
     if (!out.lines.length) return bad(reply, 'The assistant did not come back with a usable plan. Try again, or name fewer categories.', 502);
     const cid = own(req), plan = (await pool.query(`insert into lab_plans(name,season,brief,summary,cost_cents,created_by,client_id,brand) values($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [name, clip(b.season, 40), clip(b.brief, 800), out.summary, Math.max(out.costCents, 0.001), actorOf(req), cid, cid ? await roomBrand(cid) : null])).rows[0];
     let sort = 0; for (const l of out.lines) await pool.query(`insert into lab_plan_lines(plan_id,category,role,name,brief,twist,rationale,price_cents,cost_cents,qty,refs,sort) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [plan.id, l.category, l.role, l.name, l.brief, l.twist, l.rationale, l.priceCents, l.costCents, l.qty, l.refs, sort++]);

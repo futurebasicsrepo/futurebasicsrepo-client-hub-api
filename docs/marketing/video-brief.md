@@ -225,6 +225,18 @@ Labels chosen on a garment are drawn on its flats where they are sewn, with thei
 
 **What makes it good on camera:** the "What goes into the tech pack" list writing itself as the room ticks through the lines.
 
+### Line plans, shaped by what sold
+`/lab#plans`. A season's assortment drafted by the assistant: pieces, roles, prices, landed cost and quantities.
+
+- **Each plan is a tile of small line drawings**, one for each piece, marked with how far it has come. A piece's own picture replaces its drawing once it has a concept, so the tile fills with colour as the line develops. On a phone, swipe a tile right to open it, left to delete it.
+- **The open plan is a wall:** a row of picture cards for each role (hero, trend, core, entry). The totals count up and the price ladder draws itself.
+- **Sales data:** upload a sales export (CSV) or read a connected Shopify store, and the draft is shaped by what the brand actually sold. Seven channels are counted: online store, own retail, pop-ups, events, wholesale, social and marketplaces, other.
+- The page shows units, revenue, the best sellers with their line drawings, where it sold, what sold and month by month.
+- **Sizes, stock and returns:** the sizes that sell by category, what sold out and what is sitting (from a stock file or the store), and what comes back most. Each piece in a plan gets its quantity shared out by size the way the brand's own sales ran.
+- Only totals are kept: no customer, order or address.
+
+**What makes it good on camera:** uploading a file and watching the best sellers, the channel bars and the months draw themselves in, then pressing **Draft the plan**.
+
 ### Shared workspace
 `/workspace`, in the hub. Where a brand's team works together.
 

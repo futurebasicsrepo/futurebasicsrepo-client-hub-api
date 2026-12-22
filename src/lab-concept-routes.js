@@ -7,6 +7,7 @@
 //   PUT  /v1/lab/concepts/:id                                          edit the words, price, cost or quantity (an approved concept goes back to draft, and is checked again)
 //   POST /v1/lab/concepts/:id/check | comments | approve | reject | reopen | revise | tech-pack      DELETE /v1/lab/concepts/:id
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { imageConfig } from './check.js';
 import { ask as realAsk, providerReady } from './intel-llm.js';
 import { categoryLabel, planLineOf, putOnLine } from './lab.js';
@@ -230,6 +231,15 @@ export function registerLabConceptRoutes(app, d) {
     // revalidated every time (the picture changes when it is redrawn or its marks are placed again), so a redrawn picture is never shown from the browser's old copy
     const tag = `"${new Date(r.updated_at).getTime()}"`; if (req.headers['if-none-match'] === tag) return reply.code(304).header('etag', tag).send();
     return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, no-cache').header('etag', tag).send(r.image);
+  });
+  // The same picture, small (a plan's tile and its wall of pieces show it): the flat when that is the newer, else the render. ?w=96..420.
+  app.get('/v1/lab/concepts/:id/thumb', { preHandler: pre }, async (req, reply) => {
+    if (!needId(req, reply)) return;
+    const r = (await pool.query(`select c.thumb, c.flat_thumb, c.image_at, c.updated_at, f.updated_at flat_at from lab_concepts c left join lab_flats f on f.concept_id=c.id where c.id=$1`, [req.params.id])).rows[0], pic = r && cardThumb(r);
+    if (!pic?.length) return bad(reply, 'No picture', 404);
+    const w = Math.min(Math.max(Math.round(Number(req.query?.w) || 160), 96), 420), tag = `"${new Date(r.updated_at).getTime()}-${w}"`; if (req.headers['if-none-match'] === tag) return reply.code(304).header('etag', tag).send();
+    const out = await sharp(pic).resize({ width: w, height: w, fit: 'inside', withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
+    return reply.header('content-type', 'image/webp').header('cache-control', 'private, max-age=60').header('etag', tag).send(out);
   });
 
   // Edit a concept's words, price, cost or quantity: the one door for the editor and for a change across the range (src/lab-range-routes.js).
