@@ -172,7 +172,7 @@ function paintPack(){const b=$('#packBtn');if(!b)return;const has=Boolean(PACK?.
 async function loadPack(){clearTimeout(PACKT);if(!CID||GMODE||!D?.concept?.productId){PACK=null;paintPack();return}
   try{PACK=await api(`/v1/lab/concepts/${CID}/pack-sync`)}catch{return}
   paintPack();if(PACK.behind||PACK.working)PACKT=setTimeout(loadPack,3000)} // looks again while a change is on its way
-function packSoonUI(){if(!D?.concept?.productId)return;if(PACK&&!PACK.error){PACK={...PACK,behind:true};paintPack()}clearTimeout(PACKT);PACKT=setTimeout(loadPack,900)} // a save just went: the pack is behind until it says otherwise
+function packSoonUI(quiet=false){if(!D?.concept?.productId)return;if(!quiet&&PACK&&!PACK.error){PACK={...PACK,behind:true};paintPack()}clearTimeout(PACKT);PACKT=setTimeout(loadPack,900)} // a save just went: the pack is behind until it says otherwise (quiet: the picture's layers, which the pack does not take)
 $('#packBtn').onclick=async()=>{const b=$('#packBtn'),pressed=b.dataset.pack;b.disabled=true; // what it offered when it was pressed: the save below marks the pack as behind again
   try{if(!(await saveAll()))return;
     if(pressed==='send'){ // what changed since the published version, as the next one (the version before it is kept as it was)

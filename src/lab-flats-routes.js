@@ -961,10 +961,11 @@ export function registerLabFlatsRoutes(app, d) {
   const packStale = (id, by = null) => (packSync && UUID.test(String(id || '')) ? packSync.stale(id, by).catch(e => { log.warn?.({ err: e.message }, 'the tech pack was not marked as behind'); return false; }) : Promise.resolve(false));
   // Every saved change to a piece goes through a request under /v1/lab/concepts/:id/, so one hook marks its pack as behind: a new kind of
   // design save is covered the day it is written. A request that changed nothing the pack takes (a comment, a share link) costs one comparison
-  // when the pause comes (packSignature). Sending, and the pack's own routes, are not design changes.
+  // when the pause comes (packSignature). Sending, and the pack's own routes, are not design changes; nor is the Studio's layers document, which
+  // saves every few seconds while someone paints and reaches the pack only as the picture, when it is used (pictureToPack).
   if (packSync) app.addHook('onResponse', async (req, reply) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || reply.statusCode >= 300) return;
-    const m = /^\/v1\/lab\/concepts\/([0-9a-f-]{36})\/(?!flats\/tech-pack|assembly\/tech-pack|tech-pack|pack-sync|comments|share)/i.exec(req.url || ''); if (!m) return;
+    const m = /^\/v1\/lab\/concepts\/([0-9a-f-]{36})\/(?!flats\/tech-pack|assembly\/tech-pack|tech-pack|pack-sync|comments|share|studio(?:$|\?|\/versions|\/restore|\/apply))/i.exec(req.url || ''); if (!m) return;
     await packStale(m[1], actorOf(req));
   });
   // where the pack stands against the design, for the page: behind (a save has not reached it yet), working, and once it is published, what
