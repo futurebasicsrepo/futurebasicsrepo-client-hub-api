@@ -5991,6 +5991,19 @@ await journey('J328', 'A product that was not made in the Lab (a client\'s own m
       await pp.tap('#panelBtn'); await PT.waitForFunction(() => document.querySelector('#side')?.getClientRects().length > 0); const pb = await inPat();
       ok(pb.side && pb.side.bottom >= pb.vh - 1 && pb.side.w === pb.vw, '    and its panel is a sheet from the panel button', pb.side);
       await PT.locator('#sideShade').tap({ position: { x: 30, y: 70 } }); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off'); ok((await inPat()).side === null, '    closed by a tap on the drawing behind it');
+      // a bag's (and a shoe's) drawing the same way: it is drawn in panels on its own page in the same frame
+      const bag = await K('/concepts/from-library-bag', { body: { template: 'bag-tote' } }), bid = bag.json.concept?.id;
+      try {
+        await pp.goto(`${BASE}/lab/studio?concept=${bid}&view=front`, { waitUntil: 'load' }); await pp.waitForFunction(() => document.querySelector('#flatFrame')?.contentWindow?.FBFlats?.ready?.() && document.querySelector('#app').classList.contains('fsheet'), null, { timeout: 30000 });
+        const BG = pp.frames().find(x => x.url().includes('/lab/shoe-flats')); await BG.waitForSelector('#stage svg', { timeout: 20000 });
+        const inBag = () => BG.evaluate(() => { const r = s => { const q = document.querySelector(s)?.getBoundingClientRect(); return q && q.height ? { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), w: Math.round(q.width) } : null; }; return { vh: innerHeight, vw: innerWidth, bar: r('.bar'), name: r('.bar .ttl'), save: r('#save'), views: [...document.querySelectorAll('#views button')].filter(x => x.getClientRects().length).length, canvas: r('.canvas'), side: r('aside'), zoom: r('.zoom'), docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight }; });
+        const ba = await inBag();
+        ok(ba.side === null && ba.name === null && ba.save === null && ba.views >= 2 && ba.bar && ba.bar.h <= 52 && ba.canvas && ba.canvas.h >= ba.vh * 0.7 && ba.canvas.top >= ba.bar.bottom && ba.zoom && ba.zoom.bottom <= ba.vh && ba.docW <= ba.vw + 1 && ba.docH <= ba.vh + 1, '13. a bag\'s drawing too: its views are one strip over its top (its name, Undo and Save are the Studio\'s), the drawing has the rest, no panel under it', ba);
+        await pp.tap('#panelBtn'); await BG.waitForFunction(() => document.querySelector('aside')?.getClientRects().length > 0); const bb = await inBag();
+        ok(bb.side && bb.side.bottom >= bb.vh - 1 && bb.side.w === bb.vw && bb.side.top >= bb.vh * 0.2 && /Panels/.test(await BG.innerText('aside')), '    the panel button opens its panel as a sheet', bb.side);
+        await BG.locator('#sideX').tap(); await pp.waitForFunction(() => document.querySelector('#app').dataset.panel === 'off'); ok((await inBag()).side === null, '    and its ✕ closes it');
+        await BG.locator('#views button >> nth=1').tap(); await pp.waitForTimeout(500); ok(await BG.evaluate(() => document.querySelector('#views button[aria-pressed=true]') === document.querySelectorAll('#views button')[1] && Boolean(document.querySelector('#stage svg'))), '    and the strip changes the view');
+      } finally { if (bid) await K(`/concepts/${bid}`, { method: 'DELETE' }); }
       ok(!errs.length, 'no page errors', errs);
     } finally { await b.close(); }
   } finally {
