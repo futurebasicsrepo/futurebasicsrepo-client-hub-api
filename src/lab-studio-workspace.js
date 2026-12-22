@@ -129,7 +129,7 @@ function showSheet(blob,name,title){let d=$('#sheetDlg');if(!d){d=document.creat
 // a graphic removed on the flats leaves the garment here too (it stays on the picture as a layer); without this the next save puts it back
 function flatRemoved({id,layer}={}){const l=LAYERS.find(x=>(layer&&x.id===layer)||(id&&x.fromFlat===id));if(!l||!l.placement)return;l.placement=undefined;l.fromFlat=undefined;commit();paintLayers();draw();toast(`${l.name} is off the garment. It is still a layer on the picture: delete it in Layers if you do not want it there either.`)}
 const ENGD=()=>['electronics','toys','home'].includes(D?.concept?.category);
-window.FBDesign={panel:v=>{LAYOUT.panel=Boolean(v);applyLayout()},frameLayout:()=>frameLayout(),saveAll,reloadFlats:()=>{try{reloadFlats()}catch{}},showSheet,flatRemoved,graphicStudio,graphicKept,materials:()=>matOpen().catch(x=>toast(x.message)),recipeUrl:()=>D?.concept?.recipe&&!D.concept.locked?`/lab/recipe?concept=${CID}`:'',clothChanged:()=>{if(typeof paintFabrics==='function'&&$('#fabSec'))paintFabrics().catch(()=>{});if($('#matDlg')?.open)matLoadOn().catch(()=>{});setTimeout(loadReady,200)}, /* the cloth changed on the flats: the fabric panels and the checklist read it again */drawOpts:()=>({shFill:OPT.shFill,shFillC:OPT.shFillC,shStroke:OPT.shStroke,shStrokeC:OPT.shStrokeC,shW:OPT.shW,sides:OPT.sides,inner:OPT.inner,dash:OPT.dash,tool:TOOL,color:CUR,size:TOOL==='eraser'?OPT.esize:OPT.size,dsize:OPT.dsize,flow:OPT.flow,soft:OPT.soft,pressure:OPT.pressure,tip:OPT.tip,etip:OPT.etip,stream:OPT.stream,qshape:OPT.qshape,lock:OPT.lock,sym:OPT.sym,ftol:OPT.ftol,liqMode:OPT.liqMode,liqK:OPT.liqK}),flatsChanged(){syncUndo();viewNames()},flatsSaved(){const f=FF();if(f)adoptFlats(f.placements(),{saved:true});setTimeout(loadReady,300)},flatsReady(){const f=FF();if(!f)return;f.mode(VMODE==='split'?'compact':'full');if(VMODE==='front'||VMODE==='back'){f.setView(VMODE);f.tool?.(TOOL)}f.layout?.(frameLayout());mirrorFlats();f.level?.(LEVEL);viewNames();$('#packBtn').classList.toggle('hidden',!f.canPack());FLATS={saved:f.saved(),placements:f.placements()};paintLayers();['#specBtn','#decoBtn'].forEach(s=>$(s).disabled=Boolean(f.unsupported()))}};
+window.FBDesign={panel:v=>{LAYOUT.panel=Boolean(v);applyLayout()},frameLayout:()=>frameLayout(),saveAll,reloadFlats:()=>{try{reloadFlats()}catch{}},showSheet,flatRemoved,graphicStudio,graphicKept,materials:()=>matOpen().catch(x=>toast(x.message)),recipeUrl:()=>D?.concept?.recipe&&!D.concept.locked?`/lab/recipe?concept=${CID}`:'',clothChanged:()=>{if(typeof paintFabrics==='function'&&$('#fabSec'))paintFabrics().catch(()=>{});if($('#matDlg')?.open)matLoadOn().catch(()=>{});setTimeout(loadReady,200);packSoonUI()}, /* the cloth changed on the flats: the fabric panels and the checklist read it again */drawOpts:()=>({shFill:OPT.shFill,shFillC:OPT.shFillC,shStroke:OPT.shStroke,shStrokeC:OPT.shStrokeC,shW:OPT.shW,sides:OPT.sides,inner:OPT.inner,dash:OPT.dash,tool:TOOL,color:CUR,size:TOOL==='eraser'?OPT.esize:OPT.size,dsize:OPT.dsize,flow:OPT.flow,soft:OPT.soft,pressure:OPT.pressure,tip:OPT.tip,etip:OPT.etip,stream:OPT.stream,qshape:OPT.qshape,lock:OPT.lock,sym:OPT.sym,ftol:OPT.ftol,liqMode:OPT.liqMode,liqK:OPT.liqK}),flatsChanged(){syncUndo();viewNames()},flatsSaved(){const f=FF();if(f)adoptFlats(f.placements(),{saved:true});setTimeout(loadReady,300);packSoonUI()},packSoon:()=>packSoonUI(),packPress:()=>$('#packBtn').click(),flatsReady(){const f=FF();if(!f)return;f.mode(VMODE==='split'?'compact':'full');if(VMODE==='front'||VMODE==='back'){f.setView(VMODE);f.tool?.(TOOL)}f.layout?.(frameLayout());mirrorFlats();f.level?.(LEVEL);viewNames();paintPack();FLATS={saved:f.saved(),placements:f.placements()};paintLayers();['#specBtn','#decoBtn'].forEach(s=>$(s).disabled=Boolean(f.unsupported()))}};
 async function setVMode(v,{push=true}={}){
   if(!VIEWS.includes(v)||GMODE||!CID)v='picture';const was=VMODE;
   if(v==='pattern'){const f=FF();if(f?.dirty?.())toast('The flats have changes that are not saved: save them to see them in the pattern.');$('#patFrame').src=`/lab/${ENGD()?'engineer':'pattern'}?concept=${CID}&embed=1`;PLOADED=true}
@@ -153,7 +153,38 @@ document.addEventListener('click',e=>{const bar=$('#app .bar');if(!bar?.classLis
   if(inBar&&(!hit||hit.id==='moreBtn'||hit.getAttribute('aria-haspopup')))return;
   bar.classList.remove('open');$('#moreBtn').setAttribute('aria-expanded','false')},true); // at once (the press is already on its way to the button): a later tick left the menu open for a moment after the work was done
 const flatsOr=fn=>()=>{const f=FF();if(!f||!f.ready()){toast('The flats are still loading.');return}fn(f)};
-$('#specBtn').onclick=flatsOr(f=>f.sheet());$('#decoBtn').onclick=flatsOr(f=>f.deco());$('#washBtn').onclick=flatsOr(f=>f.wash?.());$('#packBtn').onclick=flatsOr(f=>f.pack());
+$('#specBtn').onclick=flatsOr(f=>f.sheet());$('#decoBtn').onclick=flatsOr(f=>f.deco());$('#washBtn').onclick=flatsOr(f=>f.wash?.());
+// ---- the tech pack keeps up with the design by itself (src/lab-pack-sync.js) ----
+// A piece that has a tech pack shows where the pack stands, on every view. The pack's draft follows each save a little after the designer
+// pauses, so until a version is published there is nothing to send: the button says the pack is up to date and opens it. Once a version is
+// with a client or a factory that version stays exactly as it is, the draft keeps following, and the button offers what has changed since as
+// the next version.
+let PACK=null,PACKT=0;
+const packUrl=()=>D?.concept?.productUrl||(PACK?.productId?`/tech-packs/${PACK.productId}`:'');
+function paintPack(){const b=$('#packBtn');if(!b)return;const has=Boolean(PACK?.hasPack&&!GMODE);b.classList.toggle('hidden',!has);if(!has)return;
+  const s=PACK,k=s.error?'error':s.behind||s.working?'behind':s.published&&s.changed>0?'send':'ok';
+  b.dataset.pack=k;b.classList.toggle('go',k==='send');b.classList.toggle('q',k!=='send');
+  b.textContent=k==='error'?'Tech pack not updated':k==='behind'?'Tech pack: updating…':k==='send'?`Send as v${s.version+1}`:s.published?`Tech pack v${s.version} ✓`:'Tech pack ✓';
+  b.title=k==='error'?`The last change did not reach the tech pack (${s.error}). Press to try again.`
+    :k==='behind'?'Your last change is on its way to the tech pack. Press to bring the pack up to date now and open it.'
+    :k==='send'?`v${s.version} stays as the factory has it. Since then: ${s.changes.slice(0,6).join('; ')}${s.changed>6?`, and ${s.changed-6} more`:''}. Press to publish v${s.version+1}.`
+    :s.published?`Nothing a factory reads has changed since v${s.version}. Press to open the tech pack.`:'Everything saved here is in the tech pack. Press to open it.'}
+async function loadPack(){clearTimeout(PACKT);if(!CID||GMODE||!D?.concept?.productId){PACK=null;paintPack();return}
+  try{PACK=await api(`/v1/lab/concepts/${CID}/pack-sync`)}catch{return}
+  paintPack();if(PACK.behind||PACK.working)PACKT=setTimeout(loadPack,3000)} // looks again while a change is on its way
+function packSoonUI(){if(!D?.concept?.productId)return;if(PACK&&!PACK.error){PACK={...PACK,behind:true};paintPack()}clearTimeout(PACKT);PACKT=setTimeout(loadPack,900)} // a save just went: the pack is behind until it says otherwise
+$('#packBtn').onclick=async()=>{const b=$('#packBtn'),pressed=b.dataset.pack;b.disabled=true; // what it offered when it was pressed: the save below marks the pack as behind again
+  try{if(!(await saveAll()))return;
+    if(pressed==='send'){ // what changed since the published version, as the next one (the version before it is kept as it was)
+      const r=await api(`/v1/lab/concepts/${CID}/flats/tech-pack`,{body:{}});
+      toast(r.version?`Published v${r.version}. v${r.previousVersion} stays as it was.`:r.publishError?`The tech pack's draft is up to date. ${r.publishError}`:r.unchanged?'Nothing a factory reads has changed':'The tech pack is up to date',packUrl());await loadPack();return}
+    PACK=await api(`/v1/lab/concepts/${CID}/pack-sync`,{body:{}});paintPack(); // up to date now, whatever it was
+    if(PACK.published&&PACK.changed>0){toast(`The tech pack's draft is up to date. v${PACK.version} is still what the factory has: press again to send v${PACK.version+1}.`);return}
+    location.href=packUrl()}
+  catch(x){toast(x.message);loadPack()}finally{b.disabled=false}};
+window.addEventListener('focus',()=>{if(PACK)loadPack()});
+// the Tech pack step: what is on the screen is saved and laid into the pack first, so the pack that opens is the design as it is now
+async function openPack(){const to=packUrl();if(!to)return;try{if(await saveAll())await api(`/v1/lab/concepts/${CID}/pack-sync`,{body:{}})}catch(x){toast(x.message)}location.href=to}
 // ---------- fabrics, trims and labels on the garment (the concept's bill of materials), from the materials library; on the picture and the flats ----------
 const MAT={kind:'fabric',q:'',on:null,lib:[]};let MSW=null,MTG=null,MPH=null;
 const matMods=async()=>{if(!MSW)[MSW,MTG,MPH]=await Promise.all([import('/lab/lab-swatches.js'),import('/lab/lab-tags.js'),import('/lab/lab-photos.js').catch(()=>null)]);return[MSW,MTG]};

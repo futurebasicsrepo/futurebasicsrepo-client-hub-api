@@ -843,7 +843,7 @@ async function claimClientPack(productId,clientId,userId){
 }
 const labConcepts = registerLabConceptRoutes(app, { pool, ...labDeps, claimClientPack, getSetting, learn: learnLabTaste, log: app.log, art: labArt, createProduct: args => createClientProduct(args), attachArtwork: (productId, items) => attachLabArtwork(productId, items), sendFlats: (id, productId) => labFlats.sendToPack(id, productId), flatThumb: id => labFlats.thumbSoonById(id), flatsCheck: id => labFlats.startCheck(id) });
 registerLabViewRoutes(app, { pool, ...labDeps, log: app.log, flatPictures: id => labFlats.flatPictures(id) }); // labFlats is set up below; asked only on a request
-registerLabShoeDrawRoutes(app, { pool, ...labDeps, log: app.log });
+registerLabShoeDrawRoutes(app, { pool, ...labDeps, log: app.log, packStale: id => labFlats.packStale(id) }); // a drawing that finishes off the request still reaches the pack
 registerLabCatalogRoutes(app, { pool, ...labDeps, flatThumb: id => labFlats.thumbSoonById(id) }); // the supplier catalogue as products to start from; no price leaves it
 registerLabStudioRoutes(app, { pool, ...labDeps, pictureToPack: (productId, jpeg, name) => studioPictureToPack(productId, jpeg, name), notifyStaff: ({ subject, html }) => sendHubEmail({ to: intakeNotificationEmail, subject, html }) }); // a picture used in the Studio on a product's concept becomes that product's first rendering
 // their starting techniques and materials are put in once the tables are migrated (seeding while the migration alters them deadlocked)
@@ -853,7 +853,7 @@ registerLabLibraryRoutes(app, { pool, ...labDeps, art: labArt, log: app.log, rea
 registerLabEmbRoutes(app, { pool, ...labDeps, roomFile: f => addRoomFileFromBuffer(f), notifyClient: (clientId, m) => notifyClientContact(clientId, m), hubUrl: clientHubUrl });
 // image models side by side (/lab/images/trial): a new model tried beside the one in use, and the switch
 registerLabImageTrialRoutes(app, { pool, ...labDeps, log: app.log, ready: migrated });
-registerLabMaterialsRoutes(app, { pool, ...labDeps, log: app.log, ready: migrated });
+registerLabMaterialsRoutes(app, { pool, ...labDeps, log: app.log, ready: migrated, packStale: id => labFlats.packStale(id) }); // a library material edited changes every piece that uses it
 registerLabShareRoutes(app, { pool, ...labDeps, log: app.log, notifyStaff, sheetSvg: id => labFlats.sheetSvg(id) });
 registerLabTryonRoutes(app, { pool, ...labDeps, log: app.log });
 registerLabRangeRoutes(app, { pool, ...labDeps, getSetting, setSetting, editConcept: (...a) => labConcepts.editConcept(...a), notifyStaff, log: app.log });
@@ -861,7 +861,8 @@ const labPattern = registerLabPatternRoutes(app, { pool, ...labDeps, log: app.lo
 const labAssembly = registerLabAssemblyRoutes(app, { pool, ...labDeps, log: app.log, applyHandoff: (productId, h) => applyLabHandoff(productId, h), packChanges: async productId => { const t=(await pool.query('select data,published_data from tech_packs where product_id=$1 order by created_at desc limit 1',[productId])).rows[0]; return t?.published_data?packDiff(normalizeTechPack(t.published_data),normalizeTechPack(t.data)):null; } }); // hard goods and electronics: parts, tooling, the board (src/lab-assembly.js)
 const labFlats = registerLabFlatsRoutes(app, { pool, ...labDeps, log: app.log,
   extraFiles: async id => { const b = await labPattern.productionFiles(id).catch(e => ({ files: [], notes: [`The pattern could not be made (${String(e.message).slice(0, 120)})`] })), g = await labAssembly.productionFiles(id).catch(() => ({ files: [], notes: [] })); return { files: [...b.files, ...g.files], notes: [...b.notes, ...g.notes] }; }, // a piece's downloads take its pattern and engineering files too
-  attachArtwork: (productId, items) => attachLabArtwork(productId, items), applyHandoff: (productId, h) => applyLabHandoff(productId, h), packChanges: async productId => { const t=(await pool.query('select data,published_data from tech_packs where product_id=$1 order by created_at desc limit 1',[productId])).rows[0]; return t?.published_data?packDiff(normalizeTechPack(t.published_data),normalizeTechPack(t.data)).filter(c=>!/ picture$/.test(c.label)&&!(c.section==='Artwork'&&/^(Spec sheet|Technical flat)/.test(c.label))):null; } /* the flats are drawn again each time they are sent: a new picture alone is no change, and a changed drawing always changes its measurements, construction lines or colours too */ });
+  engineering: id => labAssembly.handoff(id), // a piece with engineering takes it to the pack with the rest (src/lab-pack-sync.js keeps the pack up after every save)
+  attachArtwork: (productId, items) => attachLabArtwork(productId, items), applyHandoff: (productId, h, o) => applyLabHandoff(productId, h, o), packChanges: async productId => { const t=(await pool.query('select data,published_data from tech_packs where product_id=$1 order by created_at desc limit 1',[productId])).rows[0]; return t?.published_data?packDiff(normalizeTechPack(t.published_data),normalizeTechPack(t.data)).filter(c=>!/ picture$/.test(c.label)&&!(c.section==='Artwork'&&/^(Spec sheet|Technical flat)/.test(c.label))):null; } /* the flats are drawn again each time they are sent: a new picture alone is no change, and a changed drawing always changes its measurements, construction lines or colours too */ });
 registerLabTripRoutes(app, { pool, authenticate, adminOnly }); // staff only (not a client with Lab access): the flats and the picture in real use: what is lost between them, and a real miss as a test case (src/lab-trip-routes.js)
 registerLabClientRoutes(app, { pool, authenticate, adminOnly, log: app.log, sheetSvg: id => labFlats.sheetSvg(id), notifyStaff, notifyClientContact, hubUrl: () => clientHubUrl, learn: learnLabTaste });
 registerRoomTeamRoutes(app, { pool, authenticate, clientHubUrl, sendHubEmail, hubEmailShell, emailEscape, replyTo: intakeNotificationEmail, forgetUser, log: app.log });
@@ -1513,11 +1514,24 @@ async function studioPictureToPack(productId,jpeg,name){
   data.renderings=[{id:'lab-studio',name:'Design Studio picture',note:`Drawn in the Design Studio${name?` (${String(name).slice(0,80)})`:''}`,image},...(data.renderings||[]).filter(r=>r?.id!=='lab-studio')].slice(0,6);
   await pool.query('update tech_packs set data=$2,updated_at=now() where id=$1',[pack.id,data]);return {packId:pack.id};
 }
-async function applyLabHandoff(productId,{files,lab}){
+// It writes the pack's draft only (tech_packs.data): a published version is its own copy and is not touched. The design is laid into the pack
+// as it stands at that moment, under a lock on its row, because this now runs by itself after design saves (src/lab-pack-sync.js) while the
+// pack may be open in its editor or being drafted: read early and written late, it put back a draft from before someone else's save.
+// `by` is who made the design change, so an editor left open on the pack by someone else is told it changed (the stale check on its save).
+async function applyLabHandoff(productId,{files,lab},{by=null}={}){
   const pack=await labPack(productId);if(!pack)return null;
-  const data=normalizeTechPack(labHandoff(normalizeTechPack(pack.data),lab)),n=labArtworkInto(data,await withPantones((files||[]).filter(f=>!/^(Spec sheet|Technical flat)/.test(f.name))).then(a=>[...a,...(files||[]).filter(f=>/^(Spec sheet|Technical flat)/.test(f.name))]));
-  await pool.query('update tech_packs set data=$2,updated_at=now() where id=$1',[pack.id,data]);
-  return {files:n,pom:data.pom.filter(r=>r.how==='From the flats').length,construction:data.construction.filter(r=>r.area.startsWith('Flats · ')).length,sketches:data.sketches.filter(x=>x.id.startsWith('lab-flat-')).length};
+  const art=await withPantones((files||[]).filter(f=>!/^(Spec sheet|Technical flat)/.test(f.name))).then(a=>[...a,...(files||[]).filter(f=>/^(Spec sheet|Technical flat)/.test(f.name))]); // the slow part, before the lock
+  const db=await pool.connect();
+  try{
+    await db.query('begin');
+    const live=(await db.query('select data from tech_packs where id=$1 for update',[pack.id])).rows[0];if(!live){await db.query('rollback');return null}
+    const data=normalizeTechPack(labHandoff(normalizeTechPack(live.data),lab)),n=labArtworkInto(data,art);
+    if(by)await db.query('update tech_packs set data=$2,updated_at=now(),updated_by=$3 where id=$1',[pack.id,data,by]);
+    else await db.query('update tech_packs set data=$2,updated_at=now() where id=$1',[pack.id,data]);
+    await db.query('commit');
+    return {files:n,pom:data.pom.filter(r=>r.how==='From the flats').length,construction:data.construction.filter(r=>r.area.startsWith('Flats · ')).length,sketches:data.sketches.filter(x=>x.id.startsWith('lab-flat-')).length};
+  }catch(e){await db.query('rollback').catch(()=>{});throw e}
+  finally{db.release()}
 }
 app.patch('/v1/admin/products/:id',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{
   const {stage,riskLevel,owner,targetDate,shopifyProductId,shopifyHandle,descriptionHtml,vendor,productType,templateSuffix}=req.body||{};

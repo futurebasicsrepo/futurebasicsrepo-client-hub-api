@@ -147,7 +147,23 @@ The concept's own words pick the first sketch: a "pleated tennis skirt" starts o
 - the target retail price;
 - a note with the target landed cost, the quantity and the line plan.
 
-**Send to the tech pack** on the flats page sends them again after a change. It replaces what came from the flats last time and never doubles a file. Once the pack has been published, flats sent again go out as the **next version** (v2, v3…): the version before stays exactly as it was. Sent again with nothing changed, they make no new version.
+**The pack keeps up with the design by itself** (`src/lab-pack-sync.js`). Once a piece has a tech pack, nobody sends its design to the pack by hand:
+
+- **Every saved change marks the pack as behind.** The flats, a material put on or taken off, a colourway, a shoe's or a bag's drawing, the pattern, the engineering: any saved change to the piece sets `lab_concepts.pack_stale_at`.
+- **A moment after the designer pauses, the design is laid into the pack's draft again** (20 seconds after the last save, and never more than 2 minutes behind while the saves keep coming). It replaces what came from the Lab last time and never doubles a file. The mark is in the database, so a pause that falls across a restart is still picked up.
+- **Opening the pack brings it up to date first.** The Studio's **Tech pack** button and the Tech pack step save what is on the screen and lay it in before the pack opens.
+- **Work done in the pack stays.** A callout pinned on a flat (a sample review puts its corrections there) is kept when the flat is drawn again. A measurement changed in the pack, by hand or accepted from a sample, stands until the flats change that same measurement.
+- **A published version is never changed by this.** The version a client approved and a factory works from is its own copy. The draft keeps following the design, the Studio's button says what has changed since (**Send as v3**), and the next version goes out when someone presses it: the version before stays exactly as it was. With nothing changed there is no new version.
+
+| The Studio's button reads | It means | Pressing it |
+|---|---|---|
+| **Tech pack ✓** | Everything saved is in the pack's draft; nothing is published yet | Opens the tech pack |
+| **Tech pack: updating…** | A save is on its way to the pack | Brings the pack up to date now and opens it |
+| **Tech pack v2 ✓** | Nothing a factory reads has changed since version 2 | Opens the tech pack |
+| **Send as v3** | The draft has changed since version 2 (the list is in its tooltip) | Publishes version 3; version 2 is kept |
+| **Tech pack not updated** | The last change could not be laid in (it is tried five times) | Tries again |
+
+`GET /v1/lab/concepts/:id/pack-sync` says where the pack stands; `POST` brings it up to date now. Journey J340 checks all of this. `POST /v1/lab/concepts/:id/flats/tech-pack` is still the send: it lays the design in and, on a published pack, publishes the next version.
 
 ## 5. Tech pack
 

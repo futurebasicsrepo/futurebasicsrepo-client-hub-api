@@ -404,7 +404,7 @@ async function openSheet(){const views=(D?.kinds||[]).filter(k=>DW[k.id]);if(!vi
   const svgs=await Promise.all(views.map(k=>fetch(`/v1/lab/concepts/${CID}/shoe-drawing/${k.id}.svg`,{headers:{Authorization:'Bearer '+TOKEN()}}).then(r=>r.text())));
   const html=`<!doctype html><meta charset="utf-8"><title>${esc(D.concept.name)} · technical flats</title><style>body{font:14px system-ui;margin:24px;color:#141416}h1{font-size:20px}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}.g div{border:1px solid #ddd;border-radius:12px;padding:12px}.g svg{width:100%;height:auto}.g b{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#727278;margin-bottom:6px}</style><h1>${esc(D.concept.name)} · technical flats</h1><div class="g">${views.map((k,i)=>`<div><b>${esc(k.label)}</b>${svgs[i]}</div>`).join('')}</div>`;
   const w=window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank');if(!w)toast('Allow pop-ups to open the sheet')}
-async function toPack(){toast(D?.noun==='bag'?'A bag\'s tech pack takes these drawings as its technical flats when the concept is sent to it.':'Send the shoe to its tech pack from the Pattern page: it takes these drawings as its technical flats.')}
+async function toPack(){const h=HOST();if(h?.packPress)return h.packPress();toast('These drawings are the technical flats of the tech pack: they reach it by themselves, a moment after they are saved.')}
 
 if(!/^[0-9a-f-]{36}$/i.test(CID)){$('#stage').innerHTML='<div class="empty"><b>No concept</b></div>'}else load().catch(e=>{$('#stage').innerHTML=`<div class="empty"><b>Could not load the drawing</b><p>${esc(e.message)}</p></div>`});
 </script>

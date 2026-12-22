@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { labHandoff, FLATS_NOTE } from '../src/lab-handoff.js';
+import { labHandoff, FLATS_NOTE, pomBaseOf } from '../src/lab-handoff.js';
 import { emptyTechPack, normalizeTechPack } from '../src/techpack.js';
 
 const png = 'data:image/png;base64,iVBORw0KGgo=';
@@ -58,4 +58,27 @@ test('engineering goes into the pack: views, parts and cables, steps and tooling
   assert.deepEqual([twice.bom.length, twice.construction.length, twice.sketches.length, twice.electronics.components.length, twice.electronics.certifications.length], [once.bom.length, once.construction.length, once.sketches.length, once.electronics.components.length, once.electronics.certifications.length], 'sending again replaces, it does not add');
   const taken = normalizeTechPack(labHandoff(normalizeTechPack({ ...emptyTechPack(), sketches: [{ id: 'front-photo', view: 'front', label: 'Photo', image: png }] }), lab));
   assert.equal(taken.sketches.find(x => x.id === 'lab-eng-assembled').view, 'other', 'a front the pack already has a picture of keeps it');
+});
+
+// The design is laid into the pack by itself after every save (src/lab-pack-sync.js), so doing it again must not undo work done in the pack
+test('laid in again and again, the pack keeps what was done to it: callouts on a flat, and a measurement changed in the pack', () => {
+  const first = normalizeTechPack(labHandoff(normalizeTechPack(emptyTechPack()), lab)), base = pomBaseOf(lab.pom);
+  assert.ok(base && Object.keys(base).length === 1, 'what the flats sent is kept to compare the next time by');
+  // in the pack: a sample review pins a correction on the front flat and marks it the hero, and the accepted sample changes the chest at M
+  const front = first.sketches.find(s => s.id === 'lab-flat-front'); front.callouts = [{ n: 1, x: 0.4, y: 0.3, label: 'Move the logo up ½ in' }]; front.hero = { id: 'hero-1', image: png };
+  first.pom[0].values.M = '21.5'; first.pom[0].tolerance = '0.25';
+  const edited = normalizeTechPack(first);
+  // the designer saves the flats again without touching the chest
+  const again = normalizeTechPack(labHandoff(edited, { ...lab, pomBase: base }));
+  const f2 = again.sketches.find(s => s.id === 'lab-flat-front');
+  assert.equal(f2.callouts.length, 1, 'the callout pinned on the flat is still there'); assert.equal(f2.callouts[0].label, 'Move the logo up ½ in'); assert.ok(f2.hero, 'and it is still the hero');
+  assert.equal(again.pom[0].values.M, '21.5', 'the measurement accepted in the pack stands'); assert.equal(again.pom[0].tolerance, '0.25'); assert.equal(again.pom[0].values.L, '22');
+  // then the designer changes the chest on the flats: the flats are the newer word on that measurement
+  const wider = { ...lab, pom: [{ ...lab.pom[0], values: { ...lab.pom[0].values, M: '22', L: '23' } }], pomBase: base };
+  const moved = normalizeTechPack(labHandoff(again, wider));
+  assert.equal(moved.pom[0].values.M, '22', 'a measurement changed on the flats goes to the pack, over the pack\'s own change'); assert.equal(moved.pom[0].values.L, '23');
+  // sent by hand (no base given), the flats' measurements are the pack's again
+  assert.equal(normalizeTechPack(labHandoff(edited, lab)).pom[0].values.M, '21');
+  // a row nobody touched in the pack follows the flats as before
+  assert.equal(normalizeTechPack(labHandoff(normalizeTechPack(labHandoff(normalizeTechPack(emptyTechPack()), lab)), wider)).pom[0].values.M, '22');
 });

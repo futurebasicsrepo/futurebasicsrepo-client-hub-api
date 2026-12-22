@@ -1558,7 +1558,76 @@ await journey('J218', 'The factory views and writes in Messages; the team makes 
   } finally { await A('/v1/admin/factory-actions', { method: 'PUT', body: { on: true } }); await cleanup(brands, plan.plan?.id); }
 });
 
-await journey('J219', 'Every press answers: a button that starts a request shows it is working, then a tick and a note when it worked, or a red mark and a note saying what failed and why', async () => {
+await journey('J340', 'The tech pack keeps up with the design by itself: a change saved in the Lab (the flats\' colour, a material put on, a material taken off) is in the pack\'s draft a moment later with nothing pressed; a callout pinned on a flat and a measurement changed in the pack survive the design being laid in again; a version a factory has stays exactly as it was while the draft follows, and what changed goes out as the next version only when it is sent; and the Studio\'s Tech pack button says where the pack stands and opens it', async () => {
+  const { brands, plan } = await conceptSetup();
+  const A = (path, o = {}) => call(path, { token: kyleT, ...o });
+  const until = async (fn, ms = 20000) => { const t0 = Date.now(); for (;;) { const v = await fn().catch(() => null); if (v) return v; if (Date.now() - t0 > ms) return null; await sleep(250); } };
+  try {
+    const line = plan.lines.find(l => l.category === 'tops') || plan.lines[0], c = (await K(`/plans/${plan.plan.id}/lines/${line.id}/concepts`, { body: { count: 1 } })).json.concepts[0];
+    await K(`/concepts/${c.id}/approve`, { body: { overrideReason: 'reviewed side by side with the references: it is ours' } });
+    const fl0 = (await K(`/concepts/${c.id}/flats`)).json; await K(`/concepts/${c.id}/flats`, { method: 'PUT', body: fl0.flat });
+    ok((await K(`/concepts/${c.id}/pack-sync`)).json.hasPack === false, '1. before it has a tech pack there is nothing to keep up');
+    const pid = (await K(`/concepts/${c.id}/tech-pack`, { body: {} })).json.productId;
+    const draft = async () => (await A(`/v1/admin/products/${pid}/tech-pack`)).json.techPack.data, state = async () => (await K(`/concepts/${c.id}/pack-sync`)).json;
+    const settled = () => until(async () => { const s = await state(); return !s.behind && !s.working ? s : null; });
+    const st0 = await settled(); ok(st0 && st0.hasPack && st0.productId === pid && st0.published === false && st0.error === null, '   once it has one, the piece says where the pack stands: up to date, not published', st0);
+    // a change on the flats, saved: nothing is sent by hand
+    const flat = async () => (await K(`/concepts/${c.id}/flats`)).json.flat;
+    ok((await K(`/concepts/${c.id}/flats`, { method: 'PUT', body: { ...(await flat()), color: '#1f2a44' } })).status === 200, '2. the flats are coloured navy in the Lab and saved');
+    ok(Boolean(await until(async () => (await draft()).colorways.some(w => w.swatch === '#1f2a44'))), '   a moment later the pack\'s draft has the navy, with nothing pressed');
+    const st1 = await settled(); ok(st1 && st1.at && !st1.behind, '   and the piece says its pack is up to date again', st1);
+    // a material from the library put on the piece, then taken off
+    const lib = (await K('/materials')).json.materials, fab = lib.find(m => m.kind === 'fabric');
+    ok((await K(`/concepts/${c.id}/materials`, { body: { material: fab.id, role: 'main' } })).status < 300, '3. a fabric from the library is put on the piece');
+    ok(Boolean(await until(async () => (await draft()).bom.some(r => r.notes === 'From the materials library'))), '   it is on the pack\'s bill of materials a moment later');
+    ok((await K(`/concepts/${c.id}/materials/${fab.id}`, { method: 'DELETE' })).status < 300 && Boolean(await until(async () => !(await draft()).bom.some(r => r.notes === 'From the materials library'))), '   taken off the piece, it comes off the pack too');
+    await settled();
+    // work done in the pack survives the design being laid in again
+    const d1 = await draft(), front = d1.sketches.find(s => s.id === 'lab-flat-front'), size = d1.sizes.includes('M') ? 'M' : d1.sizes[0], row = d1.pom.find(r => r.how === 'From the flats');
+    front.callouts = [{ n: 1, label: `Move the logo ${stamp}`, spec: 'Up ½ in', x: 0.4, y: 0.3 }]; const kept = String(Number(row.values[size]) + 1.5); row.values[size] = kept;
+    ok((await A(`/v1/admin/products/${pid}/tech-pack`, { method: 'PUT', body: { data: d1 } })).status === 200, '4. in the pack, a callout is pinned on the front flat and a measurement is changed (a sample came back)');
+    ok((await K(`/concepts/${c.id}/flats`, { method: 'PUT', body: { ...(await flat()), color: '#5a3d2b' } })).status === 200 && Boolean(await until(async () => (await draft()).colorways.some(w => w.swatch === '#5a3d2b'))), '   the flats change colour again, and the pack follows');
+    const d2 = await draft(), f2 = d2.sketches.find(s => s.id === 'lab-flat-front'), r2 = d2.pom.find(r => r.name === row.name);
+    ok(f2?.callouts.length === 1 && f2.callouts[0].label === `Move the logo ${stamp}`, '   the callout is still on the flat', f2?.callouts);
+    ok(r2?.values[size] === kept, '   and the measurement changed in the pack stands: the flats did not change it', { was: kept, now: r2?.values[size] });
+    // a published version stays as it is; the draft keeps following; the next version goes out when it is sent
+    await settled();
+    ok((await A(`/v1/admin/products/${pid}/tech-pack/publish`, { method: 'POST', body: { override: 'journey: the pack keeps up' } })).status === 200, '5. version 1 is published');
+    const sup = (await A('/v1/admin/suppliers', { method: 'POST', body: { name: `Keeps Up Mill ${stamp}` } })).json;
+    const tok = (await A(`/v1/admin/products/${pid}/tech-pack/factory`, { method: 'POST', body: { supplierId: sup.id, mode: 'review' } })).json.assignment.packUrl.split('/tp/')[1];
+    const v1 = JSON.stringify((await call(`/v1/tp/${tok}`)).json.techPack.data.colorways);
+    ok((await K(`/concepts/${c.id}/flats`, { method: 'PUT', body: { ...(await flat()), color: '#0b6e4f' } })).status === 200 && Boolean(await until(async () => (await draft()).colorways.some(w => w.swatch === '#0b6e4f'))), '   the flats change again: the draft follows');
+    const fv = (await call(`/v1/tp/${tok}`)).json; ok(fv.techPack.version === 1 && JSON.stringify(fv.techPack.data.colorways) === v1, '   the factory still reads version 1, exactly as it was', fv.techPack.version);
+    const st2 = await until(async () => { const s = await state(); return !s.behind && !s.working && s.changed > 0 ? s : null; }); ok(st2 && st2.published && st2.version === 1 && st2.changes.length > 0, '   and the piece says what has changed since version 1', st2);
+    const sent = await K(`/concepts/${c.id}/flats/tech-pack`, { body: {} }); ok(sent.status === 200 && sent.json.version === 2 && sent.json.previousVersion === 1, '6. sent, it goes out as version 2', sent.json);
+    ok((await call(`/v1/tp/${tok}`)).json.techPack.version === 2 && (await state()).changed === 0, '   the factory reads version 2, and nothing is waiting to be sent');
+    if (playwright) {
+      const b = await playwright.chromium.launch();
+      try {
+        const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
+        const page = await ctx.newPage(), errs = []; page.on('pageerror', e => errs.push(String(e)));
+        await page.goto(`${BASE}/lab/studio?concept=${c.id}&view=front`, { waitUntil: 'load' }); const F = await (await page.waitForSelector('#flatFrame')).contentFrame(); await F.waitForFunction(() => window.FBFlats?.ready(), null, { timeout: 30000 });
+        await page.waitForFunction(() => { const x = document.querySelector('#packBtn'); return x && x.getClientRects().length > 0 && x.dataset.pack === 'ok'; }, null, { timeout: 15000 });
+        ok(/^Tech pack v2 ✓$/.test((await page.innerText('#packBtn')).trim()), '7. in the Studio the Tech pack button says where the pack stands: version 2, nothing waiting', await page.innerText('#packBtn'));
+        // a change on the flat: the button goes to "updating", then offers the next version
+        await F.evaluate(() => { document.querySelector('.tabs [data-tab=design]')?.click(); });
+        await page.evaluate(async id => { const t = localStorage.getItem('fb.admin.token'), h = { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }; const fl = (await (await fetch(`/v1/lab/concepts/${id}/flats`, { headers: h })).json()).flat; await fetch(`/v1/lab/concepts/${id}/flats`, { method: 'PUT', headers: h, body: JSON.stringify({ ...fl, color: '#7a1f2b' }) }); window.FBDesign.packSoon(); }, c.id);
+        ok(await page.evaluate(() => document.querySelector('#packBtn').dataset.pack) === 'behind' && /updating/.test(await page.innerText('#packBtn')), '   a saved change shows as on its way to the pack', await page.innerText('#packBtn'));
+        await page.waitForFunction(() => document.querySelector('#packBtn').dataset.pack === 'send', null, { timeout: 20000 });
+        ok(/^Send as v3$/.test((await page.innerText('#packBtn')).trim()) && /v2 stays as the factory has it/.test(await page.getAttribute('#packBtn', 'title')), '   then offers what changed as version 3, saying version 2 stays as the factory has it', await page.innerText('#packBtn'));
+        await page.click('#packBtn'); const said = await page.waitForFunction(() => /Published v3/.test(document.getElementById('stToast')?.textContent || ''), null, { timeout: 30000 }).then(() => true).catch(() => false);
+        ok(said, '   pressed, it says version 3 is published and version 2 stays as it was', await page.evaluate(() => [document.getElementById('stToast')?.textContent, document.querySelector('#packBtn').dataset.pack, document.querySelector('#packBtn').textContent]));
+        await page.waitForFunction(() => document.querySelector('#packBtn').dataset.pack === 'ok', null, { timeout: 15000 });
+        ok(/^Tech pack v3 ✓$/.test((await page.innerText('#packBtn')).trim()) && (await call(`/v1/tp/${tok}`)).json.techPack.version === 3, '8. pressed, version 3 is published and the factory reads it', await page.innerText('#packBtn'));
+        await Promise.all([page.waitForURL(new RegExp(`/tech-packs/${pid}`), { timeout: 30000 }), page.click('#packBtn')]);
+        ok(true, '   with nothing waiting, the button opens the tech pack');
+        ok(!errs.length, '   no page errors', errs.slice(0, 3));
+      } finally { await b.close(); }
+    }
+  } finally { await cleanup(brands, plan.plan?.id); }
+});
+
+await journey('J219','Every press answers: a button that starts a request shows it is working, then a tick and a note when it worked, or a red mark and a note saying what failed and why', async () => {
   if (!playwright) { ok(true, 'skipped: no browser here'); return; }
   const b = await playwright.chromium.launch();
   try {

@@ -252,6 +252,9 @@ It spends no AI generations and orders nothing. Asking Future Basics to make it 
 **What makes it good on camera:** the chat on one side and the Studio on the other, the piece appearing and getting fixed as the user types.
 
 ### The tech pack and the factory
+- **It keeps up by itself:** once a piece has a tech pack, every change saved in the Design Lab (a colour, a measurement, a material, a
+  graphic moved) is in the pack a moment later, with nothing to press. A version a factory already has stays exactly as it was; what
+  changed since goes out as the next version with one press.
 - Measurements in inches with cm alongside, a bill of materials, colourways with Pantone C codes, callouts pinned on the picture, sample
   stages and inspection criteria.
 - A **cost estimate:** landed cost per unit, margin against retail, and price breaks. Export to PDF, Excel or CSV.

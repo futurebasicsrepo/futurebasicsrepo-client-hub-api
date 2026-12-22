@@ -219,7 +219,7 @@
       { label: 'Embroidery: digitize the chosen layer and see it sewn', kind: 'Make', run: () => l ? embOpen(l) : toast('Choose a graphic, mark or type layer first.') },
       { label: 'Made as… (every technique, previewed)', kind: 'Make', run: () => madeOpen() },
       { label: 'Versions: compare two side by side', kind: 'Piece', run: click('#verBtn') }, { label: 'See it in 3D', kind: 'Piece', run: click('#tryBtn') }, { label: 'Materials of this piece', kind: 'Piece', run: click('#matBtn') },
-      { label: 'Spec sheet', kind: 'Piece', run: click('#specBtn') }, { label: 'Decoration sheet', kind: 'Piece', run: click('#decoBtn') }, { label: 'Send to the tech pack', kind: 'Piece', run: click('#packBtn') },
+      { label: 'Spec sheet', kind: 'Piece', run: click('#specBtn') }, { label: 'Decoration sheet', kind: 'Piece', run: click('#decoBtn') }, { label: 'Tech pack: open it, or send what changed', kind: 'Piece', run: click('#packBtn') },
       { label: 'Bring an SVG back from Illustrator', kind: 'File', run: click('#impBtn') },
       ...(window.FBLabNav?.openNew ? [{ label: 'New design', kind: 'Lab', run: () => window.FBLabNav.openNew() }] : []),
       { label: 'Keyboard shortcuts', keys: '?', kind: 'Help', run: keysSheet },
