@@ -236,6 +236,7 @@ Labels chosen on a garment are drawn on its flats where they are sewn, with thei
 - **Margin:** what sold is matched to its cost on the hub, so the page shows which products earn most and which are thin.
 - **Calendar:** pop-ups, events, drops and wholesale dates on a twelve-month strip, with last year's sales behind them. The draft plans pieces for each date.
 - **Demand:** waitlists, pre-orders, back-in-stock requests and searches that found nothing, by upload or by hand. The draft follows up what is most wanted.
+- **The market:** press **Read the market** and the assistant brings back what public sources say is rising and falling in the brand's categories (Google Trends, Shopify's trend reports, Pinterest, Lyst, the trade press), every line with a link to its source. A Google Trends export can be uploaded too.
 - Only totals and counts are kept: no customer, order, email or address.
 
 **What makes it good on camera:** uploading a file and watching the best sellers, the channel bars and the months draw themselves in, then pressing **Draft the plan**.

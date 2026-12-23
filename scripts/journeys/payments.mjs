@@ -879,4 +879,48 @@ await journey('J343', 'What the planner knows beyond sales: a room\'s calendar o
   const gone = await C(`/v1/lab/demand/batches/${sr.json.added.id}`, { method: 'DELETE' }); ok(gone.status === 200 && gone.json.read.searches.length === 0 && (await C(`/v1/lab/calendar/${drop.json.upcoming.find(e => e.name === 'Spring drop').id}`, { method: 'DELETE' })).json.upcoming.length === 1, '10. a file of demand and a date each come back out');
 });
 
+await journey('J344', 'Demand from public sources: a room\'s Google Trends export is read into which searches are rising or falling, and a market read by the assistant brings signals from public pages, each with its source; a line with no source that was opened is left out; rooms stay apart', async () => {
+  const r = await call('/v1/public/start', { body: { email: `j344-${stamp}@chaos.test`, name: 'Mara Market', title: 'Seed tee', photos: [runner] } }), cid = r.json.client.id, ctok = r.json.token;
+  const other = await call('/v1/public/start', { body: { email: `j344b-${stamp}@chaos.test`, name: 'Other Room', title: 'Seed cap', photos: [runner] } }), ocid = other.json.client.id, otok = other.json.token;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j344-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o }), C = (path, o = {}) => call(path, { token: ctok, ...o }), O = (path, o = {}) => call(path, { token: otok, ...o }), owner = await ownerOf(cid), K = (path, o = {}) => call(path, { token: owner, ...o });
+  ok((await call('/v1/lab/market')).status === 401 && (await C('/v1/lab/market')).json.code === 'LAB_LOCKED', '1. the market belongs to the Design Lab: signed out 401, a room without the Lab is told it is locked');
+  for (const id of [cid, ocid]) await A(`/v1/admin/clients/${id}/lab`, { method: 'PATCH', body: { action: 'free' } });
+  const none = await C('/v1/lab/market'); ok(none.status === 200 && none.json.read === null && none.json.reads.length === 0 && none.json.running === false && none.json.ready === true, '2. a room starts with no market signals', none.json);
+  // a Google Trends export: two years of weeks, one search up on last year, one down
+  let csv = 'Category: All categories\n\nWeek,rain jacket: (United States),skinny jeans: (United States)\n'; const d0 = Date.UTC(2024, 10, 17), n = 110;
+  for (let i = 0; i < n; i++) csv += `${new Date(d0 + i * 7 * 86400000).toISOString().slice(0, 10)},${i >= n - 4 ? 60 : i >= n - 56 && i < n - 52 ? 40 : 30},${i >= n - 4 ? 20 : i >= n - 56 && i < n - 52 ? 40 : 30}\n`;
+  const tr = await C('/v1/lab/market/trends', { body: { text: csv, name: 'multiTimeline.csv' } });
+  ok(tr.status === 201 && tr.json.added.signals === 2 && tr.json.read.rising.map(x => `${x.term} ${x.changePct}`).join() === 'rain jacket 50' && tr.json.read.falling.map(x => `${x.term} ${x.changePct}`).join() === 'skinny jeans -50' && /same weeks a year earlier/.test(tr.json.read.rising[0].what) && tr.json.read.rising[0].sourceName === 'Google Trends (your export)' && tr.json.read.rising[0].category === 'outerwear', '3. a Google Trends export is read by arithmetic: rain jackets up 50% on the same weeks a year earlier, skinny jeans down 50%', tr.json.read);
+  ok((await C('/v1/lab/market/trends', { body: { text: 'Product,Qty\nTee,4\n', name: 'x.csv' } })).status === 422 && (await C('/v1/lab/market/trends', { body: { text: '' } })).status === 422, '   a file that is not a Trends export is refused with how to get one');
+  // a market read by the assistant (the stand-in here): it answers at once and finishes in the background
+  ok((await O('/v1/lab/market/read', { body: {} })).status === 422, '4. a read with nothing to look at (no sales, no demand, no terms) says what it needs');
+  const go = await C('/v1/lab/market/read', { body: { terms: 'rain jackets, ann@buyer.test' } }); ok(go.status === 202 && go.json.running === true && go.json.reads[0].status === 'running' && /rain jackets/.test(go.json.reads[0].label) && !/buyer\.test/.test(go.json.reads[0].label), '   the read starts at once and says it is running; an address is never sent as a search', go.json.reads[0]);
+  ok((await C('/v1/lab/market/read', { body: { terms: 'caps' } })).status === 409, '   a second read cannot start while one is running');
+  let done = null; for (let i = 0; i < 40 && !done; i++) { await sleep(300); const s = (await C('/v1/lab/market')).json; if (!s.running) done = s; }
+  const web = done?.reads.find(x => x.source === 'web');
+  ok(done && web.status === 'done' && web.signals === 2 && /2 signals from 2 sources/.test(web.note) && /1 left out/.test(web.note) && done.read.total === 4 && done.read.rising.some(x => x.term === 'rain jackets' && x.sourceUrl === 'https://example.com/trends') && !JSON.stringify(done.read).includes('not-consulted'), '5. the read comes back with two signals, each with the page it came from; the line whose source was never opened is left out', web);
+  ok(Number(sql(`select count(*) from lab_market_signals where client_id='${cid}'`)) === 4 && sql(`select coalesce(string_agg(source_url, ','),'') from lab_market_signals where client_id='${cid}'`).split(',').every(u => /^https:\/\//.test(u)), '   every signal kept has a link to its source');
+  // rooms stay apart
+  ok((await O('/v1/lab/market')).json.read === null && (await O(`/v1/lab/market?client=${cid}`)).json.read === null && (await O(`/v1/lab/market/reads/${web.id}`, { method: 'DELETE' })).status === 404 && (await K(`/v1/lab/market?client=${cid}`)).json.read.total === 4 && (await K('/v1/lab/market')).json.reads.every(x => x.id !== web.id), '6. another room sees none of it and cannot remove it; staff name the room');
+  // the daily limit (4 here)
+  for (let i = 0; i < 3; i++) { await C('/v1/lab/market/read', { body: { terms: 'rain jackets' } }); for (let k = 0; k < 40; k++) { await sleep(250); if (!(await C('/v1/lab/market')).json.running) break; } }
+  const capped = await C('/v1/lab/market/read', { body: { terms: 'rain jackets' } }); ok(capped.status === 429 && /market reads for today/.test(capped.json.error) && (await C('/v1/lab/market')).json.read.total === 4, '7. a room has four reads a day; reading the same thing again does not double its signals', capped.json);
+  // the page
+  if (playwright) {
+    const browser = await playwright.chromium.launch(), errs = [];
+    try {
+      for (const [who, vp] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+        const ctx = await browser.newContext({ viewport: vp, isMobile: who === 'phone', hasTouch: who === 'phone' }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.token', t); localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, owner);
+        const page = await ctx.newPage(); page.on('pageerror', e => errs.push(`${who}: ${e}`)); page.on('dialog', d => d.accept());
+        await page.goto(`${BASE}/lab?client=${cid}#plans`, { waitUntil: 'networkidle' }); await page.waitForSelector('#sigBox.in .mrow', { timeout: 20000 });
+        const v = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#sigBox .mrow')].map(x => x.dataset.dir + ' ' + x.querySelector('.mwhat b').textContent), links: [...document.querySelectorAll('#sigBox .mrow .msrc a')].map(a => a.href), sum: document.querySelector('#sigBox .msum')?.textContent || '', btn: document.querySelector('#mktGo')?.textContent, tick: !document.querySelector('#planUseSales').classList.contains('hidden'), wide: document.documentElement.scrollWidth > innerWidth + 1 }));
+        ok(v.rows.length === 4 && v.rows[0] === 'rising rain jacket' && v.rows.includes('falling skinny jeans') && v.links.length === 4 && v.links.every(h => /^https:\/\//.test(h)) && /Fixture read/.test(v.sum) && /Read the market/.test(v.btn) && v.tick && !v.wide, `8. on the Line plans page (${who}) the Demand card shows the market: what is rising and falling, each with a link to its source, and the draft set to use it`, v);
+        await ctx.close();
+      }
+      ok(!errs.length, '   no page errors', errs);
+    } finally { await browser.close(); }
+  } else ok(true, 'skipped: no browser here');
+  const gone = await C(`/v1/lab/market/reads/${tr.json.added.id}`, { method: 'DELETE' }); ok(gone.status === 200 && gone.json.read.total === 2 && gone.json.read.rising.every(x => x.sourceName !== 'Google Trends (your export)'), '9. an export comes back out with its signals');
+});
+
 summary(); process.exit(bad ? 1 : 0);
