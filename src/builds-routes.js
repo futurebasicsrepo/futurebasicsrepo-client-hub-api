@@ -5,6 +5,7 @@
 //   housed    /v1/builds/auth/check?slug=…  200 or 401, for a reverse proxy in front of a build we host (Caddy forward_auth), so a private build is private
 import { cleanBuild, canSee, visibleBuilds, hasAnyAccess, SEED_BUILDS, HOSTED_SERVICES, MOVED_BUILD_REPOS, STATUS_LABELS } from './builds.js';
 import { readdirSync, readFileSync } from 'node:fs';
+import { sendPicture } from './picture-send.js'; // a cover at the size it is shown (?w=), and 304 when the browser has it
 import { captureLead } from './sales-routes.js';
 import { syncBuilds, cleanChangeTitle } from './builds-sync.js';
 
@@ -46,7 +47,7 @@ export function registerBuildRoutes(app, d) {
   const shape = (b, withDetail = false) => ({
     id: b.id, slug: b.slug, name: b.name, tagline: b.tagline, sector: b.sector, status: b.status, statusLabel: STATUS_LABELS[b.status] || b.status, hosting: b.hosting, stack: b.stack || [],
     updatedAt: b.repo_url && b.last_change_at ? b.last_change_at : null,
-    coverUrl: b.has_cover || PREVIEWS.has(b.slug) ? `/v1/builds/${b.slug}/cover?v=${new Date(b.updated_at).getTime()}` : '',
+    coverUrl: b.has_cover || PREVIEWS.has(b.slug) ? `/v1/builds/${b.slug}/cover?v=${new Date(b.updated_at).getTime()}&w=1280` : '',
     hasOwnCover: Boolean(b.has_cover),
     features: (b.highlights || []).map(h => h.title).filter(Boolean).slice(0, 4), featureCount: (b.highlights || []).length,
     ...(withDetail ? { summary: b.summary, highlights: b.highlights || [], hasRepo: Boolean(b.repo_url), hasLive: Boolean(b.live_url), links: (b.links || []).map(l => ({ label: l.label })) } : {})
@@ -123,10 +124,10 @@ export function registerBuildRoutes(app, d) {
     const v = await needViewer(req, reply); if (!v) return;
     const row = (await pool.query('select id,visibility,status,media from builds where slug=$1', [req.params.slug])).rows[0];
     if (!row || !canSee(row, v)) return reply.code(404).send({ error: 'No picture' });
-    if (!row.media?.cover && PREVIEWS.has(req.params.slug)) return reply.header('cache-control', 'private, max-age=3600').type('image/jpeg').send(readFileSync(new URL(`${req.params.slug}.jpg`, PREVIEW_DIR)));
+    if (!row.media?.cover && PREVIEWS.has(req.params.slug)) return sendPicture(req, reply, { type: 'image/jpeg', body: readFileSync(new URL(`${req.params.slug}.jpg`, PREVIEW_DIR)) }, { maxAge: 3600 });
     if (!row.media?.cover) return reply.code(404).send({ error: 'No picture' });
     const m = /^data:(image\/[a-z]+);base64,(.+)$/i.exec(row.media.cover); if (!m) return reply.code(404).send({ error: 'No picture' });
-    return reply.header('cache-control', 'private, max-age=300').type(m[1]).send(Buffer.from(m[2], 'base64'));
+    return sendPicture(req, reply, { type: m[1], body: Buffer.from(m[2], 'base64') }, { maxAge: 300 });
   });
   // the visit: recorded, then sent to the live build (the only address a visitor is ever sent to is one staff saved)
   app.get('/builds/go/:slug', async (req, reply) => {
@@ -155,7 +156,7 @@ export function registerBuildRoutes(app, d) {
       (select count(*) from build_views v where v.build_id=builds.id)::int views,
       (select count(*) from build_updates u where u.build_id=builds.id and u.status='new')::int new_updates from builds order by sort_order,name`)).rows;
     // a build with no uploaded cover shows the bundled picture of its real site, the same as the showcase does
-    return { builds: rows.map(b => ({ ...b, coverUrl: b.has_cover || PREVIEWS.has(b.slug) ? `/v1/admin/builds/${b.id}/cover?v=${new Date(b.updated_at).getTime()}` : '' })) };
+    return { builds: rows.map(b => ({ ...b, coverUrl: b.has_cover || PREVIEWS.has(b.slug) ? `/v1/admin/builds/${b.id}/cover?v=${new Date(b.updated_at).getTime()}&w=960` : '' })) };
   });
   app.post('/v1/admin/builds', { preHandler: pre }, async (req, reply) => {
     const r = cleanBuild(req.body); if (r.error) return reply.code(422).send({ error: r.error });
@@ -183,9 +184,9 @@ export function registerBuildRoutes(app, d) {
   });
   app.get('/v1/admin/builds/:id/cover', { preHandler: pre }, async (req, reply) => {
     const row = (await pool.query('select slug,media from builds where id=$1', [req.params.id])).rows[0];
-    if (row && !row.media?.cover && PREVIEWS.has(row.slug)) return reply.header('cache-control', 'private, max-age=60').type('image/jpeg').send(readFileSync(new URL(`${row.slug}.jpg`, PREVIEW_DIR)));
+    if (row && !row.media?.cover && PREVIEWS.has(row.slug)) return sendPicture(req, reply, { type: 'image/jpeg', body: readFileSync(new URL(`${row.slug}.jpg`, PREVIEW_DIR)) }, { maxAge: 60 });
     const m = row?.media?.cover && /^data:(image\/[a-z]+);base64,(.+)$/i.exec(row.media.cover); if (!m) return reply.code(404).send({ error: 'No picture' });
-    return reply.header('cache-control', 'private, max-age=60').type(m[1]).send(Buffer.from(m[2], 'base64'));
+    return sendPicture(req, reply, { type: m[1], body: Buffer.from(m[2], 'base64') }, { maxAge: 60 });
   });
 
   // keeping the showcase current: what changed in each build's code since the last look (see builds-sync.js)

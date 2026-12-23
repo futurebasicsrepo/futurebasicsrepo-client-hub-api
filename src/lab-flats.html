@@ -141,7 +141,7 @@ textarea.t{min-height:64px;resize:vertical}
 .ntiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.ntile{display:grid;gap:2px;justify-items:center;padding:6px 4px;border:1px solid var(--line,#d8d6cf);border-radius:10px;background:#fff;cursor:pointer;font:inherit;font-size:12px}.ntile svg{width:100%;height:58px}.ntile[aria-pressed=true]{border-color:var(--ink,#141416);box-shadow:0 0 0 1.5px var(--ink,#141416)}.ntiles.locked .ntile{opacity:.6;cursor:not-allowed}
 .lbrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#e2e2dc)}.lbrow .lbn{flex:1;min-width:0;font-size:13px;display:grid}.lbrow small{color:var(--dim,#727278);font-size:11px}.lbon{font:600 10px 'IBM Plex Mono',monospace;text-transform:uppercase;color:#17603a}
 </style>
-<script src="/feedback.js"></script>
+<script src="/feedback.js"></script><script src="/wait.js"></script>
 <link rel="stylesheet" href="/cue.css">
 </head>
 <body>
@@ -1028,7 +1028,8 @@ async function pickConcept(){
 async function boot(){
   if(!TOKEN()){$('#needSignin').classList.remove('hidden');return}
   if(!/^[0-9a-f-]{36}$/i.test(CID))return pickConcept();
-  try{D=await api(`/v1/lab/concepts/${CID}/flats`)}catch(x){const n=$('#needSignin');n.classList.remove('hidden');n.querySelector('h1').textContent=x.status===404?'That concept is not there any more':/not turned on|Only Danielle|access to Design Lab/i.test(x.message)?'The Design Lab is not turned on for you':'Sign in first';n.querySelector('p').textContent=x.message;return}
+  // the first open of an uploaded piece reads its picture with the assistant and can take most of a minute: say what it is on (src/wait.js)
+  try{D=await (window.FBWait?.during||(p=>p))(api(`/v1/lab/concepts/${CID}/flats`),{title:'Opening the flats',note:'The first open of a piece reads its picture, which can take up to a minute. After that it opens straight away.',progress:()=>api(`/v1/lab/concepts/${CID}/flats/progress`),steps:[[0,'Fetching the piece'],[2,'Reading the picture for its graphics'],[12,'Reading the picture for the garment, its fit and its colour'],[30,'Checking the drawing against the factory rules']]})}catch(x){const n=$('#needSignin');n.classList.remove('hidden');n.querySelector('h1').textContent=x.status===404?'That concept is not there any more':/not turned on|Only Danielle|access to Design Lab/i.test(x.message)?'The Design Lab is not turned on for you':'Sign in first';n.querySelector('p').textContent=x.message;return}
   $('#app').classList.remove('hidden');$('#cName').textContent=D.concept.name;$('#toStudio').href='/lab/studio?concept='+CID;
   if(D.unsupported){$('#cSub').textContent=D.unsupported;$('#canvas').innerHTML=`<p class="msg" style="padding:30px">${esc(D.unsupported)}</p>`;['#save','#sheet'].forEach(s=>$(s).disabled=true);return}
   const st=await api('/v1/lab/concepts/'+CID+'/studio').catch(()=>null);D.marks=Object.fromEntries((st?.marks||[]).map(m=>[m.id,m.svg]));

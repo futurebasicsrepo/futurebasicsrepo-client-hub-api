@@ -172,7 +172,7 @@ function renderProtos(h){
   $('#protoList').innerHTML=h.prototypes.length?h.prototypes.map(b=>protoCard(b)).join(''):'<p class="empty">Nothing in progress. Start a prototype for a prospect: it is the fastest way to a yes.</p>';
   $('#showNow').innerHTML=h.showNow.length?`<h3 style="margin:16px 0 4px">Best to show right now</h3><p class="sub" style="margin:0 0 6px">Finished builds that people look at most (30 days).</p><div class="protos">${h.showNow.map(b=>protoCard(b,`${b.views30} look${b.views30===1?'':'s'} in 30 days`)).join('')}</div>`:'';
   // pictures need the work sign-in, which an <img> cannot send, so each is fetched with it
-  $$('img[data-cover]').forEach(async im=>{try{const r=await fetch('/v1/admin/builds/'+im.dataset.cover+'/cover',{headers:{Authorization:'Bearer '+TOKEN()}});if(r.ok)im.src=URL.createObjectURL(await r.blob())}catch{}});
+  $$('img[data-cover]').forEach(async im=>{try{const r=await fetch('/v1/admin/builds/'+im.dataset.cover+'/cover?w=640',{headers:{Authorization:'Bearer '+TOKEN()}});if(r.ok)im.src=URL.createObjectURL(await r.blob())}catch{}});
 }
 function renderProjects(){
   const all=HOME.projects,list=all.filter(p=>FILTER==='all'||(FILTER==='waiting'?p.waitingOnUs:p.kind===FILTER));

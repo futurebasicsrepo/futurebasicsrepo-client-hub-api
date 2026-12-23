@@ -156,6 +156,7 @@ export const washPictures = async (p, views, o = {}, width = FLAT_PX) => Object.
 
 import { createPackSync, packSig } from './lab-pack-sync.js';
 import { pomBaseOf } from './lab-handoff.js';
+import { createProgress } from './progress.js';
 
 export function registerLabFlatsRoutes(app, d) {
   const { pool, authenticate, adminOnly, attachArtwork, applyHandoff, log = console, env = process.env, imageCfg = () => imageConfig(env), editImpl = openaiEdit , pickImpl = callJsonSchema, lab = null, extraFiles = null } = d; // extraFiles(id): the pattern and engineering files, for the piece's downloads
@@ -236,7 +237,7 @@ export function registerLabFlatsRoutes(app, d) {
   // lifted off the picture once (src/lab-picture-graphics.js): the vision model says where each graphic sits, it is cut off the cloth and
   // kept as the concept's own graphic, so the flats carry it where the picture has it, not a Future Basics logo. FLAT_TRIP_FIXTURE
   // (`graphics`, by a word in the name) or FLAT_GRAPHICS_FIXTURE (JSON) stands in for the model.
-  const lifting = new Map(), liftFailed = new Map();
+  const lifting = new Map(), liftFailed = new Map(), flatsProgress = createProgress();
   async function pictureGraphics(c) {
     if (!c?.spec?.fromProduct || (c.status === 'tech_pack' && !c.product_id) || (c.spec.graphics || []).some(g => g?.art)) return c;
     if (lifting.has(c.id)) return lifting.get(c.id);
@@ -404,8 +405,15 @@ export function registerLabFlatsRoutes(app, d) {
     styles: Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, { label: v.label, kind: v.kind, oneSize: Boolean(v.oneSize) }])), fits: FITS, sizes: SIZES, flat: row,
     sides: row?.style && STYLES[row.style] ? Object.fromEntries((row.placements || []).map(q => [q.id, sideOf(q, row)])) : {} }); // where each graphic is, in the piece's own words: Front, Back, or a cup's Wrap
 
+  // What the open below is on right now, for the page waiting on it (src/progress.js, src/wait.js): the first open of an uploaded piece
+  // reads its picture two or three times with the assistant and can take most of a minute; every later open is quick and shows nothing.
+  app.get('/v1/lab/concepts/:id/flats/progress', { preHandler: pre }, async req => flatsProgress.read(`flats:${req.params.id}`));
   app.get('/v1/lab/concepts/:id/flats', { preHandler: pre }, async (req, reply) => {
     let c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
+    return flatsProgress.during(`flats:${c.id}`, 'Fetching the piece', step => openFlats(c, reply, step));
+  });
+  async function openFlats(c, reply, step) {
+    step('Reading the picture for its graphics');
     c = await pictureGraphics(c); // a client's own piece: its graphic, lifted off its picture the first time the flats are opened
     const r = (await pool.query('select style, params, placements, check_result, checked_at, updated_at from lab_flats where concept_id=$1', [c.id])).rows[0];
     if (r) r.placements = upgradePlacements(r.params, r.placements); // a graphic saved on a cup's other side before its wrap: on the back beside the front
@@ -414,11 +422,15 @@ export function registerLabFlatsRoutes(app, d) {
     // offers to redraw it from the picture
     // madeAs: the technique each graphic is made with when it names none of its own, so the page shows what the sheets will say
     const madeAs = (style, pl) => Object.fromEntries((pl || []).filter(q => !q.techniqueId).map(q => [q.id, techFor(all, q, style).id]).filter(x => x[1]));
-    if (r) return shape(c, { ...r.params, placements: r.placements, check: r.check_result, saved: true, updatedAt: r.updated_at }, { techniques: list, firstTechnique: firstTechniques(all), madeAs: madeAs(r.params.style, r.placements), picture: await mismatch(c, r.params) });
+    if (r) { step('Comparing the saved flat with the picture'); return shape(c, { ...r.params, placements: r.placements, check: r.check_result, saved: true, updatedAt: r.updated_at }, { techniques: list, firstTechnique: firstTechniques(all), madeAs: madeAs(r.params.style, r.placements), picture: await mismatch(c, r.params) }); }
+    step('Reading the picture for the garment, its fit and its colour');
     const init = await initial(c);
     if (!init) return shape(c, null, { techniques: list, firstTechnique: firstTechniques(all), unsupported: looksLikeFootwear(c) && c.category !== 'footwear' ? `This piece reads as footwear, but it sits in a ${c.category} line, so it is not drawn as ${c.category}. A shoe is drawn in panels when it sits in a footwear line: move it there, or change the concept's words.` : `Flats are not drawn for ${c.category} yet. They cover tops, hoodies, sweatshirts, jackets, pants, shorts, caps, beanies and totes.` });
-    return shape(c, { ...init, check: await check(init, init.placements, c.client_id), saved: false }, { techniques: list, firstTechnique: firstTechniques(all), madeAs: madeAs(init.style, init.placements), picture: await mismatch(c, init) });
-  });
+    step('Checking the drawing against the factory rules');
+    const checked = await check(init, init.placements, c.client_id);
+    step('Comparing the flat with the picture');
+    return shape(c, { ...init, check: checked, saved: false }, { techniques: list, firstTechnique: firstTechniques(all), madeAs: madeAs(init.style, init.placements), picture: await mismatch(c, init) });
+  }
   // the flat drawn again from the picture (not saved): the garment, fit and colour the picture shows; the graphics come along, the ones added
   // on the flats alone included
   app.get('/v1/lab/concepts/:id/flats/from-picture', { preHandler: pre }, async (req, reply) => {

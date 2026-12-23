@@ -23,6 +23,7 @@
 // the project's stages, agreement and invoices. It also gives each person on the room's team a showcase invite for that build (a year).
 // A client only ever sees its own room's sites; a preview of the room is read-only.
 import { readFileSync, existsSync } from 'node:fs';
+import { sendPicture } from './picture-send.js'; // a cover at the size it is shown (?w=), and 304 when the browser has it
 import { cleanUrl } from './builds.js';
 import { GO_LIVE, TEMPLATE_KEYS, templateFor } from './go-live.js';
 import { peekSite as realPeek, siteStack } from './site-peek.js';
@@ -151,7 +152,7 @@ export function registerRoomSitesRoutes(app, d) {
   app.get('/v1/admin/clients/:id/site-cover', { preHandler: [authenticate, adminOnly] }, async (req, reply) => {
     if (!UUID.test(String(req.params.id))) return bad(reply, 'Client not found', 404);
     for (const r of (await pool.query(`${SELECT} where s.client_id=$1 and s.removed_at is null order by s.build_id is null, s.created_at limit 10`, [req.params.id])).rows) {
-      const pic = await pictureOf(r); if (pic) return reply.header('cache-control', 'private, max-age=300').type(pic.type).send(pic.body);
+      const pic = await pictureOf(r); if (pic) return sendPicture(req, reply, pic, { maxAge: 300 });
     }
     return bad(reply, 'No picture', 404);
   });
@@ -229,7 +230,7 @@ export function registerRoomSitesRoutes(app, d) {
     if (!UUID.test(String(req.params.id))) return bad(reply, 'Client not found', 404);
     const s = await siteOf(req.params.id, req.params.sid); if (!s) return bad(reply, 'No picture', 404);
     const pic = await pictureOf(s); if (!pic) return bad(reply, 'No picture', 404);
-    return reply.header('cache-control', 'private, max-age=60').type(pic.type).send(pic.body);
+    return sendPicture(req, reply, pic, { maxAge: 60 });
   });
   app.post('/v1/admin/clients/:id/sites/:sid/cover', { preHandler: [authenticate, adminOnly], bodyLimit: 7_500_000 }, async (req, reply) => {
     if (!UUID.test(String(req.params.id))) return bad(reply, 'Client not found', 404);
@@ -285,7 +286,7 @@ export function registerRoomSitesRoutes(app, d) {
     const cid = room(req, reply); if (!cid) return reply;
     const s = await siteOf(cid, req.params.sid); if (!s) return bad(reply, 'No picture', 404);
     const pic = await pictureOf(s); if (!pic) return bad(reply, 'No picture', 404);
-    return reply.header('cache-control', 'private, max-age=300').type(pic.type).send(pic.body);
+    return sendPicture(req, reply, pic, { maxAge: 300 });
   });
   app.post('/v1/sites/:sid/open', { preHandler: authenticate }, async (req, reply) => {
     const cid = room(req, reply); if (!cid) return reply;

@@ -923,4 +923,73 @@ await journey('J344', 'Demand from public sources: a room\'s Google Trends expor
   const gone = await C(`/v1/lab/market/reads/${tr.json.added.id}`, { method: 'DELETE' }); ok(gone.status === 200 && gone.json.read.total === 2 && gone.json.read.rising.every(x => x.sourceName !== 'Google Trends (your export)'), '9. an export comes back out with its signals');
 });
 
+await journey('J345', 'Speed: the browser keeps what has not changed. A page is asked for and answered "use what you have"; its shared files are named by fingerprint and kept for good; a page behind a secret link is never kept; a cover picture comes at the size it is shown and is not sent twice; and a slow request says what it is on', async () => {
+  const { createHash } = await import('node:crypto');
+  const get = async (path, headers = {}) => { const r = await fetch(BASE + path, { headers, redirect: 'manual' }); return { status: r.status, cc: r.headers.get('cache-control') || '', etag: r.headers.get('etag') || '', ct: r.headers.get('content-type') || '', body: Buffer.from(await r.arrayBuffer()) }; };
+  // 1. pages
+  const page = await get('/admin'), html = page.body.toString('utf8');
+  ok(page.status === 200 && page.cc === 'private, no-cache' && /^W\/"/.test(page.etag) && html.length > 100000, '1. a page is kept by the browser but asked for every time, and carries a fingerprint', { cc: page.cc, etag: page.etag });
+  const again = await get('/admin', { 'If-None-Match': page.etag });
+  ok(again.status === 304 && again.body.length === 0, '   asked for again unchanged, it is answered "use what you have" with no bytes', { status: again.status, bytes: again.body.length });
+  ok((await get('/admin', { 'If-None-Match': 'W/"something-else"' })).status === 200, '   a browser with another copy is sent the page');
+  ok(html.includes("e.persisted&&was&&!h()") && html.indexOf('e.persisted&&was') < html.search(/<\/head>/i), '   a kept page hides itself and reloads if it comes back after a sign-out');
+  // 2. the shared files a page loads
+  const named = [...html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)="(\/[^"?#\s]+\.(?:js|css))\?v=([0-9a-f]{12})"/g)].map(m => ({ url: m[1], v: m[2] }));
+  ok(named.length >= 6 && ['/cue.css', '/helper.js', '/console-nav.js', '/feedback.js', '/wait.js'].every(u => named.some(n => n.url === u)) && !/<script[^>]*\ssrc="\/(?:cue|helper|console-nav|feedback|wait)\.(?:js|css)"/.test(html), '2. the page names its shared files by fingerprint', named.map(n => n.url));
+  let kept = 0, same = 0; for (const n of named) { const f = await get(`${n.url}?v=${n.v}`); if (/immutable/.test(f.cc) && /max-age=31536000/.test(f.cc)) kept++; if (createHash('sha1').update(f.body).digest('hex').slice(0, 12) === n.v) same++; }
+  ok(kept === named.length && same === named.length, '   each is kept for good, and its fingerprint is of the very bytes sent', { named: named.length, kept, same });
+  const stale = await get('/cue.css?v=000000000000'), plain = await get('/cue.css');
+  ok(stale.status === 200 && !/immutable/.test(stale.cc) && !/immutable/.test(plain.cc), '   an old or made-up fingerprint gets today\'s file without the promise that it never changes', { stale: stale.cc, plain: plain.cc });
+  // 3. secret links and one-person pages
+  const secret = []; for (const p of ['/sign/not-a-real-token', '/lab/share/not-a-real-token', '/lab/poll/not-a-real-token', '/tp/not-a-real-token', '/i/NOTREAL', '/factory/not-a-real-token', '/pay/not-a-real-token', '/j/kyle']) { const r = await get(p); secret.push(`${p} ${r.status} ${r.cc}`); }
+  ok(secret.every(x => / 200 no-store/.test(x)), '3. a page behind a secret link, or written for one person, is never kept by the browser', secret);
+  // 4. a cover picture
+  const r = await call('/v1/public/start', { body: { email: `j345-${stamp}@chaos.test`, name: 'Speed Room', title: 'Seed tee', photos: [runner] } }), cid = r.json.client.id;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j345-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o }), auth = { Authorization: `Bearer ${admin}` };
+  const sharp = createRequire(import.meta.url)('sharp');
+  const bigJpeg = await sharp({ create: { width: 2400, height: 1500, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 50 } } }).jpeg({ quality: 82 }).toBuffer();
+  const build = await A('/v1/admin/builds', { body: { name: `Speed ${stamp}`, visibility: 'hidden', status: 'live', liveUrl: `https://example.com/s${stamp}`, summary: 'x' } });
+  ok(build.status === 201 || build.status === 200, '4. (a build to hold a cover)', build.json);
+  const up = await A(`/v1/admin/builds/${build.json.id}/cover`, { method: 'PUT', body: { image: `data:image/jpeg;base64,${bigJpeg.toString('base64')}` } });
+  const whole = await get(`/v1/admin/builds/${build.json.id}/cover`, auth), small = await get(`/v1/admin/builds/${build.json.id}/cover?w=600`, auth), meta = small.status === 200 ? await sharp(small.body).metadata() : {};
+  ok(up.status === 200 && whole.status === 200 && whole.body.equals(bigJpeg) && small.status === 200 && small.ct === 'image/webp' && meta.width === 640 && small.body.length < whole.body.length / 4, '   a cover asked for at the size it is shown comes that size, a fraction of the stored picture; without a size it is the stored picture', { stored: whole.body.length, at640: small.body.length, width: meta.width, ct: small.ct });
+  const kept2 = await get(`/v1/admin/builds/${build.json.id}/cover?w=600`, { ...auth, 'If-None-Match': small.etag });
+  ok(/^"[\w-]+-640"$/.test(small.etag) && /^private, max-age=\d+$/.test(small.cc) && kept2.status === 304 && kept2.body.length === 0 && whole.etag && whole.etag !== small.etag, '   it carries a fingerprint, and a browser that has it is told to use what it has', { etag: small.etag, cc: small.cc, again: kept2.status });
+  const other = await sharp({ create: { width: 900, height: 600, channels: 3, noise: { type: 'gaussian', mean: 90, sigma: 40 } } }).jpeg({ quality: 82 }).toBuffer();
+  await A(`/v1/admin/builds/${build.json.id}/cover`, { method: 'PUT', body: { image: `data:image/jpeg;base64,${other.toString('base64')}` } });
+  const swapped = await get(`/v1/admin/builds/${build.json.id}/cover?w=600`, { ...auth, 'If-None-Match': small.etag });
+  ok(swapped.status === 200 && swapped.etag !== small.etag, '   a replaced cover is sent: the old fingerprint no longer matches', { status: swapped.status });
+  ok((await get(`/v1/admin/builds/${build.json.id}/cover?w=600`)).status === 401, '   and it is still only for the people who may see it');
+  const list = await A('/v1/admin/builds'); ok((list.json.builds || []).some(b => b.id === build.json.id && /\/cover\?v=\d+&w=960$/.test(b.coverUrl)), '   the builds list asks for its covers at tile size', (list.json.builds || []).find(b => b.id === build.json.id)?.coverUrl);
+  // 5. a slow request says what it is on
+  const pid = sql(`select id from products where client_id='${cid}' limit 1`);
+  const idle = await A(`/v1/admin/products/${pid}/customs/progress`);
+  ok(idle.status === 200 && idle.json.working === false && (await call(`/v1/admin/products/${pid}/customs/progress`)).status === 401 && (await call(`/v1/admin/products/${pid}/customs/progress`, { token: r.json.token })).status === 403, '5. a classification\'s progress is for staff, and says nothing is running when nothing is', idle.json);
+  const owner = await ownerOf(cid), concept = sql(`select id from lab_concepts where client_id='${cid}' limit 1`);
+  if (concept) { const fp = await call(`/v1/lab/concepts/${concept}/flats/progress`, { token: owner }); ok(fp.status === 200 && fp.json.working === false && (await call(`/v1/lab/concepts/${concept}/flats/progress`)).status === 401, '   the flats\' progress sits behind the Lab\'s gate like the flats themselves', fp.json); }
+  if (playwright) {
+    const browser = await playwright.chromium.launch(), errs = [];
+    try {
+      for (const [who, vp] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 780 }]]) {
+        const ctx = await browser.newContext({ viewport: vp, isMobile: who === 'phone', hasTouch: who === 'phone' }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, admin);
+        const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`${who}: ${e}`)); p.on('dialog', d => d.accept());
+        await p.goto(BASE + '/admin', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => !!window.FBWait, null, { timeout: 15000 });
+        const quick = await p.evaluate(async () => { await window.FBWait.during(new Promise(r => setTimeout(r, 250)), { title: 'Quick' }); await new Promise(r => setTimeout(r, 600)); return document.querySelectorAll('.fbwait').length; });
+        const slow = await p.evaluate(async () => {
+          let asked = 0; const work = window.FBWait.during(new Promise(r => setTimeout(() => r('answer'), 3600)), { title: 'Working out the HS code', note: 'You can keep working.', steps: [[0, 'Fallback words']], progress: async () => { asked++; return asked < 2 ? { working: true, label: 'Choosing the HS code and the duty rates that apply' } : { working: true, label: 'Working out shipping, duties and tariffs for each price tier' }; } });
+          await new Promise(r => setTimeout(r, 1300)); const el = document.querySelector('.fbwait'), box = el?.getBoundingClientRect();
+          const first = { there: !!el, role: el?.getAttribute('role'), live: el?.getAttribute('aria-live'), title: el?.querySelector('.fbwait-title')?.textContent, step: el?.querySelector('.fbwait-step')?.textContent, note: el?.querySelector('.fbwait-note')?.textContent, time: el?.querySelector('.fbwait-time')?.textContent, inside: !!box && box.left >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1, blocks: el ? getComputedStyle(el).pointerEvents : '' };
+          await new Promise(r => setTimeout(r, 1500)); const later = document.querySelector('.fbwait .fbwait-step')?.textContent;
+          const v = await work; await new Promise(r => setTimeout(r, 500)); return { first, later, v, left: document.querySelectorAll('.fbwait').length, asked };
+        });
+        ok(quick === 0, `   (${who}) a quick answer shows no card`);
+        ok(slow.first.there && slow.first.role === 'status' && slow.first.live === 'polite' && slow.first.title === 'Working out the HS code' && slow.first.step === 'Choosing the HS code and the duty rates that apply' && slow.first.note === 'You can keep working.' && /^\d+ s$/.test(slow.first.time) && slow.first.inside && slow.first.blocks === 'none' && slow.later === 'Working out shipping, duties and tariffs for each price tier' && slow.v === 'answer' && slow.left === 0 && slow.asked >= 2,
+          `   (${who}) a slow one shows a card with the step the server says it is on, how long it has been, and goes when the answer comes; it blocks nothing`, slow);
+        await ctx.close();
+      }
+      ok(errs.length === 0, '   no page errors', errs);
+    } finally { await browser.close(); }
+  } else ok(true, 'skipped: no browser here');
+});
+
 summary(); process.exit(bad ? 1 : 0);
