@@ -23,7 +23,7 @@ export const MIN_GRACE_DAYS = Math.ceil((2 * TOUCH_MS) / DAY);
 
 export async function sweepPackPictures({ connect, graceDays = 7, trashDays = 30, batch = 100, pauseMs = 20, dry = false, log = console, onTaken = null } = {}) {
   graceDays = Math.max(MIN_GRACE_DAYS, Number(graceDays) || 7); trashDays = Math.max(1, Number(trashDays) || 30);
-  const out = { dry, graceDays, trashDays, tables: 0, columns: 0, referenced: 0, pictures: 0, bytes: 0, unreferenced: 0, unreferencedBytes: 0, unused: 0, unusedBytes: 0, trashed: 0, trashedBytes: 0, restored: 0, purged: 0, purgedBytes: 0, inTrash: 0, inTrashBytes: 0 };
+  const out = { dry, graceDays, trashDays, tables: 0, columns: 0, referenced: 0, referencedFrom: {}, pictures: 0, bytes: 0, unreferenced: 0, unreferencedBytes: 0, unused: 0, unusedBytes: 0, trashed: 0, trashedBytes: 0, restored: 0, purged: 0, purgedBytes: 0, inTrash: 0, inTrashBytes: 0 };
   const client = await connect();
   let locked = false;
   try {
@@ -43,6 +43,7 @@ export async function sweepPackPictures({ connect, graceDays = 7, trashDays = 30
       // one pass over each table (its columns taken forty at a time), not one per column. fbx, fbm: names no column of ours has (a clash is an error, and an error takes nothing)
       const byTable = new Map(); for (const col of cols) byTable.set(col.t, [...(byTable.get(col.t) || []), col]);
       for (const [t, list] of byTable) {
+        const here = new Set(); // the pictures this table refers to (referencedFrom: table → how many, for the tables that refer to any)
         for (let i = 0; i < list.length; i += 40) {
           const part = list.slice(i, i + 40).map(({ c, plain }) => {
             const col = `fbx.${ident(c)}`, txt = `${col}::text`;
@@ -52,8 +53,9 @@ export async function sweepPackPictures({ connect, graceDays = 7, trashDays = 30
           const r = await client.query(`select distinct (fbm.r)[1] h from ${ident(t)} fbx,
             regexp_matches(concat_ws(' ', ${part.map(x => `case when ${x.has} then ${x.txt} end`).join(', ')}), 'fbblob:([0-9a-f]{64})', 'g') as fbm(r)
             where ${part.map(x => x.has).join(' or ')}`);
-          for (const row of r.rows) refs.add(row.h);
+          for (const row of r.rows) { refs.add(row.h); here.add(row.h); }
         }
+        if (here.size) out.referencedFrom[t] = here.size;
         out.tables++; out.columns += list.length;
       }
       const all = (await client.query(`select count(*)::int n, coalesce(sum(size),0)::bigint bytes from pack_blobs`)).rows[0];
@@ -100,4 +102,12 @@ export async function sweepPackPictures({ connect, graceDays = 7, trashDays = 30
     if (locked) await client.query('select pg_advisory_unlock($1)', [LOCK_KEY]).catch(e => log.error(`pack picture sweep lock not released: ${e.message}`));
     client.release();
   }
+}
+
+// One line for the server log: what a run took, emptied and put back, in rows and bytes. Room is only freed when the trash is emptied.
+const mb = n => `${(Number(n || 0) / 1048576).toFixed(1)} MB`;
+export function sweepSummary(r = {}) {
+  if (r.skipped) return `pack picture clean-up skipped: ${r.skipped}`;
+  if (r.dry) return `pack picture clean-up (dry run, nothing taken): ${r.pictures} stored (${mb(r.bytes)}), ${r.referenced} in use, ${r.unused} ready to take (${mb(r.unusedBytes)})`;
+  return `pack picture clean-up: ${r.trashed} taken into the trash (${mb(r.trashedBytes)}), ${r.purged} deleted for good (${mb(r.purgedBytes)} freed), ${r.restored} put back; ${r.pictures} stored (${mb(r.bytes)}), ${r.referenced} in use, ${r.inTrash} in the trash (${mb(r.inTrashBytes)})`;
 }

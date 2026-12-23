@@ -4,7 +4,7 @@ Every pull request is checked by GitHub Actions (`.github/workflows/ci.yml`). No
 
 | Check | What it runs | What it proves | How long |
 |---|---|---|---|
-| **Tests and pattern proof** | `npm test`, then `npm run pattern:proof` | The unit tests pass. Every library garment, bag and plush sews together at every size (see [pattern-process.md](pattern-process.md)). Every API route needs a sign-in or is open for a stated reason. The platform map matches the code. | A few minutes |
+| **Tests and pattern proof** | `npm test`, then `npm run pattern:proof` | The unit tests pass. Every library garment, bag and plush sews together at every size (see [pattern-process.md](pattern-process.md)). Every API route needs a sign-in or is open for a stated reason. The platform map matches the code. The pack picture clean-up never takes a picture a pack refers to (`test/pack-blob-sweep.test.js`, on the Postgres this check starts; without one, as on a laptop, those tests are skipped). | A few minutes |
 | **Customer journeys (core)** and **(lab)** | `npm run journeys`, shared between two machines (`JOURNEY_SUITE=core` is everything but the Design Lab, `lab` is the Design Lab) | Scripted customers and staff drive real servers through the API and a browser, against Postgres, with stand-ins for paid services. About 300 journeys. | Tens of minutes |
 
 The journeys run on pull requests only. Main has just passed them on the pull request that was merged.

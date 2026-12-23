@@ -22,6 +22,24 @@ jobs:
     name: Tests and pattern proof
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Postgres for the tests that need a real database (test/pack-blob-sweep.test.js: the pack picture clean-up never takes a picture a pack refers to).
+    # They make a database of their own on it and drop it at the end.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # set: those tests fail, not skip, when Postgres cannot be reached
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
