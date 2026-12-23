@@ -53,10 +53,17 @@
     for (const [a, v] of Object.entries(z)) document.documentElement.style.setProperty(`--pal-${a}`, v + 'px');
     try { window.FBLAYOUT?.(z); } catch { /* the Studio not ready */ }
   }
+  // what the palette shows, as one string: the tool, the colour, the sizes, the view and the tools the drawing takes. A paint remembers it, so the
+  // watcher below repaints only for a change no paint has shown yet. (It used to keep its own copy, and so painted a second time, up to a quarter
+  // of a second later, after every change of view the palette had already painted for: a whole rebuild and a forced layout inside the switch.)
+  let SIG = '', SHOWN = '', SHAPE = '', WATCHED = false; // WATCHED: the watcher's first look always paints, as it always has
+  const sig = () => { const ok = can(), rail = [...($('.rail')?.querySelectorAll('button[data-tool]') || [])].map(b => b.dataset.tool).join(); // the rail's own list too: it can gain tools after the first paint
+    return [tool(), cur(), Object.values(SIZED).map(k => OPT?.[k]).join(), typeof VMODE !== 'undefined' ? VMODE : '', ok ? [...ok].join() : '', rail, $('#app')?.dataset.level || ''].join('|'); };
   function paint() {
     const p = $('#palette'), pin = $('#palPin'); if (!p) return;
+    try { SIG = sig(); } catch { /* the Studio not ready: the watcher paints when it is */ }
     const on = focusOn(); document.documentElement.classList.toggle('pal-on', on);
-    p.hidden = !on || S.shrunk; pin.hidden = !on || !S.shrunk; if (!on || S.shrunk) document.documentElement.classList.remove('pal-left', 'pal-right'); if (!on) { room(); return; }
+    p.hidden = !on || S.shrunk; pin.hidden = !on || !S.shrunk; if (!on || S.shrunk) { document.documentElement.classList.remove('pal-left', 'pal-right'); SHOWN = ''; /* hidden or shrunk: the next full paint builds and measures again */ } if (!on) { room(); return; }
     const t = tool(), c = cur(), list = tools(), active = list.find(x => x.t === t) || list[0], ok = can();
     if (S.shrunk) {
       pin.innerHTML = `${active?.svg || ''}<i style="background:${esc(c)}"></i>`; pin.title = `${active?.name || 'Tools'}: tap for every tool`;
@@ -64,12 +71,16 @@
     }
     p.dataset.dock = S.dock; for (const k of ['left', 'right']) document.documentElement.classList.toggle('pal-' + k, S.dock === k);
     let last = -1; const cols = swatches();
-    p.innerHTML = `<span class="pal-grip" data-grip title="Drag to move the tools to another edge; drop in a corner to shrink them" aria-hidden="true"></span>
+    const html = `<span class="pal-grip" data-grip title="Drag to move the tools to another edge; drop in a corner to shrink them" aria-hidden="true"></span>
       <span class="pal-g"><button type="button" class="pal-c" data-pa="undo" aria-label="Undo" title="Undo">${ICON.undo}</button><button type="button" class="pal-c" data-pa="redo" aria-label="Redo" title="Redo">${ICON.redo}</button></span>
       <span class="pal-tools">${list.map(x => { const sep = last >= 0 && x.grp !== last; last = x.grp; const n = sizeOf(x.t);
         return `${sep ? '<i class="pal-sep" aria-hidden="true"></i>' : ''}<button type="button" class="pal-t${ok && !ok.has(x.t) ? ' pal-na' : ''}" data-pt="${esc(x.t)}" aria-pressed="${x.t === t}" aria-label="${esc(x.name)}" title="${esc(ok && !ok.has(x.t) ? x.name + ': works on the picture, not on this drawing' : x.title)}">${x.svg}${INKED.includes(x.t) ? `<i class="pal-ink" style="background:${esc(c)}"></i>` : ''}${n != null ? `<small>${n}</small>` : ''}</button>`; }).join('')}</span>
       <span class="pal-cols" role="radiogroup" aria-label="Colour">${cols.map(x => `<button type="button" class="pal-sw" data-psw="${x}" role="radio" aria-checked="${x === c}" aria-label="Colour ${x}" style="--c:${x}"></button>`).join('')}<label class="pal-sw pal-any" title="Any colour"><input type="color" data-pany value="${esc(c)}" aria-label="Any colour"></label></span>
       <span class="pal-g"><button type="button" class="pal-c" data-pa="more" aria-label="More" aria-expanded="false" title="More">${ICON.more}</button></span>`;
+    // Nothing in it changed (a change of view between the front and the back, a paint asked for twice): the buttons stay as they are and the room
+    // they take is not measured again. Rebuilding them, and the layout that measuring forces, used to happen inside every change of view.
+    const shape = `${S.dock}|${innerWidth}x${innerHeight}`; if (html === SHOWN && shape === SHAPE) return;
+    SHOWN = html; SHAPE = shape; p.innerHTML = html;
     room();
   }
   function menu(btn) {
@@ -120,8 +131,7 @@
     };
     document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
     // the palette follows the tool, the colour and the sizes as they change anywhere
-    let t0 = '', c0 = '', s0 = '';
-    setInterval(() => { if (!focusOn() && $('#palette')?.hidden && $('#palPin')?.hidden) return; const ok = can(), s = Object.values(SIZED).map(k => OPT?.[k]).join() + (typeof VMODE !== 'undefined' ? VMODE : '') + (ok ? '|' + [...ok].join() : ''); /* the tools the drawing takes are watched too: its frame can finish loading after the view changed, and the picture-only tools stayed undimmed until the next change of tool */ if (tool() !== t0 || cur() !== c0 || s !== s0) { t0 = tool(); c0 = cur(); s0 = s; paint(); } }, 250);
+    setInterval(() => { if (!focusOn() && $('#palette')?.hidden && $('#palPin')?.hidden) return; /* the tools the drawing takes are watched too: its frame can finish loading after the view changed, and the picture-only tools stayed undimmed until the next change of tool */ let now = ''; try { now = sig(); } catch { return; } if (now !== SIG || !WATCHED) { WATCHED = true; paint(); } }, 250);
     new MutationObserver(() => apply()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-focus'] });
     { const app = $('#app'); if (app) new MutationObserver(() => apply()).observe(app, { attributes: true, attributeFilter: ['data-level'] }); } // Simple or Pro changed: the palette lists that level's tools
     const st = $('.studio'); if (st) new MutationObserver(() => apply()).observe(st, { attributes: true, attributeFilter: ['data-v'] });
