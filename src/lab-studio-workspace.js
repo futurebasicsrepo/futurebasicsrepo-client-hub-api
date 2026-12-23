@@ -139,7 +139,7 @@ async function setVMode(v,{push=true}={}){
     if(!FLOADED)loadFlats()}
   VMODE=v;$('#app').dataset.v=v;if(v==='picture'||v==='split'){if(paintLayers.later)paintLayers();if(render.later){render.later=false;draw()}} // the panel and the picture catch up with what changed while they were hidden
   document.body.classList.toggle('typing',TOOL==='text'&&(v==='front'||v==='back'));$$('#viewSeg [data-v]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));$('#pieceSteps').setStep?.(stepOfView(v));
-  const f=FF();if(f&&f.ready()){f.mode(v==='split'?'compact':'full');if(v==='front'||v==='back'){f.setView(v);f.tool?.(TOOL)}}
+  const f=FF();if(f&&f.ready()){const fb=v==='front'||v==='back';f.mode(v==='split'?'compact':'full',fb);if(fb){f.setView(v);f.tool?.(TOOL)}} // front or back: setView draws, so mode does not draw first
   if(['warp','pick','ruler'].includes(TOOL)&&v!=='picture')setTool('select');paintOpts();syncUndo();
   if(push){const u=new URL(location.href);if(v==='picture')u.searchParams.delete('view');else u.searchParams.set('view',v);u.searchParams.delete('template');history.replaceState(null,'',u)}
   if(v==='picture'||v==='split')requestAnimationFrame(fit)}

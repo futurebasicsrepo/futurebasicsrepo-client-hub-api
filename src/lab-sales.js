@@ -10,6 +10,7 @@
 //   salesRead(rows, { sizes, stock })  the totals → what sold: by channel, by category, by month, the best sellers and the slow ones,
 //                                      the sizes that sell, what comes back, and what sold out or is sitting
 //   salesDigest(read)                  that, cut down for the assistant that drafts a line plan
+//   matchCost(name, costs)             the hub product a sold product is, by name, for what it costs
 //   sizeSplit(qty, curve)              a piece's quantity shared out across sizes the way the room's own sales run
 //
 // Beside the totals a read keeps three small things, each a total too: units by category and size (the size curve), units that came back
@@ -69,7 +70,7 @@ export function categoryOf(name, type = '') {
 }
 
 // ---- a file ------------------------------------------------------------------------------------------------------------------------------------
-function csvCells(text) {
+export function csvCells(text) {
   const rows = []; let row = [], cell = '', q = false; const s = String(text ?? '').replace(/^\uFEFF/, '');
   const sep = (s.split(/\r?\n/, 1)[0].match(/;/g) || []).length > (s.split(/\r?\n/, 1)[0].match(/,/g) || []).length ? ';' : s.split(/\r?\n/, 1)[0].includes('\t') && !s.split(/\r?\n/, 1)[0].includes(',') ? '\t' : ',';
   for (let n = 0; n < s.length; n++) {
@@ -224,7 +225,26 @@ export function shopifyOrdersToRows(orders) {
 
 // ---- what sold -----------------------------------------------------------------------------------------------------------------------------------
 const share = (n, of) => (of > 0 ? Math.round((n / of) * 1000) / 10 : 0);
-export function salesRead(rows, { sizes = [], stock = [] } = {}) {
+// ---- what a product costs: the room's own products on the hub, matched to what sold by name ----------------------------------------------------
+// costs: [{ title, tiers: [{ minQuantity, costCents }] }] (what one unit costs the room at each quantity). A sold product is the hub product of
+// the same name, or failing that the one whose words overlap most (a store's "Heavyweight Boxy Tee" is the hub's "Boxy Tee - Heavyweight").
+const NOISE = new Set(['the', 'a', 'and', 'of', 'in', 'with', 'for', 'by']);
+const wordsOf = t => new Set(String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w && !NOISE.has(w)).map(w => w.replace(/(?<=[a-z]{3})s$/, '')));
+export function matchCost(name, costs) {
+  const k = key(name), mine = wordsOf(name); if (!k || !mine.size) return null; let best = null, top = 0;
+  for (const c of costs || []) { if (!c?.title) continue; if (key(c.title) === k) return c;
+    const theirs = wordsOf(c.title), both = [...mine].filter(w => theirs.has(w)).length, score = both / (mine.size + theirs.size - both);
+    if (score > top) { top = score; best = c; } }
+  return top >= 0.6 ? best : null;
+}
+// what one unit cost at the quantity that sold: the tier that quantity reaches, else the smallest run
+export function costFor(units, tiers) {
+  const list = (tiers || []).filter(t => t && t.costCents > 0).sort((a, b) => a.minQuantity - b.minQuantity); if (!list.length) return null;
+  return ([...list].reverse().find(t => t.minQuantity <= units) || list[0]).costCents;
+}
+const median = a => { const v = [...a].sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : Math.round((v[v.length / 2 - 1] + v[v.length / 2]) / 2)) : null; };
+export const THIN_MARGIN = 50; // below this share of the selling price, a product is flagged as thin
+export function salesRead(rows, { sizes = [], stock = [], costs = [] } = {}) {
   const all = (rows || []).filter(Boolean), live = all.filter(r => r.units > 0 || r.revenueCents > 0);
   const units = live.reduce((n, r) => n + r.units, 0), revenueCents = live.reduce((n, r) => n + Number(r.revenueCents), 0);
   const by = (keyOf) => { const m = new Map(); for (const r of live) { const k = keyOf(r), e = m.get(k) || { units: 0, revenueCents: 0, rows: [] }; e.units += r.units; e.revenueCents += Number(r.revenueCents); e.rows.push(r); m.set(k, e); } return m; };
@@ -256,9 +276,20 @@ export function salesRead(rows, { sizes = [], stock = [] } = {}) {
   const cal = new Map(); for (const m of months) { const k = Number(m.period.slice(5)); cal.set(k, (cal.get(k) || 0) + (m.revenueCents || m.units)); }
   const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const peak = months.length >= 4 ? [...cal].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => names[k - 1]) : [];
+  // margin and profit, for the products that are on the hub with a cost: revenue less what the units cost
+  let margin = null;
+  if (costs?.length) {
+    for (const p of products) { const hit = matchCost(p.product, costs), unit = hit ? costFor(p.units, hit.tiers) : null; if (!unit || !(p.revenueCents > 0) || !(p.units > 0)) continue;
+      p.costCents = unit; p.profitCents = p.revenueCents - unit * p.units; p.marginPct = Math.round((p.profitCents / p.revenueCents) * 1000) / 10; }
+    const known = products.filter(p => p.costCents != null), rev = known.reduce((n, p) => n + p.revenueCents, 0), profit = known.reduce((n, p) => n + p.profitCents, 0), small = p => ({ product: p.product, category: p.category, units: p.units, profitCents: p.profitCents, marginPct: p.marginPct, costCents: p.costCents });
+    const cats = new Map(); for (const p of known) { const e = cats.get(p.category) || { rev: 0, profit: 0, costs: [] }; e.rev += p.revenueCents; e.profit += p.profitCents; e.costs.push(p.costCents); cats.set(p.category, e); }
+    if (known.length) margin = { products: known.length, covered: share(rev, revenueCents), revenueCents: rev, profitCents: profit, marginPct: rev > 0 ? Math.round((profit / rev) * 1000) / 10 : null,
+      mostProfit: [...known].sort((a, b) => b.profitCents - a.profitCents).slice(0, 5).map(small), thin: known.filter(p => p.marginPct < THIN_MARGIN && p.units >= 5).sort((a, b) => a.marginPct - b.marginPct).slice(0, 5).map(small),
+      categories: [...cats].map(([id, e]) => ({ id, label: categoryLabel(id), marginPct: Math.round((e.profit / e.rev) * 1000) / 10, unitCostCents: median(e.costs), products: e.costs.length })).sort((a, b) => b.products - a.products) };
+  }
   return { units, revenueCents, products: products.length, from: months[0]?.period || null, to: months[months.length - 1]?.period || null, channels, categories, months,
     top: products.slice(0, 12), slow: products.length >= 12 ? products.slice(-5).reverse() : [], peak,
-    returned, returnRate: rateOf(returned, units), comesBack, sizeCurves, stock: stockRead };
+    returned, returnRate: rateOf(returned, units), comesBack, sizeCurves, stock: stockRead, margin };
 }
 // what the assistant is told, in dollars and plain words, small enough to sit in a prompt
 export function salesDigest(read) {
@@ -266,9 +297,11 @@ export function salesDigest(read) {
   return { period: read.from ? `${read.from} to ${read.to}` : 'undated', unitsSold: read.units, revenue: usd(read.revenueCents),
     channels: read.channels.map(c => ({ channel: c.label, sharePct: c.share, units: c.units })),
     categories: read.categories.slice(0, 10).map(c => ({ id: c.id, sharePct: c.share, units: c.units, averagePrice: usd(c.avgPriceCents) })),
-    bestSellers: read.top.slice(0, 10).map(p => ({ name: p.product, category: p.category, units: p.units, averagePrice: usd(p.avgPriceCents), sharePct: p.share, soldIn: p.channels.map(channelLabel) })),
+    bestSellers: read.top.slice(0, 10).map(p => ({ name: p.product, category: p.category, units: p.units, averagePrice: usd(p.avgPriceCents), sharePct: p.share, soldIn: p.channels.map(channelLabel), ...(p.marginPct != null ? { marginPct: p.marginPct } : {}) })),
     slowest: read.slow.map(p => ({ name: p.product, category: p.category, units: p.units })), strongestMonths: read.peak,
     ...(read.sizeCurves?.length ? { sizeCurves: read.sizeCurves.slice(0, 5).map(c => ({ category: c.id, sharePctBySize: Object.fromEntries(c.sizes.map(z => [z.size, z.share])) })) } : {}),
+    ...(read.margin ? { marginPct: read.margin.marginPct, mostProfit: read.margin.mostProfit.map(p => ({ name: p.product, category: p.category, profit: usd(p.profitCents), marginPct: p.marginPct })), thinMargin: read.margin.thin.map(p => ({ name: p.product, category: p.category, marginPct: p.marginPct, unitCost: usd(p.costCents) })),
+      unitCostByCategory: Object.fromEntries(read.margin.categories.map(c => [c.id, usd(c.unitCostCents)])) } : {}),
     ...(read.returned ? { returnRatePct: read.returnRate, comesBackMost: read.comesBack.map(p => ({ name: p.product, category: p.category, returnRatePct: p.returnRate })) } : {}),
     ...(read.stock ? { sellThroughPct: read.stock.sellThrough, soldOut: read.stock.soldOut.map(p => ({ name: p.product, category: p.category, unitsSoldBeforeItRanOut: p.units })), sittingInStock: read.stock.sitting.map(p => ({ name: p.product, category: p.category, onHand: p.onHand, sellThroughPct: p.sellThrough })) } : {}) };
 }

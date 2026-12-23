@@ -817,4 +817,179 @@ await journey('J342', 'Sales data for line planning: a room\'s sales come in as 
   const gone = await C(`/v1/lab/sales/imports/${up.json.import.id}`, { method: 'DELETE' }); ok(gone.status === 200 && gone.json.imports.length === 2 && held(cid) === Number(sql(`select coalesce(sum(rows),0) from lab_sales_imports where client_id='${cid}'`)), '9. the client removes a file and its totals go with it', gone.json.imports.map(m => m.label));
 });
 
+await journey('J343', 'What the planner knows beyond sales: a room\'s calendar of pop-ups, events, drops and wholesale dates; what its customers asked for and could not get, kept as counts; and the margin on what it sold, from what its products cost it on the hub (never our factory cost)', async () => {
+  const r = await call('/v1/public/start', { body: { email: `j343-${stamp}@chaos.test`, name: 'Cal Plans', title: 'Seed tee', photos: [runner] } }), cid = r.json.client.id, ctok = r.json.token;
+  const other = await call('/v1/public/start', { body: { email: `j343b-${stamp}@chaos.test`, name: 'Other Room', title: 'Seed cap', photos: [runner] } }), ocid = other.json.client.id, otok = other.json.token;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j343-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o }), C = (path, o = {}) => call(path, { token: ctok, ...o }), O = (path, o = {}) => call(path, { token: otok, ...o }), owner = await ownerOf(cid), K = (path, o = {}) => call(path, { token: owner, ...o });
+  const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  ok((await call('/v1/lab/calendar')).status === 401 && (await call('/v1/lab/demand')).status === 401 && (await C('/v1/lab/calendar')).json.code === 'LAB_LOCKED' && (await C('/v1/lab/demand')).json.code === 'LAB_LOCKED', '1. the calendar and demand belong to the Design Lab: signed out 401, a room without the Lab is told it is locked');
+  for (const id of [cid, ocid]) await A(`/v1/admin/clients/${id}/lab`, { method: 'PATCH', body: { action: 'free' } });
+  // the calendar
+  const none = await C('/v1/lab/calendar'); ok(none.status === 200 && none.json.upcoming.length === 0 && none.json.months.length === 12 && none.json.kinds.some(k => k.id === 'popup') && none.json.kinds.some(k => k.id === 'wholesale'), '2. a room starts with an empty calendar: the twelve months ahead, and the kinds of date it can hold');
+  ok((await C('/v1/lab/calendar', { body: { name: '', startsOn: day(5) } })).status === 422 && (await C('/v1/lab/calendar', { body: { name: 'x', startsOn: 'soon' } })).status === 422 && /before it starts/.test((await C('/v1/lab/calendar', { body: { name: 'x', startsOn: day(9), endsOn: day(2) } })).json.error), '   a date needs a name and real days, in order');
+  const drop = await C('/v1/lab/calendar', { body: { name: 'Spring drop', kind: 'drop', startsOn: day(120) } }), pop = await C('/v1/lab/calendar', { body: { name: 'Hayes Valley pop-up', kind: 'popup', city: 'San Francisco', startsOn: day(23), endsOn: day(25), expected: 2400 } });
+  await C('/v1/lab/calendar', { body: { name: 'Last year\'s fair', kind: 'event', startsOn: day(-90), endsOn: day(-89) } });
+  const cal = (await C('/v1/lab/calendar')).json, first = cal.upcoming[0];
+  ok(drop.status === 201 && pop.status === 201 && cal.upcoming.map(e => e.name).join() === 'Hayes Valley pop-up,Spring drop' && first.daysAway === 23 && first.days === 3 && first.kindLabel === 'Pop-up' && first.expected === 2400 && cal.cities.join() === 'San Francisco' && cal.past.length === 1 && cal.months.some(m => m.events.includes(first.id)), '3. the client adds a drop, a pop-up and a fair that has passed: what is coming comes soonest first, with how far off and how long, and the past is kept apart', cal.upcoming);
+  const moved = await C(`/v1/lab/calendar/${first.id}`, { method: 'PUT', body: { name: 'Hayes Valley pop-up', kind: 'popup', city: 'San Francisco', startsOn: day(30), endsOn: day(31), expected: 3000 } }); ok(moved.status === 200 && moved.json.upcoming[0].daysAway === 30 && moved.json.upcoming[0].expected === 3000, '   a date can be moved');
+  ok((await O('/v1/lab/calendar')).json.upcoming.length === 0 && (await O(`/v1/lab/calendar?client=${cid}`)).json.upcoming.length === 0 && (await O(`/v1/lab/calendar/${first.id}`, { method: 'DELETE' })).status === 404 && (await O(`/v1/lab/calendar/${first.id}`, { method: 'PUT', body: { name: 'Mine now', startsOn: day(3) } })).status === 404 && (await O('/v1/lab/calendar', { body: { name: 'Their own', startsOn: day(3), client: cid } })).status === 201 && (await C('/v1/lab/calendar')).json.upcoming.length === 2, '4. another room sees none of it and cannot move or remove it; a date it adds stays in its own room');
+  ok((await K(`/v1/lab/calendar?client=${cid}`)).json.upcoming.length === 2 && (await K('/v1/lab/calendar')).json.upcoming.every(e => e.name !== 'Spring drop'), '   staff name the room they are planning for');
+  // demand
+  let wl = 'Email,Phone,Product Name,Variant\n'; for (const [n, k] of [['Heavy Tee', 12], ['Coach Jacket', 5]]) for (let i = 0; i < k; i++) wl += `fan${i}@buyer.test,+1415555${1000 + i},"${n}",M\n`;
+  const up = await C('/v1/lab/demand/upload', { body: { text: wl, name: 'back-in-stock.csv' } });
+  ok(up.status === 201 && up.json.added.kind === 'restock' && up.json.added.count === 17 && up.json.added.rows === 2 && up.json.read.wanted.map(w => `${w.label} ${w.count}`).join() === 'Heavy Tee 12,Coach Jacket 5' && /thumbs|svg/.test(up.json.read.wanted[0].art || ''), '5. a back-in-stock export is counted a product: 12 for the tee, 5 for the jacket, each with its line drawing', up.json.added);
+  const keptD = sql(`select coalesce(string_agg(label||' '||batch_label||' '||count, ','),'') from lab_demand where client_id='${cid}'`); ok(!/buyer\.test|1415555|fan\d/.test(keptD) && Number(sql(`select count(*) from lab_demand where client_id='${cid}'`)) === 2, '   only the counts are kept: no email or phone number reaches the database', keptD);
+  const sr = await C('/v1/lab/demand/upload', { body: { text: 'Search query,Total searches,Searches with no results\nShorts,90,64\nrain jacket,40,38\nhoodie,50,0\n', name: 'searches.csv' } });
+  ok(sr.status === 201 && sr.json.added.kind === 'search' && sr.json.read.searches.map(x => `${x.label} ${x.count}`).join() === 'shorts 64,rain jacket 38' && sr.json.read.total === 119, '6. a store\'s search report is read for the searches that found nothing', sr.json.read.searches);
+  const hand = await C('/v1/lab/demand', { body: { label: 'Heavy Tee', count: 8, kind: 'preorder' } });
+  ok(hand.status === 201 && hand.json.read.wanted[0].label === 'Heavy Tee' && hand.json.read.wanted[0].count === 20 && hand.json.read.wanted[0].kinds.join() === 'restock,preorder' && hand.json.batches.length === 3 && (await C('/v1/lab/demand', { body: { label: 'ann@buyer.test', count: 2 } })).status === 422 && (await C('/v1/lab/demand', { body: { label: 'Tee', count: 0 } })).status === 422 && (await C('/v1/lab/demand/upload', { body: { text: 'a,b\n1,2', name: 'x.csv' } })).status === 422, '   one can be added by hand and adds to the same product; a person is not a product, and a bad file is refused with the reason', hand.json.read.wanted[0]);
+  ok((await O('/v1/lab/demand')).json.read === null && (await O(`/v1/lab/demand?client=${cid}`)).json.read === null && (await O(`/v1/lab/demand/batches/${up.json.added.id}`, { method: 'DELETE' })).status === 404 && (await K(`/v1/lab/demand?client=${cid}`)).json.read.total === 127, '7. another room sees none of it and cannot remove it; staff name the room');
+  // margin: what the room's products cost it on the hub
+  const pid = sql(`insert into projects(client_id,name,status,kind) values('${cid}','J343 ${stamp}','active','product') returning id`).split('\n')[0];
+  const prod = (title, cost, whole, duties) => { const id = sql(`insert into products(client_id,project_id,title,status,current_stage) values('${cid}','${pid}','${title}','brief','brief') returning id`).split('\n')[0]; sql(`insert into price_tiers(product_id,min_quantity,unit_cost_cents,wholesale_cents,duties_cents) values('${id}',50,${cost},${whole},${duties})`); return id; };
+  prod('Heavy Tee', 777, 1500, 300); prod('Coach Jacket', 4321, 9000, 1500);
+  const sales = await C('/v1/lab/sales/upload', { body: { text: 'Product,Month,Net quantity,Net sales\nHeavy Tee,2026-03,100,4800\nCoach Jacket,2026-03,20,3000\nCap,2026-03,30,1050\n', name: 'sales.csv', channel: 'd2c' } }), m = sales.json.read.margin;
+  ok(sales.status === 201 && m && m.products === 2 && m.profitCents === (480000 - 100 * 1800) + (300000 - 20 * 10500) && m.marginPct === 50 && m.mostProfit[0].product === 'Heavy Tee' && m.mostProfit[0].marginPct === 62.5 && m.thin.map(p => p.product).join() === 'Coach Jacket' && m.thin[0].costCents === 10500, '8. what sold is matched to the room\'s products on the hub: the tee costs the room 18.00 landed and earns 62.5%; the jacket at 105.00 is thin; the cap, not on the hub, is not guessed', m);
+  ok(!/777|4321/.test(JSON.stringify(sales.json)) && !/777|4321/.test(JSON.stringify((await K(`/v1/lab/sales?client=${cid}`)).json)), '   the cost is what the room pays us (wholesale plus shipping, duties and tariffs): our factory cost appears nowhere in it');
+  const pl = await C('/v1/lab/plans', { body: { name: `J343 plan ${stamp}` } }), line = (await C(`/v1/lab/plans/${pl.json.plan.id}/lines`, { body: { name: 'Next tee', category: 'tops', role: 'core', qty: 60 } })).json.lines?.find(l => l.name === 'Next tee');
+  ok(line?.hubCost?.cents === 1800 && line.hubCost.products === 1, '   a planned tee is told what the room\'s tees really cost a unit', line?.hubCost);
+  // the page
+  if (playwright) {
+    const browser = await playwright.chromium.launch(), errs = [];
+    try {
+      for (const [who, vp] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+        const ctx = await browser.newContext({ viewport: vp, isMobile: who === 'phone', hasTouch: who === 'phone' }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.token', t); localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, owner);
+        const page = await ctx.newPage(); page.on('pageerror', e => errs.push(`${who}: ${e}`)); page.on('dialog', d => d.accept());
+        await page.goto(`${BASE}/lab?client=${cid}#plans`, { waitUntil: 'networkidle' }); await page.waitForSelector('#sigBox.in .sbar', { timeout: 20000 }); await page.waitForSelector('#calBox.in .calrow', { timeout: 20000 });
+        const v = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#calBox .calrow .wh b')].map(b => b.textContent), bars: document.querySelectorAll('#calBox .calm .ev').length, months: document.querySelectorAll('#calBox .calm .ml').length, wanted: [...document.querySelectorAll('#sigBox .sales-cols > div:first-child .sbar')].map(x => x.querySelector('span').firstChild.textContent + ' ' + x.querySelector('em').textContent), searches: document.querySelectorAll('#sigBox .sales-cols > div:nth-child(2) .sbar').length,
+          profit: [...document.querySelectorAll('#salesBox h4')].find(h => /Profit/.test(h.textContent))?.parentElement.textContent || '', tick: !document.querySelector('#planUseSales').classList.contains('hidden'), wide: document.documentElement.scrollWidth > innerWidth + 1 }));
+        ok(v.rows.join() === 'Hayes Valley pop-up,Spring drop' && v.bars === 2 && v.months === 12 && v.wanted.includes('Heavy Tee 20') && v.searches === 2 && /Heavy Tee/.test(v.profit) && /Thin/.test(v.profit) && v.tick && !v.wide, `9. on the Line plans page (${who}): the calendar with its twelve months and what is coming, what is most wanted and what was searched for, profit with what is thin, and the draft set to use them; nothing runs off the side`, v);
+        if (who === 'desktop') {
+          await page.fill('#calName', 'Night market'); await page.selectOption('#calKind', 'popup'); await page.fill('#calCity', 'Oakland'); await page.fill('#calStart', day(60)); await page.locator('#calForm button[type=submit]').click();
+          await page.waitForFunction(() => document.querySelectorAll('#calBox .calrow').length === 3, null, { timeout: 15000 }); ok(/Night market/.test(await page.innerText('#calBox .callist')) && /Oakland/.test(await page.innerText('#calBox .sales-hd')), '   a date added on the page joins the calendar');
+          await page.locator('#calBox .calrow', { hasText: 'Night market' }).locator('[data-cal-del]').click(); await page.waitForFunction(() => document.querySelectorAll('#calBox .calrow').length === 2, null, { timeout: 15000 }); ok(true, '   and can be removed');
+          await page.fill('#sigLabel', 'Heavy Tee in olive'); await page.fill('#sigCount', '40'); await page.locator('#sigForm button[type=submit]').click(); await page.waitForFunction(() => /Heavy Tee in olive/.test(document.querySelector('#sigBox')?.textContent || ''), null, { timeout: 15000 });
+          ok(await page.locator('#sigBox [data-sig-del]').count() === 4, '   a request added on the page joins what is wanted');
+        }
+        await ctx.close();
+      }
+      ok(!errs.length, '   no page errors', errs);
+    } finally { await browser.close(); }
+  } else ok(true, 'skipped: no browser here');
+  const gone = await C(`/v1/lab/demand/batches/${sr.json.added.id}`, { method: 'DELETE' }); ok(gone.status === 200 && gone.json.read.searches.length === 0 && (await C(`/v1/lab/calendar/${drop.json.upcoming.find(e => e.name === 'Spring drop').id}`, { method: 'DELETE' })).json.upcoming.length === 1, '10. a file of demand and a date each come back out');
+});
+
+await journey('J344', 'Demand from public sources: a room\'s Google Trends export is read into which searches are rising or falling, and a market read by the assistant brings signals from public pages, each with its source; a line with no source that was opened is left out; rooms stay apart', async () => {
+  const r = await call('/v1/public/start', { body: { email: `j344-${stamp}@chaos.test`, name: 'Mara Market', title: 'Seed tee', photos: [runner] } }), cid = r.json.client.id, ctok = r.json.token;
+  const other = await call('/v1/public/start', { body: { email: `j344b-${stamp}@chaos.test`, name: 'Other Room', title: 'Seed cap', photos: [runner] } }), ocid = other.json.client.id, otok = other.json.token;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j344-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o }), C = (path, o = {}) => call(path, { token: ctok, ...o }), O = (path, o = {}) => call(path, { token: otok, ...o }), owner = await ownerOf(cid), K = (path, o = {}) => call(path, { token: owner, ...o });
+  ok((await call('/v1/lab/market')).status === 401 && (await C('/v1/lab/market')).json.code === 'LAB_LOCKED', '1. the market belongs to the Design Lab: signed out 401, a room without the Lab is told it is locked');
+  for (const id of [cid, ocid]) await A(`/v1/admin/clients/${id}/lab`, { method: 'PATCH', body: { action: 'free' } });
+  const none = await C('/v1/lab/market'); ok(none.status === 200 && none.json.read === null && none.json.reads.length === 0 && none.json.running === false && none.json.ready === true, '2. a room starts with no market signals', none.json);
+  // a Google Trends export: two years of weeks, one search up on last year, one down
+  let csv = 'Category: All categories\n\nWeek,rain jacket: (United States),skinny jeans: (United States)\n'; const d0 = Date.UTC(2024, 10, 17), n = 110;
+  for (let i = 0; i < n; i++) csv += `${new Date(d0 + i * 7 * 86400000).toISOString().slice(0, 10)},${i >= n - 4 ? 60 : i >= n - 56 && i < n - 52 ? 40 : 30},${i >= n - 4 ? 20 : i >= n - 56 && i < n - 52 ? 40 : 30}\n`;
+  const tr = await C('/v1/lab/market/trends', { body: { text: csv, name: 'multiTimeline.csv' } });
+  ok(tr.status === 201 && tr.json.added.signals === 2 && tr.json.read.rising.map(x => `${x.term} ${x.changePct}`).join() === 'rain jacket 50' && tr.json.read.falling.map(x => `${x.term} ${x.changePct}`).join() === 'skinny jeans -50' && /same weeks a year earlier/.test(tr.json.read.rising[0].what) && tr.json.read.rising[0].sourceName === 'Google Trends (your export)' && tr.json.read.rising[0].category === 'outerwear', '3. a Google Trends export is read by arithmetic: rain jackets up 50% on the same weeks a year earlier, skinny jeans down 50%', tr.json.read);
+  ok((await C('/v1/lab/market/trends', { body: { text: 'Product,Qty\nTee,4\n', name: 'x.csv' } })).status === 422 && (await C('/v1/lab/market/trends', { body: { text: '' } })).status === 422, '   a file that is not a Trends export is refused with how to get one');
+  // a market read by the assistant (the stand-in here): it answers at once and finishes in the background
+  ok((await O('/v1/lab/market/read', { body: {} })).status === 422, '4. a read with nothing to look at (no sales, no demand, no terms) says what it needs');
+  const go = await C('/v1/lab/market/read', { body: { terms: 'rain jackets, ann@buyer.test' } }); ok(go.status === 202 && go.json.running === true && go.json.reads[0].status === 'running' && /rain jackets/.test(go.json.reads[0].label) && !/buyer\.test/.test(go.json.reads[0].label), '   the read starts at once and says it is running; an address is never sent as a search', go.json.reads[0]);
+  ok((await C('/v1/lab/market/read', { body: { terms: 'caps' } })).status === 409, '   a second read cannot start while one is running');
+  let done = null; for (let i = 0; i < 40 && !done; i++) { await sleep(300); const s = (await C('/v1/lab/market')).json; if (!s.running) done = s; }
+  const web = done?.reads.find(x => x.source === 'web');
+  ok(done && web.status === 'done' && web.signals === 2 && /2 signals from 2 sources/.test(web.note) && /1 left out/.test(web.note) && done.read.total === 4 && done.read.rising.some(x => x.term === 'rain jackets' && x.sourceUrl === 'https://example.com/trends') && !JSON.stringify(done.read).includes('not-consulted'), '5. the read comes back with two signals, each with the page it came from; the line whose source was never opened is left out', web);
+  ok(Number(sql(`select count(*) from lab_market_signals where client_id='${cid}'`)) === 4 && sql(`select coalesce(string_agg(source_url, ','),'') from lab_market_signals where client_id='${cid}'`).split(',').every(u => /^https:\/\//.test(u)), '   every signal kept has a link to its source');
+  // rooms stay apart
+  ok((await O('/v1/lab/market')).json.read === null && (await O(`/v1/lab/market?client=${cid}`)).json.read === null && (await O(`/v1/lab/market/reads/${web.id}`, { method: 'DELETE' })).status === 404 && (await K(`/v1/lab/market?client=${cid}`)).json.read.total === 4 && (await K('/v1/lab/market')).json.reads.every(x => x.id !== web.id), '6. another room sees none of it and cannot remove it; staff name the room');
+  // the daily limit (4 here)
+  for (let i = 0; i < 3; i++) { await C('/v1/lab/market/read', { body: { terms: 'rain jackets' } }); for (let k = 0; k < 40; k++) { await sleep(250); if (!(await C('/v1/lab/market')).json.running) break; } }
+  const capped = await C('/v1/lab/market/read', { body: { terms: 'rain jackets' } }); ok(capped.status === 429 && /market reads for today/.test(capped.json.error) && (await C('/v1/lab/market')).json.read.total === 4, '7. a room has four reads a day; reading the same thing again does not double its signals', capped.json);
+  // the page
+  if (playwright) {
+    const browser = await playwright.chromium.launch(), errs = [];
+    try {
+      for (const [who, vp] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+        const ctx = await browser.newContext({ viewport: vp, isMobile: who === 'phone', hasTouch: who === 'phone' }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.token', t); localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, owner);
+        const page = await ctx.newPage(); page.on('pageerror', e => errs.push(`${who}: ${e}`)); page.on('dialog', d => d.accept());
+        await page.goto(`${BASE}/lab?client=${cid}#plans`, { waitUntil: 'networkidle' }); await page.waitForSelector('#sigBox.in .mrow', { timeout: 20000 });
+        const v = await page.evaluate(() => ({ rows: [...document.querySelectorAll('#sigBox .mrow')].map(x => x.dataset.dir + ' ' + x.querySelector('.mwhat b').textContent), links: [...document.querySelectorAll('#sigBox .mrow .msrc a')].map(a => a.href), sum: document.querySelector('#sigBox .msum')?.textContent || '', btn: document.querySelector('#mktGo')?.textContent, tick: !document.querySelector('#planUseSales').classList.contains('hidden'), wide: document.documentElement.scrollWidth > innerWidth + 1 }));
+        ok(v.rows.length === 4 && v.rows[0] === 'rising rain jacket' && v.rows.includes('falling skinny jeans') && v.links.length === 4 && v.links.every(h => /^https:\/\//.test(h)) && /Fixture read/.test(v.sum) && /Read the market/.test(v.btn) && v.tick && !v.wide, `8. on the Line plans page (${who}) the Demand card shows the market: what is rising and falling, each with a link to its source, and the draft set to use it`, v);
+        await ctx.close();
+      }
+      ok(!errs.length, '   no page errors', errs);
+    } finally { await browser.close(); }
+  } else ok(true, 'skipped: no browser here');
+  const gone = await C(`/v1/lab/market/reads/${tr.json.added.id}`, { method: 'DELETE' }); ok(gone.status === 200 && gone.json.read.total === 2 && gone.json.read.rising.every(x => x.sourceName !== 'Google Trends (your export)'), '9. an export comes back out with its signals');
+});
+
+await journey('J345', 'Speed: the browser keeps what has not changed. A page is asked for and answered "use what you have"; its shared files are named by fingerprint and kept for good; a page behind a secret link is never kept; a cover picture comes at the size it is shown and is not sent twice; and a slow request says what it is on', async () => {
+  const { createHash } = await import('node:crypto');
+  const get = async (path, headers = {}) => { const r = await fetch(BASE + path, { headers, redirect: 'manual' }); return { status: r.status, cc: r.headers.get('cache-control') || '', etag: r.headers.get('etag') || '', ct: r.headers.get('content-type') || '', body: Buffer.from(await r.arrayBuffer()) }; };
+  // 1. pages
+  const page = await get('/admin'), html = page.body.toString('utf8');
+  ok(page.status === 200 && page.cc === 'private, no-cache' && /^W\/"/.test(page.etag) && html.length > 100000, '1. a page is kept by the browser but asked for every time, and carries a fingerprint', { cc: page.cc, etag: page.etag });
+  const again = await get('/admin', { 'If-None-Match': page.etag });
+  ok(again.status === 304 && again.body.length === 0, '   asked for again unchanged, it is answered "use what you have" with no bytes', { status: again.status, bytes: again.body.length });
+  ok((await get('/admin', { 'If-None-Match': 'W/"something-else"' })).status === 200, '   a browser with another copy is sent the page');
+  ok(html.includes("e.persisted&&was&&!h()") && html.indexOf('e.persisted&&was') < html.search(/<\/head>/i), '   a kept page hides itself and reloads if it comes back after a sign-out');
+  // 2. the shared files a page loads
+  const named = [...html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)="(\/[^"?#\s]+\.(?:js|css))\?v=([0-9a-f]{12})"/g)].map(m => ({ url: m[1], v: m[2] }));
+  ok(named.length >= 6 && ['/cue.css', '/helper.js', '/console-nav.js', '/feedback.js', '/wait.js'].every(u => named.some(n => n.url === u)) && !/<script[^>]*\ssrc="\/(?:cue|helper|console-nav|feedback|wait)\.(?:js|css)"/.test(html), '2. the page names its shared files by fingerprint', named.map(n => n.url));
+  let kept = 0, same = 0; for (const n of named) { const f = await get(`${n.url}?v=${n.v}`); if (/immutable/.test(f.cc) && /max-age=31536000/.test(f.cc)) kept++; if (createHash('sha1').update(f.body).digest('hex').slice(0, 12) === n.v) same++; }
+  ok(kept === named.length && same === named.length, '   each is kept for good, and its fingerprint is of the very bytes sent', { named: named.length, kept, same });
+  const stale = await get('/cue.css?v=000000000000'), plain = await get('/cue.css');
+  ok(stale.status === 200 && !/immutable/.test(stale.cc) && !/immutable/.test(plain.cc), '   an old or made-up fingerprint gets today\'s file without the promise that it never changes', { stale: stale.cc, plain: plain.cc });
+  // 3. secret links and one-person pages
+  const secret = []; for (const p of ['/sign/not-a-real-token', '/lab/share/not-a-real-token', '/lab/poll/not-a-real-token', '/tp/not-a-real-token', '/i/NOTREAL', '/factory/not-a-real-token', '/pay/not-a-real-token', '/j/kyle']) { const r = await get(p); secret.push(`${p} ${r.status} ${r.cc}`); }
+  ok(secret.every(x => / 200 no-store/.test(x)), '3. a page behind a secret link, or written for one person, is never kept by the browser', secret);
+  // 4. a cover picture
+  const r = await call('/v1/public/start', { body: { email: `j345-${stamp}@chaos.test`, name: 'Speed Room', title: 'Seed tee', photos: [runner] } }), cid = r.json.client.id;
+  const admin = await forge({ sub: sql(`select id from users where lower(email)='j345-${stamp}@chaos.test'`), clientId: cid, role: 'admin' }), A = (path, o = {}) => call(path, { token: admin, ...o }), auth = { Authorization: `Bearer ${admin}` };
+  const sharp = createRequire(import.meta.url)('sharp');
+  const bigJpeg = await sharp({ create: { width: 2400, height: 1500, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 50 } } }).jpeg({ quality: 82 }).toBuffer();
+  const build = await A('/v1/admin/builds', { body: { name: `Speed ${stamp}`, visibility: 'hidden', status: 'live', liveUrl: `https://example.com/s${stamp}`, summary: 'x' } });
+  ok(build.status === 201 || build.status === 200, '4. (a build to hold a cover)', build.json);
+  const up = await A(`/v1/admin/builds/${build.json.id}/cover`, { method: 'PUT', body: { image: `data:image/jpeg;base64,${bigJpeg.toString('base64')}` } });
+  const whole = await get(`/v1/admin/builds/${build.json.id}/cover`, auth), small = await get(`/v1/admin/builds/${build.json.id}/cover?w=600`, auth), meta = small.status === 200 ? await sharp(small.body).metadata() : {};
+  ok(up.status === 200 && whole.status === 200 && whole.body.equals(bigJpeg) && small.status === 200 && small.ct === 'image/webp' && meta.width === 640 && small.body.length < whole.body.length / 4, '   a cover asked for at the size it is shown comes that size, a fraction of the stored picture; without a size it is the stored picture', { stored: whole.body.length, at640: small.body.length, width: meta.width, ct: small.ct });
+  const kept2 = await get(`/v1/admin/builds/${build.json.id}/cover?w=600`, { ...auth, 'If-None-Match': small.etag });
+  ok(/^"[\w-]+-640"$/.test(small.etag) && /^private, max-age=\d+$/.test(small.cc) && kept2.status === 304 && kept2.body.length === 0 && whole.etag && whole.etag !== small.etag, '   it carries a fingerprint, and a browser that has it is told to use what it has', { etag: small.etag, cc: small.cc, again: kept2.status });
+  const other = await sharp({ create: { width: 900, height: 600, channels: 3, noise: { type: 'gaussian', mean: 90, sigma: 40 } } }).jpeg({ quality: 82 }).toBuffer();
+  await A(`/v1/admin/builds/${build.json.id}/cover`, { method: 'PUT', body: { image: `data:image/jpeg;base64,${other.toString('base64')}` } });
+  const swapped = await get(`/v1/admin/builds/${build.json.id}/cover?w=600`, { ...auth, 'If-None-Match': small.etag });
+  ok(swapped.status === 200 && swapped.etag !== small.etag, '   a replaced cover is sent: the old fingerprint no longer matches', { status: swapped.status });
+  ok((await get(`/v1/admin/builds/${build.json.id}/cover?w=600`)).status === 401, '   and it is still only for the people who may see it');
+  const list = await A('/v1/admin/builds'); ok((list.json.builds || []).some(b => b.id === build.json.id && /\/cover\?v=\d+&w=960$/.test(b.coverUrl)), '   the builds list asks for its covers at tile size', (list.json.builds || []).find(b => b.id === build.json.id)?.coverUrl);
+  // 5. a slow request says what it is on
+  const pid = sql(`select id from products where client_id='${cid}' limit 1`);
+  const idle = await A(`/v1/admin/products/${pid}/customs/progress`);
+  ok(idle.status === 200 && idle.json.working === false && (await call(`/v1/admin/products/${pid}/customs/progress`)).status === 401 && (await call(`/v1/admin/products/${pid}/customs/progress`, { token: r.json.token })).status === 403, '5. a classification\'s progress is for staff, and says nothing is running when nothing is', idle.json);
+  const owner = await ownerOf(cid), concept = sql(`select id from lab_concepts where client_id='${cid}' limit 1`);
+  if (concept) { const fp = await call(`/v1/lab/concepts/${concept}/flats/progress`, { token: owner }); ok(fp.status === 200 && fp.json.working === false && (await call(`/v1/lab/concepts/${concept}/flats/progress`)).status === 401, '   the flats\' progress sits behind the Lab\'s gate like the flats themselves', fp.json); }
+  if (playwright) {
+    const browser = await playwright.chromium.launch(), errs = [];
+    try {
+      for (const [who, vp] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 780 }]]) {
+        const ctx = await browser.newContext({ viewport: vp, isMobile: who === 'phone', hasTouch: who === 'phone' }); await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, admin);
+        const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`${who}: ${e}`)); p.on('dialog', d => d.accept());
+        await p.goto(BASE + '/admin', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => !!window.FBWait, null, { timeout: 15000 });
+        const quick = await p.evaluate(async () => { await window.FBWait.during(new Promise(r => setTimeout(r, 250)), { title: 'Quick' }); await new Promise(r => setTimeout(r, 600)); return document.querySelectorAll('.fbwait').length; });
+        const slow = await p.evaluate(async () => {
+          let asked = 0; const work = window.FBWait.during(new Promise(r => setTimeout(() => r('answer'), 3600)), { title: 'Working out the HS code', note: 'You can keep working.', steps: [[0, 'Fallback words']], progress: async () => { asked++; return asked < 2 ? { working: true, label: 'Choosing the HS code and the duty rates that apply' } : { working: true, label: 'Working out shipping, duties and tariffs for each price tier' }; } });
+          await new Promise(r => setTimeout(r, 1300)); const el = document.querySelector('.fbwait'), box = el?.getBoundingClientRect();
+          const first = { there: !!el, role: el?.getAttribute('role'), live: el?.getAttribute('aria-live'), title: el?.querySelector('.fbwait-title')?.textContent, step: el?.querySelector('.fbwait-step')?.textContent, note: el?.querySelector('.fbwait-note')?.textContent, time: el?.querySelector('.fbwait-time')?.textContent, inside: !!box && box.left >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1, blocks: el ? getComputedStyle(el).pointerEvents : '' };
+          await new Promise(r => setTimeout(r, 1500)); const later = document.querySelector('.fbwait .fbwait-step')?.textContent;
+          const v = await work; await new Promise(r => setTimeout(r, 500)); return { first, later, v, left: document.querySelectorAll('.fbwait').length, asked };
+        });
+        ok(quick === 0, `   (${who}) a quick answer shows no card`);
+        ok(slow.first.there && slow.first.role === 'status' && slow.first.live === 'polite' && slow.first.title === 'Working out the HS code' && slow.first.step === 'Choosing the HS code and the duty rates that apply' && slow.first.note === 'You can keep working.' && /^\d+ s$/.test(slow.first.time) && slow.first.inside && slow.first.blocks === 'none' && slow.later === 'Working out shipping, duties and tariffs for each price tier' && slow.v === 'answer' && slow.left === 0 && slow.asked >= 2,
+          `   (${who}) a slow one shows a card with the step the server says it is on, how long it has been, and goes when the answer comes; it blocks nothing`, slow);
+        await ctx.close();
+      }
+      ok(errs.length === 0, '   no page errors', errs);
+    } finally { await browser.close(); }
+  } else ok(true, 'skipped: no browser here');
+});
+
 summary(); process.exit(bad ? 1 : 0);

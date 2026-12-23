@@ -314,6 +314,69 @@ export async function migrate() {
       on_hand integer not null default 0
     );
     create index if not exists lab_sales_stock_client on lab_sales_stock (client_id);
+    -- what a room tells the line planner itself (src/lab-signals.js): its calendar of pop-ups, events, drops and wholesale dates, and what
+    -- customers asked for and could not get, kept as a count a product or a search (never a person). client_id null is Future Basics' own.
+    create table if not exists lab_plan_events (
+      id uuid primary key default gen_random_uuid(),
+      client_id uuid references clients(id) on delete cascade,
+      name text not null,
+      kind text not null default 'other',
+      city text not null default '',
+      starts_on date not null,
+      ends_on date,
+      expected integer,
+      note text not null default '',
+      created_by uuid,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+    create index if not exists lab_plan_events_client on lab_plan_events (client_id, starts_on);
+    create table if not exists lab_demand (
+      id bigserial primary key,
+      batch uuid not null,
+      batch_label text not null default '',
+      client_id uuid references clients(id) on delete cascade,
+      kind text not null default 'request',
+      label text not null,
+      category text not null default 'other',
+      count integer not null default 1,
+      created_by uuid,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists lab_demand_client on lab_demand (client_id);
+    create index if not exists lab_demand_batch on lab_demand (batch);
+    -- demand from public sources (src/lab-market.js): each read by the assistant or Google Trends export, and the signals it gave, each with the
+    -- page it came from. client_id null is Future Basics' own.
+    create table if not exists lab_market_reads (
+      id uuid primary key default gen_random_uuid(),
+      client_id uuid references clients(id) on delete cascade,
+      source text not null default 'web' check (source in ('web','trends')),
+      label text not null default '',
+      status text not null default 'done' check (status in ('running','done','failed')),
+      note text not null default '',
+      summary text not null default '',
+      terms jsonb,
+      created_by uuid,
+      created_at timestamptz not null default now(),
+      finished_at timestamptz
+    );
+    create index if not exists lab_market_reads_client on lab_market_reads (client_id, created_at desc);
+    create table if not exists lab_market_signals (
+      id bigserial primary key,
+      read_id uuid not null references lab_market_reads(id) on delete cascade,
+      client_id uuid references clients(id) on delete cascade,
+      term text not null,
+      category text not null default 'other',
+      direction text not null,
+      change_pct numeric,
+      what text not null default '',
+      source_name text not null default '',
+      source_url text not null default '',
+      published text not null default '',
+      kind text not null default 'press',
+      peak text not null default ''
+    );
+    create index if not exists lab_market_signals_client on lab_market_signals (client_id);
     create index if not exists lab_sales_import on lab_sales (import_id);
     create table if not exists lab_concept_comments (
       id bigserial primary key,

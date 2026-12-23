@@ -17,6 +17,7 @@
 import { specFromTechPack, configFromSpec, makeLines, tierView, tiersToCopy, rankPast, cleanLadder, cleanTier, kindOf, labCategoryOf, conceptSpecOf, productPictureOf } from './product-sheet.js';
 import sharp from 'sharp';
 import { searchCatalog, suggestFor, catalogSummary } from './price-catalog.js';
+import { createProgress } from './progress.js';
 import { cleanCustoms, cleanRates, ratesOf, landedOf, refreshLanded, refreshAllLanded, productFacts, classifyProduct, customsOf, saveCustoms } from './customs.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,10 +42,14 @@ export function registerProductSheetRoutes(app, { pool, authenticate, adminOnly,
   }
   // After any tier is saved: a tier whose shipping, duties and tariffs are worked out gets the amount from its factory cost. A product with no
   // customs data yet is classified first by the assistant, in the background (the sheet says so meanwhile), and its tiers filled in after.
-  const classifying = new Set();
-  async function classifyNow(productId) {
+  const classifying = new Set(), customsProgress = createProgress();
+  // each step is noted for the page waiting on it (src/progress.js): a classification is 6 to 11 seconds of the assistant reading the product
+  const classifyNow = productId => customsProgress.during(`customs:${productId}`, 'Gathering the product\'s name, description, materials and photo', step => classifySteps(productId, step));
+  async function classifySteps(productId, step) {
     const facts = await productFacts(pool, productId, { fetchImpl }); if (!facts) throw Object.assign(new Error('Product not found'), { statusCode: 404 });
+    step('Choosing the HS code and the duty rates that apply');
     const c = cleanCustoms(await classifyProduct(facts), { source: 'ai' }); if (c.error) throw new Error(`The assistant's answer was not usable (${c.error}). Enter the HS code yourself.`);
+    step('Working out shipping, duties and tariffs for each price tier');
     await saveCustoms(pool, productId, c.value);
     await refreshLanded(pool, productId);
     return c.value;
@@ -101,6 +106,8 @@ export function registerProductSheetRoutes(app, { pool, authenticate, adminOnly,
     // no activity line: a product's activity shows in the client's hub, and customs data is staff only
     return { customs: c.value, tiersChanged: changed };
   });
+  // what a classification is on right now, for the sheet waiting on it (the one the button started, or one a new tier started in the background)
+  app.get('/v1/admin/products/:id/customs/progress', { preHandler: pre }, async req => customsProgress.read(`customs:${req.params.id}`));
   app.post('/v1/admin/products/:id/customs/classify', { preHandler: pre }, async (req, reply) => {
     const p = await productOf(req.params.id); if (!p) return bad(reply, 'Product not found', 404);
     if (classifying.has(p.id)) return bad(reply, 'Already working out this product\'s HS code. Open the sheet again in a moment.', 409);

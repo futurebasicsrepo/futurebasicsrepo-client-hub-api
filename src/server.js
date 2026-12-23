@@ -68,6 +68,9 @@ import { registerIntelRoutes, seedIntel } from './intel-routes.js';
 import { registerIntelRoomRoutes, runRooms as intelRooms } from './intel-room.js';
 import { registerLabRoutes, seedLab } from './lab-routes.js';
 import { registerLabSalesRoutes } from './lab-sales-routes.js';
+import { registerLabSignalRoutes } from './lab-signals-routes.js';
+import { registerLabMarketRoutes } from './lab-market-routes.js';
+import { PAGE_CC, IMMUTABLE_CC, versionAssets, isCurrentAsset, guardPage } from './page-cache.js';
 import { registerLabConceptRoutes } from './lab-concept-routes.js';
 import { registerLabViewRoutes } from './lab-view-routes.js';
 import { registerLabShoeDrawRoutes } from './lab-shoe-draw-routes.js';
@@ -206,8 +209,16 @@ const watch = createWatch({ pool, log: app.log }); await watch.ensure().catch(e 
 app.addHook('onSend', watch.onSend);
 // a script asked for with ?v=<the hash of its file> (the Studio names its scripts so, src/lab-studio.html) is the same until its file changes:
 // the browser keeps it, and the code it compiled from it, instead of fetching and compiling it again on every visit
-app.addHook('onSend', async (req, reply, payload) => { if (req.method === 'GET' && req.query?.v && /^\/lab\/[a-z0-9/._-]+\.js$/i.test(req.url.split('?')[0]) && reply.statusCode === 200) reply.header('cache-control', 'public, max-age=31536000, immutable'); return payload; });
+// The same holds for every shared script and stylesheet a page loads (/cue.css, /helper.js, /console-nav.js …): each page names them by
+// fingerprint (versionAssets, below), and only a request under today's fingerprint is promised never to change (src/page-cache.js).
+app.addHook('onSend', async (req, reply, payload) => { if (req.method === 'GET' && req.query?.v && reply.statusCode === 200 && isCurrentAsset(req.url.split('?')[0], req.query.v, STUDIO_SCRIPTS)) reply.header('cache-control', IMMUTABLE_CC); return payload; }); // (the Lab's gate, src/guard.js, then makes its own scripts private: kept by the browser, never by a shared cache)
 app.addHook('onSend', async (_req, reply, payload) => {
+  // a page names its shared files by fingerprint; one the browser keeps (PAGE_CC) also carries the signed-out guard (src/page-cache.js)
+  if (_req.method === 'GET' && reply.statusCode === 200 && typeof payload === 'string' && /text\/html/i.test(String(reply.getHeader('content-type') || ''))) {
+    payload = versionAssets(payload, STUDIO_SCRIPTS);
+    if (String(reply.getHeader('cache-control') || '') === PAGE_CC) payload = guardPage(payload);
+    reply.removeHeader('content-length');
+  }
   reply
     .header('strict-transport-security', 'max-age=31536000')
     .header('content-security-policy', reply.getHeader('content-security-policy') || "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
@@ -788,25 +799,25 @@ app.post('/v1/preview/session/exchange',async(req,reply)=>{
   return {token,preview:true,readOnly:true,client:{id:row.client_id,slug:row.client_slug,name:row.client_name}};
 });
 
-const sendAdmin = (_req, reply) => reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./admin.html',import.meta.url),'utf8'));
-const sendWorkHome = (_req, reply) => reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./work-home.html',import.meta.url),'utf8'));
-const sendClientHub = (_req, reply) => reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./client.html',import.meta.url),'utf8'));
+const sendAdmin = (_req, reply) => reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./admin.html',import.meta.url),'utf8'));
+const sendWorkHome = (_req, reply) => reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./work-home.html',import.meta.url),'utf8'));
+const sendClientHub = (_req, reply) => reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./client.html',import.meta.url),'utf8'));
 app.get('/', async (req, reply) => {
   const host = String(req.headers.host || '').split(':')[0].toLowerCase();
   if (host.startsWith('builds.')) return sendBuilds(req, reply);
   return host === 'work.thefuturebasics.com' ? sendWorkHome(req, reply) : sendClientHub(req, reply);
 });
 // The builds showcase: the technical builds Future Basics shows to clients and prospects, behind a sign-in (see builds.js). Viewers at builds., staff manage it at /builds/admin.
-const sendBuilds = (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./builds.html', import.meta.url), 'utf8'));
+const sendBuilds = (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./builds.html', import.meta.url), 'utf8'));
 app.get('/builds', sendBuilds);
 // the work console's left-hand navigation, shared by the staff pages (it draws itself; see console-nav.js)
 app.get('/console-nav.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript').send(readFileSync(new URL('./console-nav.js', import.meta.url), 'utf8')));
-app.get('/sales', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./sales.html', import.meta.url), 'utf8')));
+app.get('/sales', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./sales.html', import.meta.url), 'utf8')));
 registerSalesRoutes(app, { pool, authenticate, adminOnly, log: app.log });
 const salesEmail = registerSalesEmailRoutes(app, { pool, authenticate, adminOnly, secret, getSetting, setSetting, sendHubEmail, hubEmailShell, emailEscape, notifyTo: intakeNotificationEmail, publicUrl: clientHubUrl, hubUrl: clientHubUrl, workUrl: workHubUrl, log: app.log, fetchImpl: (url, opts) => trackedFetch('resend', url, opts) });
 registerOnboardingRoutes(app, { pool, authenticate, adminOnly, notifyStaff, emailEscape, hubButton, workUrl: workHubUrl, log: app.log });
 registerSalesAutomationRoutes(app, { pool, authenticate, adminOnly, setSetting, sendToContact: salesEmail.sendToContact, checkContact: salesEmail.checkContact, log: app.log });
-app.get('/builds/admin', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./builds-admin.html', import.meta.url), 'utf8')));
+app.get('/builds/admin', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./builds-admin.html', import.meta.url), 'utf8')));
 const buildsApi = registerBuildRoutes(app, { pool, authenticate, adminOnly, secret, SignJWT, jwtVerify, hash, throttle, CODE_ASK, CODE_GUESS, tooManyCodes, tooManyGuesses, cleanCode, randomInt, sendHubEmail, hubEmailShell, hubButton, emailEscape, clientForEmail, log: app.log, fetchImpl: (url, opts) => trackedFetch('github', url, opts) });
 registerChatRoutes(app, { pool, authenticate, adminOnly, throttle, hash, getSetting, setSetting, sendHubEmail, hubEmailShell, emailEscape, notifyTo: intakeNotificationEmail, workUrl: workHubUrl, builds: buildsApi, aiEnabled, log: app.log });
 registerPressRoutes(app, { pool, authenticate, adminOnly, getSetting, setSetting, sendToContact: salesEmail.sendToContact, previewFor: salesEmail.previewFor, aiEnabled, log: app.log });
@@ -837,6 +848,10 @@ const lab=registerLabRoutes(app, { pool, ...labDeps, getSetting, setSetting, log
 // A room's own sales for line planning: an uploaded export, or the orders of its connected Shopify store (Future Basics' own store for our room).
 registerLabSalesRoutes(app, { pool, ...labDeps, liveStores: id => liveStores(id), storeExec: s => storeExec(s), log: app.log,
   ownStore: shopifyConfigured() ? { shop: process.env.SHOPIFY_STORE_DOMAIN || 'the Future Basics store', exec: (q, v) => shopifyGraphql(q, v) } : null });
+// What a room tells the planner itself: its calendar of pop-ups, events, drops and wholesale dates, and what customers asked for and could not get.
+registerLabSignalRoutes(app, { pool, ...labDeps });
+// Demand from public sources: a market read by the assistant (each signal with the page it came from) and Google Trends exports.
+registerLabMarketRoutes(app, { pool, ...labDeps, log: app.log });
 // Concepts: an approved one becomes a product in the Future Basics room, with its tech pack drafted from the concept (createClientProduct, shared with the console).
 const learnLabTaste = () => learnTaste({ pool, getSetting, setSetting });
 // a tech pack a client makes from their own Lab concept is their draft to finish in the hub's editor, not one waiting on Future Basics to publish
@@ -911,17 +926,17 @@ const money=registerMoneyRoutes(app, { pool, authenticate, adminOnly, getSetting
 // Contracts for digital work: built from a deal, signed from a private link (see contracts-routes.js, docs/contracts.md)
 const signatures=registerSignatureRoutes(app,{pool,authenticate,adminOnly,log:app.log});
 const contracts=registerContractRoutes(app, { signatures, pool, authenticate, adminOnly, getSetting, setSetting, money, env: process.env, sendHubEmail, hubEmailShell, hubButton, emailEscape, notifyStaff, secret: process.env.JWT_SECRET || 'dev', publicUrl: clientHubUrl, workUrl: workHubUrl, throttle, log: app.log });
-app.get('/contracts', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./contracts.html', import.meta.url), 'utf8')));
+app.get('/contracts', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./contracts.html', import.meta.url), 'utf8')));
 // The signing page may load Stripe.js and its frames (the Payment Element, Apple Pay and Google Pay, and the bank sign-in) when STRIPE_PUBLISHABLE_KEY is set.
 const STRIPE_JS=()=>/^pk_(test|live)_/.test(String(process.env.STRIPE_PUBLISHABLE_KEY||'').trim());
 app.get('/sign/:token', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('referrer-policy', 'no-referrer').header('content-security-policy', `upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'${STRIPE_JS() ? ' https://js.stripe.com https://*.js.stripe.com' : ''}; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'${qbConfigOf(process.env).payments ? ' ' + qbConfigOf(process.env).paymentsOrigin : ''}${STRIPE_JS() ? ' https://api.stripe.com https://*.stripe.com' : ''}${STRIPE_JS() ? "; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://*.stripe.com" : ''}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`).header('permissions-policy', `camera=(), microphone=(), geolocation=()${STRIPE_JS() ? ', payment=(self "https://js.stripe.com" "https://*.js.stripe.com")' : ''}`).type('text/html').send(readFileSync(new URL('./sign.html', import.meta.url), 'utf8')));
-app.get('/money', (_req, reply) => reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./money.html', import.meta.url), 'utf8')));
-app.get('/factories', (_req, reply) => reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./factories.html', import.meta.url), 'utf8')));
-app.get('/prototypes', (_req, reply) => reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./prototypes.html', import.meta.url), 'utf8')));
-app.get('/intel', (_req, reply) => reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./intel.html', import.meta.url), 'utf8')));
+app.get('/money', (_req, reply) => reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./money.html', import.meta.url), 'utf8')));
+app.get('/factories', (_req, reply) => reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./factories.html', import.meta.url), 'utf8')));
+app.get('/prototypes', (_req, reply) => reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./prototypes.html', import.meta.url), 'utf8')));
+app.get('/intel', (_req, reply) => reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./intel.html', import.meta.url), 'utf8')));
 app.get('/home', sendWorkHome); // the work console's home: leads, prototypes, projects in flight (the old home is /admin: clients and production)
 // Brand and assets: the wordmark, icons, colours, fonts and a guide, to use and download. Open to every signed-in staff member.
-app.get('/lab', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./lab.html', import.meta.url), 'utf8')));
+app.get('/lab', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab.html', import.meta.url), 'utf8')));
 // the studio may be framed by itself: the flats panel opens it as the graphic studio in a window over the piece (frame-ancestors 'self', the rest as everywhere)
 // The scripts the Studio loads, and the file each comes from: the page names each as /lab/….js?v=<a hash of the file>, so a change to a file is a
 // new address (fetched once) and an unchanged one is taken from the browser's cache (see the onSend hook above)
@@ -934,12 +949,12 @@ const STUDIO_SCRIPTS = { '/lab/finish.js': './lab-finish.js', '/lab/nav.js': './
 const scriptHashes = new Map();
 const fileHash = f => { try { const fs = [].concat(f), key = fs.join('+'), k = fs.map(x => { const st = statSync(new URL(x, import.meta.url)); return `${x}|${st.mtimeMs}|${st.size}`; }).join(';'), h = scriptHashes.get(key); if (h?.k === k) return h.v; const hs = createHash('sha1'); for (const x of fs) hs.update(readFileSync(new URL(x, import.meta.url))); const v = hs.digest('hex').slice(0, 12); scriptHashes.set(key, { k, v }); return v; } catch { return ''; } };
 const versionScripts = html => html.replace(/(<script[^>]*\ssrc=")(\/lab\/[^"?]+\.js)(")/g, (all, a, u, b) => { const f = STUDIO_SCRIPTS[u], v = f && fileHash(f); return v ? `${a}${u}?v=${v}${b}` : all; });
-app.get('/lab/studio', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(versionScripts(readFileSync(new URL('./lab-studio.html', import.meta.url), 'utf8'))));
-app.get('/lab/library', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./lab-library.html', import.meta.url), 'utf8')));
+app.get('/lab/studio', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(versionScripts(readFileSync(new URL('./lab-studio.html', import.meta.url), 'utf8'))));
+app.get('/lab/library', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab-library.html', import.meta.url), 'utf8')));
 app.get('/lab/share/:token', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('referrer-policy', 'no-referrer').type('text/html').send(readFileSync(new URL('./lab-share.html', import.meta.url), 'utf8')));
 app.get('/lab/poll/:token', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('referrer-policy', 'no-referrer').type('text/html').send(readFileSync(new URL('./lab-poll.html', import.meta.url), 'utf8')));
-app.get('/lab/sketches', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./lab-sketches.html', import.meta.url), 'utf8')));
-app.get('/lab/recipe', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./lab-recipe.html', import.meta.url), 'utf8')));
+app.get('/lab/sketches', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab-sketches.html', import.meta.url), 'utf8')));
+app.get('/lab/recipe', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab-recipe.html', import.meta.url), 'utf8')));
 app.get('/lab/nav.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-nav.js', import.meta.url), 'utf8')));
 // The Studio's own script: five source files (src/lab-studio-core.js … lab-studio-workspace.js) served joined, in order, as one script, so
 // the page runs it exactly as one (a frame or a timer can never fire between two parts and find a name the next part has not declared yet)
@@ -963,7 +978,7 @@ app.get('/lab/studio-fx.js', (_req, reply) => reply.header('cache-control', 'no-
 app.get('/lab/studio-emb.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-studio-emb.js', import.meta.url), 'utf8')));
 app.get('/lab/studio-board.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-studio-board.js', import.meta.url), 'utf8')));
 app.get('/lab/vendor/polygon-clipping.js', (_req, reply) => reply.header('cache-control', 'public, max-age=86400').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./vendor/polygon-clipping.min.js', import.meta.url), 'utf8')));
-app.get('/lab/materials', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./lab-materials.html', import.meta.url), 'utf8')));
+app.get('/lab/materials', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab-materials.html', import.meta.url), 'utf8')));
 app.get('/lab/lab-tags.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-tags.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-photos.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-photos.js', import.meta.url), 'utf8')));
 // the materials library's photos, recoloured: /lab/material-photos/denim.jpg?c=2b3a5c&s=320 (free-licence close-ups, nothing private, so open);
@@ -981,11 +996,11 @@ app.get('/lab/lab-recipe.js', (_req, reply) => reply.header('cache-control', 'no
 app.get('/lab/lab-base-art.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-base-art.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-swatches.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-swatches.js', import.meta.url), 'utf8')));
 // the flats page runs inside the Design workspace (/lab/studio) in a frame: it may be framed by this site's own pages and nobody else's
-app.get('/lab/flats', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-flats.html', import.meta.url), 'utf8')));
+app.get('/lab/flats', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-flats.html', import.meta.url), 'utf8')));
 // a shoe's drawing (src/lab-shoe-draw.js) in the same Studio frame
-app.get('/lab/shoe-flats', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-shoe-flats.html', import.meta.url), 'utf8')));
+app.get('/lab/shoe-flats', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-shoe-flats.html', import.meta.url), 'utf8')));
 // the pattern page runs inside Design (/lab/studio) in a frame, like the flats; its drafting is shared with the service (src/lab-pattern.js)
-app.get('/lab/pattern', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-pattern.html', import.meta.url), 'utf8')));
+app.get('/lab/pattern', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-pattern.html', import.meta.url), 'utf8')));
 app.get('/lab/lab-footwear.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-footwear.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-footwear-views.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-footwear-views.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-sketch.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-sketch.js', import.meta.url), 'utf8')));
@@ -1002,12 +1017,12 @@ app.get('/lab/lab-sample-learn.js', (_req, reply) => reply.header('cache-control
 app.get('/lab/lab-template-construction.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-template-construction.js', import.meta.url), 'utf8'))); // how a garment is built: read by the pattern in the browser
 app.get('/lab/lab-template-proportions.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-template-proportions.js', import.meta.url), 'utf8'))); // each top's widths and sleeve traced off its sketch: read by the flats in the browser
 // the engineering page (hard goods and electronics) runs inside Design in the same frame as the pattern; its engineering is shared (src/lab-assembly.js)
-app.get('/lab/engineer', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-engineer.html', import.meta.url), 'utf8')));
+app.get('/lab/engineer', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-engineer.html', import.meta.url), 'utf8')));
 // the engineering measured against known products (staff; src/lab-benchmark.js)
-app.get('/lab/images/trial', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-image-trial.html', import.meta.url), 'utf8')));
-app.get('/lab/engineering/benchmark', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-benchmark.html', import.meta.url), 'utf8')));
+app.get('/lab/images/trial', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-image-trial.html', import.meta.url), 'utf8')));
+app.get('/lab/engineering/benchmark', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-benchmark.html', import.meta.url), 'utf8')));
 // the flats and the picture in real use (staff; src/lab-trip-routes.js)
-app.get('/lab/trip', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-trip.html', import.meta.url), 'utf8')));
+app.get('/lab/trip', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-trip.html', import.meta.url), 'utf8')));
 app.get('/lab/lab-assembly.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-assembly.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-parts3d.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-parts3d.js', import.meta.url), 'utf8')));
 // three.js for the engineering page's 3D view, from this site (the pages load no outside scripts): the build and the few addons it imports
@@ -1069,28 +1084,28 @@ app.get('/lab/flat-parts/:file', (req, reply) => {
   try { return reply.header('cache-control', 'public, max-age=86400').type('image/webp').send(readFileSync(new URL(`./flat-parts/${f}`, import.meta.url))); } catch { return reply.code(404).send('Not found'); }
 });
 app.get('/lab/finish.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-finish.js', import.meta.url), 'utf8')));
-app.get('/signature', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./signature.html', import.meta.url), 'utf8')));
-app.get('/team', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./team.html', import.meta.url), 'utf8')));
-app.get('/brand', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./brand.html', import.meta.url), 'utf8')));
+app.get('/signature', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./signature.html', import.meta.url), 'utf8')));
+app.get('/team', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./team.html', import.meta.url), 'utf8')));
+app.get('/brand', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./brand.html', import.meta.url), 'utf8')));
 registerBrandRoutes(app, { authenticate, adminOnly });
 app.get('/admin', sendAdmin);
 app.get('/clients/:id', sendAdmin);
 app.get('/platform', sendAdmin);
-app.get('/platform/map',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./platform-map.html',import.meta.url),'utf8')));
+app.get('/platform/map',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./platform-map.html',import.meta.url),'utf8')));
 app.get('/hub', sendClientHub);
 app.get('/projects/:id', async (req,reply)=>String(req.headers.host||'').toLowerCase().startsWith('work.')?sendAdmin(req,reply):sendClientHub(req,reply));
 // Tech pack page: editor on work., read-only viewer on the client hub, token viewer for factories.
-const sendTechPack=(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./techpack.html',import.meta.url),'utf8'));
-const sendStart=(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./start.html',import.meta.url),'utf8'));
+const sendTechPack=(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./techpack.html',import.meta.url),'utf8'));
+const sendStart=(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./start.html',import.meta.url),'utf8'));
 app.get('/start', sendStart);
 // Public prices: what one pack costs, the membership when there is one, and whether the gate is on (when it is off every pack is free). The page and /start read the same numbers.
-app.get('/pricing',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./pricing.html',import.meta.url),'utf8')));
+app.get('/pricing',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./pricing.html',import.meta.url),'utf8')));
 // the design service's packages (Design Lab work for a client): a price shows only when one is set, otherwise the page says "Quoted"
 const designPrice=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?Math.round(n):null};
 app.get('/v1/pricing',async(_req,reply)=>{const p=techPackPricing();return reply.header('cache-control','public, max-age=60').send({single:p.single,membership:p.membership?{amountCents:p.membership.amountCents,currency:p.membership.currency,period:p.membership.period,url:p.membership.url}:null,billing:billingOn(),
   design:{pieceCents:designPrice(process.env.DESIGN_PIECE_PRICE_CENTS),lineCents:designPrice(process.env.DESIGN_LINE_PRICE_CENTS),contactUrl:process.env.DESIGN_CONTACT_URL||'https://thefuturebasics.com/pages/contact'},lab:labAccess.pricing()})});
 // Account sign-up without a tech pack: a short form that opens a hub room straight away (see POST /v1/public/join).
-app.get('/join',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./join.html',import.meta.url),'utf8')));
+app.get('/join',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./join.html',import.meta.url),'utf8')));
 // The same page on a short address for texting: /j, or /j/kyle with the sender's name on it (and kept on the room as where it came from).
 // Only a handle that belongs to a staff member is believed; any other path is the plain page.
 async function staffFor(handle){const h=cleanHandle(handle);if(!h)return null;const u=(await pool.query(`select name,email from users where role='admin' and lower(email) like '%@thefuturebasics.com' and left(trim(both '-' from regexp_replace(lower(split_part(email,'@',1)),'[^a-z0-9-]','-','g')),30)=$1 limit 1`,[h])).rows[0];return u?{handle:h,first:(String(u.name||'').trim().split(/\s+/)[0]||h).replace(/^./,c=>c.toUpperCase())}:null}
@@ -1110,13 +1125,13 @@ app.get('/v1/admin/join-link',{preHandler:[authenticate,adminOnly]},async(req)=>
 // Client guide: how the hub works, with screenshots and an FAQ, plus the same guide as a PDF.
 const helpAssets=new URL('./help-assets/',import.meta.url);
 // The trade-fair page (the QR on the cards): brands start a tech pack, factories sign up for a referral link. Bilingual (see hub-i18n.js).
-app.get('/booth',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./booth.html',import.meta.url),'utf8')));
-app.get('/fair',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./fair.html',import.meta.url),'utf8')));
+app.get('/booth',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./booth.html',import.meta.url),'utf8')));
+app.get('/fair',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./fair.html',import.meta.url),'utf8')));
 // The factory sign-up as a home-screen tile (Add to Home Screen on the fair page): opens the factory door in Chinese, full screen, ready to hand across a table.
 app.get('/factory-signup.webmanifest',(_req,reply)=>reply.header('cache-control','public, max-age=3600').type('application/manifest+json').send({id:'/fair?side=factory',name:'Future Basics Factory Sign-up',short_name:'FB Factory',description:'Factories: get your own link for your buyers.',start_url:'/fair?side=factory&lang=zh&src=tile',scope:'/',display:'standalone',background_color:'#f6f6f2',theme_color:'#141416',icons:[{src:'/icons/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icons/icon-512.png',sizes:'512x512',type:'image/png'},{src:'/icons/icon-maskable-512.png',sizes:'512x512',type:'image/png',purpose:'maskable'}]}));
 app.get('/hub-i18n.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./hub-i18n.js',import.meta.url),'utf8')));
 app.get('/qrcode.js',(_req,reply)=>reply.header('cache-control','public, max-age=86400').type('application/javascript').send(readFileSync(new URL('./qrcode.js',import.meta.url),'utf8'))); // qrcode-generator, MIT (Kazuhiko Arase)
-app.get('/help',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./help.html',import.meta.url),'utf8')));
+app.get('/help',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./help.html',import.meta.url),'utf8')));
 app.get('/how-it-works',(_req,reply)=>reply.redirect('/help'));
 app.get('/help/guide.pdf',(_req,reply)=>{try{return reply.header('cache-control','no-cache').header('content-disposition','inline; filename="future-basics-client-hub-guide.pdf"').type('application/pdf').send(readFileSync(new URL('future-basics-client-hub-guide.pdf',helpAssets)))}catch{return reply.code(404).send({error:'Guide PDF not built yet'})}});
 app.get('/help/assets/:file',(req,reply)=>{const f=String(req.params.file||'');if(!/^[a-z0-9-]+\.(jpg|png|webp)$/.test(f)&&f!=='make-walk.json')return reply.code(404).send({error:'Not found'});try{return reply.header('cache-control',f.endsWith('.json')?'public, max-age=3600':'public, max-age=86400').header('cross-origin-resource-policy','cross-origin').type(f.endsWith('.json')?'application/json':f.endsWith('.png')?'image/png':f.endsWith('.webp')?'image/webp':'image/jpeg').send(readFileSync(new URL(f,helpAssets)))}catch{return reply.code(404).send({error:'Not found'})}}); // make-walk.json: the Make page's walkthrough (scripts/make-walkthrough.mjs)
@@ -1136,15 +1151,17 @@ app.get('/favicon.ico',(_req,reply)=>reply.redirect('/icons/icon-192.png'));
 app.get('/sign-pad.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./sign-pad.js',import.meta.url),'utf8'))); // signing with a finger: contracts and quotes
 app.get('/feedback.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./feedback.js',import.meta.url),'utf8')));
 app.get('/helper.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./helper.js',import.meta.url),'utf8')));
+// a long wait, shown: the card that says what a slow request is on right now (see wait.js and progress.js)
+app.get('/wait.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./wait.js',import.meta.url),'utf8')));
 app.get('/ball.js',(_req,reply)=>reply.header('cache-control','public, max-age=3600').type('application/javascript').send(readFileSync(new URL('./ball.js',import.meta.url),'utf8')));
 app.get('/categories.js',(_req,reply)=>reply.header('cache-control','public, max-age=3600').type('application/javascript').send(readFileSync(new URL('./categories.js',import.meta.url),'utf8')));
 app.get('/sample-review.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./sample-review.js',import.meta.url),'utf8')));
 app.get('/sample-form.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./sample-form.js',import.meta.url),'utf8')));
 // the sample corrections form: one page for the room's team and for staff (the page reads which from the host, as the tech pack does)
 // the shared workspace (team chat, the board, who is on what) and the presence script every page with something open uses
-app.get('/workspace',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./workspace.html',import.meta.url),'utf8')));
+app.get('/workspace',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./workspace.html',import.meta.url),'utf8')));
 app.get('/presence.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./presence.js',import.meta.url),'utf8')));
-app.get('/samples/:productId',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./sample-form.html',import.meta.url),'utf8')));
+app.get('/samples/:productId',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./sample-form.html',import.meta.url),'utf8')));
 app.get('/commercial.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./commercial.js',import.meta.url),'utf8')));
 app.get('/elec.js',(_req,reply)=>reply.header('cache-control','public, max-age=3600').type('application/javascript').send(readFileSync(new URL('./elec.js',import.meta.url),'utf8')));
 app.get('/pantone-c.js',(_req,reply)=>reply.header('cache-control','public, max-age=3600').type('application/javascript').send(readFileSync(new URL('./pantone-c.js',import.meta.url),'utf8')));
@@ -1168,12 +1185,12 @@ app.get('/chat.css',(_req,reply)=>reply.header('cache-control','no-cache').type(
 app.get('/photo-prep.js',(_req,reply)=>reply.header('cache-control','no-cache').type('application/javascript').send(readFileSync(new URL('./photo-prep.js',import.meta.url),'utf8')));
 app.get('/tech-packs/new', sendStart);
 app.get('/tech-packs/:productId', sendTechPack);
-const sendConsign=(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./consign.html',import.meta.url),'utf8'));
+const sendConsign=(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./consign.html',import.meta.url),'utf8'));
 app.get('/consign', sendConsign);
 app.get('/consign/:id', sendConsign);
-app.get('/tp/:token', sendTechPack);
+app.get('/tp/:token', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').type('text/html').send(readFileSync(new URL('./techpack.html', import.meta.url), 'utf8'))); // a secret link: never kept by the browser (the same page, signed in, is kept: see src/page-cache.js)
 app.get('/i/:code',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').header('referrer-policy','no-referrer').type('text/html').send(readFileSync(new URL('./invite.html',import.meta.url),'utf8')));
-app.get('/print/:id',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./print.html',import.meta.url),'utf8')));
+app.get('/print/:id',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./print.html',import.meta.url),'utf8')));
 app.get('/v1/public/config', async () => ({ workHubUrl, clientHubUrl, startProjectUrl, googleSsoEnabled }));
 // Build one now, on the Make page: the recipe menu's flats and what the piece's tech pack would say; no sign-in and no AI (src/make-demo.js)
 registerMakeDemoRoutes(app, { allowed: publicIntakeAllowed, log: app.log });
@@ -6964,7 +6981,7 @@ const runPictureSweep = async (opts = {}) => {
 const PICTURE_JOB = 'Pack picture clean-up';
 jobEvery(PICTURE_JOB, 24 * 3600 * 1000, async () => { const r = await runPictureSweep(); if (r.trashed || r.purged) app.log.info(r, 'pack pictures cleared out'); return (r.trashed || 0) + (r.purged || 0); }, { delay: 20 * 60 * 1000 });
 // Sites & health → Pack pictures: the page staff watch it on
-app.get('/platform/pictures',(_req,reply)=>reply.header('cache-control','no-store, max-age=0').type('text/html').send(readFileSync(new URL('./platform-pictures.html',import.meta.url),'utf8')));
+app.get('/platform/pictures',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./platform-pictures.html',import.meta.url),'utf8')));
 registerPlatformPicturesRoutes(app, { pool, authenticate, adminOnly, getSetting, runSweep: runPictureSweep, firstRunAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(), jobInfo: () => telemetrySnapshot().jobs.find(j => j.name === PICTURE_JOB) || null });
 // The CRM stays in step with the hub: clients, leads and the people who sign in for them are contacts, tagged client / lead / tech-pack.
 // SALES_AUTO=off: runs are processed only when asked (POST /v1/sales/automations/process). The journeys set it on every server: they share one

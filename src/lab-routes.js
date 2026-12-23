@@ -20,6 +20,10 @@ import { ROLES, cleanLine, lineWarnings, planSummary, generateLines, planCsv, ma
 import { planPieces, pieceArt } from './lab-plan-art.js';
 import { salesDigest, sizeSplit } from './lab-sales.js';
 import { roomSalesRead } from './lab-sales-routes.js';
+import { calendarDigest, demandDigest } from './lab-signals.js';
+import { roomCalendar, roomDemand } from './lab-signals-routes.js';
+import { marketDigest } from './lab-market.js';
+import { roomMarket } from './lab-market-routes.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -182,9 +186,11 @@ export function registerLabRoutes(app, d) {
     // across sizes the way the room's own sales of that category run, when it has any
     const pics = new Map((await pool.query(`select distinct on (line_id) line_id, id from lab_concepts where plan_id=$1 and line_id is not null and status<>'rejected' and (thumb is not null or flat_thumb is not null)
       order by line_id, (status in ('approved','tech_pack')) desc, updated_at desc`, [id])).rows.map(r => [r.line_id, r.id]));
-    const curves = new Map(((await roomSalesRead(pool, plan.client_id).catch(() => null))?.sizeCurves || []).map(c => [c.id, c.sizes]));
+    const sold = await roomSalesRead(pool, plan.client_id).catch(() => null), curves = new Map((sold?.sizeCurves || []).map(c => [c.id, c.sizes]));
+    // what the room's own pieces of a category really cost a unit (from the hub's prices, for the products it has sold): shown beside an estimated cost
+    const hubCost = new Map((sold?.margin?.categories || []).map(c => [c.id, { cents: c.unitCostCents, products: c.products }]));
     const lines = rows.map(r => ({ ...lineShape(r, ladders, econ, anchor, refs), conceptCount: cc.get(r.id)?.n || 0, approvedConcepts: cc.get(r.id)?.approved || 0, productId: cc.get(r.id)?.product_id || null,
-      art: pieceArt(r), picture: pics.get(r.id) || null, sizes: r.status === 'dropped' ? [] : sizeSplit(r.qty, curves.get(r.category)) }));
+      art: pieceArt(r), picture: pics.get(r.id) || null, sizes: r.status === 'dropped' ? [] : sizeSplit(r.qty, curves.get(r.category)), hubCost: hubCost.get(r.category) || null }));
     return { plan: planShape({ ...plan, lines: rows.length }), program: plan.program || null, lines, summary: planSummary(lines.map(l => ({ ...l })), ladders, econ, anchor), ladders, economics: econ, anchor, roles: ROLES };
   }
   const touch = id => pool.query('update lab_plans set updated_at=now() where id=$1', [id]);
@@ -217,8 +223,9 @@ export function registerLabRoutes(app, d) {
     const trends = await trendsFor(180); if (!trends.total) return bad(reply, 'The library is empty. Read some brands first, then plan from what they make.', 409);
     const cats = Array.isArray(b.categories) ? b.categories.map(String).filter(c => CATEGORY_IDS.includes(c)) : [];
     // the room's own sales steer the draft when it has any (and the person has not said to leave them out): a client's room is its own; staff name the room
-    const salesRoom = own(req) || (UUID.test(String(b.clientId || '')) ? b.clientId : null), sold = b.useSales === false ? null : await roomSalesRead(pool, salesRoom), sales = sold?.units ? salesDigest(sold) : null;
-    let out; try { out = await generateLines({ trends, code: await loadCode(), brief: b.brief, season: b.season, size: Number(b.size) || 12, categories: cats, sales, askImpl, env, fetchImpl }); } catch (e) { return bad(reply, e.message, 502); }
+    const salesRoom = own(req) || (UUID.test(String(b.clientId || '')) ? b.clientId : null), sold = b.useSales === false ? null : await roomSalesRead(pool, salesRoom), sales = sold?.units ? salesDigest(sold) : null,
+      calendar = b.useSales === false ? null : calendarDigest(await roomCalendar(pool, salesRoom).catch(() => null)), demand = b.useSales === false ? null : demandDigest(await roomDemand(pool, salesRoom).catch(() => null)), market = b.useSales === false ? null : marketDigest(await roomMarket(pool, salesRoom).catch(() => null));
+    let out; try { out = await generateLines({ trends, code: await loadCode(), brief: b.brief, season: b.season, size: Number(b.size) || 12, categories: cats, sales, calendar, demand, market, askImpl, env, fetchImpl }); } catch (e) { return bad(reply, e.message, 502); }
     if (!out.lines.length) return bad(reply, 'The assistant did not come back with a usable plan. Try again, or name fewer categories.', 502);
     const cid = own(req), plan = (await pool.query(`insert into lab_plans(name,season,brief,summary,cost_cents,created_by,client_id,brand) values($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [name, clip(b.season, 40), clip(b.brief, 800), out.summary, Math.max(out.costCents, 0.001), actorOf(req), cid, cid ? await roomBrand(cid) : null])).rows[0];
     let sort = 0; for (const l of out.lines) await pool.query(`insert into lab_plan_lines(plan_id,category,role,name,brief,twist,rationale,price_cents,cost_cents,qty,refs,sort) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [plan.id, l.category, l.role, l.name, l.brief, l.twist, l.rationale, l.priceCents, l.costCents, l.qty, l.refs, sort++]);

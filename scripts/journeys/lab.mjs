@@ -5592,7 +5592,7 @@ await journey('J301', 'The work gets the screen, and the pattern looks like the 
   } finally { await br.close(); await K(`/concepts/${cid}`, { method: 'DELETE' }); }
 });
 
-await journey('J302', 'An answer that has not changed is not sent again, and nobody is shown a copy they may not see: the Lab board\'s list and a page\'s scripts carry a fingerprint and answer 304 the second time; a change brings the new answer; a signed-out request with the fingerprint is still refused; pages are never kept; and a library graphic\'s small copy is a fraction of the size while the full one is untouched', async () => {
+await journey('J302', 'An answer that has not changed is not sent again, and nobody is shown a copy they may not see: the Lab board\'s list and a page\'s scripts carry a fingerprint and answer 304 the second time; a change brings the new answer; a signed-out request with the fingerprint is still refused; a page is asked for every time and never shown stale; and a library graphic\'s small copy is a fraction of the size while the full one is untouched', async () => {
   const get = (path, h = {}) => fetch(BASE + path, { headers: { 'accept-encoding': 'gzip', ...h } }), auth = { authorization: 'Bearer ' + kyleT };
   const cid = (await K('/concepts/from-scratch', { body: { category: 'tops', style: 'hoodie', name: `Kept ${stamp}` } })).json.concept.id;
   try {
@@ -5611,7 +5611,12 @@ await journey('J302', 'An answer that has not changed is not sent again, and nob
     const s2 = await get('/lab/nav.js', { 'if-none-match': st });
     ok(s1.status === 200 && st && s2.status === 304, '5. a page\'s script answers 304 the second time', { first: s1.status, tag: st, second: s2.status });
     const pg = await get('/lab/studio'); await pg.arrayBuffer();
-    ok(pg.status === 200 && /no-store/.test(pg.headers.get('cache-control') || '') && !pg.headers.get('etag'), '6. a page itself is never kept, as before', { cc: pg.headers.get('cache-control'), tag: pg.headers.get('etag') });
+    // with the Lab's cookie the page itself: kept by the browser but asked for every time, and answered 304 when it has not changed (src/page-cache.js)
+    const door = await get('/v1/lab/door', auth), cookie = (door.headers.get('set-cookie') || '').split(';')[0]; await door.arrayBuffer();
+    const in1 = await get('/lab/studio', { cookie }), ptag = in1.headers.get('etag'); await in1.arrayBuffer();
+    const in2 = await get('/lab/studio', { cookie, 'if-none-match': ptag || 'none' }); await in2.arrayBuffer();
+    ok(pg.status === 200 && /no-store/.test(pg.headers.get('cache-control') || '') && !pg.headers.get('etag') && in1.status === 200 && in1.headers.get('cache-control') === 'private, no-cache' && !!ptag && in2.status === 304,
+      '6. the door a signed-out visitor is shown is never kept; the page itself is kept but asked for every time, and unchanged it answers 304', { door: pg.headers.get('cache-control'), page: in1.headers.get('cache-control'), tag: ptag, again: in2.status });
     // a library graphic's small copy
     const raw = Buffer.alloc(900 * 900 * 4); for (let i = 0; i < raw.length; i += 4) { const x = (i / 4) % 900, y = Math.floor(i / 4 / 900), on = Math.hypot(x - 450, y - 450) < 400; raw[i] = (x * 7 + y * 3) & 255; raw[i + 1] = (x * 2 + y * 5) & 255; raw[i + 2] = (i * 2654435761 >>> 24) & 255; raw[i + 3] = on ? 255 : 0; }
     const up = await K('/library/graphics/upload', { body: { image: `data:image/png;base64,${(await sharp(raw, { raw: { width: 900, height: 900, channels: 4 } }).png().toBuffer()).toString('base64')}`, name: `Small copy ${stamp}` } });
