@@ -35,6 +35,8 @@ seconds). Each notes the step it is on; the page asks once a second (`…/flats/
 the step, the time so far and one line on why. The card is a status, not a dialog: it blocks nothing and shows only after 0.7 s. The notes
 live in memory on the one machine doing the work and are dropped when the request ends.
 
+A market read (Line plans → Demand) is the third long wait, and runs in the background: its card shows each search and page as the assistant starts it, from the streamed request (`stepTeller` in `src/lab-market.js`).
+
 Adding one: wrap the work in `progress.during(key, firstStep, step => …)`, add a `…/progress` route behind the same gate as the work, and
 wrap the page's call in `FBWait.during(promise, { title, note, progress, steps })`.
 
