@@ -73,9 +73,33 @@ const MARKET_SCHEMA = {
 };
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 // Live path: Claude with web search and fetch. Fixture path (AI_FIXTURE): the fixture file's "market" object, or a small made-up read marked as such.
-export async function readMarket({ categories = [], terms = [], region = 'United States', today = new Date().toISOString().slice(0, 10) } = {}) {
+// What one piece of the assistant's work says it is doing, in words for the person waiting: a search it is about to run, a page it is about
+// to open. null for anything else (its own notes, the results coming back). Pure, so it can be checked without the assistant.
+export function stepOf(block) {
+  if (block?.type !== 'server_tool_use') return null;
+  if (block.name === 'web_search') { const q = clip(block.input?.query, 90); return { kind: 'search', label: q ? `Searching: ${q}` : 'Searching public sources' }; }
+  if (block.name === 'web_fetch') { let host = ''; try { host = new URL(String(block.input?.url || '')).hostname.replace(/^www\./, ''); } catch {} return { kind: 'page', label: host ? `Reading ${clip(host, 60)}` : 'Reading a page it found' }; }
+  if (block.name === 'code_execution') return { kind: 'sort', label: 'Searching and sorting through the results' };
+  return null;
+}
+// Keeps count as the assistant works and tells onStep each time it starts something new: { label, searches, pages }. After it has stopped
+// searching and written a few hundred characters, it is writing its answer. onStep must never break the read, so its errors are dropped.
+export function stepTeller(onStep) {
+  let searches = 0, pages = 0, used = false, since = 0, writing = false;
+  const say = label => { try { onStep?.({ label, searches, pages }); } catch {} };
+  return {
+    block(b) { const st = stepOf(b); if (!st) return; used = true; since = 0; writing = false; if (st.kind === 'search') searches += 1; if (st.kind === 'page') pages += 1; say(st.label); },
+    text(delta) { since += String(delta || '').length; if (used && !writing && since > 400) { writing = true; say('Writing up what it found'); } },
+    counts: () => ({ searches, pages }),
+  };
+}
+
+// onStep (optional): told what the assistant is doing as it does it, for the page that is waiting (see stepTeller). With it the answer is
+// read as it streams, which is also what keeps a two-minute request from timing out; without it the request is made in one piece as before.
+export async function readMarket({ categories = [], terms = [], region = 'United States', today = new Date().toISOString().slice(0, 10), onStep = null } = {}) {
   const cats = categories.map(c => clip(c, 40)).filter(Boolean).slice(0, 8), asked = terms.map(t => clip(t, 60)).filter(Boolean).slice(0, 12);
   if (process.env.AI_FIXTURE) {
+    const told = stepTeller(onStep); told.block({ type: 'server_tool_use', name: 'web_search', input: { query: `${asked[0] || cats[0] || 'heavyweight tees'} search trend` } }); told.block({ type: 'server_tool_use', name: 'web_fetch', input: { url: 'https://www.example.com/trends' } });
     await new Promise(r => setTimeout(r, Number(process.env.AI_FIXTURE_DELAY_MS || 0)));
     const fx = (() => { try { return JSON.parse(readFileSync(process.env.AI_FIXTURE, 'utf8')).market; } catch { return null; } })();
     if (fx) return { ...fx, consulted: fx.consulted || (fx.signals || []).map(s => s.sourceUrl), model: 'fixture' };
@@ -104,12 +128,27 @@ Rules:
   const text = `Categories this brand sells or plans: ${cats.join(', ') || '(not given: look at menswear-led, unisex basics)'}\n${asked.length ? `Its customers searched its store for these and found nothing, or it asked about them: ${asked.join(', ')}\n` : ''}\nFind the public demand signals and return them.`;
   const tools = [{ type: 'web_search_20260209', name: 'web_search', max_uses: 10 }, { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 8 }];
   const first = [{ role: 'user', content: [{ type: 'text', text }] }], base = { model: AI_MODEL, max_tokens: 8000, system, tools };
+  // One request. With someone waiting (onStep) it is streamed, and each search and page is told as it starts. A stream that cannot be
+  // started at all (nothing came back, and it was not the API saying no) falls back to the request in one piece, so the read still happens.
+  const told = stepTeller(onStep);
+  const ask = async (api, params) => {
+    if (onStep && typeof api.stream === 'function') {
+      let got = false;
+      try {
+        const stream = api.stream(params);
+        stream.on('contentBlock', b => { got = true; told.block(b); });
+        stream.on('text', d => { got = true; told.text(d); });
+        return await stream.finalMessage();
+      } catch (e) { if (got || e instanceof Anthropic.APIError) throw e; }
+    }
+    return api.create(params);
+  };
   // server tools can pause a long turn: hand the partial turn back until the model finishes (as src/ai.js does for its own research)
   const run = async structured => {
     const params = structured ? { ...base, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'medium', format: { type: 'json_schema', schema: MARKET_SCHEMA } } }
       : { ...base, system: base.system + '\n\nFinish with a single JSON object matching this JSON schema and nothing after it:\n' + JSON.stringify(MARKET_SCHEMA) };
     let messages = first, res;
-    for (let i = 0; i < 5; i++) { res = structured ? await client.beta.messages.create({ ...params, messages }) : await client.messages.create({ ...params, messages }); if (res.stop_reason !== 'pause_turn') break; messages = [...messages, { role: 'assistant', content: res.content }]; }
+    for (let i = 0; i < 5; i++) { res = await ask(structured ? client.beta.messages : client.messages, { ...params, messages }); if (res.stop_reason !== 'pause_turn') break; messages = [...messages, { role: 'assistant', content: res.content }]; }
     return res;
   };
   let response; try { response = await run(true); } catch (e) { if (!(e instanceof Anthropic.BadRequestError)) throw e; response = await run(false); }

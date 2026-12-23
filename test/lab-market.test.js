@@ -55,3 +55,45 @@ test('without a key the read is a marked fixture, and its unsourced line does no
     const { signals, dropped } = cleanMarket(raw, { today: '2026-12-23' }); assert.deepEqual(signals.map(s => [s.term, s.direction]), [['rain jacket', 'rising'], ['skinny jeans', 'falling']]); assert.equal(dropped, 1); }
   finally { if (was === undefined) delete process.env.AI_FIXTURE; else process.env.AI_FIXTURE = was; }
 });
+
+test('what the assistant is doing, in words for the person waiting: a search, a page, and then the write-up', async () => {
+  const { stepOf, stepTeller } = await import('../src/lab-market.js');
+  assert.deepEqual(stepOf({ type: 'server_tool_use', name: 'web_search', input: { query: '  wide-leg   denim trend 2026 ' } }), { kind: 'search', label: 'Searching: wide-leg denim trend 2026' });
+  assert.deepEqual(stepOf({ type: 'server_tool_use', name: 'web_fetch', input: { url: 'https://www.shopify.com/blog/trending-products?x=1' } }), { kind: 'page', label: 'Reading shopify.com' }); // the site, never the whole address
+  assert.equal(stepOf({ type: 'server_tool_use', name: 'web_fetch', input: { url: 'not a url' } }).label, 'Reading a page it found');
+  assert.equal(stepOf({ type: 'server_tool_use', name: 'web_search', input: {} }).label, 'Searching public sources');
+  assert.equal(stepOf({ type: 'server_tool_use', name: 'code_execution', input: {} }).kind, 'sort');
+  for (const b of [{ type: 'text', text: 'x' }, { type: 'web_search_tool_result', content: [] }, { type: 'server_tool_use', name: 'bash_code_execution' }, null, undefined]) assert.equal(stepOf(b), null);
+  assert.ok(stepOf({ type: 'server_tool_use', name: 'web_search', input: { query: 'q'.repeat(400) } }).label.length <= 101);
+
+  const said = [], t = stepTeller(s => said.push(s));
+  t.text('I will look for search trends first. '.repeat(20)); // words before any search are not the write-up
+  t.block({ type: 'server_tool_use', name: 'web_search', input: { query: 'rain jacket trend' } });
+  t.block({ type: 'web_search_tool_result', content: [] });
+  t.block({ type: 'server_tool_use', name: 'web_fetch', input: { url: 'https://trends.google.com/trending' } });
+  t.text('x'.repeat(300)); assert.equal(said.length, 2); // not yet enough to call it writing
+  t.text('x'.repeat(200)); t.text('x'.repeat(900));
+  assert.deepEqual(said, [{ label: 'Searching: rain jacket trend', searches: 1, pages: 0 }, { label: 'Reading trends.google.com', searches: 1, pages: 1 }, { label: 'Writing up what it found', searches: 1, pages: 1 }]);
+  t.block({ type: 'server_tool_use', name: 'web_search', input: { query: 'second look' } }); t.text('y'.repeat(500));
+  assert.equal(said.at(-2).label, 'Searching: second look'); assert.equal(said.at(-1).label, 'Writing up what it found'); assert.deepEqual(t.counts(), { searches: 2, pages: 1 });
+  // a listener that throws never breaks the read, and no listener is fine
+  const loud = stepTeller(() => { throw new Error('the page went away'); }); loud.block({ type: 'server_tool_use', name: 'web_search', input: { query: 'x' } });
+  stepTeller(null).block({ type: 'server_tool_use', name: 'web_search', input: { query: 'x' } });
+});
+
+test('the stand-in read tells its steps too, so the page can be checked without the assistant', async () => {
+  const was = process.env.AI_FIXTURE; process.env.AI_FIXTURE = '/no/such/file.json';
+  try { const said = []; await readMarket({ categories: ['Outerwear'], terms: ['rain jacket'], today: '2026-12-23', onStep: s => said.push(s) });
+    assert.deepEqual(said, [{ label: 'Searching: rain jacket search trend', searches: 1, pages: 0 }, { label: 'Reading example.com', searches: 1, pages: 1 }]); }
+  finally { if (was === undefined) delete process.env.AI_FIXTURE; else process.env.AI_FIXTURE = was; }
+});
+
+test('with someone waiting the read is streamed, and a stream that cannot start falls back to one request', async () => {
+  const { readFileSync } = await import('node:fs'); const src = readFileSync(new URL('../src/lab-market.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(onStep && typeof api\.stream === 'function'\)/);
+  assert.match(src, /stream\.on\('contentBlock', b => \{ got = true; told\.block\(b\); \}\)/);
+  assert.match(src, /return await stream\.finalMessage\(\);\s*\} catch \(e\) \{ if \(got \|\| e instanceof Anthropic\.APIError\) throw e; \}\s*\}\s*return api\.create\(params\);/);
+  // the SDK this was written against has both: a stream on the beta and the plain client, with these events
+  const d = f => readFileSync(new URL(`../node_modules/@anthropic-ai/sdk/lib/${f}`, import.meta.url), 'utf8');
+  for (const f of ['BetaMessageStream.d.ts', 'MessageStream.d.ts']) { assert.match(d(f), /contentBlock: \(content: /); assert.match(d(f), /text: \(textDelta: string, textSnapshot: string\) => void/); assert.match(d(f), /finalMessage\(\): Promise</); }
+});

@@ -29,13 +29,20 @@ export function registerLabMarketRoutes(app, { pool, authenticate, adminOnly, la
   const actorOf = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
   const roomOf = (req, named) => { const mine = own(req); if (mine) return mine; const v = String(named ?? req.query?.client ?? ''); return UUID.test(v) ? v : null; };
   const cap = () => Number(env.LAB_DAILY_MARKET ?? 4);
+  // What each running read is doing right now, for the page waiting on it: the search it is on or the page it is opening, and how many of
+  // each so far. Kept in memory on the machine doing the read and dropped when it ends; the read itself is saved in the tables either way,
+  // so a page that finds no note here (another machine, a restart) still shows the time so far and that it is running.
+  const going = new Map();
 
   async function state(clientId) {
     await pool.query(`update lab_market_reads set status='failed', note='It was cut off before it finished. Run it again.', finished_at=now() where status='running' and created_at < now() - ($1 || ' milliseconds')::interval`, [String(STALE_MS)]);
     const [reads, read] = await Promise.all([
-      pool.query(`select r.*, (select count(*)::int from lab_market_signals s where s.read_id=r.id) signals from lab_market_reads r where r.client_id is not distinct from $1 order by r.created_at desc limit 20`, [clientId]),
+      pool.query(`select r.*, (select count(*)::int from lab_market_signals s where s.read_id=r.id) signals, greatest(0, extract(epoch from now() - r.created_at))::int age from lab_market_reads r where r.client_id is not distinct from $1 order by r.created_at desc limit 20`, [clientId]),
       roomMarket(pool, clientId)]);
-    return { ready: providerReady('anthropic', env), running: reads.rows.some(r => r.status === 'running'), read,
+    const now = reads.rows.find(r => r.status === 'running'), note = now ? going.get(now.id) : null;
+    return { ready: providerReady('anthropic', env), running: !!now, read,
+      // the read in progress: how long it has been going, and what it is on when this machine knows
+      progress: now ? { id: now.id, seconds: now.age, label: note?.label || '', searches: note?.searches || 0, pages: note?.pages || 0 } : null,
       reads: reads.rows.map(r => ({ id: r.id, source: r.source, label: r.label, status: r.status, note: r.note, summary: r.summary, signals: r.signals, createdAt: r.created_at, finishedAt: r.finished_at })) };
   }
   // what the room's own data says to look for: the categories it sells and is asked for, and what its customers searched for and did not find
@@ -63,11 +70,16 @@ export function registerLabMarketRoutes(app, { pool, authenticate, adminOnly, la
     const row = (await pool.query(`insert into lab_market_reads(client_id,source,label,status,terms,created_by) values($1,'web',$2,'running',$3,$4) returning id`, [clientId, clip([...sub.categories, ...sub.terms].join(', '), 200), JSON.stringify(sub), actorOf(req)])).rows[0];
     // the read takes a minute or two: it is answered now and finished in the background, and the page asks again until it is done
     (async () => {
+      const tell = st => { const was = going.get(row.id) || {}; going.set(row.id, { label: clip(st?.label, 140) || was.label || '', searches: Number(st?.searches ?? was.searches) || 0, pages: Number(st?.pages ?? was.pages) || 0 }); };
+      tell({ label: 'Working out what to look for' });
       try {
-        const raw = await readImpl(sub), { signals, dropped } = cleanMarket(raw);
+        const raw = await readImpl({ ...sub, onStep: tell });
+        tell({ label: 'Checking each line against the page it came from' });
+        const { signals, dropped } = cleanMarket(raw);
         await keepSignals(row.id, clientId, signals);
         await pool.query(`update lab_market_reads set status='done', summary=$2, note=$3, finished_at=now() where id=$1`, [row.id, clip(raw.summary, 600), clip([signals.length ? `${signals.length} signal${signals.length === 1 ? '' : 's'} from ${new Set(signals.map(s => s.sourceName)).size} source${new Set(signals.map(s => s.sourceName)).size === 1 ? '' : 's'}` : 'nothing with a source it could show was found', dropped ? `${dropped} left out (no source that was opened, or too old)` : '', raw.notes].filter(Boolean).join(' · '), 600)]);
       } catch (e) { log.warn?.({ err: e.message }, 'lab market read failed'); await pool.query(`update lab_market_reads set status='failed', note=$2, finished_at=now() where id=$1`, [row.id, clip(e.message, 300)]).catch(() => {}); }
+      finally { going.delete(row.id); }
     })();
     return reply.code(202).send(await state(clientId));
   });
