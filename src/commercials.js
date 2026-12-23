@@ -58,8 +58,10 @@ export function projectFinancialRollups(projects, products, quotes, invoices, { 
     }
     const pricedProducts = committedProducts + estimatedProducts;
     const invoicedCents = projectInvoices.reduce((sum, invoice) => sum + Number(invoice.amount_cents || 0), 0);
-    const paidCents = projectInvoices.filter(invoice => invoice.status === 'paid').reduce((sum, invoice) => sum + Number(invoice.amount_cents || 0), 0);
-    const outstandingCents = projectInvoices.filter(invoice => invoice.status === 'due' || invoice.status === 'draft').reduce((sum, invoice) => sum + Number(invoice.amount_cents || 0), 0);
+    // a Money invoice (an agreement's deposit or balance, src/room-money.js) can be part paid: what has come in on it counts as paid, the rest as outstanding
+    const partPaid = invoice => (invoice.status === 'paid' ? 0 : Math.min(Number(invoice.amount_cents || 0), Number(invoice.paid_cents || 0)));
+    const paidCents = projectInvoices.reduce((sum, invoice) => sum + (invoice.status === 'paid' ? Number(invoice.amount_cents || 0) : partPaid(invoice)), 0);
+    const outstandingCents = projectInvoices.filter(invoice => invoice.status === 'due' || invoice.status === 'draft').reduce((sum, invoice) => sum + Number(invoice.amount_cents || 0) - partPaid(invoice), 0);
     const base = {
       projectId: project.id, currency: currency || projectInvoices[0]?.currency || 'USD', productCount: projectProducts.length,
       pricedProducts, quotedProducts: committedProducts, committedProducts, estimatedProducts,
@@ -67,7 +69,8 @@ export function projectFinancialRollups(projects, products, quotes, invoices, { 
       clientMarginPct: projectedRetailCents > 0 ? Number((((projectedRetailCents - clientCostCents) / projectedRetailCents) * 100).toFixed(1)) : null,
       invoicedCents, paidCents, outstandingCents, lines, invoices: projectInvoices.map(invoice => ({
         id: invoice.id, number: invoice.number, amount_cents: invoice.amount_cents,
-        currency: invoice.currency, status: invoice.status, due_date: invoice.due_date, external_url: invoice.external_url, created_at: invoice.created_at
+        currency: invoice.currency, status: invoice.status, due_date: invoice.due_date, external_url: invoice.external_url, created_at: invoice.created_at,
+        ...(invoice.money ? { money: true, kind: invoice.kind, paid_cents: Number(invoice.paid_cents || 0), contract_number: invoice.contract_number || '' } : {})
       }))
     };
     return internal ? {

@@ -538,6 +538,37 @@ try {
     const rm = (await outbox(RC)).find(e => /^Receipt for invoice PI-/.test(e.subject)); ok(receiptPdfOn(rm) || (rm && rm.attachments.some(x => / - Receipt R-.+\.pdf$/.test(x.filename) && x.head === '%PDF-')), 'the client is emailed the receipt with its PDF', rm && [rm.subject, rm.attachments]);
     ok((await PI(token, '/complete', { body: { paymentIntentId: pid } })).json.already === true && (await hook('payment_intent.succeeded', { id: pid, metadata: { invoice: inv.id } })).status === 200 && sql(`select count(*) from money_payments where invoice_id='${inv.id}'`) === '1', 'finishing again, or Stripe telling us again, records nothing more');
     ok((await PI(token, '/payment-intent', { body: { go: true } })).status === 409 && (await fetch(`${BASE}/v1/public/invoices/${token}/receipt.pdf`)).status === 200, 'a paid invoice takes no more payments, and its receipt downloads from the page');
+    // The room it was for sees it. A payment on a Money invoice (an agreement's deposit through Stripe, here) used to reach neither the
+    // client's card in the work console nor the project's money: only store orders did (src/room-money.js).
+    {
+      const A = (path, o = {}) => call(path, { token: kyle, ...o }), card = async () => ((await A('/v1/admin/dashboard')).json.clients || []).find(c => c.id === clientId) || {};
+      const pr = sql(`insert into projects(client_id,name,status) values('${clientId}','Match books ${stamp}','active') returning id`).split('\n')[0];
+      const before = await card(), fin = async () => ((await A(`/v1/admin/clients/${clientId}`)).json.projectFinancials || []).find(f => f.projectId === pr) || {};
+      const mkFor = async (n, cents) => (await M('/invoices', { body: { number: `PI-${stamp}-${n}`, company: 'Salon Supply Co', contactName: 'Pat Payer', contactEmail: RC, issuedOn: today, terms: 'Net 14', dueOn: today, lines: [{ description: 'Match books', qty: 1, rateCents: cents }], payWith: 'stripe', workKind: 'product', projectId: pr } })).json.invoice;
+      const dep = await mkFor('R1', 248000), bal = await mkFor('R2', 248000);
+      const f0 = await fin(); ok(dep?.projectId === pr && (f0.invoicedCents || 0) === 0 && (f0.invoices || []).length === 0 && Number((await card()).paid_cents) === Number(before.paid_cents), 'an invoice still in draft is not yet invoiced on its project, and nothing is paid', { dep: dep?.projectId, f0: [f0.invoicedCents, f0.paidCents] });
+      await M(`/invoices/${dep.id}/pay-link`, { body: {} }); const dtok = (await M(`/invoices/${dep.id}`)).json.invoice.payUrl.split('/pay/')[1];
+      const f1 = await fin(); ok(f1.invoicedCents === 248000 && f1.paidCents === 0 && f1.outstandingCents === 248000 && f1.invoices.length === 1 && f1.invoices[0].money === true && f1.invoices[0].status === 'due' && f1.invoices[0].number === dep.number, 'sent, it is invoiced and outstanding on the project', f1.invoices);
+      const dpid = (await PI(dtok, '/payment-intent', { body: { go: true } })).json.clientSecret.split('_secret_')[0]; stripePay(dpid, 'pm_card_ok');
+      ok((await PI(dtok, '/complete', { body: { paymentIntentId: dpid } })).json.paid === true, '(the deposit is paid through Stripe)');
+      const after = await card(), d = (await A(`/v1/admin/clients/${clientId}`)).json, f2 = (d.projectFinancials || []).find(f => f.projectId === pr) || {}, row = (d.payments || []).find(x => x.invoice_number === dep.number);
+      ok(Number(after.paid_cents) === Number(before.paid_cents) + 248000 && Number(after.payment_count) === Number(before.payment_count) + 1, 'the client\'s card in the work console counts the Stripe payment', { before: [before.paid_cents, before.payment_count], after: [after.paid_cents, after.payment_count] });
+      ok(row && row.kind === 'invoice' && row.source === 'stripe' && Number(row.amount_cents) === 248000 && row.title === `Invoice ${dep.number} · card` && row.project_id === pr, 'it is in the room\'s payments, as a card payment on that invoice', row);
+      ok(f2.invoicedCents === 248000 && f2.paidCents === 248000 && f2.outstandingCents === 0 && f2.invoices[0].status === 'paid' && f2.invoices.every(i => i.number !== bal.number), 'the project shows the deposit invoiced and paid, nothing outstanding; the balance, still a draft, is not there yet', f2.invoices);
+      // a part payment recorded by hand on the balance
+      await M(`/invoices/${bal.id}/pay-link`, { body: {} }); const part = await M(`/invoices/${bal.id}/payments`, { body: { amountCents: 100000, paidOn: today, method: 'wire', reference: 'W-1' } });
+      const f3 = await fin(), c3 = await card();
+      ok(part.status < 300 && f3.invoicedCents === 496000 && f3.paidCents === 348000 && f3.outstandingCents === 148000 && Number(c3.paid_cents) === Number(before.paid_cents) + 348000 && Number(c3.payment_count) === Number(before.payment_count) + 2, 'a part payment recorded by hand counts for what came in, on the project and on the card', { part: part.status, f3: [f3.invoicedCents, f3.paidCents, f3.outstandingCents], card: [c3.paid_cents, c3.payment_count] });
+      // the payment taken off again, and the invoice voided: neither counts any more
+      const pid2 = sql(`select id from money_payments where invoice_id='${bal.id}'`).split('\n')[0], off = await call(`/v1/money/payments/${pid2}`, { token: kyle, method: 'DELETE' });
+      const f4 = await fin(), c4 = await card();
+      ok(off.status < 300 && f4.paidCents === 248000 && f4.outstandingCents === 248000 && Number(c4.paid_cents) === Number(before.paid_cents) + 248000 && Number(c4.payment_count) === Number(before.payment_count) + 1, 'a payment taken off again comes off the project and the card', { off: off.status, f4: [f4.paidCents, f4.outstandingCents], card: [c4.paid_cents, c4.payment_count] });
+      const vd = await M(`/invoices/${bal.id}/void`, { body: {} }); const f5 = await fin();
+      ok(vd.status < 300 && f5.invoicedCents === 248000 && f5.paidCents === 248000 && f5.outstandingCents === 0 && f5.invoices.length === 1, 'and a voided invoice is no longer invoiced on its project', { voided: vd.status, f5: [f5.invoicedCents, f5.paidCents, f5.outstandingCents] });
+      // another room sees none of it
+      const otherRoom = await mk(), oc = ((await A('/v1/admin/dashboard')).json.clients || []).find(c => c.id === otherRoom.client?.id) || {};
+      ok(Number(oc.paid_cents || 0) === 0 && Number(oc.payment_count || 0) === 0, 'another room\'s card is untouched', [oc.paid_cents, oc.payment_count]);
+    }
     // paid by bank: on its way for a few days, then Stripe says it cleared
     const bank = await mkInv(3, 500000); await M(`/invoices/${bank.id}/pay-link`, { body: {} });
     const btok = (await M(`/invoices/${bank.id}`)).json.invoice.payUrl.split('/pay/')[1], bpid = (await PI(btok, '/payment-intent', { body: { go: true } })).json.clientSecret.split('_secret_')[0];
