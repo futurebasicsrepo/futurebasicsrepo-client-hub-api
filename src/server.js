@@ -17,6 +17,7 @@ import sharp from 'sharp';
 import { migrate, pool, migratePackPictures, packBlobs, sweepPackPictures } from './db.js';
 import { storedForm } from './pack-blobs.js';
 import { registerPlatformPicturesRoutes } from './platform-pictures-routes.js';
+import { sweepSummary } from './pack-blob-sweep.js';
 import { setSink, recordRequest, trackJob, declareJob, trackedFetch, timed, reportError, snapshot as telemetrySnapshot, overallStatus } from './telemetry.js';
 import { buildQueues, AUTO_RETRY_LIMIT } from './queues.js';
 import { runSpecCheck, imageConfig, referencePhotos as packPhotos } from './check.js';
@@ -6969,6 +6970,7 @@ const offerJob = jobEvery('Offer sweep', 5 * 60 * 1000, runOfferSweep);
 // a week unused, then a month in the trash before they are gone for good (src/pack-blob-sweep.js). Staff can see what a run would take, and run one.
 const runPictureSweep = async (opts = {}) => {
   const r = await sweepPackPictures({ graceDays: Number(process.env.PACK_PICTURE_GRACE_DAYS) || 7, trashDays: Number(process.env.PACK_PICTURE_TRASH_DAYS) || 30, log: app.log, ...opts });
+  if (!r.dry) app.log.info(r, sweepSummary(r)); // every real run says what it took and freed, the daily one and one a person started; the page's own look (dry) says nothing
   if (!r.dry && !r.skipped) {
     const at = new Date().toISOString();
     await setSetting('packPicturesSwept', { at, ...r }).catch(() => {});
@@ -6979,7 +6981,7 @@ const runPictureSweep = async (opts = {}) => {
   return r;
 };
 const PICTURE_JOB = 'Pack picture clean-up';
-jobEvery(PICTURE_JOB, 24 * 3600 * 1000, async () => { const r = await runPictureSweep(); if (r.trashed || r.purged) app.log.info(r, 'pack pictures cleared out'); return (r.trashed || 0) + (r.purged || 0); }, { delay: 20 * 60 * 1000 });
+jobEvery(PICTURE_JOB, 24 * 3600 * 1000, async () => { const r = await runPictureSweep(); return (r.trashed || 0) + (r.purged || 0); }, { delay: 20 * 60 * 1000 });
 // Sites & health → Pack pictures: the page staff watch it on
 app.get('/platform/pictures',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./platform-pictures.html',import.meta.url),'utf8')));
 registerPlatformPicturesRoutes(app, { pool, authenticate, adminOnly, getSetting, runSweep: runPictureSweep, firstRunAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(), jobInfo: () => telemetrySnapshot().jobs.find(j => j.name === PICTURE_JOB) || null });

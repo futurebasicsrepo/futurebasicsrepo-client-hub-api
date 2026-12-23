@@ -44,7 +44,7 @@ Published versions keep their pictures for good: a picture any version refers to
 
 What keeps it from taking a picture that is needed:
 
-- **It reads every reference first.** Every json and text column of every table is read on one snapshot of the database, not only the pack tables. If one column cannot be read, the run stops and takes nothing.
+- **It reads every reference first.** Every json and text column of every table is read on one snapshot of the database, not only the pack tables. If one column cannot be read, the run stops and takes nothing. Each run also says which tables it found references in, and how many pictures each refers to (`referencedFrom` in the answer of `GET /v1/admin/platform/pictures`, under `now`).
 - **A write marks what it uses.** Any save that includes a picture marks it as seen (`pack_blobs.seen_at`) before the row is written. "Not used for 7 days" is asked again at the moment a picture is taken, so one a save has just used stays.
 - **The trash puts things back.** A pack that refers to a taken picture gets it back the moment it is read, and every run puts back any picture in the trash that something refers to again. Both write a line to the server log, because neither should happen.
 - **One at a time.** Two servers never run it together.
@@ -58,7 +58,11 @@ What keeps it from taking a picture that is needed:
 
 Opening the page reads every pack to work out what a run would take; it takes nothing. Behind it: `GET /v1/admin/platform/pictures`, `POST /v1/admin/platform/pictures/sweep`, `GET /v1/admin/platform/pictures/:hash/thumb` and `POST /v1/admin/platform/pictures/:hash/restore` (`src/platform-pictures-routes.js`). The days can be changed with `PACK_PICTURE_GRACE_DAYS` (never below 2) and `PACK_PICTURE_TRASH_DAYS`. A picture already stored when this shipped starts its 7 days on that day, so the first pictures are taken a week later and the first room is freed a month after that.
 
-Journey J341 checks all of this against a real database.
+**Where a reference can be.** The picture layer works on every query, so any json column can hold one (the schema has 119 today): a write only has to pass something with a big picture in it as an object, or as JSON cast to `jsonb`. In a database filled by every journey (366 packs, 380 pictures) the references are in five columns: `tech_packs.data` (the draft), `tech_packs.published_data` (what a factory reads), `tech_pack_versions.data` (every published version, kept for good), and two that have nothing to do with packs, `lab_art.doc` (a graphic kept with its layers) and `builds.media` (a showcase build's pictures). The clean-up does not work from a list of columns. Each run reads every json, jsonb, text and varchar column there is (and arrays of them), so a client's copy of a pack, a loop's history, a sample review, a setting, or a table added later is covered without a change here. The other column types in the schema are numbers, dates, booleans and uuids, which cannot hold a reference, and `bytea` (stored files), which the clean-up does not read: a file is written from a pack read back with its pictures in it, not from references. `referencedFrom` says where the references are on the live database.
+
+**The log.** Every real run writes one line: `pack picture clean-up: 12 taken into the trash (3.4 MB), 5 deleted for good (1.3 MB freed), 0 put back; 240 stored (88.0 MB), 200 in use, 19 in the trash (6.0 MB)`. Room is freed when the trash is emptied, not when a picture is taken. Opening the page is a dry run and writes nothing.
+
+**Tests.** `test/pack-blob-sweep.test.js` runs the real clean-up and the real picture layer on a Postgres database with the whole schema. A picture is kept when the draft shows it, when only `published_data` shows it, when only a `tech_pack_versions` row shows it, and when any other json or text column refers to it. One nothing refers to is taken after the 7 days and deleted a month later; inside the 7 days it stays. A dry run takes nothing. A save that uses an old picture while a run is under way keeps it, inside a transaction or not. These tests need Postgres: CI gives them one (`TEST_DATABASE_URL`), and on a machine with none they are skipped and say so. Journey J341 checks the same rules through the API and the page.
 
 ## The failure log
 
