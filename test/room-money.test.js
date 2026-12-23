@@ -22,6 +22,10 @@ test('a Money invoice reads as a project invoice: paid, or due with what has com
   assert.equal(part.status, 'due'); assert.equal(part.paid_cents, 100000); assert.equal(part.kind, 'invoice');
   assert.equal(asProjectInvoice({ ...base, status: 'sent', paid_cents: '248000' }).status, 'paid'); // paid in full before its status caught up
   assert.equal(asProjectInvoice({ ...base, status: 'sent', paid_cents: '999999' }).paid_cents, 248000); // never more than the invoice
+  // a balance invoice that lists the whole order and takes off the deposit paid on another invoice: it asks for the rest, no more
+  const whole = asProjectInvoice({ ...base, number: '11111', total_cents: '496000', credits: [{ label: 'Deposit paid', amountCents: 248000 }], status: 'sent', paid_cents: '0' });
+  assert.equal(whole.amount_cents, 248000); assert.equal(whole.status, 'due'); assert.equal(whole.paid_cents, 0);
+  assert.equal(asProjectInvoice({ ...base, total_cents: '496000', credits: [{ amountCents: 248000 }], status: 'paid', paid_cents: '248000' }).paid_cents, 248000);
 });
 
 test('a project adds up its store invoices and its Money invoices together', () => {

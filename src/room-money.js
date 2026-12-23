@@ -37,13 +37,16 @@ export async function roomMoneyPayments(pool, clientId) {
 // counts: a draft (the balance of an agreement, made ahead and sent when the goods are ready) is not yet invoiced, and a void one never was.
 // `money: true` tells the pages it is not a Shopify draft order: its PDF, receipt and payment are Money's (opened there by staff; the
 // client's own link is its pay page, which also holds the receipt once it is paid).
+// An invoice can list a whole order and take off a deposit already paid on another invoice (its credits, src/money.js): what it asks for
+// itself is the total less those credits, and that is what it adds to its project. The deposit is counted on the invoice that took it.
 export function asProjectInvoice(r) {
-  const total = Number(r.total_cents), paid = Math.min(total, Number(r.paid_cents || 0)), settled = r.status === 'paid' || (total > 0 && paid >= total);
+  const credits = (Array.isArray(r.credits) ? r.credits : []).reduce((a, c) => a + Number(c?.amountCents || 0), 0);
+  const total = Math.max(0, Number(r.total_cents) - credits), paid = Math.min(total, Number(r.paid_cents || 0)), settled = r.status === 'paid' || (total > 0 && paid >= total);
   return { id: r.id, number: r.number, amount_cents: total, paid_cents: settled ? total : paid, currency: r.currency || 'USD', status: settled ? 'paid' : 'due', due_date: r.due_on, external_url: r.pay_url || '',
     created_at: r.created_at, project_id: r.project_id || null, quote_id: null, product_id: null, kind: r.contract_id ? 'agreement' : 'invoice', money: true, contract_number: r.contract_number || '' };
 }
 export async function roomMoneyInvoices(pool, clientId) {
-  const rows = (await pool.query(`select mi.id, mi.number, mi.total_cents, mi.currency, mi.status, mi.due_on, mi.pay_url, mi.created_at, mi.project_id, mi.contract_id, (select c.number from contracts c where c.id=mi.contract_id) contract_number,
+  const rows = (await pool.query(`select mi.id, mi.number, mi.total_cents, mi.credits, mi.currency, mi.status, mi.due_on, mi.pay_url, mi.created_at, mi.project_id, mi.contract_id, (select c.number from contracts c where c.id=mi.contract_id) contract_number,
       coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=mi.id), 0)::bigint paid_cents
     from money_invoices mi where mi.status in ('sent','paid') and ${ofRoom('mi', '$1')} order by mi.issued_on desc, mi.created_at desc limit 100`, [clientId])).rows;
   return rows.map(asProjectInvoice);
