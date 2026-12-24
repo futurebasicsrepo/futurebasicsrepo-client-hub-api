@@ -72,6 +72,7 @@ import { registerLabSalesRoutes } from './lab-sales-routes.js';
 import { registerLabSignalRoutes } from './lab-signals-routes.js';
 import { registerLabMarketRoutes } from './lab-market-routes.js';
 import { PAGE_CC, IMMUTABLE_CC, versionAssets, isCurrentAsset, guardPage } from './page-cache.js';
+import { moneyPaidSql, moneyPaidCountSql, roomMoneyPayments, roomMoneyInvoices } from './room-money.js'; // what a room paid on Money invoices (Stripe, by hand, QuickBooks), beside its store orders
 import { registerLabConceptRoutes } from './lab-concept-routes.js';
 import { registerLabViewRoutes } from './lab-view-routes.js';
 import { registerLabShoeDrawRoutes } from './lab-shoe-draw-routes.js';
@@ -1229,8 +1230,8 @@ app.get('/v1/admin/dashboard', {preHandler:[authenticate,adminOnly]}, async (req
     exists(select 1 from room_sites rs where rs.client_id=c.id and rs.removed_at is null) has_site,
     (select tp.product_id from tech_packs tp join products sp on sp.id=tp.product_id where sp.client_id=c.id and ${PACK_HAS_IMAGE_SQL('tp')} order by tp.updated_at desc limit 1) cover_rendering_product_id,
     (select coalesce(sum(sp.shopify_inventory_total),0)::int from products sp where sp.client_id=c.id) shopify_inventory_total,
-    (select coalesce(sum(py.amount_cents),0)::bigint from payments py where py.client_id=c.id) paid_cents,
-    (select count(*)::int from payments py where py.client_id=c.id) payment_count
+    (select coalesce(sum(py.amount_cents),0)::bigint from payments py where py.client_id=c.id) + ${moneyPaidSql('c.id')} paid_cents,
+    (select count(*)::int from payments py where py.client_id=c.id) + ${moneyPaidCountSql('c.id')} payment_count
     from clients c left join products p on p.client_id=c.id left join requests r on r.client_id=c.id left join projects pr on pr.client_id=c.id
     where c.slug<>'future-basics' group by c.id order by c.name`);
   const actions=await pool.query(`select a.id,a.title,a.status,p.title product_title,c.name client_name,av.version asset_version,ast.name asset_name
@@ -1718,6 +1719,9 @@ app.get('/v1/admin/clients/:id',{preHandler:[authenticate,adminOnly]},async(req,
   if(!client)return reply.code(404).send({error:'Client not found'});
   if(UUID_RE.test(String(req.auth?.sub||'')))pool.query('insert into staff_room_opens(user_id,client_id,opened_at) values($1,$2,now()) on conflict (user_id,client_id) do update set opened_at=now()',[req.auth.sub,client.id]).catch(()=>{});
   const payments=(await pool.query(`select py.id,py.kind,py.title,py.amount_cents,py.currency,py.shopify_order_id,py.shopify_order_name,py.paid_at,py.source,py.product_id from payments py where py.client_id=$1 order by py.paid_at desc limit 25`,[client.id])).rows;
+  // and what the room paid on Money invoices (an agreement's deposit through Stripe, a payment recorded by hand): one list, newest first
+  const moneyInvoices=await roomMoneyInvoices(pool,client.id).catch(e=>{app.log.warn({err:e.message},'room money invoices not read');return []});
+  payments.push(...await roomMoneyPayments(pool,client.id).catch(()=>[]));payments.sort((a,b)=>new Date(b.paid_at)-new Date(a.paid_at));
   const [projects,projectMessages,projectFiles,clientAssetUploads,products,requests,invoices,users,quotes,suppliers,productionRuns,qcInspections,shipments,assets,assetVersions,comments,configurations,priceTiers]=await Promise.all([
     pool.query(`select pr.*,(select count(*)::int from products p where p.project_id=pr.id) product_count,
       (select max(created_at) from project_messages pm where pm.project_id=pr.id) last_message_at,${SW_BUILD_STAFF_JSON} build
@@ -1777,7 +1781,7 @@ app.get('/v1/admin/clients/:id',{preHandler:[authenticate,adminOnly]},async(req,
   const orderQuotes=(await pool.query('select * from order_quotes where client_id=$1 order by created_at desc',[client.id]).catch(()=>({rows:[]}))).rows
     .map(q=>({id:q.id,number:q.number,status:q.status,title:q.title||'',lines:q.lines||[],extras:q.extras||[],totalCents:Number(q.total_cents),marginPct:q.margin_pct==null?null:Number(q.margin_pct),version:q.version,sentAt:q.sent_at,acceptedAt:q.accepted_at,
       reply:q.reply||'',payUrl:q.status==='accepted'?q.pay_url||'':'',payError:q.pay_error||'',dealId:q.deal_id,projectId:q.project_id}));
-  return {orderQuotes,projectRoomFiles,shopifyStores,projectContracts,client,projects:projects.rows.map(withSoftware),projectFinancials:projectFinancialRollups(projects.rows,products.rows,quotes.rows,invoices.rows,{internal:true}),projectMessages:projectMessages.rows,projectFiles:projectFiles.rows,clientAssetUploads:clientAssetUploads.rows,products:products.rows,requests:requests.rows,invoices:invoices.rows,users:users.rows,quotes:quotes.rows,
+  return {orderQuotes,projectRoomFiles,shopifyStores,projectContracts,client,projects:projects.rows.map(withSoftware),projectFinancials:projectFinancialRollups(projects.rows,products.rows,quotes.rows,[...invoices.rows,...moneyInvoices],{internal:true}),projectMessages:projectMessages.rows,projectFiles:projectFiles.rows,clientAssetUploads:clientAssetUploads.rows,products:products.rows,requests:requests.rows,invoices:invoices.rows,users:users.rows,quotes:quotes.rows,
     suppliers:suppliers.rows,productionRuns:productionRuns.rows,qcInspections:qcInspections.rows,shipments:shipments.rows,
     assets:assets.rows,assetVersions:assetVersions.rows,comments:comments.rows,configurations:configurations.rows,priceTiers:priceTiers.rows,payments};
 });
