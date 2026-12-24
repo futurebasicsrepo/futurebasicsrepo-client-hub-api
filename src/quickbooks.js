@@ -102,8 +102,18 @@ export function invoicePayload(inv, { customerId, itemId, itemName = 'Services',
   const lines = (inv.lines || []).map(l => ({ Amount: usd(Math.round(Number(l.qty) * Number(l.rateCents))), DetailType: 'SalesItemLineDetail', Description: String(l.description).slice(0, 4000), SalesItemLineDetail: { ItemRef: { value: itemId, name: itemName }, Qty: Number(l.qty), UnitPrice: usd(l.rateCents) } }));
   if (Number(inv.tax_cents) > 0) lines.push({ Amount: usd(inv.tax_cents), DetailType: 'SalesItemLineDetail', Description: `Sales tax (${Number(inv.tax_rate)}%)`, SalesItemLineDetail: { ItemRef: { value: itemId, name: itemName }, Qty: 1, UnitPrice: usd(inv.tax_cents) } });
   const deposit = (inv.credits || []).reduce((a, c) => a + Number(c.amountCents || 0), 0);
+  // An agreement's invoice that lists the whole order and takes off its other payments (src/contracts-routes.js draftInvoices) goes to
+  // QuickBooks as what it asks for itself: one line (and its share of the tax as the tax line), with no Deposit. The order is then in the
+  // books once across its invoices, and a balance still to be billed is never booked as a deposit received.
+  const own = Boolean(inv.contract_id) && deposit > 0, total = Number(inv.total_cents) || 0;
+  if (own && total > 0) {
+    const asked = Math.max(0, total - deposit), tax = Math.round(Number(inv.tax_cents || 0) * asked / total), what = (inv.lines || []).map(l => String(l.description).split('\n')[0]).join(', ').slice(0, 3900);
+    lines.length = 0;
+    lines.push({ Amount: usd(asked - tax), DetailType: 'SalesItemLineDetail', Description: `${String(inv.due_now_label || 'Payment').replace(/ due$/i, '')}: ${what}`.slice(0, 4000), SalesItemLineDetail: { ItemRef: { value: itemId, name: itemName }, Qty: 1, UnitPrice: usd(asked - tax) } });
+    if (tax > 0) lines.push({ Amount: usd(tax), DetailType: 'SalesItemLineDetail', Description: `Sales tax (${Number(inv.tax_rate)}%)`, SalesItemLineDetail: { ItemRef: { value: itemId, name: itemName }, Qty: 1, UnitPrice: usd(tax) } });
+  }
   return { CustomerRef: { value: customerId }, DocNumber: String(inv.number).slice(0, 21), TxnDate: String(inv.issued_on).slice(0, 10), DueDate: String(inv.due_on).slice(0, 10), Line: lines, GlobalTaxCalculation: 'NotApplicable',
-    ...(inv.contact_email ? { BillEmail: { Address: inv.contact_email } } : {}), ...(inv.notes ? { CustomerMemo: { value: String(inv.notes).slice(0, 1000) } } : {}), ...(deposit > 0 ? { Deposit: usd(deposit) } : {}),
+    ...(inv.contact_email ? { BillEmail: { Address: inv.contact_email } } : {}), ...(inv.notes ? { CustomerMemo: { value: String(inv.notes).slice(0, 1000) } } : {}), ...(deposit > 0 && !own ? { Deposit: usd(deposit) } : {}),
     PrivateNote: 'Created from Future Basics Money', ...(onlinePayments ? { AllowOnlineCreditCardPayment: true, AllowOnlineACHPayment: true } : {}) };
 }
 export function customerPayload(inv) {

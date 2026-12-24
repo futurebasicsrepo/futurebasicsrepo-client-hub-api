@@ -72,7 +72,8 @@ import { registerLabSalesRoutes } from './lab-sales-routes.js';
 import { registerLabSignalRoutes } from './lab-signals-routes.js';
 import { registerLabMarketRoutes } from './lab-market-routes.js';
 import { PAGE_CC, IMMUTABLE_CC, versionAssets, isCurrentAsset, guardPage } from './page-cache.js';
-import { moneyPaidSql, moneyPaidCountSql, roomMoneyPayments, roomMoneyInvoices } from './room-money.js'; // what a room paid on Money invoices (Stripe, by hand, QuickBooks), beside its store orders
+import { askedSql } from './money.js'; // what an invoice asks for itself: its total less the deposits and credits it takes off
+import { moneyPaidSql, moneyPaidCountSql, roomMoneyPayments, roomMoneyInvoices, projectOrders } from './room-money.js'; // what a room paid on Money invoices (Stripe, by hand, QuickBooks), beside its store orders
 import { registerLabConceptRoutes } from './lab-concept-routes.js';
 import { registerLabViewRoutes } from './lab-view-routes.js';
 import { registerLabShoeDrawRoutes } from './lab-shoe-draw-routes.js';
@@ -1718,7 +1719,9 @@ app.get('/v1/admin/clients/:id',{preHandler:[authenticate,adminOnly]},async(req,
   const client=(await pool.query('select * from clients where id=$1',[req.params.id])).rows[0];
   if(!client)return reply.code(404).send({error:'Client not found'});
   if(UUID_RE.test(String(req.auth?.sub||'')))pool.query('insert into staff_room_opens(user_id,client_id,opened_at) values($1,$2,now()) on conflict (user_id,client_id) do update set opened_at=now()',[req.auth.sub,client.id]).catch(()=>{});
-  const payments=(await pool.query(`select py.id,py.kind,py.title,py.amount_cents,py.currency,py.shopify_order_id,py.shopify_order_name,py.paid_at,py.source,py.product_id from payments py where py.client_id=$1 order by py.paid_at desc limit 25`,[client.id])).rows;
+  const payments=(await pool.query(`select py.id,py.kind,py.title,py.amount_cents,py.currency,py.shopify_order_id,py.shopify_order_name,py.paid_at,py.source,py.product_id,py.project_id,py.deal_id from payments py where py.client_id=$1 order by py.paid_at desc limit 25`,[client.id])).rows;
+  // a store order matched in Money to the deal it paid counts on that deal's project (src/deal-money.js), read before the Money payments join the list
+  const matchedOrders=(await pool.query(`select py.id,py.amount_cents,py.currency,py.shopify_order_id,py.shopify_order_name,py.paid_at,py.project_id from payments py where py.client_id=$1 and py.project_id is not null order by py.paid_at desc limit 100`,[client.id]).catch(()=>({rows:[]}))).rows;
   // and what the room paid on Money invoices (an agreement's deposit through Stripe, a payment recorded by hand): one list, newest first
   const moneyInvoices=await roomMoneyInvoices(pool,client.id).catch(e=>{app.log.warn({err:e.message},'room money invoices not read');return []});
   payments.push(...await roomMoneyPayments(pool,client.id).catch(()=>[]));payments.sort((a,b)=>new Date(b.paid_at)-new Date(a.paid_at));
@@ -1772,7 +1775,7 @@ app.get('/v1/admin/clients/:id',{preHandler:[authenticate,adminOnly]},async(req,
   const shopifyStores=(await liveStores(client.id).catch(()=>[])).map(r=>({...storeView(r),scope:r.scope||''}));
   // the agreements on this room's projects: a digital project's money comes from its contract (value, invoiced, paid), not from product quotes
   const projectContracts=(await pool.query(`select c.id,c.number,c.title,c.status,c.project_id,c.total_cents,c.sent_at,c.executed_at,c.expires_at,
-      coalesce((select sum(i.total_cents) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')),0)::bigint invoiced_cents,
+      coalesce((select sum(${askedSql('i')}) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')),0)::bigint invoiced_cents,
       coalesce((select sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id=c.id and i.status<>'void'),0)::bigint paid_cents,
       (select count(*) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft'))::int invoices
     from contracts c where c.project_id is not null and c.status in ('sent','signed_by_client','executed') and (c.client_id=$1 or c.project_id in (select id from projects where client_id=$1)) order by coalesce(c.executed_at,c.sent_at) desc`,[client.id]).catch(()=>({rows:[]}))).rows
@@ -1781,7 +1784,7 @@ app.get('/v1/admin/clients/:id',{preHandler:[authenticate,adminOnly]},async(req,
   const orderQuotes=(await pool.query('select * from order_quotes where client_id=$1 order by created_at desc',[client.id]).catch(()=>({rows:[]}))).rows
     .map(q=>({id:q.id,number:q.number,status:q.status,title:q.title||'',lines:q.lines||[],extras:q.extras||[],totalCents:Number(q.total_cents),marginPct:q.margin_pct==null?null:Number(q.margin_pct),version:q.version,sentAt:q.sent_at,acceptedAt:q.accepted_at,
       reply:q.reply||'',payUrl:q.status==='accepted'?q.pay_url||'':'',payError:q.pay_error||'',dealId:q.deal_id,projectId:q.project_id}));
-  return {orderQuotes,projectRoomFiles,shopifyStores,projectContracts,client,projects:projects.rows.map(withSoftware),projectFinancials:projectFinancialRollups(projects.rows,products.rows,quotes.rows,[...invoices.rows,...moneyInvoices],{internal:true}),projectMessages:projectMessages.rows,projectFiles:projectFiles.rows,clientAssetUploads:clientAssetUploads.rows,products:products.rows,requests:requests.rows,invoices:invoices.rows,users:users.rows,quotes:quotes.rows,
+  return {orderQuotes,projectRoomFiles,shopifyStores,projectContracts,client,projects:projects.rows.map(withSoftware),projectFinancials:projectFinancialRollups(projects.rows,products.rows,quotes.rows,[...invoices.rows,...moneyInvoices,...projectOrders(matchedOrders,invoices.rows)],{internal:true}),projectMessages:projectMessages.rows,projectFiles:projectFiles.rows,clientAssetUploads:clientAssetUploads.rows,products:products.rows,requests:requests.rows,invoices:invoices.rows,users:users.rows,quotes:quotes.rows,
     suppliers:suppliers.rows,productionRuns:productionRuns.rows,qcInspections:qcInspections.rows,shipments:shipments.rows,
     assets:assets.rows,assetVersions:assetVersions.rows,comments:comments.rows,configurations:configurations.rows,priceTiers:priceTiers.rows,payments};
 });
@@ -2439,12 +2442,40 @@ async function runInvoiceSweep({limit=40}={}){
       if(!draftOrderPaid(draft))continue;
       await setInvoiceStatus(inv.id,'paid');paid++;
       if(draft.order?.processedAt)await pool.query('update invoices set paid_at=$2 where id=$1',[inv.id,draft.order.processedAt]);
+      const got=await settleInvoiceAmount(inv,draft);
       if(inv.kind!=='deposit')await pool.query(`insert into activities(client_id,product_id,type,summary,metadata) values($1,$2,'commerce',$3,$4)`,
-        [inv.client_id,inv.product_id,`Invoice ${inv.number} paid in Shopify${draft.order?.name?` (order ${draft.order.name})`:''}, found by the invoice check`,{invoiceId:inv.id,orderId:draft.order?.id||null,amountCents:inv.amount_cents}]).catch(()=>{});
+        [inv.client_id,inv.product_id,`Invoice ${inv.number} paid in Shopify${draft.order?.name?` (order ${draft.order.name})`:''}, found by the invoice check`,{invoiceId:inv.id,orderId:draft.order?.id||null,amountCents:got??inv.amount_cents}]).catch(()=>{});
     }catch(e){app.log.warn({err:e.message,invoiceId:inv.id},'invoice status not checked')}
   }
-  if(paid)app.log.info({checked:open.length,paid},'invoice check');
-  return {checked:open.length,paid};
+  // and the invoices marked paid before the store's total was read (by this check before it read totals, or by the manual sync): a few each
+  // time, each once, in no fixed order so one that cannot be read never holds the others back
+  let corrected=0;
+  const unread=(await pool.query(`select * from invoices where status='paid' and shopify_draft_order_id is not null and shopify_total_checked_at is null order by random() limit $1`,[Math.min(limit,15)]).catch(()=>({rows:[]}))).rows;
+  for(const inv of unread){
+    try{
+      const draft=(await shopifyGraphql(DRAFT_ORDER_STATUS,{id:inv.shopify_draft_order_id})).draftOrder;
+      if(!draft||!draftOrderPaid(draft)){await pool.query('update invoices set shopify_total_checked_at=now() where id=$1',[inv.id]);continue}
+      if((await settleInvoiceAmount(inv,draft))!=null)corrected++;
+    }catch(e){app.log.warn({err:e.message,invoiceId:inv.id},'invoice total not checked')}
+  }
+  if(paid||corrected)app.log.info({checked:open.length,paid,corrected},'invoice check');
+  return {checked:open.length,paid,corrected};
+}
+// A paid hub invoice is worth what its store order collected. The hub makes a draft order for the quote's full amount, and the draft can be
+// changed in the store before the client pays (half now as a deposit), and the store adds tax and shipping at checkout. The invoice kept
+// its first amount, so a $6,700 quote whose order collected a $3,642.47 deposit read "$6,700 paid, nothing outstanding" in the room
+// (December 2026). When the store says what the order totalled and it differs, the invoice takes that amount, and the room's
+// activity says so. Read once per invoice (shopify_total_checked_at). → the new amount in cents, or null when nothing changed.
+const collectedCents=draft=>{const a=Number(draft?.order?.totalPriceSet?.shopMoney?.amount);return Number.isFinite(a)&&a>0?Math.round(a*100):null};
+async function settleInvoiceAmount(inv,draft){
+  const got=collectedCents(draft),was=Number(inv.amount_cents);
+  await pool.query('update invoices set shopify_total_checked_at=now() where id=$1',[inv.id]);
+  if(got==null||got===was)return null;
+  await pool.query('update invoices set amount_cents=$2 where id=$1',[inv.id,got]);
+  const usd=c=>`$${(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  await pool.query(`insert into activities(client_id,product_id,type,summary,metadata) values($1,$2,'commerce',$3,$4)`,
+    [inv.client_id,inv.product_id,`Invoice ${inv.number} is ${usd(got)}: what its store order${draft.order?.name?` ${draft.order.name}`:''} collected (it was drafted at ${usd(was)})`,{invoiceId:inv.id,orderId:draft.order?.id||null,amountCents:got,draftedCents:was}]).catch(()=>{});
+  return got;
 }
 // the same check, now (the console and the journeys): { checked, paid }
 app.post('/v1/admin/invoices/shopify-check',{preHandler:[authenticate,adminOnly]},async(req,reply)=>{

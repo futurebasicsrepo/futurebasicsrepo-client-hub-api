@@ -508,6 +508,22 @@ await journey('J331', 'An invoice paid in Shopify is marked paid on the hub by t
   const pid = sql(`select id from products where client_id='${cid}' limit 1`).split('\n')[0], dep = await mk(`#S${stamp}`, 'due', 300, 'deposit'); if (pid) sql(`update invoices set product_id='${pid}' where id='${dep.id}'`);
   await mock('/__mock/draft-paid', { id: dep.d.id }); await adm('/v1/admin/invoices/shopify-check', { body: {} });
   ok(row(dep.id).status === 'paid', '6. a sample deposit is still found by the same check', row(dep.id));
+  // the draft was changed in the store before the client paid (half now as a deposit, with tax and shipping on top): the invoice is worth
+  // what its order collected, not what it was drafted at, so the room does not read "$6,700 paid" for a $3,642.47 deposit
+  // (the dollar sign is matched as any one character: the query goes through a shell)
+  const amt = id => Number(sql(`select amount_cents from invoices where id='${id}'`)), told = (number, like) => Number(sql(`select count(*) from activities where client_id='${cid}' and summary like 'Invoice ${number} is ${like}'`));
+  const half = await mk(`#H${stamp}`, 'due', 6700); await mock('/__mock/draft-paid', { id: half.d.id, amount: 3642.47 });
+  const c7 = await adm('/v1/admin/invoices/shopify-check', { body: {} });
+  ok(row(half.id).status === 'paid' && amt(half.id) === 364247 && c7.json.paid >= 1, '7. an invoice whose order collected a different amount takes that amount: $6,700.00 drafted, $3,642.47 collected', [row(half.id), amt(half.id)]);
+  ok(told(half.number, '_3,642.47: what its store order%drafted at _6,700.00)') === 1, '   and the room\'s activity says what it was drafted at and what the order collected');
+  ok(amt(quote.id) === 670000 && amt(project.id) === 125000 && told(quote.number, '%') === 0, '   an invoice paid as it was drafted keeps its amount, and nothing is said');
+  const fin = (await adm(`/v1/admin/clients/${cid}`)).json.invoices.find(i => i.id === half.id); ok(fin && Number(fin.amount_cents) === 364247 && fin.status === 'paid', '   the room shows the invoice at what was paid', fin && [fin.amount_cents, fin.status]);
+  // one marked paid before the store's total was read (the manual sync, or this check before it read totals) is corrected by a later check, once
+  const old = await mk(`#O${stamp}`, 'due', 500); await mock('/__mock/draft-paid', { id: old.d.id, amount: 250 }); sql(`update invoices set status='paid', paid_at=now() where id='${old.id}'`);
+  for (let i = 0; i < 12 && amt(old.id) !== 25000; i++) await adm('/v1/admin/invoices/shopify-check', { body: {} });
+  ok(amt(old.id) === 25000 && told(old.number, '_250.00:%') === 1, '8. an invoice already marked paid is put right by the check as well', amt(old.id));
+  for (let i = 0; i < 3; i++) await adm('/v1/admin/invoices/shopify-check', { body: {} });
+  ok(told(old.number, '%') === 1 && told(half.number, '%') === 1 && sql(`select (shopify_total_checked_at is not null)::text from invoices where id='${half.id}'`) === 'true', '   each is read once: checking again says and changes nothing');
 });
 
 await journey('J333', 'Through Shopify the terms are the same as on our pay page: an accepted quote\'s agreement, paid through Shopify, gets a checkout for the 50% deposit only when both have signed, and a second checkout for the balance when production is ready to ship; each payment lands on its own invoice in Money once the store says it is paid (an order with the money still owing is not paid); and with agreements from quotes switched off, a quote is paid in full through one Shopify link as before', async () => {
@@ -522,7 +538,8 @@ await journey('J333', 'Through Shopify the terms are the same as on our pay page
   const pid = sql(`insert into projects(client_id,name,status,kind) values('${cid}','Beanie order ${stamp}','active','product') returning id`).split('\n')[0];
   const quote = tag => sql(`insert into order_quotes(client_id,project_id,number,title,status,lines,extras,subtotal_cents,total_cents,sent_at) values('${cid}','${pid}','Q-J333${tag}-${stamp}','Agent Beanie order ${tag}','sent','${JSON.stringify([{ title: 'Agent Beanie', quantity: 500, sizes: {}, unitCents: 1310, totalCents: 655000 }])}'::jsonb,'${JSON.stringify([{ label: 'Setup · Agent Beanie', cents: 15000 }])}'::jsonb,655000,670000,now()) returning id`).split('\n')[0];
   const accept = qid => call(`/v1/order-quotes/${qid}/decision`, { token: room.json.token, body: { decision: 'accept', name: 'Devon Buyer' } });
-  const inv = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||total_cents from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
+  // (the amount is what each invoice asks for itself: it lists the whole order and takes off the other payment)
+  const inv = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0)) from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
   const draftOf = (id, seq) => sql(`select shopify_draft_id||'|'||pay_url from money_invoices where contract_id='${id}' and contract_seq=${seq}`).split('|');
 
   // ---- the agreement, paid through Shopify ----

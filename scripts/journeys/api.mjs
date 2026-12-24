@@ -2087,6 +2087,73 @@ await journey('J153', 'Money: an invoice starts from a won deal or a project, fi
   ok((await M('/sources')).json.projects.some(p => p.id === proj), 'live projects are in the picker');
 });
 
+await journey('J346', 'Money: a won deal that was already paid is matched, not billed again. A paid invoice made before the deal, or a store order of about its value, is offered beside the deal; "This paid it" links them, the deal leaves the not-invoiced list, Sales shows it billed and paid, and the room counts a matched store order on the deal\'s project', async () => {
+  const room = await newRoom('346', { wait: false }), cid = sql(`select client_id from users where lower(email)='${room.email}'`), roomName = sql(`select name from clients where id='${cid}'`);
+  const staff = async email => sql(`select id from users where lower(email)='${email}'`).split('\n')[0] || sql(`insert into users(client_id,email,name,role) values('${cid}','${email}','${email.split('@')[0]}','admin') returning id`).split('\n')[0];
+  const kyle = await forge({ sub: await staff('kyle@thefuturebasics.com'), clientId: cid, role: 'admin', email: 'kyle@thefuturebasics.com' }), colby = await forge({ sub: await staff('colby@thefuturebasics.com'), clientId: cid, role: 'admin', email: 'colby@thefuturebasics.com' });
+  const M = (path, o = {}) => call('/v1/money' + path, { token: kyle, ...o }), one = v => String(v).split('\n')[0];
+  const co = one(sql(`insert into sales_companies(name) values('Matchco ${stamp}') returning id`)), ct = one(sql(`insert into sales_contacts(name,email,company_id,client_id) values('Mara Match','mara-${stamp}@matchco.test','${co}','${cid}') returning id`));
+  const hatProj = one(sql(`insert into projects(client_id,name) values('${cid}','Retro hat ${stamp}') returning id`)), shirtProj = one(sql(`insert into projects(client_id,name) values('${cid}','Knit shirt ${stamp}') returning id`));
+  // the hat order was invoiced and paid before its deal existed, under a different spelling of the company
+  const inv = (await M('/invoices', { body: { company: `MATCHCO ${stamp}`, projectId: hatProj, lines: [{ description: 'Retro hats', qty: 1, rateCents: 500000 }] } })).json.invoice;
+  await M(`/invoices/${inv.id}/send`, { method: 'POST', body: {} }); const paidInv = (await M(`/invoices/${inv.id}/paid`, { method: 'POST', body: { method: 'wire', paidOn: new Date().toISOString().slice(0, 10) } })).json.invoice;
+  ok(paidInv?.state === 'paid' && paidInv.dealId === null && paidInv.projectId === hatProj, '0. an invoice for the project is paid, and tied to no deal', paidInv && [paidInv.state, paidInv.dealId]);
+  const hat = one(sql(`insert into sales_deals(title,stage,value_cents,company_id,contact_id,project_id,closed_at) values('Retro hat ${stamp}','won',500000,'${co}','${ct}','${hatProj}',now()) returning id`));
+  const shirt = one(sql(`insert into sales_deals(title,stage,value_cents,company_id,contact_id,project_id,closed_at) values('Knit shirt quote ${stamp}','won',200500,'${co}','${ct}','${shirtProj}',now()) returning id`));
+  // the shirt was simply paid in the store: an order of the quote plus tax and shipping. A bigger order, and one that is a hub invoice's own order, are in the room too.
+  const pay = (name, cents) => one(sql(`insert into payments(client_id,kind,title,amount_cents,shopify_order_id,shopify_order_name,paid_at) values('${cid}','order','${name}',${cents},'gid://shopify/Order/${name}${stamp}','#${name}${stamp}',now()) returning id`));
+  const shirtPay = pay('S', 210517), bigPay = pay('B', 535775), heldPay = pay('H', 200500);
+  sql(`insert into invoices(client_id,number,amount_cents,status,shopify_order_id) values('${cid}','#DH${stamp}',200500,'paid','gid://shopify/Order/H${stamp}')`);
+  const card0 = (await call('/v1/admin/dashboard', { token: kyle })).json.clients.find(c => c.id === cid);
+
+  // 1. Money lists both deals as won and not invoiced, each with what looks like it already paid it
+  const ov = (await M('/overview')).json, h0 = ov.toInvoice.find(d => d.id === hat), s0 = ov.toInvoice.find(d => d.id === shirt);
+  ok(h0 && s0, '1. both won deals are on the not-invoiced list', ov.toInvoice.map(d => d.title));
+  ok(h0?.candidates?.[0]?.kind === 'invoice' && h0.candidates[0].id === inv.id && h0.candidates[0].paid === true && h0.candidates[0].sameProject === true && h0.candidates[0].amountCents === 500000, '   the hat deal is offered the paid invoice on its own project first', h0?.candidates);
+  ok(s0?.candidates?.some(c => c.kind === 'order' && c.id === shirtPay && c.amountCents === 210517 && c.number === `#S${stamp}`) && !s0.candidates.some(c => c.id === bigPay), '   the shirt deal is offered the store order of about its value ($2,005.00 quoted, $2,105.17 paid), not the bigger one', s0?.candidates);
+  ok(!s0?.candidates?.some(c => c.id === heldPay) && !h0?.candidates?.some(c => c.id === heldPay), '   an order that is already a hub invoice\'s order is that invoice\'s, so it is not offered');
+  const deals0 = (await call('/v1/sales/deals', { token: kyle })).json.deals, dh0 = deals0.find(d => d.id === hat);
+  ok(dh0?.money && dh0.money.state === '' && dh0.money.billedCents === 0 && dh0.money.items.length === 0, '   Sales shows nothing has billed the hat deal yet', dh0?.money);
+  const page = (await call('/money')).text, salesPage = (await call('/sales')).text;
+  ok(/data-match-deal=/.test(page) && /This paid it/.test(page) && /function dealMoneyBox/.test(salesPage) && /dealChip\(d\)/.test(salesPage), '   the Money page has the “This paid it” button and the Sales page the deal\'s money');
+
+  // 2. a paid invoice is closed to edits, which is why matching is its own, narrower action
+  ok((await M(`/invoices/${inv.id}`, { method: 'PUT', body: { ...paidInv, dealId: hat } })).status === 409, '2. a paid invoice cannot be edited to carry the deal');
+  ok((await call(`/v1/money/deals/${hat}/match`, { token: colby, body: { invoiceId: inv.id } })).status === 403 && (await call(`/v1/money/deals/${hat}/match`, { body: { invoiceId: inv.id } })).status === 401, '   matching is for the people Money is open to');
+  ok((await M(`/deals/${hat}/match`, { body: {} })).status === 422 && (await M(`/deals/${hat}/match`, { body: { invoiceId: '00000000-0000-4000-8000-000000000000' } })).status === 404 && (await M('/deals/00000000-0000-4000-8000-000000000000/match', { body: { invoiceId: inv.id } })).status === 404, '   and needs a real deal and a real invoice or order');
+
+  // 3. This paid it: the invoice
+  const m1 = await M(`/deals/${hat}/match`, { body: { invoiceId: inv.id } }); ok(m1.status === 200 && m1.json.matched === true && m1.json.what === `invoice ${inv.number}`, '3. the hat deal is matched to the paid invoice', m1.json);
+  const after = (await M(`/invoices/${inv.id}`)).json; ok(after.invoice.dealId === hat && after.invoice.state === 'paid' && after.invoice.totalCents === 500000 && after.invoice.paidCents === 500000 && after.payments.length === 1, '   only the link changed: the invoice is still paid, for the same amount, with the same payment', [after.invoice.dealId, after.invoice.state, after.payments.length]);
+  ok(!(await M('/overview')).json.toInvoice.some(d => d.id === hat), '   the deal leaves the not-invoiced list');
+  const dh1 = (await call('/v1/sales/deals', { token: kyle })).json.deals.find(d => d.id === hat);
+  ok(dh1.money.state === 'paid' && dh1.money.billedCents === 500000 && dh1.money.paidCents === 500000 && dh1.money.items[0].kind === 'invoice' && dh1.money.items[0].number === inv.number, '   Sales shows the deal billed and paid by that invoice', dh1.money);
+  ok(Number(sql(`select count(*) from sales_activities where deal_id='${hat}' and text like 'Matched to invoice ${inv.number} (_5,000.00) in Money'`)) === 1, '   and the deal\'s timeline says what it was matched to');
+  ok((await M(`/deals/${shirt}/match`, { body: { invoiceId: inv.id } })).status === 409, '   an invoice matched to one deal is not moved to another');
+
+  // 4. This paid it: the store order
+  const m2 = await M(`/deals/${shirt}/match`, { body: { paymentId: shirtPay } }); ok(m2.status === 200 && m2.json.what === `store order #S${stamp}`, '4. the shirt deal is matched to the store order', m2.json);
+  ok(!(await M('/overview')).json.toInvoice.some(d => d.id === shirt), '   and leaves the not-invoiced list');
+  const ds1 = (await call('/v1/sales/deals', { token: kyle })).json.deals.find(d => d.id === shirt);
+  ok(ds1.money.state === 'paid' && ds1.money.paidCents === 210517 && ds1.money.items[0].kind === 'order' && ds1.money.items[0].number === `#S${stamp}`, '   Sales shows it paid by the order, at what the order collected', ds1.money);
+  const inRoom = (await call(`/v1/admin/clients/${cid}`, { token: kyle })).json, fs = inRoom.projectFinancials.find(f => f.projectId === shirtProj), fh = inRoom.projectFinancials.find(f => f.projectId === hatProj);
+  ok(fs.invoicedCents === 210517 && fs.paidCents === 210517 && fs.outstandingCents === 0 && fs.invoices.length === 1 && fs.invoices[0].order === true && fs.invoices[0].number === `#S${stamp}`, '   in the room, the order counts on the shirt project as billed and paid', [fs.invoicedCents, fs.paidCents, fs.invoices]);
+  ok(fh.invoicedCents === 500000 && fh.paidCents === 500000, '   and the hat project still counts its invoice once', [fh.invoicedCents, fh.paidCents]);
+  const card1 = (await call('/v1/admin/dashboard', { token: kyle })).json.clients.find(c => c.id === cid);
+  ok(Number(card1.paid_cents) === Number(card0.paid_cents) && card1.payment_count === card0.payment_count, '   the client\'s card is unchanged: a match moves no money and counts nothing twice', [card0.paid_cents, card1.paid_cents]);
+
+  // 5. one client, however an invoice spelled it
+  // (rooms made by other journeys can share this room's name, so the row is at least this room's money)
+  const tops = (await M('/overview')).json.topClients90, led = (await M(`/payments?q=${encodeURIComponent(inv.number)}`)).json.payments.find(p => p.invoice === inv.number);
+  ok(led && led.company === roomName && led.amountCents === 500000, '5. in the ledger the invoice\'s payment is named by its room, not by how the invoice spelled the company', led);
+  ok(!tops.some(c => new RegExp(`matchco ${stamp}`, 'i').test(c.company)) && tops.filter(c => c.company.trim().toLowerCase() === roomName.trim().toLowerCase()).length <= 1, '   so the top clients list has no second row for the other spelling', tops);
+
+  // 6. a match comes off again
+  const off = await M(`/deals/${shirt}/match`, { body: { paymentId: shirtPay, remove: true } }); ok(off.status === 200 && off.json.matched === false, '6. the match is taken off', off.json);
+  ok((await M('/overview')).json.toInvoice.some(d => d.id === shirt) && sql(`select coalesce(deal_id::text,'')||'|'||coalesce(project_id::text,'') from payments where id='${shirtPay}'`) === '|', '   the deal is back on the list and the order is tied to nothing');
+  ok((await M(`/deals/${shirt}/match`, { body: { paymentId: shirtPay, remove: true } })).status === 409, '   taking off a match that is not there is refused');
+});
+
 await journey('J159', 'Watching client sites: each build with a live address is checked, one failure is a blip and two is down with one alert, slow, certificate and domain warnings, recovery, and it shows on Platform health and on Home', async () => {
   const room = await newRoom('159', { wait: false }), cid = sql(`select client_id from users where lower(email)='${room.email}'`);
   const uid = sql(`insert into users(client_id,email,name,role) values('${cid}','mon159-${stamp}@thefuturebasics.com','Mona Monitor','admin') returning id`).split('\n')[0];

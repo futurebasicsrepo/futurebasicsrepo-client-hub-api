@@ -2559,6 +2559,12 @@ export async function migrate() {
     alter table money_invoices add column if not exists pay_channel text not null default '';
     alter table money_invoices add column if not exists shopify_draft_id text not null default '';
     alter table money_invoices add column if not exists deal_id uuid references sales_deals(id) on delete set null;
+    -- a store order matched to the deal it paid, and so to that deal's project (src/deal-money.js): the room counts it on the project
+    alter table payments add column if not exists deal_id uuid references sales_deals(id) on delete set null;
+    alter table payments add column if not exists project_id uuid references projects(id) on delete set null;
+    create index if not exists payments_deal_idx on payments(deal_id) where deal_id is not null;
+    -- when the invoice check last read what the store order of a paid invoice collected (null: not read yet, so it is read once)
+    alter table invoices add column if not exists shopify_total_checked_at timestamptz;
     create index if not exists money_invoices_deal_idx on money_invoices (deal_id) where deal_id is not null;
     create index if not exists money_invoices_status_idx on money_invoices (status, due_on);
     create index if not exists money_invoices_company_idx on money_invoices (lower(company));

@@ -15,11 +15,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { payoutRow, payoutTotals, needsScope } from './shopify-payouts.js';
 import { createStripe } from './stripe-payments.js';
-import { moneyAllowed, cleanInvoice, nextInvoiceNumber, invoiceState, aging, parseInvoiceCsv, METHODS, PAY_WITH, payChannelOf } from './money.js';
+import { moneyAllowed, cleanInvoice, nextInvoiceNumber, invoiceState, aging, parseInvoiceCsv, METHODS, PAY_WITH, payChannelOf, askedSql } from './money.js';
 import { moneyInvoicePdf } from './money-pdf.js';
 import { receiptPdf, receiptEmail, receiptNumber } from './receipt-pdf.js';
 import { pdfName, disposition } from './pdf-name.js';
 import { qbConfig, signState, readState, authUrl, endpoints, exchangeCode, revoke, companyInfo, pushInvoice, invoiceLink, paymentsSince, methodOf, recordPayment as qbRecordPayment, ensureCustomer as qbEnsureCustomer, SCOPE, PAYMENT_SCOPE } from './quickbooks.js';
+
+import { dealCandidates, matchDeal } from './deal-money.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -570,12 +572,23 @@ export function registerMoneyRoutes(app, d) {
 
   // ---------- the ledger and the overview ----------
   async function ledger(limit = 400) {
-    const mine = (await pool.query(`select p.id, p.source, p.method, p.company, p.amount_cents, p.currency, p.paid_on, p.reference, p.note, i.number invoice_number from money_payments p left join money_invoices i on i.id=p.invoice_id order by p.paid_on desc, p.created_at desc limit $1`, [limit])).rows
+    const mine = (await pool.query(`select p.id, p.source, p.method, coalesce((select c.name from clients c where c.id=i.client_id), p.company) company, p.amount_cents, p.currency, p.paid_on, p.reference, p.note, i.number invoice_number from money_payments p left join money_invoices i on i.id=p.invoice_id order by p.paid_on desc, p.created_at desc limit $1`, [limit])).rows
       .map(r => ({ id: r.id, source: r.source, method: r.method, company: r.company, amountCents: Number(r.amount_cents), currency: r.currency, paidOn: iso(r.paid_on), reference: r.reference, note: r.note, invoice: r.invoice_number || '' }));
     const shop = (await pool.query(`select py.id, py.kind, py.title, py.amount_cents, py.currency, py.paid_at, py.shopify_order_name, c.name client_name from payments py left join clients c on c.id=py.client_id order by py.paid_at desc limit $1`, [limit]).catch(() => ({ rows: [] }))).rows
       .map(r => ({ id: `shopify:${r.id}`, source: 'shopify', method: 'shopify', company: r.client_name || '', amountCents: Number(r.amount_cents), currency: r.currency || 'USD', paidOn: iso(r.paid_at), reference: r.shopify_order_name || '', note: r.title || r.kind || '', invoice: '' }));
     return [...mine, ...shop].sort((a, b) => String(b.paidOn).localeCompare(String(a.paidOn)));
   }
+  // ---------- a won deal and what already paid it (src/deal-money.js) ----------
+  // { invoiceId } or { paymentId } (a store order), with remove: true to take the match off. A link only: nothing about the money changes,
+  // so a paid invoice can be matched. The deal's timeline in Sales says what was matched.
+  app.post('/v1/money/deals/:id/match', { preHandler: pre }, async (req, reply) => {
+    if (!needId(req, reply)) return; const b = req.body || {};
+    const r = await matchDeal(pool, { dealId: req.params.id, invoiceId: b.invoiceId || null, paymentId: b.paymentId || null, remove: b.remove === true });
+    if (r.error) return bad(reply, r.error, r.status);
+    if (r.deal.contact_id) await pool.query(`insert into sales_activities(contact_id,deal_id,kind,text,meta,actor_id) values($1,$2,'system',$3,$4::jsonb,$5)`,
+      [r.deal.contact_id, r.deal.id, r.what ? `${b.remove === true ? 'No longer matched to' : 'Matched to'} ${r.what} (${(r.amountCents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}) in Money` : '', JSON.stringify({ match: { invoiceId: b.invoiceId || null, paymentId: b.paymentId || null, remove: b.remove === true } }), actorOf(req)]).catch(e => log.warn?.({ err: e.message }, 'deal match not logged'));
+    return { ok: true, matched: b.remove !== true, what: r.what };
+  });
   app.get('/v1/money/payments', { preHandler: pre }, async req => {
     const q = req.query || {}, text = clip(q.q, 80).toLowerCase(), src = String(q.source || ''); const all = await ledger();
     const rows = all.filter(r => (!src || r.source === src) && (!text || `${r.company} ${r.reference} ${r.note} ${r.invoice}`.toLowerCase().includes(text)));
@@ -587,19 +600,23 @@ export function registerMoneyRoutes(app, d) {
     const within = n => all.filter(r => r.paidOn >= since(n)), sum = rows => rows.reduce((a, r) => a + r.amountCents, 0);
     const open = invs.filter(i => ['open', 'part-paid', 'overdue'].includes(i.state)), late = open.filter(i => i.overdue);
     // won deals in the last year that nothing bills yet: no Money invoice (on the deal or on one of its contracts), no contract out, signed or
-    // closed out, no accepted order quote with its Shopify checkout made, no product quote with a hub invoice
+    // closed out, no accepted order quote with its Shopify checkout made, no product quote with a hub invoice, no store order matched to it.
+    // The first few carry what looks like it already paid them (src/deal-money.js), so a deal billed outside the deal is matched, not billed twice.
     const toInvoice = (await pool.query(`select d.id, d.title, d.value_cents, coalesce(d.closed_at, d.updated_at) won_at, coalesce(co.name, ct.name, '') company from sales_deals d left join sales_companies co on co.id=d.company_id left join sales_contacts ct on ct.id=d.contact_id
       where d.stage='won' and coalesce(d.closed_at, d.updated_at) > now() - interval '365 days'
         and not exists (select 1 from money_invoices i where (i.deal_id=d.id or i.contract_id in (select k.id from contracts k where k.deal_id=d.id)) and i.status<>'void')
         and not exists (select 1 from contracts k where k.deal_id=d.id and k.status in ('sent','signed_by_client','executed','closed'))
         and not exists (select 1 from order_quotes q where q.deal_id=d.id and q.status='accepted' and (q.shopify_draft_order_id is not null or coalesce(q.pay_url,'')<>''))
         and not exists (select 1 from quotes pq where pq.deal_id=d.id and (pq.shopify_draft_order_id is not null or exists (select 1 from invoices hi where hi.quote_id=pq.id and hi.status<>'void')))
+        and not exists (select 1 from payments py where py.deal_id=d.id)
         order by won_at desc limit 50`).catch(() => pool.query(`select d.id, d.title, d.value_cents, coalesce(d.closed_at, d.updated_at) won_at, coalesce(co.name, ct.name, '') company from sales_deals d left join sales_companies co on co.id=d.company_id left join sales_contacts ct on ct.id=d.contact_id where d.stage='won' and coalesce(d.closed_at, d.updated_at) > now() - interval '365 days' and not exists (select 1 from money_invoices i where i.deal_id=d.id and i.status<>'void') order by won_at desc limit 50`))).rows
       .map(r => ({ id: r.id, title: r.title, company: r.company, valueCents: Number(r.value_cents), wonAt: r.won_at }));
+    await Promise.all(toInvoice.slice(0, 6).map(async x => { x.candidates = await dealCandidates(pool, { id: x.id, value_cents: x.valueCents }).catch(e => { log.warn?.({ err: e.message, deal: x.id }, 'deal candidates not read'); return []; }); }));
     const contracts = await underContract(), stripeOn = ((await getSetting('autopayProcessor').catch(() => null))?.processor || env.AUTOPAY_PROCESSOR) === 'stripe';
     for (const k of contracts) k.processor = k.method === 'invoice' ? 'invoice' : stripeOn ? 'stripe' : 'quickbooks';
     const bySource = {}; for (const r of within(30)) bySource[r.source] = (bySource[r.source] || 0) + r.amountCents;
-    const byCompany = {}; for (const r of within(90)) if (r.company) byCompany[r.company] = (byCompany[r.company] || 0) + r.amountCents;
+    // one row per client however an invoice spelled it ("Harbor Roofing" and "Harbor roofing" are one client): the first spelling seen names the row
+    const byCompany = {}, spelled = {}; for (const r of within(90)) if (r.company) { const k = r.company.trim().toLowerCase().replace(/\s+/g, ' '); spelled[k] ||= r.company; byCompany[spelled[k]] = (byCompany[spelled[k]] || 0) + r.amountCents; }
     return { today: t, cashIn30: sum(within(30)), cashIn90: sum(within(90)), outstandingCents: open.reduce((a, i) => a + i.owedCents, 0), openCount: open.length, overdueCents: late.reduce((a, i) => a + i.owedCents, 0), overdueCount: late.length,
       aging: aging(open.map(i => ({ owedCents: i.owedCents, daysOverdue: i.daysOverdue })), t), bySource: Object.entries(bySource).map(([source, cents]) => ({ source, cents })).sort((a, b) => b.cents - a.cents),
       topClients90: Object.entries(byCompany).map(([company, cents]) => ({ company, cents })).sort((a, b) => b.cents - a.cents).slice(0, 6), lateInvoices: late.sort((a, b) => b.daysOverdue - a.daysOverdue).slice(0, 8),
@@ -610,7 +627,7 @@ export function registerMoneyRoutes(app, d) {
   // drafted from it (money_invoices.contract_id). An invoice once sent counts in what is owed instead, so nothing is counted twice.
   async function underContract() {
     const rows = (await pool.query(`select c.id, c.number, c.title, c.status, c.total_cents, c.currency, c.sent_at, c.executed_at, c.invoices_at, c.content->'client'->>'company' company, c.content->'plan' plan, c.client_signature->>'method' signed_method,
-        coalesce((select sum(i.total_cents) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')), 0)::bigint invoiced_cents,
+        coalesce((select sum(${askedSql('i')}) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')), 0)::bigint invoiced_cents,
         coalesce((select sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id=c.id and i.status<>'void'), 0)::bigint paid_cents,
         (select count(*) from money_invoices i where i.contract_id=c.id and i.status='draft')::int drafts
       from contracts c where c.status in ('sent','signed_by_client','executed') and (c.expires_at is null or c.expires_at > now() or c.status='executed') order by coalesce(c.executed_at, c.sent_at, c.created_at) desc limit 100`).catch(() => ({ rows: [] }))).rows;
