@@ -54,6 +54,6 @@ test('the card\'s sums count a room by its own invoices or its projects\', never
   const server = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(server, /from payments py where py\.client_id=c\.id\) \+ \$\{moneyPaidSql\('c\.id'\)\} paid_cents/);
   assert.match(server, /from payments py where py\.client_id=c\.id\) \+ \$\{moneyPaidCountSql\('c\.id'\)\} payment_count/);
-  assert.match(server, /\[\.\.\.invoices\.rows,\.\.\.moneyInvoices\],\{internal:true\}/); // staff see them on the project
+  assert.match(server, /\[\.\.\.invoices\.rows,\.\.\.moneyInvoices,\.\.\.projectOrders\(matchedOrders,invoices\.rows\)\],\{internal:true\}/); // staff see them on the project, with the store orders matched to it
   assert.match(server, /projectFinancialRollups\(projects\.rows,products\.rows,quotes\.rows,invoices\.rows\),projectMessages/); // the client's hub lists its Money invoices in their own section already
 });

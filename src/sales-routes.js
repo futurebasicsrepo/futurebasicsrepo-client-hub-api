@@ -9,6 +9,7 @@
 import { fireTrigger, fireTagsAdded, stopRuns } from './sales-automations-engine.js';
 import { STAGES, OPEN_STAGES, STAGE_LABELS, AUTO_TAGS, cleanContact, cleanDeal, cleanTask, cleanActivity, cleanSegment, cleanTags, cleanEmail, heat, staleDays, pipelineSummary, nextBusinessDay, parseCsv } from './sales.js';
 import { startProject } from './start-project.js';
+import { dealBillsSql, dealMoney } from './deal-money.js';
 import { stripQuoted } from './sales-email.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -263,12 +264,14 @@ export function registerSalesRoutes(app, { pool, authenticate, adminOnly, log = 
         'contract',(select jsonb_build_object('id',k.id,'number',k.number,'status',k.status) from contracts k where k.quote_id=q.id and k.status<>'void' order by k.created_at desc limit 1)) x from order_quotes q where q.deal_id=d.id and q.status<>'draft'
       union all
       select jsonb_build_object('kind','product','id',pq.id,'number',pr.title||' v'||pq.version,'title',pr.title||' quote','status',pq.status,'totalCents',pq.quantity*coalesce(pq.wholesale_cents,pq.unit_cost_cents)+pq.tooling_cents+pq.freight_cents,'clientId',pr.client_id,'productId',pr.id,'at',pq.created_at,'contract',null) from quotes pq join products pr on pr.id=pq.product_id where pq.deal_id=d.id and pq.status<>'draft') qs) quotes,
-    (select jsonb_build_object('id',k.id,'number',k.number,'status',k.status) from contracts k where k.deal_id=d.id and k.status<>'void' order by k.created_at desc limit 1) contract
+    (select jsonb_build_object('id',k.id,'number',k.number,'status',k.status) from contracts k where k.deal_id=d.id and k.status<>'void' order by k.created_at desc limit 1) contract,
+    ${dealBillsSql('d')} bills
     from sales_deals d left join sales_contacts c on c.id=d.contact_id left join sales_companies co on co.id=c.company_id`;
   app.get('/v1/sales/deals', { preHandler: pre }, async (req) => {
     const stage = STAGES.includes(req.query?.stage) ? req.query.stage : null;
     const rows = (await pool.query(`${DEAL_SELECT} ${stage ? 'where d.stage=$1' : ''} order by d.updated_at desc limit 500`, stage ? [stage] : [])).rows;
-    return { deals: rows.map(d => ({ ...d, value_cents: Number(d.value_cents), staleDays: OPEN_STAGES.includes(d.stage) ? staleDays(d.last_activity_at) : 0 })), summary: pipelineSummary(rows) };
+    // money: what the deal has been billed and paid, by every route (src/deal-money.js)
+    return { deals: rows.map(({ bills, ...d }) => ({ ...d, value_cents: Number(d.value_cents), staleDays: OPEN_STAGES.includes(d.stage) ? staleDays(d.last_activity_at) : 0, money: dealMoney(bills) })), summary: pipelineSummary(rows) };
   });
   app.post('/v1/sales/deals', { preHandler: pre }, async (req, reply) => {
     const r = cleanDeal(req.body); if (r.error) return bad(reply, r.error);

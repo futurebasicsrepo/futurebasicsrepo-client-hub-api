@@ -51,3 +51,14 @@ export async function roomMoneyInvoices(pool, clientId) {
     from money_invoices mi where mi.status in ('sent','paid') and ${ofRoom('mi', '$1')} order by mi.issued_on desc, mi.created_at desc limit 100`, [clientId])).rows;
   return rows.map(asProjectInvoice);
 }
+
+// A store order matched in Money to the deal it paid (src/deal-money.js) takes that deal's project. On the project it is a bill that is
+// paid: what the order collected is both invoiced and paid there. An order that is the order of one of the room's hub invoices (a quote's
+// Shopify draft order, paid) is already counted by that invoice, so it is left out. `order: true` tells the pages it has no invoice of its
+// own to open, send or mark.
+export function projectOrders(payments = [], hubInvoices = []) {
+  const billed = new Set(hubInvoices.filter(i => i.shopify_order_id && i.status !== 'void').map(i => i.shopify_order_id));
+  return payments.filter(p => p.project_id && !(p.shopify_order_id && billed.has(p.shopify_order_id)))
+    .map(p => ({ id: `order:${p.id}`, number: p.shopify_order_name || 'Store order', amount_cents: Number(p.amount_cents), paid_cents: Number(p.amount_cents), currency: p.currency || 'USD', status: 'paid', due_date: null,
+      external_url: '', created_at: p.paid_at, project_id: p.project_id, quote_id: null, product_id: null, kind: 'order', order: true }));
+}

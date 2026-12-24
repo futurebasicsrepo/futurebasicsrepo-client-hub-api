@@ -70,7 +70,8 @@ export function projectFinancialRollups(projects, products, quotes, invoices, { 
       invoicedCents, paidCents, outstandingCents, lines, invoices: projectInvoices.map(invoice => ({
         id: invoice.id, number: invoice.number, amount_cents: invoice.amount_cents,
         currency: invoice.currency, status: invoice.status, due_date: invoice.due_date, external_url: invoice.external_url, created_at: invoice.created_at,
-        ...(invoice.money ? { money: true, kind: invoice.kind, paid_cents: Number(invoice.paid_cents || 0), contract_number: invoice.contract_number || '' } : {})
+        ...(invoice.money ? { money: true, kind: invoice.kind, paid_cents: Number(invoice.paid_cents || 0), contract_number: invoice.contract_number || '' } : {}),
+        ...(invoice.order ? { order: true, kind: 'order' } : {}) // a store order matched to the project's deal (src/room-money.js projectOrders)
       }))
     };
     return internal ? {
