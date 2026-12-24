@@ -386,10 +386,13 @@ await journey('J318', 'A contract from an order quote is priced per unit: every 
   const dl = (await C(`/delivery?address=${encodeURIComponent('1 Grant St, Pittsburgh PA')}`)).json; ok(dl.state === 'PA' && dl.local === 'allegheny', 'an address is read for its state and local tax', dl);
   sql(`update contracts set status='executed', executed_at=now() where id='${id}'`);
   const inv = await K(`/${id}/invoices`, { body: {} }); ok(inv.status === 200 && inv.json.made?.length === 2, 'the signers draft its invoices: a deposit and the balance', inv.json);
-  const rows = sql(`select tax_rate, tax_cents, total_cents from money_invoices where contract_id='${id}' order by contract_seq`).split('\n').map(x => x.split('|').map(Number));
-  ok(rows.reduce((t, x) => t + x[2], 0) === 519400 && rows.reduce((t, x) => t + x[1], 0) === 23400 && rows.every(x => x[0] === 6), 'each invoice charges the sales tax as tax, and together they come to the contract\'s total and its tax to the cent', rows);
+  // each invoice lists the whole order as it was priced and takes off the other payment, so its total is the order's and what it asks for is its payment
+  const rows = sql(`select tax_rate, tax_cents, total_cents, greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0)) from money_invoices where contract_id='${id}' order by contract_seq`).split('\n').map(x => x.split('|').map(Number));
+  ok(rows.length === 2 && rows.every(x => x[0] === 6 && x[1] === 23400 && x[2] === 519400) && rows.reduce((t, x) => t + x[3], 0) === 519400, 'each invoice lists the order with its sales tax as tax, and what the two ask for comes to the contract\'s total to the cent', rows);
   const il = JSON.parse(sql(`select lines from money_invoices where contract_id='${id}' order by contract_seq limit 1`));
-  ok(il.length === 2 && il[0].taxable !== false && il[1].taxable === false && /shipping, setup and services \(not taxed\)/.test(il[1].description) && il[1].rateCents === 53000, 'on each invoice the products are taxed and its share of setup and freight is not', il);
+  ok(il.length === 3 && il[0].qty === 6000 && il[0].rateCents === 65 && il[0].taxable !== false && il[1].taxable === false && il[1].rateCents === 18000 && il[2].taxable === false && il[2].rateCents === 88000, 'on each invoice the order is listed as priced: the products at their quantity and unit price, taxed; setup and freight, not taxed', il);
+  const two = sql(`select number||'~'||due_now_label||'~'||credits::text from money_invoices where contract_id='${id}' order by contract_seq`).split('\n').map(x => { const [number, label, credits] = x.split('~'); return { number, label, credits: JSON.parse(credits) }; });
+  ok(two[0].credits.length === 1 && two[0].credits[0].label.endsWith(`invoice ${two[1].number}, billed separately`) && two[1].credits.length === 1 && two[1].credits[0].label.endsWith(`invoice ${two[0].number}`) && two[0].credits[0].amountCents + two[1].credits[0].amountCents === 519400 && / due$/.test(two[0].label) && / due$/.test(two[1].label), 'the deposit invoice takes off the balance billed separately, and the balance invoice takes off the deposit, each naming the other invoice', two);
 });
 
 await journey('J319', 'Quotes turn into contracts from where they are: the room\'s quote card and the deal in Sales list them with Turn into a contract, then the contract made; a product quote drafts the same way; and Money stops asking to invoice a deal its quote\'s checkout or a closed-out contract already billed', async () => {
@@ -553,7 +556,8 @@ await journey('J332', 'A quote the client accepts makes its agreement, and the p
     return { r, rc, email, qid, accept: () => call(`/v1/order-quotes/${qid}/decision`, { token: r.token, body: { decision: 'accept', name: 'Devon Buyer' } }) };
   };
   const contractOf = qid => sql(`select id||'|'||status||'|'||coalesce(content->'plan'->>'gateway','')||'|'||coalesce(content->'plan'->>'balanceOn','')||'|'||total_cents||'|'||(content->'client'->>'signerEmail')||'|'||(content->'plan'->'installments'->0->>'amountCents')||'|'||(content->'plan'->'installments'->1->>'amountCents') from contracts where quote_id='${qid}' and status<>'void'`).split('\n')[0].split('|');
-  const invoicesOf = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||total_cents from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
+  // (the amount is what each invoice asks for itself: it lists the whole order and takes off the other payment)
+  const invoicesOf = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0)) from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
   const sign = tok => P(tok, '/sign', { body: { name: 'Devon Buyer', title: 'Buyer', agree: true, esign: true } });
 
   // ---- 1. accepting draws up the agreement and sends it: no payment link from the quote ----

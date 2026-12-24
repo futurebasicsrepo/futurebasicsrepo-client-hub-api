@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { schedule, dollars, longDate, todayISO, addDays, signToken, isProduct, dueWords, netDaysOf } from './contracts.js';
 import { ensureCustomer } from './quickbooks.js';
+import { askedCents } from './money.js';
 
 export const MAX_ATTEMPTS = 2, RETRY_DAYS = 3, NOTICE_DAYS = 3, REMIND_DAYS = 3, REMIND_MAX = 3, LOCK = 7732;
 
@@ -242,7 +243,8 @@ export function createAutopay(d) {
     const rd = await readiness(m.processor); if (!rd.ready) return { skipped: rd.why };
     let inv = await invoiceFor(r.id, seq); if (!inv) return { skipped: 'the invoice for this payment has not been drafted' };
     if (['paid', 'void'].includes(inv.status)) return { skipped: `the invoice is ${inv.status}` };
-    const owed = Number(inv.total_cents) - Number(inv.paid_cents || 0), want = sched(r)[seq - 1]?.amountCents || owed, amount = Math.min(owed, want);
+    // what the invoice asks for itself (its total less the other payments it takes off, src/money.js askedCents), and never more than the schedule says
+    const owed = askedCents(inv) - Number(inv.paid_cents || 0), want = sched(r)[seq - 1]?.amountCents || owed, amount = Math.min(owed, want);
     if (amount <= 0) return { skipped: 'nothing is owed on the invoice' };
     if (!inv.qb_id) { if (!rd.ctx) return { skipped: 'QuickBooks is not connected, so the invoice cannot be put there before the payment is taken' }; try { await money.pushAndSave(rd.ctx, inv); inv = await invoiceFor(r.id, seq); } catch (e) { await money.qbFailed(e); return { skipped: `the invoice could not be put in QuickBooks: ${e.message}` }; } }
     const ins = await pool.query(`insert into contract_charges(contract_id,seq,attempt,invoice_id,method_id,kind,amount_cents,currency,request_id,due_on,triggered_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict do nothing returning *`,

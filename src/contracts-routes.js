@@ -41,7 +41,7 @@ import { cleanTaxRate, taxOf, taxableOf, unitsTotal, taxRule, stateOf, localOf, 
 import { contractPdf } from './contract-pdf.js';
 import { pdfName, disposition } from './pdf-name.js';
 import { markUrl } from './signatures.js';
-import { moneyAllowed, cleanInvoice, nextInvoiceNumber, invoiceState } from './money.js';
+import { moneyAllowed, cleanInvoice, nextInvoiceNumber, invoiceState, invoiceTotals, askedCents, askedSql } from './money.js';
 import { syncContractDeal } from './sales-deals.js';
 import { createAutopay, authorizationText } from './autopay.js';
 import { processor as paymentProcessor, tokensUrl } from './qb-payments.js';
@@ -258,7 +258,7 @@ export function registerContractRoutes(app, d) {
     const rows = (await pool.query(`select * from contracts where (client_id=$1 or (client_id is null and lower(content->'client'->>'signerEmail') in (select lower(email) from users where client_id=$1))) and status in ('sent','signed_by_client','executed','closed') and ($2::uuid is null or project_id=$2) order by coalesce(executed_at, sent_at, created_at) desc limit 50`, [cid, pid])).rows;
     const invs = (await pool.query(`select i.id, i.number, i.status, i.total_cents, i.credits, i.due_on, i.pay_url, i.contract_id, i.contract_seq, coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id), 0)::bigint paid
       from money_invoices i where i.status<>'void' and (i.contract_id = any($1::uuid[]) or (i.client_id=$2 and i.contract_id is null and ($3::uuid is null or i.project_id=$3))) order by i.contract_seq nulls last, i.issued_on desc, i.number desc limit 200`, [rows.map(r => r.id), cid, pid])).rows;
-    const today = todayISO(), iv = i => { const st = invoiceState({ ...i, due_on: iso(i.due_on) }, Number(i.paid), today); return { id: i.id, number: i.number, state: st.state, totalCents: Number(i.total_cents), owedCents: st.owedCents, dueOn: iso(i.due_on), payUrl: i.pay_url || '' }; };
+    const today = todayISO(), iv = i => { const st = invoiceState({ ...i, due_on: iso(i.due_on) }, Number(i.paid), today); return { id: i.id, number: i.number, state: st.state, totalCents: askedCents(i), owedCents: st.owedCents, dueOn: iso(i.due_on), payUrl: i.pay_url || '' }; };
     return { agreements: rows.map(r => { const c = r.content, plan = c.plan; return { id: r.id, number: r.number, title: r.title, status: r.status, totalCents: Number(r.total_cents), currency: r.currency, projectId: r.project_id, executedAt: r.executed_at, autopay: !!plan.autopay, plan: planWords(plan, r.currency, c.kind),
       needsInvoicing: r.status === 'executed' && !r.invoices_at, dueOnSigningCents: plan.autopay ? 0 : plan.installments.filter(p => p.event === 'signing').reduce((n, p) => n + Number(p.amountCents), 0), payOnSigningReady: payable(r), invoices: invs.filter(i => i.contract_id === r.id).map(iv) }; }),
       others: invs.filter(i => !i.contract_id).map(iv) };
@@ -357,7 +357,7 @@ export function registerContractRoutes(app, d) {
     return { id, number: r.number, status: r.status, link: linkOf(r), problems: [], made: true, signedForUs, emailed: Boolean(emailed) };
   }
   const detail = async (r) => {
-    const st = await settings(), rendered = await renderOf(r, st), invoices = (await pool.query(`select i.id, i.number, i.status, i.total_cents, i.due_on, i.contract_seq, coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id),0)::bigint paid_cents from money_invoices i where i.contract_id=$1 order by i.contract_seq nulls last, i.created_at`, [r.id])).rows;
+    const st = await settings(), rendered = await renderOf(r, st), invoices = (await pool.query(`select i.id, i.number, i.status, ${askedSql('i')} total_cents, i.due_on, i.contract_seq, coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id),0)::bigint paid_cents from money_invoices i where i.contract_id=$1 order by i.contract_seq nulls last, i.created_at`, [r.id])).rows; // total_cents here is what each invoice asks for itself (src/money.js askedSql)
     const live = invoices.filter(i => i.status !== 'void'), money = { invoicedCents: live.reduce((a, i) => a + Number(i.total_cents), 0), paidCents: live.reduce((a, i) => a + Number(i.paid_cents), 0) };
     const ap = autopay ? await autopay.overview(r) : null, rd = ap ? await autopay.readiness() : null;
     const onFile = r.status === 'draft' && !String(r.content?.client?.address || '').trim() ? await accountAddress({ clientId: r.client_id, projectId: r.project_id, signerEmail: r.content?.client?.signerEmail, company: r.content?.client?.company }) : null;
@@ -477,7 +477,7 @@ export function registerContractRoutes(app, d) {
     const today = todayISO(), signedOn = iso(r.client_signature?.at || r.executed_at) || today;
     const seqs = schedule(r.content.plan, { signedOn, deliveryOn: iso(r.delivered_on) || null }).map((p, i) => ({ ...p, seq: i + 1 })).filter(p => p.event === 'signing' || (p.falls && p.falls <= today)).map(p => p.seq);
     if (!seqs.length) return [];
-    const rows = (await pool.query(`select id, number, total_cents from money_invoices where contract_id=$1 and contract_seq = any($2::int[]) and status not in ('paid','void') order by contract_seq`, [r.id, seqs])).rows;
+    const rows = (await pool.query(`select i.id, i.number, ${askedSql('i')} total_cents from money_invoices i where i.contract_id=$1 and i.contract_seq = any($2::int[]) and i.status not in ('paid','void') order by i.contract_seq`, [r.id, seqs])).rows;
     const first = gatewayOf(r), order = [first, first === 'stripe' ? 'shopify' : 'stripe'].filter(gatewayReady), out = [];
     for (const i of rows) for (const g of order) { const url = await linkThrough(g, i.id); if (url) { out.push({ number: i.number, amountCents: Number(i.total_cents), url, channel: g }); break; } }
     if (out.length) await ev(r.id, 'payment_asked', { actor: 'when due', detail: out.map(o => `${o.number}: ${dollars(o.amountCents, r.content.fee.currency)} ${o.channel === 'shopify' ? 'in a Shopify checkout' : 'on our pay page'}`).join(', ') });
@@ -486,7 +486,7 @@ export function registerContractRoutes(app, d) {
   // what the client still owes now on a fully signed contract, payable on our pay page: shown on the signing page
   async function owedNow(r) {
     if (r.status !== 'executed' || r.content.plan.autopay) return null;
-    const rows = (await pool.query(`select i.number, i.pay_url, i.pay_channel, i.total_cents - coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id), 0) owed from money_invoices i
+    const rows = (await pool.query(`select i.number, i.pay_url, i.pay_channel, ${askedSql('i')} - coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id), 0) owed from money_invoices i
       where i.contract_id=$1 and i.pay_channel in ('stripe','shopify') and i.pay_url<>'' and i.status not in ('paid','void','draft') and i.due_on <= current_date order by i.contract_seq`, [r.id])).rows.filter(i => Number(i.owed) > 0);
     return rows.length ? { amountCents: rows.reduce((n, i) => n + Number(i.owed), 0), channel: rows.every(i => i.pay_channel === 'shopify') ? 'shopify' : 'stripe', invoices: rows.map(i => ({ number: i.number, amountCents: Number(i.owed), url: i.pay_url, channel: i.pay_channel })) } : null;
   }
@@ -549,14 +549,30 @@ export function registerContractRoutes(app, d) {
         const split = Math.round(A * 100 / (100 + rate));
         return { lines: [{ description: label(p), qty: 1, rateCents: split }, { description: `Sales tax (${rate}% on products)`, qty: 1, rateCents: A - split }] };
       };
+      // An order priced per unit and paid in two or three payments (a deposit and a balance): every invoice lists the whole order as it was
+      // priced, each item at its quantity and unit price with sales tax as tax, and takes off the other payments as credits, so the client
+      // reads what was ordered and what this invoice asks for ("Deposit · invoice 11110  −$2,480.00", then "Balance due $2,480.00"). The
+      // invoice's total is then the order's; what it asks for is its total less those credits (src/money.js askedCents), which is this
+      // payment exactly. When the order cannot be listed exactly (a discount line, which an invoice line cannot be, or rows that do not come
+      // to the agreement's total) the payment is one line, as before.
+      const units = c.fee?.charge === 'unit' && Array.isArray(c.fee.units) ? c.fee.units : [], numbers = [];
+      for (let k = 0; k < plan.length; k++) numbers.push(nextInvoiceNumber([...used, ...numbers]));
+      const pricedOk = plan.length >= 2 && plan.length <= 3 && units.length > 0 && units.every(u => u.qty > 0 && u.unitCents >= 0);
+      const priced = (p, k) => {
+        if (!pricedOk) return null;
+        const lines = units.map(u => ({ description: u.item, qty: u.qty, rateCents: u.unitCents, ...(u.taxable === false ? { taxable: false } : {}) }));
+        const credits = plan.map((o, j) => (j === k ? null : { label: `${o.label || `Payment ${j + 1}`} · invoice ${numbers[j]}${j > k ? ', billed separately' : ''}`.slice(0, 80), amountCents: Number(o.amountCents) })).filter(x => x && x.amountCents > 0);
+        const t = invoiceTotals({ lines, taxRatePct: taxed ? rate : 0, chargeTax: taxed, credits });
+        return t.totalCents === Number(c.fee.totalCents) && t.balanceCents === Number(p.amountCents) ? { lines, credits, tax: taxed, dueNowLabel: `${p.label || 'Payment'} due`.slice(0, 40) } : null;
+      };
       let n = 0;
       for (const p of plan) {
         // the tax as tax on the invoice; when no pre-tax amount rounds to this payment exactly, the tax is its own line instead
-        n++; const pl = paymentLines(p); const number = nextInvoiceNumber([...used, ...made.map(m => m.number)]), due = p.falls || todayISO(), net = netDaysOf(c.plan);
+        n++; const pl = priced(p, n - 1) || paymentLines(p); const number = numbers[n - 1], due = p.falls || todayISO(), net = netDaysOf(c.plan);
         // with payment terms the invoice is dated the day it goes out (its date in the schedule, or today if that has passed) and falls due the terms later
         const issued = p.issueOn && p.issueOn > todayISO() ? p.issueOn : todayISO();
         const inv = cleanInvoice({ number, company: c.client.company, contactName: c.client.signerName, contactEmail: c.client.signerEmail, address: c.client.address, issuedOn: issued, dueOn: due < issued ? issued : due, terms: net && p.issueOn ? `Net ${net} · agreement ${r.number}` : `Per agreement ${r.number}`,
-          lines: pl.lines, ...(pl.tax ? { taxRatePct: rate, chargeTax: true } : {}), notes: [payNote, p.event === 'delivery' && !p.dueOn ? dueWords(c.kind, c.plan).note : ''].filter(Boolean).join(' '), currency: c.fee.currency, workKind: isProduct(c.kind) ? 'product' : 'software', projectId: r.project_id });
+          lines: pl.lines, ...(pl.tax ? { taxRatePct: rate, chargeTax: true } : {}), ...(pl.credits ? { credits: pl.credits, dueNowLabel: pl.dueNowLabel } : {}), notes: [payNote, p.event === 'delivery' && !p.dueOn ? dueWords(c.kind, c.plan).note : ''].filter(Boolean).join(' '), currency: c.fee.currency, workKind: isProduct(c.kind) ? 'product' : 'software', projectId: r.project_id });
         if (inv.error) throw new Error(inv.error); const v = inv.value;
         const row = (await db.query(`insert into money_invoices(number,company,contact_name,contact_email,address,issued_on,terms,due_on,lines,tax_rate,charge_tax,credits,due_now_label,due_now_cents,subtotal_cents,tax_cents,total_cents,notes,currency,status,source,created_by,client_id,contact_id,deal_id,project_id,work_kind,contract_id,contract_seq,pay_with)
           values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,'draft','app',$20,$21,$22,$23,$24,$25,$26,$27,$28) returning id, number`, [v.number, v.company, v.contactName || contact?.name || '', v.contactEmail || contact?.email || '', v.address, v.issuedOn, v.terms, v.dueOn, JSON.stringify(v.lines), v.taxRatePct, v.chargeTax, JSON.stringify(v.credits), v.dueNowLabel, v.dueNowCents, v.subtotalCents, v.taxCents, v.totalCents, v.notes, v.currency, userId, r.client_id, r.contact_id, r.deal_id, r.project_id, isProduct(c.kind) ? 'product' : 'software', r.id, n, gateway])).rows[0];
@@ -696,7 +712,7 @@ export function registerContractRoutes(app, d) {
       const c = r.content, mine = Boolean(me) && me === String(c.client.signerEmail || '').toLowerCase(), token = signToken(secret, r.id, r.token_version), link = mine && !preview ? `${publicUrl}/sign/${token}` : null;
       const method = c.plan.autopay && autopay ? await autopay.activeMethod(r.id) : null, wantsDetails = Boolean(autopay && c.plan.autopay && r.client_signature?.autopay && ['signed_by_client', 'executed'].includes(r.status) && !method);
       // each payment in the plan, and where it stands: paid, invoiced (with its pay link), or still to come (a draft invoice is not shown to the client)
-      const inv = (await pool.query(`select i.id, i.number, i.status, i.total_cents, i.due_on, i.contract_seq, i.pay_url, coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id),0)::bigint paid_cents
+      const inv = (await pool.query(`select i.id, i.number, i.status, ${askedSql('i')} total_cents, i.due_on, i.contract_seq, i.pay_url, coalesce((select sum(p.amount_cents) from money_payments p where p.invoice_id=i.id),0)::bigint paid_cents
           from money_invoices i where i.contract_id=$1 and i.status<>'void' order by i.contract_seq, i.created_at`, [r.id]).catch(() => ({ rows: [] }))).rows;
       const signedOn = iso(r.client_signature?.at || r.executed_at), deliveryOn = iso(r.delivered_on) || c.timeline?.completionOn || null;
       const payments = schedule(c.plan, { signedOn, deliveryOn }).map((p, n) => {

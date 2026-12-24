@@ -72,6 +72,7 @@ import { registerLabSalesRoutes } from './lab-sales-routes.js';
 import { registerLabSignalRoutes } from './lab-signals-routes.js';
 import { registerLabMarketRoutes } from './lab-market-routes.js';
 import { PAGE_CC, IMMUTABLE_CC, versionAssets, isCurrentAsset, guardPage } from './page-cache.js';
+import { askedSql } from './money.js'; // what an invoice asks for itself: its total less the deposits and credits it takes off
 import { moneyPaidSql, moneyPaidCountSql, roomMoneyPayments, roomMoneyInvoices, projectOrders } from './room-money.js'; // what a room paid on Money invoices (Stripe, by hand, QuickBooks), beside its store orders
 import { registerLabConceptRoutes } from './lab-concept-routes.js';
 import { registerLabViewRoutes } from './lab-view-routes.js';
@@ -1774,7 +1775,7 @@ app.get('/v1/admin/clients/:id',{preHandler:[authenticate,adminOnly]},async(req,
   const shopifyStores=(await liveStores(client.id).catch(()=>[])).map(r=>({...storeView(r),scope:r.scope||''}));
   // the agreements on this room's projects: a digital project's money comes from its contract (value, invoiced, paid), not from product quotes
   const projectContracts=(await pool.query(`select c.id,c.number,c.title,c.status,c.project_id,c.total_cents,c.sent_at,c.executed_at,c.expires_at,
-      coalesce((select sum(i.total_cents) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')),0)::bigint invoiced_cents,
+      coalesce((select sum(${askedSql('i')}) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')),0)::bigint invoiced_cents,
       coalesce((select sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id=c.id and i.status<>'void'),0)::bigint paid_cents,
       (select count(*) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft'))::int invoices
     from contracts c where c.project_id is not null and c.status in ('sent','signed_by_client','executed') and (c.client_id=$1 or c.project_id in (select id from projects where client_id=$1)) order by coalesce(c.executed_at,c.sent_at) desc`,[client.id]).catch(()=>({rows:[]}))).rows

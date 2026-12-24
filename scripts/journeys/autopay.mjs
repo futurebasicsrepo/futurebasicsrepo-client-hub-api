@@ -135,7 +135,7 @@ const run = async (day, who = kyle) => (await call('/v1/contracts/autopay/run', 
 const planCard = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-05', depositPct: 20, method: 'card', autopay: true }).plan;
 const planBank = buildPlan({ type: 'split', totalCents: 300000, depositPct: 50, method: 'ach', autopay: true }).plan;
 const make = async (n, email, plan, over = {}) => { const c = (await C('', { body: { content: body(n, email, plan, over) } })).json.contract; const l = (await C(`/${c.id}/send`, { body: {} })).json.link; return { id: c.id, number: c.number, token: tokenOf(l), link: l }; };
-const owed = id => sql(`select coalesce(sum(total_cents),0) - coalesce((select sum(amount_cents) from money_payments where invoice_id in (select id from money_invoices where contract_id='${id}')),0) from money_invoices where contract_id='${id}'`);
+const owed = id => sql(`select coalesce(sum(greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0))),0) - coalesce((select sum(amount_cents) from money_payments where invoice_id in (select id from money_invoices where contract_id='${id}')),0) from money_invoices where contract_id='${id}'`);
 
 try {
   await journey('J167', 'Automatic payments through QuickBooks Payments: details go to the provider and only a token reaches us, each payment is taken once on its due date and booked in QuickBooks, a decline is retried once then left to a person, a bank debit settles later', async () => {
@@ -382,7 +382,7 @@ try {
     const S7 = SIGNER.replace('pay-', 'pay7-'), H = await make('H', S7, buildPlan({ type: 'split', totalCents: 300000, depositPct: 50, method: 'ach', autopay: false }).plan);
     ok((await P(H.token, '/sign', { body: sign({ autopay: false }) })).status === 200 && (await K(`/${H.id}/countersign`, { body: {} })).status === 200, 'signed by both, paid by invoice');
     await connect();
-    const inv = n => sql(`select id||'|'||total_cents||'|'||number from money_invoices where contract_id='${H.id}' and contract_seq=${n}`).split('|');
+    const inv = n => sql(`select id||'|'||greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0))||'|'||number from money_invoices where contract_id='${H.id}' and contract_seq=${n}`).split('|');
     const [i1, t1, n1] = inv(1), [i2, t2] = inv(2); ok(i1 && i2 && Number(t1) === 150000, 'its two invoices are drafted', [i1, t1, i2, t2]);
     sql(`update money_invoices set qb_id='QBL-${stamp}-1', status='sent' where id='${i1}'`); sql(`update money_invoices set qb_id='QBL-${stamp}-2', status='sent' where id='${i2}'`);
     const paid = (id, qb, cents, on) => ({ Id: id, TxnDate: on, TotalAmt: cents / 100, PaymentRefNum: '4417', PaymentMethodRef: { name: 'Visa' }, CustomerRef: { name: 'Salon' }, Line: [{ Amount: cents / 100, LinkedTxn: [{ TxnId: qb, TxnType: 'Invoice' }] }] });
@@ -477,6 +477,38 @@ try {
     ok(!mail.some(e => /Payment due/.test(e.subject)), '   and no pay link: the card on file pays it', mail.map(e => e.subject));
     const again = await K(`/${H.id}/delivered`, { body: {} }); await run(today);
     ok(intents().length === 2 && (await outbox(SIGNER7)).filter(e => /^Payment being taken/.test(e.subject)).length === 1, '6. recording it again, or the next run, takes nothing more and says nothing more', [again.status, intents().length]);
+    await K('/autopay/processor', { method: 'PUT', body: { processor: 'quickbooks' } });
+  });
+  await journey('J347', 'An order priced per unit and paid as a deposit and a balance: each invoice lists the order as it was priced and takes off the other payment, the card on file is charged each payment (never the order\'s total), the agreement\'s figures count the order once, and QuickBooks gets each invoice as what it asks for', async () => {
+    await K('/autopay/processor', { method: 'PUT', body: { processor: 'stripe' } });
+    // the client's own calls come from their own address: the signing pages allow 120 an hour from one address, and this file's other journeys use most of them
+    const PU = (token, path = '', o = {}) => P(token, path, { ...o, headers: { ...(o.headers || {}), 'x-forwarded-for': '203.0.113.47' } });
+    const SIGNER9 = `units-${stamp}@salon.test`, plan = buildPlan({ type: 'split', totalCents: 300000, depositPct: 50, method: 'card', autopay: true, balanceOn: 'ship' }).plan;
+    const fee = { charge: 'unit', units: [{ item: 'Knit beanie', qty: 500, unitCents: 560 }, { item: 'Setup · Knit beanie', qty: 1, unitCents: 20000, taxable: false }], delivery: { address: '12 Comet Lane, Brooklyn NY 11201', state: 'NY' } };
+    const U = await make('U', SIGNER9, plan, { kind: 'product', scope: ['500 × Knit beanie'], fee, timeline: { effectiveOn: '2026-11-01', startOn: '2026-11-03', completionOn: '2027-02-15' } });
+    ok(U.token && sql(`select (content->'fee'->>'charge')||'|'||(content->'fee'->>'totalCents')||'|'||total_cents from contracts where id='${U.id}'`) === 'unit|300000|300000', '0. a product agreement priced per unit: 500 at $5.60 and $200.00 setup, $3,000.00, half on signing and half before it ships', U);
+    ok((await PU(U.token, '/sign', { body: sign() })).status === 200 && (await K(`/${U.id}/countersign`, { body: {} })).status === 200, '1. signed by both, the client authorizing automatic payments');
+    const sid = (await PU(U.token, '/payment-session', { body: { agree: true, kind: 'card' } })).json.url.split('/pay/')[1]; stripeFinish(sid, 'pm_card_ok');
+    ok((await PU(U.token, '/payment-session/complete', { body: { sessionId: sid } })).status === 200, '   the card is put on file');
+    const rows = () => sql(`select number||'~'||status||'~'||total_cents||'~'||greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0))||'~'||due_now_label||'~'||lines::text||'~'||credits::text from money_invoices where contract_id='${U.id}' order by contract_seq`).split('\n').map(x => { const [number, status, total, asked, label, lines, credits] = x.split('~'); return { number, status, total: Number(total), asked: Number(asked), label, lines: JSON.parse(lines), credits: JSON.parse(credits) }; });
+    const r0 = rows();
+    ok(r0.length === 2 && r0.every(x => x.total === 300000 && x.asked === 150000 && x.lines.length === 2 && x.lines[0].description === 'Knit beanie' && x.lines[0].qty === 500 && x.lines[0].rateCents === 560 && x.lines[1].rateCents === 20000), '2. both invoices list the order as it was priced (500 × $5.60, setup $200.00): $3,000.00, of which each asks for $1,500.00', r0.map(x => [x.total, x.asked, x.lines]));
+    ok(r0[0].label === 'Deposit due' && r0[0].credits.length === 1 && r0[0].credits[0].amountCents === 150000 && r0[0].credits[0].label.endsWith(`invoice ${r0[1].number}, billed separately`) && r0[1].credits[0].label.endsWith(`invoice ${r0[0].number}`) && / due$/.test(r0[1].label), '   the deposit invoice takes off the balance, billed separately, and the balance invoice takes off the deposit', r0.map(x => [x.label, x.credits]));
+    const intents = () => Object.values(stm.intents).filter(x => x.meta?.contract === U.number);
+    ok(intents().length === 1 && intents()[0].amount === 150000 && intents()[0].meta.seq === '1' && r0[0].status === 'paid' && r0[1].status === 'draft', '3. the card is charged the $1,500.00 deposit, not the order\'s $3,000.00, and the deposit invoice is paid', [intents().map(x => x.amount), r0.map(x => x.status)]);
+    const d1 = (await K(`/${U.id}`)).json;
+    ok(d1.money.invoicedCents === 300000 && d1.money.paidCents === 150000 && d1.invoices.every(i => i.totalCents === 150000), '   the agreement counts the order once: $3,000.00 across its two invoices, $1,500.00 paid', [d1.money, d1.invoices.map(i => i.totalCents)]);
+    const pdf = await call(`/v1/money/invoices/${sql(`select id from money_invoices where contract_id='${U.id}' and contract_seq=2`)}/pdf`, { token: kyle });
+    ok(pdf.status === 200 && pdf.text.startsWith('%PDF'), '   the balance invoice draws as a PDF', pdf.status);
+    await run(today); await run('2027-03-01'); ok(intents().length === 1, '4. the balance is not taken until production is ready to ship');
+    const del = await K(`/${U.id}/delivered`, { body: {} }), bal = intents().find(x => x.meta.seq === '2'), r1 = rows();
+    ok(del.status === 200 && bal && bal.amount === 150000 && bal.status === 'succeeded' && del.json.autopay?.taken?.[0]?.amountCents === 150000, '5. recording it takes the $1,500.00 balance from the card', [del.json.autopay, bal && bal.amount]);
+    ok(r1.every(x => x.status === 'paid') && intents().reduce((a, x) => a + x.amount, 0) === 300000 && Number(sql(`select coalesce(sum(p.amount_cents),0) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${U.id}'`)) === 300000, '   both invoices are paid, and the two payments come to the order\'s $3,000.00', r1.map(x => x.status));
+    await K(`/${U.id}/delivered`, { body: {} }); await run(today); await run('2027-06-01');
+    ok(intents().length === 2, '6. nothing more is ever taken');
+    const d2 = (await K(`/${U.id}`)).json; ok(d2.money.invoicedCents === 300000 && d2.money.paidCents === 300000, '   and the agreement reads $3,000.00 invoiced and paid', d2.money);
+    const inQb = qbm.invoices.filter(x => r1.some(v => v.number === x.body.DocNumber));
+    ok(inQb.length === 2 && inQb.every(x => x.body.Line.length === 1 && x.body.Line[0].Amount === 1500 && !('Deposit' in x.body) && /Knit beanie/.test(x.body.Line[0].Description)) && /^Deposit: /.test(inQb.find(x => x.body.DocNumber === r1[0].number).body.Line[0].Description), '7. QuickBooks gets each invoice as what it asks for ($1,500.00, one line, no deposit), so the order is in the books once', inQb.map(x => x.body));
     await K('/autopay/processor', { method: 'PUT', body: { processor: 'quickbooks' } });
   });
   await journey('J338', 'Payment terms with automatic payments: each monthly invoice is emailed on its own date showing that date and its due date 30 days later, and the card on file is charged on the due date, not before', async () => {
@@ -616,7 +648,7 @@ try {
     ok(pub.status === 'signed_by_client' && pub.dueOnSigningCents === 300000 && pub.payNow === null && pub.pay === null, '1. while Future Basics has yet to sign, the page knows $3,000 is due on signing, and nothing is taken yet', { status: pub.status, due: pub.dueOnSigningCents, payNow: pub.payNow });
     ok(sql(`select count(*) from money_invoices where contract_id='${A.id}'`) === '0', '   and no invoice is made before the agreement is final');
     ok((await K(`/${A.id}/countersign`, { body: {} })).status === 200, 'Future Basics signs: it is final');
-    const inv = sql(`select id||'|'||status||'|'||pay_with||'|'||pay_channel||'|'||total_cents from money_invoices where contract_id='${A.id}' and contract_seq=1`).split('|');
+    const inv = sql(`select id||'|'||status||'|'||pay_with||'|'||pay_channel||'|'||greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0)) from money_invoices where contract_id='${A.id}' and contract_seq=1`).split('|');
     ok(inv[1] === 'sent' && inv[2] === 'stripe' && inv[3] === 'stripe' && inv[4] === '300000', '2. its invoice is drafted and sent at once, to be paid on our pay page', inv);
     pub = (await P(A.token)).json;
     ok(pub.payNow?.amountCents === 300000 && pub.payNow.invoices.length === 1 && /\/pay\/[0-9a-f-]{36}\.[\w-]{32}$/.test(pub.payNow.invoices[0].url), '3. the signing page now says $3,000 is to pay now, with the pay page link', pub.payNow);

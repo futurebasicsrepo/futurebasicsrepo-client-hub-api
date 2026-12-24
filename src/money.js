@@ -97,6 +97,12 @@ export function nextInvoiceNumber(existing = []) {
 }
 
 // ---------- paid, owed, overdue ----------
+// What an invoice asks for itself: its total less the deposits and credits it takes off. An invoice can list a whole order and take off what
+// other invoices bill (an agreement's balance lists the order and takes off the deposit), so an invoice's total is the order's, and this is
+// the invoice's own amount. Everything that adds invoices up (an agreement's invoiced figure, a deal's, a project's, what autopay may take)
+// uses this, never the bare total.
+export const askedCents = inv => Math.max(0, Number(inv?.total_cents ?? inv?.totalCents ?? 0) - (Array.isArray(inv?.credits) ? inv.credits : []).reduce((a, c) => a + Number(c?.amountCents || 0), 0));
+export const askedSql = i => `greatest(0, ${i}.total_cents - coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(case when jsonb_typeof(${i}.credits)='array' then ${i}.credits else '[]'::jsonb end) c), 0))`;
 // An invoice row with its payments → what is still owed and where it stands today.
 export function invoiceState(inv, paidCents = 0, today = iso(new Date())) {
   const total = Number(inv.total_cents ?? inv.totalCents ?? 0), credits = (inv.credits || []).reduce((a, c) => a + Number(c.amountCents || 0), 0);

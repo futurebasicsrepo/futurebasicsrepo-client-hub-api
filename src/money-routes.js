@@ -15,7 +15,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { payoutRow, payoutTotals, needsScope } from './shopify-payouts.js';
 import { createStripe } from './stripe-payments.js';
-import { moneyAllowed, cleanInvoice, nextInvoiceNumber, invoiceState, aging, parseInvoiceCsv, METHODS, PAY_WITH, payChannelOf } from './money.js';
+import { moneyAllowed, cleanInvoice, nextInvoiceNumber, invoiceState, aging, parseInvoiceCsv, METHODS, PAY_WITH, payChannelOf, askedSql } from './money.js';
 import { moneyInvoicePdf } from './money-pdf.js';
 import { receiptPdf, receiptEmail, receiptNumber } from './receipt-pdf.js';
 import { pdfName, disposition } from './pdf-name.js';
@@ -627,7 +627,7 @@ export function registerMoneyRoutes(app, d) {
   // drafted from it (money_invoices.contract_id). An invoice once sent counts in what is owed instead, so nothing is counted twice.
   async function underContract() {
     const rows = (await pool.query(`select c.id, c.number, c.title, c.status, c.total_cents, c.currency, c.sent_at, c.executed_at, c.invoices_at, c.content->'client'->>'company' company, c.content->'plan' plan, c.client_signature->>'method' signed_method,
-        coalesce((select sum(i.total_cents) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')), 0)::bigint invoiced_cents,
+        coalesce((select sum(${askedSql('i')}) from money_invoices i where i.contract_id=c.id and i.status not in ('void','draft')), 0)::bigint invoiced_cents,
         coalesce((select sum(p.amount_cents) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id=c.id and i.status<>'void'), 0)::bigint paid_cents,
         (select count(*) from money_invoices i where i.contract_id=c.id and i.status='draft')::int drafts
       from contracts c where c.status in ('sent','signed_by_client','executed') and (c.expires_at is null or c.expires_at > now() or c.status='executed') order by coalesce(c.executed_at, c.sent_at, c.created_at) desc limit 100`).catch(() => ({ rows: [] }))).rows;

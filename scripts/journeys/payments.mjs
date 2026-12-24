@@ -538,7 +538,8 @@ await journey('J333', 'Through Shopify the terms are the same as on our pay page
   const pid = sql(`insert into projects(client_id,name,status,kind) values('${cid}','Beanie order ${stamp}','active','product') returning id`).split('\n')[0];
   const quote = tag => sql(`insert into order_quotes(client_id,project_id,number,title,status,lines,extras,subtotal_cents,total_cents,sent_at) values('${cid}','${pid}','Q-J333${tag}-${stamp}','Agent Beanie order ${tag}','sent','${JSON.stringify([{ title: 'Agent Beanie', quantity: 500, sizes: {}, unitCents: 1310, totalCents: 655000 }])}'::jsonb,'${JSON.stringify([{ label: 'Setup · Agent Beanie', cents: 15000 }])}'::jsonb,655000,670000,now()) returning id`).split('\n')[0];
   const accept = qid => call(`/v1/order-quotes/${qid}/decision`, { token: room.json.token, body: { decision: 'accept', name: 'Devon Buyer' } });
-  const inv = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||total_cents from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
+  // (the amount is what each invoice asks for itself: it lists the whole order and takes off the other payment)
+  const inv = id => sql(`select contract_seq||':'||status||':'||pay_with||':'||pay_channel||':'||greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0)) from money_invoices where contract_id='${id}' order by contract_seq`).split('\n');
   const draftOf = (id, seq) => sql(`select shopify_draft_id||'|'||pay_url from money_invoices where contract_id='${id}' and contract_seq=${seq}`).split('|');
 
   // ---- the agreement, paid through Shopify ----
