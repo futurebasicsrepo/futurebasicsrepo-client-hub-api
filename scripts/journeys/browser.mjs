@@ -1058,7 +1058,9 @@ await journey('J120', 'the Automations tab in a browser: starters are listed and
   await page.keyboard.press('Escape');
 
   // switch on, try it
-  await card.locator('.sw').click(); await page.waitForFunction(t => document.querySelector(`[data-aid]:has(h2)`) && [...document.querySelectorAll('[data-aid]')].find(x => x.innerText.includes(t))?.querySelector('[data-aon]')?.checked, `Welcome ${tag}`, { timeout: 8000 });
+  // the box is ticked by the browser at once, before the save has landed: wait for the save itself, or the row is read too early
+  { const saved = page.waitForResponse(r => /\/v1\/sales\/automations\/[0-9a-f-]+$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 8000 }); await card.locator('.sw').click(); await saved; }
+  await page.waitForFunction(t => document.querySelector(`[data-aid]:has(h2)`) && [...document.querySelectorAll('[data-aid]')].find(x => x.innerText.includes(t))?.querySelector('[data-aon]')?.checked, `Welcome ${tag}`, { timeout: 8000 });
   ok(sql(`select enabled from sales_automations where name='Welcome ${tag}'`) === 't', 'the switch turns it on');
   await card.locator('[data-atest]').click(); await page.waitForSelector('#atdlg[open]'); await page.selectOption('#atContact', person); await page.click('#atGo'); await page.waitForSelector('#atPlan li', { timeout: 8000 });
   ok(/Call Pat/.test(await page.innerText('#atPlan')) && await page.locator('#atPlan li').count() === 3, 'trying it on a contact shows each step in their words', await page.innerText('#atPlan'));
