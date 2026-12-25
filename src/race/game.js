@@ -26,6 +26,7 @@
     london: { name: 'Mews Sprint', kind: 'City hatch', shape: 'mini', color: 0x0b6e4f, top: 60, pull: 15, grip: 29, brake: 29 },
   };
   const HALF = 8, WALL = 5, RIVALS = 5, GRID_GAP = 9;
+  const STEER = 8.5, COAST = 1.6; // the stick pushed right over moves the car's line 8.5 m a second; off the gas a car loses 1.6 m/s², and more the faster it is going
   const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
   const fmt = (ms) => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`; };
@@ -136,15 +137,16 @@
     }
     return { cars, rival };
   }
-  // one step: the player from their thumbs, the rivals along the line. input: { l, r, b }; bump(ms) is told when the player hits the wall
+  // one step: the player from their thumbs, the rivals along the line. input: { x, g, b }: the stick from -1 (full left) to 1 (full right), the gas
+  // and the brake; bump(ms) is told when the player hits the wall
   function step(run, dt, input, profile, bump = () => {}) {
     const { track, cars } = run, P = track.P, me = cars[cars.length - 1], s = me.spec;
-    // Steering is a line across the road, not a wheel. A thumb on one side moves the line the car is holding that way, at a steady rate;
-    // letting go holds it there. The car steers itself onto that line along the road ahead. How fast it can swing is still the car's grip
-    // at this speed, so a corner taken too fast runs wide of the line.
+    // Steering is a line across the road, not a wheel. The stick moves the line the car is holding across the road, faster the further it is
+    // pushed; let go and the car holds that line. The car steers itself onto it along the road ahead. How fast it can swing is still the
+    // car's grip at this speed, so a corner taken too fast runs wide of the line.
     const n = track.n, here = P[me.idx], off0 = (me.x - here.x) * -here.ty + (me.y - here.y) * here.tx;
-    run.steer = (input.l ? 1 : 0) - (input.r ? 1 : 0);
-    run.line = clamp((run.line ?? off0) + run.steer * 7.5 * dt, -(HALF - 0.9), HALF - 0.9);
+    run.steer = -clamp(Number(input.x) || 0, -1, 1);
+    run.line = clamp((run.line ?? off0) + run.steer * STEER * dt, -(HALF - 0.9), HALF - 0.9);
     // it aims at a point on its line a short way up the road (further at speed), which is what keeps it on that line through a bend
     const A = P[(me.idx + Math.max(1, Math.round((7 + me.v * 0.28) / 8))) % n];
     let d = Math.atan2(A.y + A.tx * run.line - me.y, A.x - A.ty * run.line - me.x) - me.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
@@ -154,10 +156,10 @@
     // the last couple of metres by each kerb are dusty: fine for a pass, slower to sit on, so hugging one edge all race is not a way to win
     run.dusty = Math.abs(off0) > 5.6;
     const top = s.top * (run.tow ? 1.07 : 1) * (run.dusty ? 0.93 : 1);
-    // the throttle is always open. The brake is the player's, and the car's own: it slows itself for a corner it would not make (a little
-    // late, so braking early by hand and holding a clean line is still the quick way round)
+    // The gas and the brake are the player's. Off the gas the car rolls on and slows by itself. The car also brakes for a corner it would not
+    // make (a little late, so braking early by hand and holding a clean line is still the quick way round)
     const safe = run.mine ? run.mine[(me.idx + 1) % n] * 0.98 : Infinity, braking = input.b || me.v > safe;
-    me.v += (braking ? -s.brake * (input.b ? 1 : 0.85) : s.pull * (run.tow ? 1.3 : 1) * (1 - (me.v / top) ** 2)) * dt; me.v = clamp(me.v, 0, top); run.assist = braking && !input.b;
+    me.v += (braking ? -s.brake * (input.b ? 1 : 0.85) : input.g ? s.pull * (run.tow ? 1.3 : 1) * (1 - (me.v / top) ** 2) : -(COAST + me.v * 0.09)) * dt; me.v = clamp(me.v, 0, top); run.assist = braking && !input.b;
     // a car is solid: right behind a rival and in its line, the player goes at its speed until they pull out to pass
     // (measured along the road and across it, not from the car's nose, so a rival cannot be driven through on the inside of a corner)
     const ch = Math.cos(me.h), sh = Math.sin(me.h), sMe = here.s + (me.x - here.x) * here.tx + (me.y - here.y) * here.ty, ahead = k => { let g = (k.s ?? P[k.idx].s) - sMe; if (g > track.len / 2) g -= track.len; if (g < -track.len / 2) g += track.len; return g; };
@@ -216,7 +218,7 @@
       const best = prog.rewards.find(r => r.percent === 20) || prog.rewards[0], n = ORDER.filter(won).length;
       const el = show($(`<section class="fbr-screen fbr-home">
         <p class="fbr-mono">Future Basics · City Circuit</p>
-        <h1 class="fbr-title">Race the<br>city.<br><em>Win the code.</em></h1>
+        <h1 class="fbr-title">Race the <br>city. <br><em>Win the code.</em></h1>
         <p class="fbr-lede">Seven street circuits on real roads. Finish on the podium to unlock each city's car. Your first win is <b>10% off</b>. Win all seven for <b>20% off</b>.</p>
         ${best ? `<button class="fbr-reward" data-reward><span class="fbr-mono">Your code · ${best.percent}% off</span><b>${best.code}</b><span>Tap to use it</span></button>` : ''}
         <div class="fbr-row"><button class="fbr-btn fbr-go" data-play>${n ? 'Keep racing' : 'Start racing'}</button><button class="fbr-btn fbr-ghost" data-garage>Garage · ${1 + n}/8</button></div>
@@ -279,17 +281,27 @@
       for (const k of cars) { k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: k.spec.shape === 'formula' ? 'open' : k.spec.shape }, { night: dark }) : carModel(T, k.spec); scene.add(k.model); }
       const player = cars[RIVALS], profile = track.profile(rival);
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
-        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip">Hold a side to move across the road<br>Pull out to pass · both sides to brake</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
-        <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-pads"><i data-l>◀</i><i data-b>Brake</i><i data-r>▶</i></div></section>`));
+        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">Stick to steer · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>Close up, then pull out to pass</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
+        <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
       q('[data-quit]').onclick = cities;
-      // steering: either half of the screen, or the arrow keys; both halves (or down / space) brake
-      const held = { l: 0, r: 0, b: 0 }, touches = new Map();
-      const sync = () => { let l = 0, r = 0, b = 0; touches.forEach(t => { if (t === 'b') b = 1; else if (t === 'l') l = 1; else r = 1; }); held.l = l; held.r = r; held.b = b || (l && r ? 1 : 0); q('[data-l]').classList.toggle('on', !!l); q('[data-r]').classList.toggle('on', !!r); q('[data-b]').classList.toggle('on', !!held.b); };
-      const side = e => (e.target.closest && e.target.closest('[data-b]')) ? 'b' : e.clientX < root.getBoundingClientRect().left + root.clientWidth / 2 ? 'l' : 'r';
-      const down = e => { if (e.target.closest && e.target.closest('[data-quit]')) return; e.preventDefault(); touches.set(e.pointerId, side(e)); sync(); }, up = e => { touches.delete(e.pointerId); sync(); };
-      hud.addEventListener('pointerdown', down); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
-      const keys = {}, key = e => { const k = { ArrowLeft: 'l', a: 'l', ArrowRight: 'r', d: 'r', ArrowDown: 'b', s: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); };
+      // The controls. Left thumb: a stick. It starts wherever the thumb lands on the left half of the screen, and how far it is pushed is how
+      // fast the car moves across the road. Right thumb: Gas and Brake, and it can roll from one to the other without lifting.
+      // On a keyboard: arrows or WASD, with space as a second brake.
+      const held = { x: 0, g: 0, b: 0 }, stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { g: q('[data-g]'), b: q('[data-b]') }, presses = new Map();
+      const stick = { id: null, ox: 0, oy: 0 }, reach = () => Math.max(38, stickEl.offsetWidth * 0.38);
+      const moveStick = e => { const R = reach(); let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; if (Math.abs(dx) > R) { stick.ox = e.clientX - Math.sign(dx) * R; dx = Math.sign(dx) * R; } // pushed past the edge, the stick comes with the thumb, so turning back answers at once
+        const len = Math.hypot(dx, dy), k = len > R ? R / len : 1, x = dx / R; held.x = Math.abs(x) < 0.1 ? 0 : (x - Math.sign(x) * 0.1) / 0.9; knob.style.transform = `translate(${(dx * k).toFixed(1)}px,${(dy * k).toFixed(1)}px)`; };
+      const overBtn = e => { let best = null, bd = Infinity; for (const k of ['g', 'b']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
+      const syncBtns = () => { let g = 0, b = 0; presses.forEach(k => { if (k === 'g') g = 1; else if (k === 'b') b = 1; }); if ((g && !held.g) || (b && !held.b)) buzz(8); held.g = g; held.b = b; btn.g.classList.toggle('on', !!(g || keys.g)); btn.b.classList.toggle('on', !!(b || keys.b)); };
+      const down = e => { if (e.target.closest && e.target.closest('[data-quit]')) return; e.preventDefault(); const box = root.getBoundingClientRect(), k = overBtn(e);
+        if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; const sr = stickEl.getBoundingClientRect(), home = stickEl.classList.contains('on') ? null : sr; if (home) { stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
+        else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k); syncBtns(); } };
+      const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
+      const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
+      hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
+      const keys = {}, key = e => { const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'g', w: 'g', W: 'g', ArrowDown: 'b', s: 'b', S: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); if (stick.id == null) knob.style.transform = keys.l === keys.r ? '' : `translate(${keys.l ? -reach() : reach()}px,0)`; };
+      const input = () => ({ x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), g: held.g || keys.g, b: held.b || keys.b });
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
 
       gl.style.display = gmap ? 'none' : 'block'; mapEl.style.display = gmap ? 'block' : 'none';
@@ -303,13 +315,13 @@
       call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
 
       // the lights: five on, one a second, then all out
-      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 5) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 800);
+      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 5) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; run.gear = null; if (audio) audio.beep(880, 0.4); buzz(60); } }, 800);
 
       let last = performance.now();
       const frame = now => {
         if (race?.run !== run) return; raf = requestAnimationFrame(frame);
         const dt = Math.min(0.05, (now - last) / 1000); last = now;
-        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, { l: held.l || keys.l, r: held.r || keys.r, b: held.b || keys.b }, profile, ms => { buzz(ms); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
+        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, ms => { buzz(ms); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
         // smoke off the rear tyres under hard braking, dust off the kerb's edge
         if (look) { const hard = run.go && !run.over && player.v > 22 && (held.b || keys.b || run.assist); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
         // the cars on the road
@@ -334,8 +346,10 @@
         const flag = run.go && !run.over ? (run.held ? 'Blocked · pull out' : run.tow ? 'Slipstream' : run.dusty ? 'Dusty edge' : '') : ''; if (flag !== run.flag) { run.flag = flag; const el = q('[data-flag]'); el.textContent = flag; el.className = 'fbr-flag' + (flag ? ' on' : '') + (run.held ? ' warn' : ''); }
         // seven gears: the rev bar and the engine's note climb through each one and drop at the change
         { const fr = clamp(player.v / player.spec.top, 0, 1), gr = Math.min(7, 1 + Math.floor(Math.pow(fr, 0.9) * 7)), a = Math.pow((gr - 1) / 7, 1 / 0.9), b = Math.pow(gr / 7, 1 / 0.9), rev = clamp(0.3 + 0.7 * (fr - a) / (b - a), 0, 1);
-          if (gr !== run.gear) { run.gear = gr; q('[data-gear]').textContent = run.go ? gr : 'N'; } q('[data-rev]').style.transform = `scaleX(${rev.toFixed(3)})`; q('[data-rev]').classList.toggle('hot', rev > 0.9);
-          if (audio) audio.rev(0.12 + rev * 0.7 + gr * 0.026, run.go && !run.over); }
+          // on the grid the gas revs the engine in neutral
+          const gas = Boolean(held.g || keys.g); run.idle = lerp(run.idle ?? 0.14, gas ? 0.86 + Math.random() * 0.1 : 0.14, Math.min(1, dt * (gas ? 7 : 4))); const shown = run.go ? rev : run.idle;
+          if (gr !== run.gear) { run.gear = gr; q('[data-gear]').textContent = run.go ? gr : 'N'; } q('[data-rev]').style.transform = `scaleX(${shown.toFixed(3)})`; q('[data-rev]').classList.toggle('hot', shown > 0.9);
+          if (audio) audio.rev(run.go ? 0.12 + rev * 0.7 + gr * 0.026 : 0.1 + run.idle * 0.6, run.go ? !run.over : run.idle > 0.2); }
         // where the car is: the street, and the landmark it is passing
         if (sights) sights.tick(now / 1000, player.x, player.y);
         const street = track.street(player.idx); if (street !== run.street) { run.street = street; q('[data-street]').textContent = street; }

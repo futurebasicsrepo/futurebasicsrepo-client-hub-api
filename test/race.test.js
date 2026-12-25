@@ -118,6 +118,9 @@ test('the picture: the renderer, the cars and the city each load as a script, an
   assert.equal(L[0].post, false); assert.equal(L[0].shadow, 0);
   // every car the game can give has a body to draw: the open-wheel racer, the quad, or one of the road cars
   const shapes = src('race/cars.js'); for (const [id, c] of Object.entries(G.CARS)) { const shape = c.shape === 'formula' ? 'open' : c.shape; assert.ok(shape === 'open' || shape === 'quad' || new RegExp(`\\b${shape}: \\{ L:`).test(shapes), `${id}: no body for a ${c.shape}`); }
+  // the race is driven with a stick on the left and Gas and Brake on the right, and fits a phone held on its side
+  const game = src('race/game.js'), css = src('race/game.css'); assert.match(game, /data-stick/); assert.match(game, /data-g>Gas</); assert.match(game, /data-b>Brake</); assert.doesNotMatch(game, /fbr-pads/);
+  assert.match(css, /\.fbr-stick\{[^}]*left:/); assert.match(css, /\.fbr-btns\{[^}]*right:/); assert.match(css, /@media \(max-height:500px\) and \(orientation:landscape\)/); assert.match(css, /min-height:min\(520px,100dvh\)/);
   // the game asks the hub for three.js, not another site
   assert.match(src('race/game.js'), /import\(assets \+ THREE_PATH\)/); assert.doesNotMatch(src('race/game.js') + src('race/look.js'), /cdnjs|unpkg|jsdelivr/);
 });
@@ -133,32 +136,39 @@ function race(c, carId, input) {
   return { pos: G.placeOf(cars, player), seconds: run.clock / 1000, finished: player.prog >= track.total, offRoad: off / frames, track };
 }
 
-test('a driver who never touches the screen stays on the road and finishes every city, but does not win', () => {
+test('a driver who holds the gas and never steers stays on the road and finishes every city, but does not win; off the gas the car stops', () => {
   for (const c of circuits) {
-    const r = race(c, 'formula', () => ({ l: 0, r: 0, b: 0 }));
+    const r = race(c, 'formula', () => ({ x: 0, g: 1, b: 0 }));
     assert.ok(r.finished, `${c.id}: the car did not get round`);
     assert.ok(r.offRoad < 0.08, `${c.id}: off the road ${Math.round(r.offRoad * 100)}% of the time`);
     assert.ok(r.seconds > 45 && r.seconds < 240, `${c.id}: ${r.seconds.toFixed(1)} s`);
     assert.ok(r.seconds * 1000 > leastMs(raceMetres(c.lengthM)) * 1.5, `${c.id}: an honest lap is far from the time the hub refuses`);
     assert.ok(r.pos >= 4, `${c.id}: doing nothing finished P${r.pos}; a win has to be driven for`);
   }
+  // the gas is the player's: off it the car rolls to a stop. The stick is analog: half over moves the car's line half as fast, and to the right is to the right
+  const track = G.buildTrack(circuits[0]), me = G.CARS.formula, grid = () => { const { cars, rival } = G.makeGrid(track, me, 0, 'formula'); return { run: { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me) }, player: cars.find(k => k.me), profile: track.profile(rival) }; };
+  const a = grid(); for (let i = 0; i < 240; i++) G.step(a.run, 1 / 60, { x: 0, g: 1, b: 0 }, a.profile); assert.ok(a.player.v > 20, `four seconds on the gas: ${a.player.v.toFixed(1)} m/s`);
+  const rolling = a.player.v; for (let i = 0; i < 60; i++) G.step(a.run, 1 / 60, { x: 0, g: 0, b: 0 }, a.profile); assert.ok(a.player.v < rolling - 2 && a.player.v > rolling - 12, 'a second off the gas it has slowed, but not as a brake would');
+  for (let i = 0; i < 1800; i++) G.step(a.run, 1 / 60, { x: 0, g: 0, b: 0 }, a.profile); assert.equal(a.player.v, 0, 'off the gas it rolls to a stop');
+  const full = grid(), half = grid(), from = full.player.lane; for (let i = 0; i < 30; i++) { G.step(full.run, 1 / 60, { x: 1, g: 1, b: 0 }, full.profile); G.step(half.run, 1 / 60, { x: 0.5, g: 1, b: 0 }, half.profile); }
+  assert.ok(from - full.run.line > 3.5 && Math.abs((from - full.run.line) - 2 * (from - half.run.line)) < 0.05, `the line moved ${(from - full.run.line).toFixed(2)} m with the stick right over and ${(from - half.run.line).toFixed(2)} m with it half over`);
 });
 
 test('a driver who closes up and pulls out to pass reaches the podium; one who sits on a kerb all race mostly does not', () => {
   // a person: sits in the tow of the car ahead, pulls out to the roomier side once close, and looks again every `react` seconds
-  const human = react => { let target = null, t = 0, inp = { l: 0, r: 0, b: 0 }; return (run, player, cars) => {
+  const human = react => { let target = null, t = 0, inp = { x: 0, g: 1, b: 0 }; return (run, player, cars) => {
     t += 1 / 60; if (t < react) return inp; t = 0;
     const line = run.line ?? 0, sP = run.track.P[player.idx].s, gap = k => { let g = k.s - sP; if (g > run.track.len / 2) g -= run.track.len; if (g < -run.track.len / 2) g += run.track.len; return g; };
     const a = cars.filter(k => !k.me && !k.done && k.s != null && gap(k) > -6 && gap(k) < 40).sort((x, y) => gap(x) - gap(y))[0];
     if (!a) target = null; else if (gap(a) > 9) target = a.off; else if (target == null || Math.abs(target - a.off) < 4) target = a.off > 0 ? a.off - 4.8 : a.off + 4.8;
-    const T = target == null ? line : Math.max(-6.5, Math.min(6.5, target)); inp = { l: line < T - 0.6, r: line > T + 0.6, b: 0 }; return inp;
+    const T = target == null ? line : Math.max(-6.5, Math.min(6.5, target)); inp = { x: line < T - 0.6 ? -1 : line > T + 0.6 ? 1 : 0, g: 1, b: 0 }; return inp; // the line is measured to the left, the stick to the right
   }; };
   for (const react of [0.1, 0.4]) { // quick thumbs, and slow ones
     const places = circuits.map(c => race(c, 'formula', human(react)).pos);
     assert.ok(places.filter(p => p <= 3).length >= 6, `reacting every ${react}s: podiums in ${places.filter(p => p <= 3).length} of 7 cities (P${places.join(', P')})`);
   }
-  const lazy = ['l', 'r'].flatMap(side => circuits.map(c => race(c, 'formula', () => ({ l: side === 'l', r: side === 'r', b: 0 })).pos));
-  assert.ok(lazy.filter(p => p <= 3).length <= 7, `one thumb held down all race reached the podium in ${lazy.filter(p => p <= 3).length} of 14 races`);
+  const lazy = ['l', 'r'].flatMap(side => circuits.map(c => race(c, 'formula', () => ({ x: side === 'l' ? -1 : 1, g: 1, b: 0 })).pos));
+  assert.ok(lazy.filter(p => p <= 3).length <= 7, `the stick held over all race reached the podium in ${lazy.filter(p => p <= 3).length} of 14 races`);
   // every circuit is over 3 km now, so each is one lap; a shorter one would be raced twice
   for (const c of circuits) assert.equal(G.buildTrack(c).laps, 1, c.id); assert.equal(raceMetres(2490), 4980);
 });

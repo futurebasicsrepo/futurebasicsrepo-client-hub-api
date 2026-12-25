@@ -7,11 +7,13 @@ look are original, and the car names are made up (no car maker's model names, no
 
 1. Opens the page and taps **Race**. The first city is Philadelphia; each city won opens the next:
    Philadelphia, San Francisco, Las Vegas, Paris, Tokyo, Hong Kong, London.
-2. Races five rivals for one lap of a circuit laid on that city's real streets, past its landmarks (see "The cities" below). The
-   throttle is always open. A thumb on the left or right moves the car across the road; both thumbs, or the middle pad, brake. The car slows itself
-   for a corner it would not make.
+2. Races five rivals for one lap of a circuit laid on that city's real streets, past its landmarks (see "The cities" below). It is
+   driven with two thumbs. The left thumb has a stick: it starts wherever the thumb lands on the left half of the screen, and the further
+   it is pushed the faster the car moves across the road. The right thumb has Gas and Brake, and can roll from one to the other without
+   lifting. Off the gas the car rolls and slows. The car still slows itself for a corner it would not make. On a keyboard: arrows or WASD,
+   space to brake. It plays upright or with the phone on its side.
 3. Starts last. A rival ahead moves over to cover the shopper's line while they close in, then holds: close up (the slipstream helps),
-   pull out, pass. A car is solid, so sitting behind one goes at its speed. A driver who never steers finishes fourth to sixth.
+   pull out, pass. A car is solid, so sitting behind one goes at its speed. A driver who holds the gas and never steers finishes fourth to sixth.
 4. Finishes on the podium (first to third): that is a win. The city's car unlocks (Philadelphia's is a quad, Tokyo's a twin-turbo
    coupe, and so on) and can be raced anywhere.
 5. First win: a **10% code**. All seven cities: a **20% code**. Each once per customer, for one order, for 30 days, usable only by
