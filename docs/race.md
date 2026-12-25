@@ -1,0 +1,146 @@
+# City Circuit: the racing game on the shop
+
+A racing game for shoppers at `thefuturebasics.com/pages/race`. Win a race, get a discount code. The game is ours: its name, cars and
+look are original, and the car names are made up (no car maker's model names, no racing series).
+
+## What a shopper does
+
+1. Opens the page and taps **Race**. The first city is Philadelphia; each city won opens the next:
+   Philadelphia, San Francisco, Las Vegas, Paris, Tokyo, Hong Kong, London.
+2. Races five rivals for one lap of a circuit laid on that city's real streets, past its landmarks (see "The cities" below). It is
+   driven with two thumbs. The left thumb has a stick: it starts wherever the thumb lands on the left half of the screen, and the further
+   it is pushed the faster the car moves across the road. The right thumb has Gas and Brake, and can roll from one to the other without
+   lifting. Off the gas the car rolls and slows. The car still slows itself for a corner it would not make. On a keyboard: arrows or WASD,
+   space to brake. It plays upright or with the phone on its side.
+3. Starts last. A rival ahead moves over to cover the shopper's line while they close in, then holds: close up (the slipstream helps),
+   pull out, pass. A car is solid, so sitting behind one goes at its speed. A driver who holds the gas and never steers finishes fourth to sixth.
+4. Finishes on the podium (first to third): that is a win. The city's car unlocks (Philadelphia's is a quad, Tokyo's a twin-turbo
+   coupe, and so on) and can be raced anywhere.
+5. First win: a **10% code**. All seven cities: a **20% code**. Each once per customer, for one order, for 30 days, usable only by
+   that customer.
+
+A shopper who is not signed in can still race. Their win is kept in their browser as a signed receipt, the finish screen asks them to
+sign in, and the receipt is handed in when they come back signed in.
+
+## The cities
+
+Each circuit is a loop of real streets chosen to pass places the city is known for. The street the car is on shows at the top of the
+screen (in Tokyo and Hong Kong in both scripts), a landmark is named as the car comes up to it, its name hangs over it in the picture,
+and it is marked on the small map.
+
+| City | The lap | What it passes |
+|---|---|---|
+| Philadelphia, 4.6 km, by day | JFK Boulevard, Benjamin Franklin Parkway, Spring Garden Street, Broad Street | City Hall, LOVE Park, the Cathedral Basilica, Logan Circle, the Franklin Institute, the Museum of Art and its steps |
+| San Francisco, 6.0 km, by day | The Embarcadero, Jefferson, Taylor, Columbus Avenue, Montgomery, California, Market | the Ferry Building, Pier 39, Fisherman's Wharf, Washington Square, the Transamerica Pyramid; Coit Tower, Alcatraz and both bridges on the skyline |
+| Las Vegas, 5.3 km, by night | Las Vegas Boulevard (the Strip), Sands Avenue, Koval Lane, Harmon Avenue | the Fountains of Bellagio, the Eiffel Tower at Paris Las Vegas, Caesars Palace, the Flamingo, the Venetian, the High Roller, the Sphere |
+| Paris, 6.7 km, late afternoon | Champs-Élysées, Avenue Kléber, Trocadéro, Pont d'Iéna, the quays, Pont Alexandre III, Cours la Reine | Place de la Concorde, the Arc de Triomphe, the Trocadéro, the Eiffel Tower, Pont Alexandre III, the Grand Palais |
+| Tokyo, 4.5 km, by night | Harumi-dori, Chuo-dori, Tokyo Station, Marunouchi, Hibiya-dori | the Wako clock at Ginza 4-chome, Nihonbashi, Tokyo Station, the Imperial Palace moat; Tokyo Tower and the Skytree on the skyline |
+| Hong Kong, 3.2 km, at dusk | Lung Wo Road, Harcourt Road, Queensway, Des Voeux Road Central, Pedder Street, Connaught Road | Two IFC, the Observation Wheel, Tamar, the Lippo Centre, the Bank of China Tower, the HSBC Building; the Peak and Kowloon behind |
+| London, 5.0 km, overcast | Westminster Bridge, York Road, Waterloo Bridge, Strand, The Mall, Birdcage Walk | Big Ben, the London Eye, Somerset House, Nelson's Column, Admiralty Arch, The Mall (in its red tarmac), Buckingham Palace, Westminster Abbey |
+
+Every city has its own light and colour (`theme` in `scripts/race/cities.mjs`): brick and limestone in Philadelphia, pastel houses and
+palms in San Francisco, neon at night in Las Vegas and Tokyo, cream stone and slate roofs in Paris, glass towers against a sunset in
+Hong Kong, Portland stone in London. Water and parks are drawn where they are.
+
+A landmark is a simple model in its own colours at its real coordinates (`src/race/city.js`). It is not a copy of a building's design or
+of any artwork. Nothing ordinary is built between a landmark and the road, so it can be seen coming.
+
+On a Google map none of this scenery is drawn, because the map has the real city. The street names and the landmark call-outs stay.
+
+## How it looks
+
+The race is drawn with three.js (the copy the Lab uses, served by the hub at `/race/vendor/three/`), in `src/race/look.js`:
+
+- **Light**: a sky per city (sun height and colour, clouds, stars at night), sun shadows that follow the car, and reflections of that
+  sky on paint, glass and water. At night the road is wet, so it mirrors lamps and signs; lamps throw pools of light and cars carry
+  headlights and tail lights.
+- **Effects**: glow round bright things, a blur toward the edges at speed, a darker corner to the picture, tyre smoke under hard
+  braking, dust off the kerb's edge, sparks off the wall.
+- **The road**: textured tarmac with lane lines, kerbs in the city's colours, paving, barriers with boards, a catch fence, a start
+  gantry with the city's name and a stand of people.
+- **Cars** (`src/race/cars.js`): smooth bodies with glossy paint, dark glass, tyres on rims that turn and steer, brake lights, and a
+  body that leans and dips. An open-wheel racer, a quad, and five road cars told apart by proportion.
+- **Buildings** (`src/race/city.js`): street fronts by city (stone with tall windows, brick with sashes, boarded houses, glass,
+  concrete), shopfronts along the pavement, flat or mansard roofs, windows lit at night.
+- **Camera**: before the lights go out it comes down from in front of the car to its place behind it. The HUD shows a rev bar and the
+  gear, and the engine note climbs through seven gears.
+
+**Detail steps down on slow devices.** `look.js` watches the frame time and gives up detail one step at a time: sharpness, then glow
+and blur, then shadows. The race never slows down to keep the picture. `localStorage['fbrace.quality']` (0 to 3) pins a level for
+testing.
+
+It is not photographic. The cars and buildings are modelled in code, not scanned, so it will not match a console racing game made by a
+studio of artists. The next step up in realism for the cities is Google's photorealistic 3D tiles, which needs a Maps key.
+
+## How the hub keeps it honest
+
+The game runs in the browser, so the hub trusts little of what it is told (`src/race.js`, `src/race-routes.js`).
+
+| What | How |
+|---|---|
+| Who is playing | The shop's page signs the customer's id and the time with the race phrase (`hmac_sha256`). The hub holds the same phrase and takes no id without the signature. Good for two days. |
+| That a race was run | `POST /v1/public/race/start` returns a signed ticket with the start time. `finish` hands it back. |
+| The result | Refused when the ticket is not the hub's, is for another city, is older than two hours, was already handed in, or the time is shorter than the race can be driven or longer than the time since the start. |
+| The reward | Made by the hub in Shopify, never by the browser: `discountCodeBasicCreate` for that one customer, `usageLimit: 1`, 30 days. One per tier per customer, under a lock so two finishes cannot make two codes. |
+
+A determined person can still script a plausible finish. What they get is one 10% and one 20% code on their own account, the same as
+playing. Calls are limited to 240 an hour per kind from one address.
+
+## Telling the winner
+
+- The code is on the finish screen and in the game's home screen from then on.
+- The hub emails it to the address on the customer's Shopify account, with a link that applies it (`/discount/CODE`).
+- The customer gets the tags `city-circuit` and `city-circuit-10` or `city-circuit-20`, and the metafields `city_circuit.code`,
+  `.percent` and `.expires`. A Shopify Flow, Shopify Email or text (SMS) automation can send on those: the hub does not send texts
+  itself, and a text needs the customer's SMS consent in Shopify.
+- If Shopify refuses to make the code (the app lacks `write_discounts`, say), the win is still kept, the reason is returned, and the
+  code is made the next time the shopper opens the game.
+
+## Where things are
+
+| Part | File |
+|---|---|
+| The game: the race, the HUD (no build step) | `src/race/game.js`, `src/race/game.css` |
+| The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
+| The cars | `src/race/cars.js` |
+| The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
+| Circuits, street names and scenery (generated) | `src/race/circuits.json`, built by `node scripts/race/build-circuits.mjs` from the corners, landmarks and colours in `scripts/race/cities.mjs` and OpenStreetMap streets |
+| The hub's own page of the game, for trying a build | `src/race.html` at `/race` (not listed by search engines) |
+| Rules | `src/race.js` |
+| Routes | `src/race-routes.js` |
+| Tables | `race_players`, `race_wins`, `race_runs`, `race_rewards` |
+| The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
+| Checks | `test/race.test.js`, journey J348 |
+
+The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `cars.js`, `city.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+
+## The map
+
+With a Google Maps browser key the race is drawn on Google's tilted 3D map (Maps JavaScript API, vector map, `WebGLOverlayView`), with
+the cars and the road drawn on top. Without one it is drawn on a plain scene of the same circuit. The circuits are built ahead of time
+and shipped as a file, so a race makes no routing calls: the only Google cost is one map load per race.
+
+The "Street lines © OpenStreetMap contributors" credit on the home screen is required by OpenStreetMap's licence. Keep it.
+
+## Settings
+
+| Where | Name | What |
+|---|---|---|
+| Hub (Railway) | `RACE_CUSTOMER_SECRET` | The race phrase. Long and random. Without it nobody counts as signed in and no codes are made. |
+| Hub | `RACE_SHOP_URL` | The shop's address for links in the email. Default `https://thefuturebasics.com`. |
+| Hub | `RACE_EMAIL=off` | Stops the hub's email (when a Shopify automation sends it instead). |
+| Hub | `GOOGLE_MAPS_BROWSER_KEY`, `GOOGLE_MAPS_MAP_ID` | Only for the hub's own `/race` page. |
+| Theme section "City Circuit" | Hub address, Google Maps browser key, map ID, race phrase | The shop's page. The Maps key is a browser key: restrict it to the shop's address in Google Cloud. |
+
+The hub's Shopify app needs `write_discounts`, `read_customers` and `write_customers`.
+
+## Changing things
+
+- **A reward**: `TIERS` and `CODE_DAYS` in `src/race.js`.
+- **A circuit**: its corners in `scripts/race/cities.mjs`, then `node scripts/race/build-circuits.mjs <city>` (needs the network). The
+  build prints the streets it found and any landmark further than 260 m from the road. A corner can name the router for the leg after
+  it (`'car'` keeps off squares and footpaths, `'walk'` crosses them). Corners tighter than a 17 m radius are opened up by the build.
+- **A landmark, a colour, water or a park**: `scripts/race/cities.mjs`, then `node scripts/race/build-circuits.mjs --scenery` (no
+  network). A new kind of model goes in `KIND` in `src/race/city.js`.
+- **How it drives**: `step` in `src/race/game.js`. `test/race.test.js` drives every city with no browser: a hands-off driver must get
+  round on the road and miss the podium, and a driver who closes up and pulls out must reach it.

@@ -1,0 +1,154 @@
+/* City Circuit: how the race is lit and drawn (docs/race.md).
+ *
+ * game.js runs the race and city.js builds the city. This file is the picture: the renderer and its tone, the sky and the light it
+ * throws, the sun's shadows following the car, what the paint and the wet road reflect, the glow of lamps and neon, the blur of speed,
+ * and the road itself with its lines, kerbs, barriers and start line. It also keeps the frame rate: when a phone cannot hold it, detail
+ * is given up a step at a time (resolution, then effects, then shadows) rather than the race slowing down.
+ *
+ *   FBLook.create(T, { canvas, assets, theme, quality }) → the stage: { scene, renderer, render(camera, frame), resize(w, h), follow(x, y), dispose() }
+ *   FBLook.road(T, stage, track, city, guide)            → draws the road and what stands at its edge
+ */
+(function () {
+  'use strict';
+  const HALF = 8, WALL = 5;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rng = seed => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const hex = c => '#' + c.toString(16).padStart(6, '0');
+  // detail, from least to most: the screen's sharpness, the shadow map's size (0: none), and whether glow and blur are drawn
+  const LEVELS = [{ dpr: 0.75, shadow: 0, post: false }, { dpr: 1, shadow: 1024, post: false }, { dpr: 1.25, shadow: 1024, post: true }, { dpr: 2, shadow: 2048, post: true }];
+
+  const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }';
+  // the sky: a colour for straight up and one for the horizon, a sun (or moon) with its glow, clouds by day, stars by night
+  const SKY_FRAG = `
+    uniform vec3 uTop, uLow, uSunCol, uCloud; uniform vec3 uSun; uniform float uNight, uClouds, uTime; varying vec3 vDir;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+    float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
+    void main(){
+      vec3 d = normalize(vDir); float up = clamp(d.z, -0.2, 1.0);
+      vec3 col = mix(uLow, uTop, pow(clamp(up, 0.0, 1.0), 0.55));
+      col = mix(col, uLow * 0.82, smoothstep(0.0, -0.18, d.z));
+      float s = max(dot(d, normalize(uSun)), 0.0);
+      col += uSunCol * (pow(s, 8.0) * 0.22 + pow(s, 90.0) * 0.6 + smoothstep(0.9994, 0.9998, s) * (uNight > 0.5 ? 2.2 : 9.0));
+      if (uClouds > 0.0 && d.z > 0.02) { vec2 uv = d.xy / (d.z + 0.18) * 1.4 + uTime * 0.004; float c = smoothstep(0.52, 0.86, fbm(uv)) * smoothstep(0.02, 0.3, d.z) * uClouds; col = mix(col, uCloud + uSunCol * 0.12 * s, c); }
+      if (uNight > 0.5 && d.z > 0.05) { vec2 g = floor(d.xy / (d.z + 0.4) * 190.0); float st = step(0.9965, hash(g)); col += vec3(st) * (0.5 + 0.5 * hash(g + 3.1)) * smoothstep(0.05, 0.4, d.z); }
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
+  const FINAL = { uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uVig: { value: 0.32 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    // speed: the edges of the picture smear outward from where the road meets the horizon; and the corners darken a little
+    fragmentShader: 'uniform sampler2D tDiffuse; uniform float uSpeed, uVig; varying vec2 vUv; void main(){ vec2 c = vUv - vec2(0.5, 0.56); float r = length(c); float amt = uSpeed * 0.05 * smoothstep(0.18, 0.8, r); vec3 col = vec3(0.0); for (int i = 0; i < 7; i++){ col += texture2D(tDiffuse, vUv - c * amt * (float(i) / 6.0)).rgb; } col /= 7.0; col *= 1.0 - uVig * smoothstep(0.4, 1.0, length(vUv - 0.5) * 1.35); gl_FragColor = vec4(col, 1.0); }' };
+
+  async function create(T, o) {
+    const th = o.theme || {}, night = Boolean(th.night), canvas = o.canvas, A = (o.assets || '') + '/vendor/three/examples/jsm/';
+    let PP = null; try { const [ec, rp, bp, sp, op] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'ShaderPass', 'OutputPass'].map(f => import(A + 'postprocessing/' + f + '.js'))); PP = { EffectComposer: ec.EffectComposer, RenderPass: rp.RenderPass, UnrealBloomPass: bp.UnrealBloomPass, ShaderPass: sp.ShaderPass, OutputPass: op.OutputPass }; } catch (e) { PP = null; }
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = th.exposure ?? (night ? 1.25 : 0.78);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+    const scene = new T.Scene();
+
+    // ---------- the sky and the light it gives ----------
+    const [az, el] = th.sun || (night ? [140, 48] : [215, 40]), ra = az * Math.PI / 180, re = el * Math.PI / 180, sunDir = new T.Vector3(Math.sin(ra) * Math.cos(re), Math.cos(ra) * Math.cos(re), Math.sin(re));
+    const top = new T.Color((th.sky || [0x4f9fe8, 0xdff1ff])[0]), low = new T.Color((th.sky || [0x4f9fe8, 0xdff1ff])[1]), sunCol = new T.Color(th.sunColor ?? (night ? 0xbfd0ff : 0xfff1d6));
+    const skyMat = () => new T.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
+      uniforms: { uTop: { value: top }, uLow: { value: low }, uSunCol: { value: sunCol }, uCloud: { value: new T.Color(th.cloud ?? 0xffffff) }, uSun: { value: sunDir }, uNight: { value: night ? 1 : 0 }, uClouds: { value: th.clouds ?? (night ? 0 : 0.55) }, uTime: { value: 0 } } });
+    const sky = new T.Mesh(new T.SphereGeometry(1, 32, 16), skyMat()); sky.scale.setScalar(6000); sky.renderOrder = -100; sky.frustumCulled = false; scene.add(sky);
+    scene.fog = new T.Fog(low.clone().lerp(top, 0.25), night ? 300 : 700, night ? 3200 : 6500);
+    const hemi = new T.HemisphereLight(top.clone().lerp(new T.Color(0xffffff), night ? 0.2 : 0.55), new T.Color(th.ground ?? 0x8a8a84), th.fill ?? (night ? 2.1 : 0.95)); hemi.position.set(0, 0, 1); scene.add(hemi);
+    const sun = new T.DirectionalLight(sunCol, th.sunPower ?? (night ? 0.5 : 2.9)); sun.castShadow = true; scene.add(sun); scene.add(sun.target);
+    sun.shadow.camera.left = -95; sun.shadow.camera.right = 95; sun.shadow.camera.top = 95; sun.shadow.camera.bottom = -95; sun.shadow.camera.near = 20; sun.shadow.camera.far = 700; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.4;
+    // what shiny things reflect: the same sky, and at night a few bright signs so the wet road and the paint pick up colour
+    const pmrem = new T.PMREMGenerator(renderer), envScene = new T.Scene(), envSky = new T.Mesh(new T.SphereGeometry(900, 32, 16), skyMat()); envScene.add(envSky);
+    if (night) { const r = rng(21), cols = th.neon || [0xff2d95, 0x00e5ff, 0xffd23f]; for (let i = 0; i < 18; i++) { const a = r() * Math.PI * 2, m = new T.Mesh(new T.PlaneGeometry(40 + r() * 90, 14 + r() * 50), new T.MeshBasicMaterial({ color: new T.Color(cols[i % cols.length]).multiplyScalar(2.4), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(Math.cos(a) * 320, Math.sin(a) * 320, 16 + r() * 90); m.lookAt(0, 0, 20); envScene.add(m); } }
+    scene.environment = pmrem.fromScene(envScene, 0.035).texture; scene.environmentIntensity = th.reflect ?? (night ? 0.9 : 0.45); pmrem.dispose();
+
+    // ---------- glow and speed blur, when the device can afford them ----------
+    let composer = null, bloom = null, final = null, W = 2, H = 2;
+    if (PP) { composer = new PP.EffectComposer(renderer, new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: 4 })); const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
+      bloom = new PP.UnrealBloomPass(new T.Vector2(2, 2), night ? 0.42 : 0.18, 0.55, night ? 0.9 : 0.96); composer.addPass(bloom); final = new PP.ShaderPass(FINAL); composer.addPass(final); composer.addPass(new PP.OutputPass()); }
+
+    // ---------- keeping the frame rate ----------
+    const pinned = Number.isInteger(o.quality) ? clamp(o.quality, 0, LEVELS.length - 1) : null; let level = pinned ?? LEVELS.length - 1, slow = 0, warm = 0, lastFrame = 0;
+    const apply = () => { const q = LEVELS[level], dpr = Math.min(window.devicePixelRatio || 1, q.dpr); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.resolution.set(W * dpr / 2, H * dpr / 2); }
+      sun.castShadow = q.shadow > 0; if (q.shadow && sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } };
+    // ---------- smoke off the tyres, dust off the kerb, sparks off the wall: a small pool of sprites, used again and again ----------
+    const puff = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(0.5, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+    const bits = []; for (let i = 0; i < 56; i++) { const sp = new T.Sprite(new T.SpriteMaterial({ map: puff, transparent: true, opacity: 0, depthWrite: false })); sp.visible = false; sp.renderOrder = 40; scene.add(sp); bits.push({ sp, life: 0 }); }
+    let next = 0; const emit = (x, y, z, o) => { const b = bits[next = (next + 1) % bits.length]; Object.assign(b, { life: o.life, span: o.life, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, s0: o.s0, s1: o.s1, a: o.a, g: o.g || 0 }); b.sp.position.set(x, y, z); b.sp.material.color.set(o.color); b.sp.material.blending = o.add ? T.AdditiveBlending : T.NormalBlending; b.sp.visible = true; };
+    const fx = { smoke(x, y, dusty) { emit(x, y, 0.3, { life: 0.9, vz: 1.4, s0: 0.9, s1: 3.6, a: night ? 0.3 : 0.42, color: dusty ? 0xcbb894 : (night ? 0x9aa0b4 : 0xe6e6e6) }); },
+      sparks(x, y, dx, dy) { for (let i = 0; i < 7; i++) emit(x, y, 0.3 + Math.random() * 0.4, { life: 0.32 + Math.random() * 0.2, vx: dx * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vy: dy * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vz: 2 + Math.random() * 4, g: 14, s0: 0.34, s1: 0.08, a: 1, color: 0xffb347, add: true }); },
+      update(dt) { for (const b of bits) { if (b.life <= 0) continue; b.life -= dt; if (b.life <= 0) { b.sp.visible = false; continue; } const t = 1 - b.life / b.span, k = b.s0 + (b.s1 - b.s0) * t; b.vz -= b.g * dt; b.sp.position.x += b.vx * dt; b.sp.position.y += b.vy * dt; b.sp.position.z = Math.max(0.1, b.sp.position.z + b.vz * dt); b.sp.scale.set(k, k, 1); b.sp.material.opacity = b.a * (1 - t) * (t < 0.1 ? t * 10 : 1); } } };
+    const stage = { scene, renderer, sun, night, theme: th, fx, get level() { return level; },
+      resize(w, h) { W = Math.max(2, w); H = Math.max(2, h); apply(); },
+      // the sun's shadows are drawn only round the car, so the light is carried along with it
+      follow(x, y) { sun.target.position.set(x, y, 0); sun.position.set(x + sunDir.x * 320, y + sunDir.y * 320, sunDir.z * 320); },
+      render(camera, f) { const now = performance.now();
+        sky.position.copy(camera.position); sky.material.uniforms.uTime.value = now / 1000;
+        if (composer && LEVELS[level].post) { composer.userData.rp.camera = camera; final.uniforms.uSpeed.value = clamp(((f && f.speed) || 0), 0, 1); composer.render(); } else renderer.render(scene, camera);
+        // a frame that takes too long, for a couple of seconds running, gives up one step of detail (never while pinned)
+        if (pinned == null && lastFrame) { const ms = now - lastFrame; if (++warm > 90) { slow = ms > 26 ? slow + 1 : Math.max(0, slow - 2); if (slow > 100 && level > 0) { level--; slow = 0; warm = 30; apply(); } } } lastFrame = now; },
+      dispose() { renderer.dispose(); if (composer) composer.dispose(); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'emissiveMap', 'roughnessMap', 'alphaMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); if (scene.environment) scene.environment.dispose(); } };
+    return stage;
+  }
+
+  // ---------- the road, and what stands at its edge ----------
+  function road(T, stage, track, city, guide) {
+    const { scene, night } = stage, th = (city && city.theme) || {}, { P, n } = track, r = rng(3);
+    const tex = (w, h, draw, repeat) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; if (repeat) t.repeat.set(repeat[0], repeat[1]); return t; };
+    // a strip along the road between two offsets from its centre line, at height z (or standing up, from z to z2); u runs across, v along
+    const strip = (inner, outer, z, mat, o = {}) => { const pos = [], uv = [], col = [], idx = [], per = o.per || 8, keep = o.keep, color = o.color, sg = o.flip ? -1 : 1; let k = 0;
+      for (let i = 0; i < n; i++) { if (keep && !keep(i)) continue; const a = P[i], b = P[(i + 1) % n], c = color ? color(i) : null, z2 = o.z2 ?? z;
+        pos.push(a.x - a.ty * inner, a.y + a.tx * inner, z, a.x - a.ty * outer, a.y + a.tx * outer, z2, b.x - b.ty * inner, b.y + b.tx * inner, z, b.x - b.ty * outer, b.y + b.tx * outer, z2);
+        if (o.along) uv.push(sg * a.s / per, 0, sg * a.s / per, 1, sg * (a.s + a.d) / per, 0, sg * (a.s + a.d) / per, 1); else uv.push(0, a.s / per, 1, a.s / per, 0, (a.s + a.d) / per, 1, (a.s + a.d) / per); if (c) for (let q = 0; q < 4; q++) col.push(c.r, c.g, c.b); idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); k += 4; }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (col.length) g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new T.Mesh(g, mat); m.renderOrder = o.order ?? Math.round(z * 100); m.receiveShadow = o.receive !== false; if (o.cast) m.castShadow = true; scene.add(m); return m; };
+    const ground = o => new T.MeshStandardMaterial({ depthWrite: false, side: T.DoubleSide, roughness: 0.95, metalness: 0, ...o });
+
+    // tarmac: fine grain, a few patches and seams. At night it is wet, so it mirrors the lamps and the signs.
+    const tarmac = tex(256, 256, (g, w, h) => { g.fillStyle = '#8a8a8c'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const v = 105 + Math.floor(r() * 80); g.fillStyle = `rgb(${v},${v},${v + 2})`; g.fillRect(r() * w, r() * h, 1.4, 1.4); } for (let i = 0; i < 7; i++) { g.fillStyle = `rgba(60,60,64,${0.1 + r() * 0.14})`; g.fillRect(r() * w, r() * h, 20 + r() * 80, 8 + r() * 40); } g.strokeStyle = 'rgba(40,40,44,.5)'; g.lineWidth = 1; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(r() * w, 0); g.lineTo(r() * w, h); g.stroke(); } }, [2, 1]);
+    const tar = new T.Color(th.night ? 0x70727e : 0x5d5e64), tints = Object.entries(th.tint || {}).map(([k, v]) => [new RegExp(k, 'i'), new T.Color(v).multiplyScalar(2.1)]), tarAt = i => { const hit = tints.find(t => t[0].test(track.street(i))); return hit ? hit[1] : tar; };
+    strip(-HALF, HALF, 0.02, ground({ map: tarmac, vertexColors: true, roughness: night ? 0.34 : 0.88, metalness: night ? 0.12 : 0, envMapIntensity: night ? 1.5 : 0.5 }), { color: tarAt, per: 12 });
+    // pavement each side
+    const paving = tex(128, 128, (g, w, h) => { g.fillStyle = '#c9c7c0'; g.fillRect(0, 0, w, h); for (let i = 0; i < 1600; i++) { const v = 180 + Math.floor(r() * 40); g.fillStyle = `rgb(${v},${v},${v - 6})`; g.fillRect(r() * w, r() * h, 2, 2); } g.strokeStyle = 'rgba(90,90,90,.45)'; g.lineWidth = 1; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke(); g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, h); g.stroke(); } }, [2, 1]);
+    const pave = ground({ map: paving, color: night ? 0x6a6c78 : 0xffffff, roughness: night ? 0.55 : 0.9 });
+    strip(HALF, HALF + WALL, 0.01, pave, { per: 5 }); strip(-HALF - WALL, -HALF, 0.01, pave, { per: 5 });
+    // lines: a solid one inside each kerb, and two broken ones marking three lanes
+    const paint = new T.MeshBasicMaterial({ color: night ? 0xb9bcc6 : 0xe9e9e4, depthWrite: false, side: T.DoubleSide });
+    for (const s of [-1, 1]) { strip(s * (HALF - 1.35), s * (HALF - 1.15), 0.04, paint, { receive: false }); strip(s * 2.6, s * 2.78, 0.04, paint, { keep: i => i % 3 === 0, receive: false }); }
+    // kerbs in the city's two colours
+    const kA = new T.Color((th.kerb || [0xc1121f, 0xffffff])[0]), kB = new T.Color((th.kerb || [0xc1121f, 0xffffff])[1]), kerbMat = ground({ vertexColors: true, roughness: 0.6 });
+    for (const s of [-1, 1]) strip(s * (HALF - 0.9), s * HALF, 0.05, kerbMat, { color: i => (Math.floor(i / 2) % 2 ? kA : kB) });
+    // the racing line: green where it is flat out, through amber to red where a car must brake
+    if (guide) { const G = new T.Color(0x29c46a), Am = new T.Color(0xf4b63f), R = new T.Color(0xe5383b); strip(-0.3, 0.3, 0.06, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, side: T.DoubleSide }), { color: i => { const t = clamp((guide[i] - 18) / 45, 0, 1); return t > 0.5 ? Am.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(Am, t * 2); }, receive: false }); }
+
+    // barriers down both sides: concrete, with boards in the city's colours and the shop's name
+    const boards = tex(1024, 64, (g, w, h) => { const cols = [(th.kerb || [0xc1121f])[0], 0x141416, (th.neon || [0x1d4ed8, 0xf6c343, 0x0b6e4f])[0], 0xffffff, (th.neon || [0x1d4ed8, 0xf6c343, 0x0b6e4f])[1] ?? 0xf6c343, 0x141416]; g.fillStyle = '#b9b7b0'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 6; i++) { const x = i * (w / 6); g.fillStyle = hex(cols[i]); g.fillRect(x + 6, 6, w / 6 - 12, h - 20); g.fillStyle = [0xffffff, 0x141416].includes(cols[i]) && cols[i] === 0xffffff ? '#141416' : '#ffffff'; g.font = '700 26px "Space Grotesk",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i % 2 ? 'FUTURE BASICS' : 'CITY CIRCUIT', x + w / 12, h / 2 - 3, w / 6 - 22); } g.fillStyle = '#8d8b86'; g.fillRect(0, h - 12, w, 12); });
+    const wallMat = new T.MeshStandardMaterial({ map: boards, roughness: 0.7, side: T.DoubleSide, emissive: night ? 0xffffff : 0x000000, emissiveMap: night ? boards : null, emissiveIntensity: night ? 0.22 : 0 });
+    // the picture runs along the wall (96 m of it, six boards), the right way round from the road on both sides
+    for (const s of [-1, 1]) strip(s * (HALF + WALL), s * (HALF + WALL), 0, wallMat, { z2: 1.15, per: 96, along: true, flip: s < 0, order: 0, cast: true });
+    // a catch fence above the barrier: posts, and a faint mesh between them
+    const posts = []; for (let i = 0; i < n; i += 2) for (const s of [-1, 1]) { const p = P[i]; posts.push([p.x - p.ty * s * (HALF + WALL + 0.1), p.y + p.tx * s * (HALF + WALL + 0.1)]); }
+    const pm = new T.InstancedMesh(new T.BoxGeometry(0.12, 0.12, 2.3), new T.MeshStandardMaterial({ color: 0x70757c, roughness: 0.5, metalness: 0.6 }), posts.length), d = new T.Object3D(); posts.forEach(([x, y], i) => { d.position.set(x, y, 2.3); d.updateMatrix(); pm.setMatrixAt(i, d.matrix); }); scene.add(pm);
+    const mesh = tex(64, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(200,205,212,.9)'; g.lineWidth = 1.2; for (let i = -64; i < 128; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 64, 64); g.stroke(); g.beginPath(); g.moveTo(i + 64, 0); g.lineTo(i, 64); g.stroke(); } }, [1, 1]);
+    const fence = new T.MeshBasicMaterial({ map: mesh, transparent: true, opacity: night ? 0.22 : 0.3, depthWrite: false, side: T.DoubleSide });
+    for (const s of [-1, 1]) strip(s * (HALF + WALL + 0.1), s * (HALF + WALL + 0.1), 1.15, fence, { z2: 3.4, per: 2.2, order: 12, receive: false });
+
+    // the start: a chequered line, a gantry over it with the city's name, and a stand of people beside it
+    const s0 = P[0], ang = Math.atan2(s0.ty, s0.tx), start = new T.Group(); start.position.set(s0.x, s0.y, 0); start.rotation.z = ang; scene.add(start);
+    const chk = new T.Mesh(new T.PlaneGeometry(2.4, HALF * 2 - 1.8), new T.MeshBasicMaterial({ map: tex(32, 128, (g, w, h) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#f4f4f0' : '#17171a'; g.fillRect(x * 8, y * 8, 8, 8); } }), depthWrite: false })); chk.position.z = 0.07; chk.renderOrder = 7; start.add(chk);
+    const steel = new T.MeshStandardMaterial({ color: 0x2b2e35, roughness: 0.45, metalness: 0.7 }); for (const s of [-1, 1]) { const leg = new T.Mesh(new T.BoxGeometry(0.7, 0.7, 8.4), steel); leg.position.set(0, s * (HALF + WALL - 0.6), 4.2); leg.castShadow = true; start.add(leg); }
+    const beam = new T.Mesh(new T.BoxGeometry(1.1, (HALF + WALL) * 2, 1.9), steel); beam.position.set(0, 0, 8.2); beam.castShadow = true; start.add(beam);
+    const title = tex(1024, 96, (g, w, h) => { g.fillStyle = '#141416'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.font = '700 54px "Space Grotesk",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`CITY CIRCUIT  ·  ${(city && city.name || '').toUpperCase()}`, w / 2, h / 2 + 2, w - 60); g.fillStyle = hex((th.kerb || [0xc1121f])[0]); g.fillRect(0, h - 8, w, 8); });
+    for (const face of [-1, 1]) { const b = new T.Mesh(new T.PlaneGeometry((HALF + WALL) * 2 - 1.4, 1.6), new T.MeshBasicMaterial({ map: title, toneMapped: false })), turn = new T.Group(); b.rotation.x = Math.PI / 2; turn.rotation.z = face * Math.PI / 2; turn.position.set(face * 0.57, 0, 8.2); turn.add(b); start.add(turn); } // stood up, then turned to face along the road, one each way
+    const crowd = tex(256, 64, (g, w, h) => { g.fillStyle = '#3a3d45'; g.fillRect(0, 0, w, h); const cols = ['#e63946', '#f1faee', '#a8dadc', '#457b9d', '#ffd166', '#f4a261', '#2a9d8f', '#ffffff', '#141416', '#c1121f']; for (let y = 0; y < 8; y++) for (let x = 0; x < 64; x++) { g.fillStyle = cols[Math.floor(r() * cols.length)]; g.fillRect(x * 4 + 0.5, y * 8 + 1, 3, 4); g.fillStyle = '#e0b89a'; g.fillRect(x * 4 + 1, y * 8, 2, 2); } });
+    const stand = new T.Group(); for (let i = 0; i < 7; i++) { const st = new T.Mesh(new T.BoxGeometry(46, 1.5, 1.1), new T.MeshStandardMaterial({ color: 0x8d9198, roughness: 0.8 })); st.position.set(0, i * 1.5, 0.55 + i * 1.1); st.castShadow = true; stand.add(st); const pe = new T.Mesh(new T.PlaneGeometry(46, 1.2), new T.MeshBasicMaterial({ map: crowd })); pe.rotation.x = Math.PI / 2; pe.position.set(0, i * 1.5 - 0.72, 1.7 + i * 1.1); stand.add(pe); }
+    const roof = new T.Mesh(new T.BoxGeometry(48, 12.5, 0.3), new T.MeshStandardMaterial({ color: (th.kerb || [0xc1121f])[0], roughness: 0.5 })); roof.position.set(0, 5, 11.4); roof.castShadow = true; stand.add(roof); for (const x of [-23, 23]) { const c = new T.Mesh(new T.BoxGeometry(0.4, 0.4, 11.4), steel); c.position.set(x, 10.6, 5.7); stand.add(c); }
+    stand.position.set(-34, HALF + WALL + 2.5, 0); start.add(stand);
+    return { start };
+  }
+
+  window.FBLook = { create, road, LEVELS };
+})();

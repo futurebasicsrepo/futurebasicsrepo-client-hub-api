@@ -1,0 +1,420 @@
+/* Future Basics: City Circuit. A street racer on real city streets, played on the shop.
+ *
+ * One file, no build step. It mounts into an element, loads three.js, and draws the race one of two ways:
+ *   - on Google's tilted 3D map (when a Maps key is given): the cars are drawn into the map itself (WebGLOverlayView), and the map's camera
+ *     follows the player, so the streets and buildings are the real ones;
+ *   - on its own city (no key, or the map failed to load): the same circuit with a road, kerbs and plain blocks either side.
+ * Everything else is shared: the circuits (src/race/circuits.json, real street lines), the driving, the rivals, the screens.
+ *
+ * The world is flat metres around the circuit's centre: x east, y north, z up. A circuit is a closed line with a point every 8 m.
+ * Winning (a podium) unlocks the city's car and the next city. The hub keeps a signed-in player's wins and issues their discount code
+ * (src/race-routes.js); with no hub, or signed out, progress stays on the device and a win is kept to claim after signing in.
+ */
+(function () {
+  'use strict';
+  const THREE_PATH = '/vendor/three/build/three.module.js'; // three.js, served by the hub beside the game (src/race-routes.js)
+  const ORDER = ['philadelphia', 'san-francisco', 'las-vegas', 'paris', 'tokyo', 'hong-kong', 'london'];
+  // The car each city unlocks, and how it drives: top speed (m/s), pull (m/s²), cornering grip (m/s² sideways), brakes (m/s²).
+  const CARS = {
+    formula: { name: 'FB-01', kind: 'Open-wheel racer', shape: 'formula', color: 0xc1121f, top: 82, pull: 17, grip: 30, brake: 34 },
+    philadelphia: { name: 'Broad Street Quad', kind: 'Quad', shape: 'quad', color: 0x1f8a4c, top: 52, pull: 21, grip: 22, brake: 26 },
+    'san-francisco': { name: 'Hill Climber', kind: 'Muscle coupe', shape: 'coupe', color: 0xe07a1f, top: 74, pull: 15, grip: 23, brake: 27 },
+    'las-vegas': { name: 'Neon Strip', kind: 'Supercar', shape: 'super', color: 0x7b2ff7, top: 90, pull: 18, grip: 27, brake: 31 },
+    paris: { name: 'Rally Rive', kind: 'Rally hatch', shape: 'hatch', color: 0x1d4ed8, top: 66, pull: 16, grip: 28, brake: 30 },
+    tokyo: { name: 'Bayshore R', kind: 'Twin-turbo coupe', shape: 'coupe', color: 0x8d99ae, top: 86, pull: 19, grip: 28, brake: 32 },
+    'hong-kong': { name: 'Harbour Drift', kind: 'Drift sedan', shape: 'sedan', color: 0xd62828, top: 72, pull: 16, grip: 24, brake: 28 },
+    london: { name: 'Mews Sprint', kind: 'City hatch', shape: 'mini', color: 0x0b6e4f, top: 60, pull: 15, grip: 29, brake: 29 },
+  };
+  const HALF = 8, WALL = 5, RIVALS = 5, GRID_GAP = 9;
+  const STEER = 8.5, COAST = 1.6; // the stick pushed right over moves the car's line 8.5 m a second; off the gas a car loses 1.6 m/s², and more the faster it is going
+  const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
+  const fmt = (ms) => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`; };
+  const load = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = ok; s.onerror = () => no(new Error('could not load ' + src)); document.head.appendChild(s); });
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: progress lasts the visit */ } } };
+
+  // ---------- the circuit: a closed line in metres, with what a car needs to know at each point ----------
+  function buildTrack(c) {
+    const k = Math.cos(c.center[0] * Math.PI / 180), P = c.points.map(p => ({ x: (p[1] - c.center[1]) * 111320 * k, y: (p[0] - c.center[0]) * 110540 })), n = P.length;
+    let len = 0;
+    for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], d = Math.hypot(b.x - a.x, b.y - a.y) || 1e-6; a.s = len; a.d = d; a.tx = (b.x - a.x) / d; a.ty = (b.y - a.y) / d; len += d; }
+    // how tight the line is here (1/radius), from the turn between the points either side
+    for (let i = 0; i < n; i++) { const a = P[(i - 2 + n) % n], b = P[(i + 2) % n]; let t = Math.atan2(b.ty, b.tx) - Math.atan2(a.ty, a.tx); while (t > Math.PI) t -= 2 * Math.PI; while (t < -Math.PI) t += 2 * Math.PI; P[i].k0 = Math.abs(t) / (P[i].d * 4); P[i].ks = t / (P[i].d * 4); } // ks keeps the side: + bends left
+    for (let i = 0; i < n; i++) P[i].k = Math.max(P[(i - 1 + n) % n].k0, P[i].k0, P[(i + 1) % n].k0); // the tightest of the points either side, so a sharp kink is seen coming
+    // the fastest a car with this grip can take each point, having to brake for what is coming: the rivals drive this, and the guide line shows it
+    const profile = (car) => { const v = P.map(p => Math.min(car.top, Math.sqrt(car.grip * 0.86 / Math.max(p.k, 1e-4)))); for (let r = 0; r < 2; r++) for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n; v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * car.brake * 0.8 * P[i].d)); } return v; };
+    const laps = Math.max(1, Math.ceil(3000 / len)); // a race is at least 3 km: one lap of most circuits, two of the shortest (Hong Kong)
+    return { P, n, len, laps, total: n * laps, profile, lat0: c.center[0], lng0: c.center[1], k,
+      // nearest point to (x, y), looking only just behind and just ahead of where the car was. A car moves under 2 m a frame and points are
+      // 8 m apart, so this is all it can have reached, and at a hairpin it cannot hop across to the other leg of the corner.
+      near(x, y, from, back = 2, fwd = 4) { let best = from, bd = Infinity; for (let o = -back; o <= fwd; o++) { const i = ((from + o) % n + n) % n, d = (P[i].x - x) ** 2 + (P[i].y - y) ** 2; if (d < bd) { bd = d; best = i; } } return best; },
+      toLatLng(x, y) { return { lat: c.center[0] + y / 110540, lng: c.center[1] + x / (111320 * k) }; },
+      toXY(lat, lng) { return { x: (lng - c.center[1]) * 111320 * k, y: (lat - c.center[0]) * 110540 }; },
+      // the street a point of the circuit is on (circuits.json lists them as runs: [[first point, name], …])
+      street(i) { let name = ''; for (const st of c.streets || []) { if (st[0] <= i) name = st[1]; else break; } return name || (c.streets?.length ? c.streets[c.streets.length - 1][1] : ''); } };
+  }
+
+  // ---------- the cars, built from boxes and wheels (forward is +x, up is +z) ----------
+  function carModel(T, spec) {
+    const g = new T.Group(), mat = (c, e) => new T.MeshLambertMaterial({ color: c, emissive: e || 0 });
+    const box = (l, w, h, x, y, z, c, e) => { const m = new T.Mesh(new T.BoxGeometry(l, w, h), mat(c, e)); m.position.set(x, y, z); g.add(m); return m; };
+    const wheel = (x, y, r, w) => { const m = new T.Mesh(new T.CylinderGeometry(r, r, w, 16), mat(0x17171a)); m.position.set(x, y, r); g.add(m); const hub = new T.Mesh(new T.CylinderGeometry(r * 0.5, r * 0.5, w + 0.02, 10), mat(0xb9bcc4)); hub.position.copy(m.position); g.add(hub); };
+    const c = spec.color, dark = 0x1b1c20, glass = 0x23303d;
+    if (spec.shape === 'formula') {
+      box(3.3, 0.72, 0.42, 0, 0, 0.5, c); box(1.7, 0.36, 0.26, 2.2, 0, 0.42, c); box(0.34, 1.9, 0.07, 3.0, 0, 0.24, dark); box(1.5, 0.5, 0.36, -0.2, 0.62, 0.46, c); box(1.5, 0.5, 0.36, -0.2, -0.62, 0.46, c);
+      box(0.4, 1.7, 0.09, -1.95, 0, 1.08, dark); box(0.5, 0.06, 0.5, -1.95, 0.84, 0.9, c); box(0.5, 0.06, 0.5, -1.95, -0.84, 0.9, c); box(0.7, 0.3, 0.42, -0.9, 0, 0.9, c);
+      const helm = new T.Mesh(new T.SphereGeometry(0.2, 12, 10), mat(0xf5f5f5)); helm.position.set(0.25, 0, 0.86); g.add(helm);
+      [[1.75, 0.9], [1.75, -0.9], [-1.5, 0.92], [-1.5, -0.92]].forEach(([x, y]) => wheel(x, y, 0.36, 0.4));
+    } else if (spec.shape === 'quad') {
+      box(1.5, 0.62, 0.42, 0, 0, 0.72, c); box(0.5, 1.0, 0.1, 0.72, 0, 0.72, dark); box(0.5, 1.0, 0.1, -0.72, 0, 0.72, dark); box(0.1, 0.9, 0.08, 0.55, 0, 1.22, dark);
+      box(0.42, 0.44, 0.6, -0.2, 0, 1.3, 0x2b2d33); const helm = new T.Mesh(new T.SphereGeometry(0.2, 12, 10), mat(0xf5f5f5)); helm.position.set(-0.12, 0, 1.78); g.add(helm);
+      [[0.72, 0.6], [0.72, -0.6], [-0.72, 0.6], [-0.72, -0.6]].forEach(([x, y]) => wheel(x, y, 0.4, 0.42));
+    } else {
+      const S = { coupe: [4.5, 1.86, 0.62, 2.0, 0.5, -0.35, 1], super: [4.5, 1.98, 0.5, 1.8, 0.42, -0.2, 1], hatch: [3.9, 1.76, 0.66, 2.2, 0.58, -0.25, 0], sedan: [4.6, 1.82, 0.66, 2.3, 0.56, -0.1, 0], mini: [3.3, 1.66, 0.64, 1.9, 0.6, -0.1, 0] }[spec.shape] || [4.4, 1.8, 0.62, 2, 0.5, -0.2, 0];
+      const [L, W, bh, cl, ch, co, wing] = S;
+      box(L, W, bh, 0, 0, 0.34 + bh / 2, c); box(cl, W * 0.86, ch, co, 0, 0.34 + bh + ch / 2, glass); box(cl * 0.96, W * 0.88, 0.06, co, 0, 0.34 + bh + ch + 0.03, c);
+      box(0.06, W * 0.8, 0.14, L / 2, 0, 0.62, 0xfff6d5, 0x554a20); box(0.06, W * 0.8, 0.12, -L / 2, 0, 0.66, 0xb00000, 0x550000);
+      if (wing) { box(0.36, W * 0.9, 0.06, -L / 2 + 0.25, 0, 0.34 + bh + 0.42, dark); box(0.1, 0.08, 0.4, -L / 2 + 0.25, W * 0.36, 0.34 + bh + 0.2, dark); box(0.1, 0.08, 0.4, -L / 2 + 0.25, -W * 0.36, 0.34 + bh + 0.2, dark); }
+      [[L * 0.31, W / 2 - 0.08], [L * 0.31, -W / 2 + 0.08], [-L * 0.31, W / 2 - 0.08], [-L * 0.31, -W / 2 + 0.08]].forEach(([x, y]) => wheel(x, y, 0.34, 0.26));
+    }
+    const sh = new T.Mesh(new T.CircleGeometry(2.4, 20), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false })); sh.position.z = 0.03; sh.scale.set(1.15, 0.6, 1); sh.renderOrder = 30; g.add(sh);
+    return g;
+  }
+
+  // ---------- what is drawn: the road, its edges, the guide line, the start, and (with no map) a city ----------
+  function buildScene(T, track, onMap, city) {
+    const scene = new T.Scene(), { P, n } = track, th = (city && city.theme) || {};
+    scene.add(new T.AmbientLight(0xffffff, 0.78)); const sun = new T.DirectionalLight(0xffffff, 0.62); sun.position.set(-0.5, -0.8, 1.4); scene.add(sun);
+    const ribbon = (inner, outer, z, color, opacity, colors, hard) => {
+      if (hard) { // one colour to each stretch, with a clean edge between them (a kerb's stripes), so each stretch has its own corners
+        const pos = new Float32Array(n * 12), col = new Float32Array(n * 12), idx = [];
+        for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], c = colors(i); pos.set([a.x - a.ty * inner, a.y + a.tx * inner, z, a.x - a.ty * outer, a.y + a.tx * outer, z, b.x - b.ty * inner, b.y + b.tx * inner, z, b.x - b.ty * outer, b.y + b.tx * outer, z], i * 12); for (let k = 0; k < 4; k++) col.set([c.r, c.g, c.b], i * 12 + k * 3); idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2); }
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(idx);
+        const m = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, transparent: opacity < 1, opacity, side: T.DoubleSide, depthWrite: false })); m.renderOrder = Math.round(z * 100); scene.add(m); return m;
+      }
+      const pos = new Float32Array((n + 1) * 6), col = colors ? new Float32Array((n + 1) * 6) : null, idx = [];
+      for (let i = 0; i <= n; i++) { const p = P[i % n], nx = -p.ty, ny = p.tx; pos.set([p.x + nx * inner, p.y + ny * inner, z, p.x + nx * outer, p.y + ny * outer, z], i * 6); if (col) { const c = colors(i % n); col.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6); } if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); if (col) g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(idx);
+      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: col ? 0xffffff : color, vertexColors: Boolean(col), transparent: opacity < 1, opacity, side: T.DoubleSide, depthWrite: false })); m.renderOrder = Math.round(z * 100); scene.add(m); return m; // flat on the ground and painted in order of height, so layers never flicker against each other
+    };
+    // the road, in the tarmac of the street it is on where that street is known for its colour (The Mall is red)
+    const tar = new T.Color(th.night ? 0x1d1e24 : 0x2a2b30), tints = Object.entries(th.tint || {}).map(([k, v]) => [new RegExp(k, 'i'), new T.Color(v)]), tarAt = i => { const st = track.street(i), hit = tints.find(t => t[0].test(st)); return hit ? hit[1] : tar; };
+    if (onMap) ribbon(-HALF, HALF, 0.02, 0x2a2b30, 0.34); else ribbon(-HALF, HALF, 0.02, 0, 1, tarAt, tints.length > 0);
+    // kerbs in the city's two colours, a car's length of each
+    const kA = new T.Color((th.kerb || [0xffffff, 0xffffff])[0]), kB = new T.Color((th.kerb || [0xffffff, 0xffffff])[1]), kerb = i => (Math.floor(i / 2) % 2 ? kA : kB);
+    ribbon(HALF - 0.9, HALF, 0.05, 0, 1, kerb, true); ribbon(-HALF, -HALF + 0.9, 0.05, 0, 1, kerb, true);
+    // the guide line: green where a racer is flat out, through amber to red where they are braking
+    const fast = track.profile(CARS.formula), G = new T.Color(0x29c46a), A = new T.Color(0xf4b63f), R = new T.Color(0xe5383b);
+    ribbon(-0.35, 0.35, 0.06, 0, onMap ? 0.9 : 0.8, i => { const t = clamp((fast[i] - 18) / 45, 0, 1); return t > 0.5 ? A.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(A, t * 2); });
+    // the start line: a chequered band across the road
+    const s0 = P[0], chk = new T.Group(); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ color: (a + b) % 2 ? 0x111111 : 0xffffff })); m.position.set(b - 0.5, a - 7.5, 0); chk.add(m); }
+    chk.position.set(s0.x, s0.y, 0.07); chk.rotation.z = Math.atan2(s0.ty, s0.tx); scene.add(chk);
+    // the city round the road: its sky, water, parks, buildings and landmarks (city.js). On a Google map only the landmarks' names are kept.
+    if (city && window.FBCity) { if (!onMap) { ribbon(HALF, HALF + WALL, 0.01, th.night ? 0x2b2d36 : 0xcfd2cc, 1); ribbon(-HALF - WALL, -HALF, 0.01, th.night ? 0x2b2d36 : 0xcfd2cc, 1); } try { scene.userData.city = window.FBCity.build(T, scene, track, city, { onMap }); } catch (e) { scene.userData.city = null; } }
+    if (!onMap && !scene.userData.city) {
+      scene.background = new T.Color(0xdfe6ea); scene.fog = new T.Fog(0xdfe6ea, 260, 900);
+      const ground = new T.Mesh(new T.PlaneGeometry(9000, 9000), new T.MeshLambertMaterial({ color: 0xe9e9e4 })); ground.position.z = -0.05; scene.add(ground);
+      ribbon(HALF, HALF + WALL, 0.01, 0xcfd2cc, 1); ribbon(-HALF - WALL, -HALF, 0.01, 0xcfd2cc, 1);
+      // plain blocks either side, kept clear of every part of the circuit (it folds back on itself in places)
+      const cell = 24, grid = new Set(); P.forEach(p => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) grid.add(`${Math.round(p.x / cell) + a},${Math.round(p.y / cell) + b}`); });
+      const spots = []; let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let i = 0; i < n; i += 4) for (const side of [-1, 1]) for (const row of [0, 1]) { const p = P[i], off = HALF + WALL + 16 + row * 34 + rnd() * 8, x = p.x - p.ty * off * side, y = p.y + p.tx * off * side; if (grid.has(`${Math.round(x / cell)},${Math.round(y / cell)}`)) continue; grid.add(`${Math.round(x / cell)},${Math.round(y / cell)}`); spots.push([x, y, 14 + rnd() * 12, 14 + rnd() * 12, 10 + rnd() * rnd() * 70, Math.atan2(p.ty, p.tx), rnd()]); }
+      const inst = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial({ color: 0xffffff }), spots.length), d = new T.Object3D(), tint = new T.Color();
+      spots.forEach(([x, y, w, l, h, r, t], i) => { d.position.set(x, y, h / 2); d.rotation.set(0, 0, r); d.scale.set(w, l, h); d.updateMatrix(); inst.setMatrixAt(i, d.matrix); inst.setColorAt(i, tint.setHSL(0.6, 0.04, 0.74 + t * 0.2)); });
+      scene.add(inst);
+    }
+    return scene;
+  }
+
+  // ---------- the grid and one step of the race (no drawing: the tests and the tuning drive these directly) ----------
+  // Rivals start ahead in pairs with the player at the back. They are matched to the car the player chose (so any car can win, and a
+  // faster car is a faster race), and each city's rivals are closer to its full pace than the last city's: 90% in the first, 97% in the seventh.
+  function makeGrid(track, me, level, mine) {
+    const pool = ['formula', ...ORDER].filter(id => id !== mine), cars = [], f = 0.9 + level * 0.012, rival = { top: me.top * f, grip: me.grip * f * f, brake: me.brake * f, pull: me.pull * 0.96 };
+    for (let i = 0; i <= RIVALS; i++) {
+      const isMe = i === RIVALS, spec = isMe ? me : CARS[pool[i % pool.length]], back = (i + 1) * GRID_GAP, idx = ((track.n - Math.round(back / 8)) % track.n + track.n) % track.n, p = track.P[idx], lane = (i % 2 ? 1 : -1) * 3;
+      cars.push({ me: isMe, spec, x: p.x - p.ty * lane, y: p.y + p.tx * lane, h: Math.atan2(p.ty, p.tx), v: 0, idx, prog: -Math.round(back / 8), lane, pace: 1 - i * 0.015, done: 0 });
+    }
+    return { cars, rival };
+  }
+  // one step: the player from their thumbs, the rivals along the line. input: { x, g, b }: the stick from -1 (full left) to 1 (full right), the gas
+  // and the brake; bump(ms) is told when the player hits the wall
+  function step(run, dt, input, profile, bump = () => {}) {
+    const { track, cars } = run, P = track.P, me = cars[cars.length - 1], s = me.spec;
+    // Steering is a line across the road, not a wheel. The stick moves the line the car is holding across the road, faster the further it is
+    // pushed; let go and the car holds that line. The car steers itself onto it along the road ahead. How fast it can swing is still the
+    // car's grip at this speed, so a corner taken too fast runs wide of the line.
+    const n = track.n, here = P[me.idx], off0 = (me.x - here.x) * -here.ty + (me.y - here.y) * here.tx;
+    run.steer = -clamp(Number(input.x) || 0, -1, 1);
+    run.line = clamp((run.line ?? off0) + run.steer * STEER * dt, -(HALF - 0.9), HALF - 0.9);
+    // it aims at a point on its line a short way up the road (further at speed), which is what keeps it on that line through a bend
+    const A = P[(me.idx + Math.max(1, Math.round((7 + me.v * 0.28) / 8))) % n];
+    let d = Math.atan2(A.y + A.tx * run.line - me.y, A.x - A.ty * run.line - me.x) - me.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    const turn = Math.min(2.4, s.grip / Math.max(me.v, 7)); me.h += clamp(d * 8, -turn, turn) * dt;
+    // tucked in behind a rival the air is thinner: a tow, worth a little more speed until the player pulls out to pass
+    run.tow = cars.some(k => !k.me && k.prog - me.prog >= 1 && k.prog - me.prog <= 5 && (k.x - me.x) ** 2 + (k.y - me.y) ** 2 < 44 * 44 && Math.abs((k.x - me.x) * -here.ty + (k.y - me.y) * here.tx) < 2.6);
+    // the last couple of metres by each kerb are dusty: fine for a pass, slower to sit on, so hugging one edge all race is not a way to win
+    run.dusty = Math.abs(off0) > 5.6;
+    const top = s.top * (run.tow ? 1.07 : 1) * (run.dusty ? 0.93 : 1);
+    // The gas and the brake are the player's. Off the gas the car rolls on and slows by itself. The car also brakes for a corner it would not
+    // make (a little late, so braking early by hand and holding a clean line is still the quick way round)
+    const safe = run.mine ? run.mine[(me.idx + 1) % n] * 0.98 : Infinity, braking = input.b || me.v > safe;
+    me.v += (braking ? -s.brake * (input.b ? 1 : 0.85) : input.g ? s.pull * (run.tow ? 1.3 : 1) * (1 - (me.v / top) ** 2) : -(COAST + me.v * 0.09)) * dt; me.v = clamp(me.v, 0, top); run.assist = braking && !input.b;
+    // a car is solid: right behind a rival and in its line, the player goes at its speed until they pull out to pass
+    // (measured along the road and across it, not from the car's nose, so a rival cannot be driven through on the inside of a corner)
+    const ch = Math.cos(me.h), sh = Math.sin(me.h), sMe = here.s + (me.x - here.x) * here.tx + (me.y - here.y) * here.ty, ahead = k => { let g = (k.s ?? P[k.idx].s) - sMe; if (g > track.len / 2) g -= track.len; if (g < -track.len / 2) g += track.len; return g; };
+    run.held = false;
+    // Closer than a car's length (4.5 m) it is pushed back, so the nose never rides up into the car ahead.
+    // The gap to pass through has to be on the line the player is holding as well as where the car is now, so a car that only drifts wide in
+    // a corner does not slip by: passing takes a thumb.
+    for (const k of cars) { if (k.me) continue; const g = ahead(k), ko = k.off ?? k.lane; if (g > 0 && g < 6 && (Math.abs(ko - off0) < 2.2 || Math.abs(ko - run.line) < 2.2) && (me.v > k.v || g < 4.5)) { me.v = Math.min(me.v, Math.max(k.v * 0.99, me.v - 60 * dt)); if (g < 4.5) me.v = Math.min(me.v, Math.max(0, k.v - (4.5 - g) * 3)); run.held = true; } }
+    me.x += ch * me.v * dt; me.y += sh * me.v * dt;
+    const before = me.idx; me.idx = track.near(me.x, me.y, me.idx); let moved = me.idx - before; if (moved > n / 2) moved -= n; if (moved < -n / 2) moved += n; me.prog += moved;
+    const p = P[me.idx], off = (me.x - p.x) * -p.ty + (me.y - p.y) * p.tx, out = Math.abs(off) - HALF; run.off = off;
+    // off the road the verge drags a fast car down to about 85 km/h. The wall is a hard edge: the first touch costs a fifth of the speed, and
+    // the car then scrapes along it, slowing, until it is steered away.
+    if (out > 0) { me.v -= Math.max(0, me.v - 24) * Math.min(1, dt * 1.3); if (out > WALL - 0.05) { const sgn = Math.sign(off), pull = out - (WALL - 0.05); me.x -= -p.ty * pull * sgn; me.y -= p.tx * pull * sgn; if (!run.wall) { me.v *= 0.8; bump(25); } me.v -= Math.max(0, me.v - 12) * Math.min(1, dt * 2); run.wall = true; let a = Math.atan2(p.ty, p.tx) - me.h; while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; me.h += a * Math.min(1, dt * 8); } else run.wall = false; } else run.wall = false;
+    // The rival just ahead defends: while the player is closing from a way back it moves across to cover their line. Inside 8 m it has made
+    // its move and holds, which is the player's chance: close up, then pull out. A player who never steers stays behind it.
+    const front = cars.filter(k => !k.me && !k.done).map(k => [ahead(k), k]).filter(e => e[0] > 0).sort((x, y) => x[0] - y[0])[0];
+    if (front && front[0] > 8 && front[0] < 30) front[1].lane = clamp(run.line, -5.2, 5.2);
+    for (const k of cars) {
+      if (k.me) continue;
+      // a rival holds the line's speed for its pace, eases off when far ahead of the player and pushes when far behind
+      const gap = (k.prog - me.prog) * 8, band = clamp(1 - gap / 1100, 0.93, 1.06), want = profile[k.idx] * k.pace * band;
+      k.v += clamp(want - k.v, -30 * dt, run.rival.pull * (1 - (k.v / (run.rival.top * 1.03)) ** 2) * dt); k.s = (k.s ?? P[k.idx].s) + k.v * dt / clamp(1 - P[k.idx].ks * (k.off ?? k.lane), 0.5, 1.6); if (k.s >= track.len) k.s -= track.len; // the inside of a bend is the shorter way round, for a rival as for the player
+      let i = k.idx; for (let g = 0; g < 12; g++) { const j = (i + 1) % track.n; if (P[j].s > P[i].s ? k.s >= P[j].s : k.s < P[i].s && k.s >= P[j].s) { i = j; k.prog++; } else break; }
+      k.idx = i; const a = P[i], f = clamp((k.s - a.s) / a.d, 0, 1);
+      k.at = lerp(k.at ?? k.lane, k.lane, Math.min(1, dt * 1.6)); const ln = k.at + Math.sin(run.clock / 2600 + k.pace * 40) * 0.5; k.off = ln;
+      k.x = a.x + a.tx * a.d * f - a.ty * ln; k.y = a.y + a.ty * a.d * f + a.tx * ln; k.h = Math.atan2(a.ty, a.tx);
+      if (!k.done && k.prog >= track.total) k.done = run.clock;
+      // and a rival is held up by the player the same way: after a moment stuck behind, it moves over to the other side to get by
+      const fwd = -ahead(k), lat = off - k.off;
+      if (fwd > 0 && fwd < 4.5 && Math.abs(lat) < 2.2) k.v = Math.min(k.v, Math.max(0, me.v - (4.5 - fwd) * 3));
+      if (fwd > 0 && fwd < 6 && Math.abs(lat) < 2.2 && k.v > me.v) { k.v = Math.max(me.v * 0.99, k.v - 60 * dt); k.stuck = (k.stuck || 0) + dt; if (k.stuck > 0.7) { k.lane = (run.off > 0 ? -1 : 1) * 3.4; k.stuck = 0; } } else k.stuck = 0;
+    }
+  }
+  const placeOf = (cars, who) => [...cars].sort((a, b) => (b.done ? 1e9 - b.done : b.prog) - (a.done ? 1e9 - a.done : a.prog)).indexOf(who) + 1;
+
+  // ---------- the game ----------
+  function mount(root, opts = {}) {
+    const api = (opts.api || '').replace(/\/$/, ''), assets = (opts.assets || '').replace(/\/$/, ''), shop = (opts.shopUrl || '').replace(/\/$/, '');
+    let T = null, circuits = [], prog = store.get('fbrace.progress', { wins: {}, rewards: [], receipts: [], car: 'formula' }), signedIn = Boolean(opts.customer), sound = store.get('fbrace.sound', true), race = null, raf = 0, audio = null;
+    prog.wins ||= {}; prog.rewards ||= []; prog.receipts ||= [];
+    const save = () => store.set('fbrace.progress', prog);
+    const won = id => Boolean(prog.wins[id]), open = id => { const i = ORDER.indexOf(id); return i <= 0 || won(ORDER[i - 1]); }, owned = id => id === 'formula' || won(id);
+    const call = async (path, body) => { if (!api) return null; try { const r = await fetch(api + '/v1/public/race' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, customer: opts.customer || undefined }) }); return r.ok ? await r.json() : { error: (await r.json().catch(() => ({}))).error || 'The reward service did not answer' }; } catch { return { error: 'offline' }; } };
+    const takeProgress = p => { if (!p) return; for (const [id, w] of Object.entries(p.wins || {})) if (!prog.wins[id] || w.bestMs < prog.wins[id].bestMs) prog.wins[id] = w; if (p.rewards) prog.rewards = p.rewards; save(); };
+
+    root.classList.add('fbr'); root.innerHTML = '';
+    const ui = $(`<div class="fbr-ui"></div>`), stage = $(`<div class="fbr-stage" aria-hidden="true"><div class="fbr-map"></div><canvas class="fbr-gl"></canvas></div>`);
+    root.append(stage, ui);
+    const show = (el) => { ui.innerHTML = ''; ui.append(el); requestAnimationFrame(() => el.classList.add('in')); return el; };
+    const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch { /* not on this device */ } };
+
+    // ----- screens -----
+    function home() {
+      stopRace();
+      const best = prog.rewards.find(r => r.percent === 20) || prog.rewards[0], n = ORDER.filter(won).length;
+      const el = show($(`<section class="fbr-screen fbr-home">
+        <p class="fbr-mono">Future Basics · City Circuit</p>
+        <h1 class="fbr-title">Race the <br>city. <br><em>Win the code.</em></h1>
+        <p class="fbr-lede">Seven street circuits on real roads. Finish on the podium to unlock each city's car. Your first win is <b>10% off</b>. Win all seven for <b>20% off</b>.</p>
+        ${best ? `<button class="fbr-reward" data-reward><span class="fbr-mono">Your code · ${best.percent}% off</span><b>${best.code}</b><span>Tap to use it</span></button>` : ''}
+        <div class="fbr-row"><button class="fbr-btn fbr-go" data-play>${n ? 'Keep racing' : 'Start racing'}</button><button class="fbr-btn fbr-ghost" data-garage>Garage · ${1 + n}/8</button></div>
+        <p class="fbr-mono fbr-foot">${n}/7 cities won${signedIn ? '' : ' · <a data-signin href="' + (opts.signInUrl || '#') + '">sign in</a> to keep your wins and get your code'}</p>
+        <p class="fbr-credit">Street lines © OpenStreetMap contributors${opts.mapsKey ? ' · Map © Google' : ''}</p></section>`));
+      el.querySelector('[data-play]').onclick = cities; el.querySelector('[data-garage]').onclick = garage;
+      const rw = el.querySelector('[data-reward]'); if (rw) rw.onclick = () => reward(best);
+    }
+    function cities() {
+      const el = show($(`<section class="fbr-screen fbr-cities"><header class="fbr-bar"><button class="fbr-back" data-back aria-label="Back">←</button><p class="fbr-mono">Choose a city</p><span></span></header><div class="fbr-rail"></div></section>`));
+      const rail = el.querySelector('.fbr-rail');
+      ORDER.forEach((id, i) => {
+        const c = circuits.find(x => x.id === id), car = CARS[id], ok = open(id), w = prog.wins[id], laps = Math.max(1, Math.round(3000 / c.lengthM));
+        const card = $(`<button class="fbr-city ${ok ? '' : 'locked'} ${w ? 'won' : ''}" ${ok ? '' : 'disabled'} style="--tint:#${car.color.toString(16).padStart(6, '0')}">
+          <span class="fbr-mono">Round ${i + 1} · ${c.country}</span><b>${c.name}</b>
+          <svg viewBox="0 0 100 100" class="fbr-shape"><polygon points="${shape(c)}"/></svg>
+          <span class="fbr-meta">${(c.lengthM / 1000).toFixed(1)} km · ${laps} lap${laps > 1 ? 's' : ''}</span>
+          <span class="fbr-unlock"><i></i>${w ? 'Unlocked' : 'Win to unlock'}: <b>${car.name}</b> · ${car.kind}</span>
+          <span class="fbr-state">${!ok ? 'Win ' + circuits.find(x => x.id === ORDER[i - 1]).name + ' first' : w ? 'Best ' + fmt(w.bestMs) + ' · P' + w.pos : 'Race'}</span></button>`);
+        if (ok) card.onclick = () => startRace(c); rail.append(card);
+      });
+      el.querySelector('[data-back]').onclick = home;
+      const next = rail.children[Math.max(0, ORDER.findIndex(id => open(id) && !won(id)))]; if (next) requestAnimationFrame(() => next.scrollIntoView({ inline: 'center', block: 'nearest' }));
+    }
+    const shape = c => { const xs = c.points.map(p => p[1]), ys = c.points.map(p => p[0]), k = Math.cos(c.center[0] * Math.PI / 180), w = (Math.max(...xs) - Math.min(...xs)) * k, h = Math.max(...ys) - Math.min(...ys), s = 84 / Math.max(w, h); return c.points.filter((_, i) => i % 3 === 0).map(p => `${(50 + ((p[1] - (Math.max(...xs) + Math.min(...xs)) / 2) * k) * s).toFixed(1)},${(50 - (p[0] - (Math.max(...ys) + Math.min(...ys)) / 2) * s).toFixed(1)}`).join(' '); };
+    function garage() {
+      const el = show($(`<section class="fbr-screen fbr-garage"><header class="fbr-bar"><button class="fbr-back" data-back aria-label="Back">←</button><p class="fbr-mono">Garage</p><span></span></header><div class="fbr-cars"></div></section>`));
+      const list = el.querySelector('.fbr-cars');
+      ['formula', ...ORDER].forEach(id => { const c = CARS[id], has = owned(id), bar = (v, max) => `<i style="--v:${Math.round(v / max * 100)}%"></i>`;
+        const b = $(`<button class="fbr-car ${has ? '' : 'locked'} ${prog.car === id ? 'on' : ''}" ${has ? '' : 'disabled'} style="--tint:#${c.color.toString(16).padStart(6, '0')}"><span class="fbr-swatch"></span><span><b>${c.name}</b><span class="fbr-mono">${c.kind}${has ? '' : ' · win ' + circuits.find(x => x.id === id).name}</span></span>
+          <span class="fbr-stats"><em>Speed</em>${bar(c.top, 90)}<em>Pull</em>${bar(c.pull, 21)}<em>Grip</em>${bar(c.grip, 30)}</span></button>`);
+        if (has) b.onclick = () => { prog.car = id; save(); garage(); }; list.append(b); });
+      el.querySelector('[data-back]').onclick = home;
+    }
+    function reward(r) {
+      const url = `${shop}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`;
+      const el = show($(`<section class="fbr-screen fbr-won"><p class="fbr-mono">Your reward</p><h2 class="fbr-big">${r.percent}% off</h2><p class="fbr-lede">One order, on your account. ${r.expires ? 'Good until ' + new Date(r.expires).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '.' : ''}</p>
+        <button class="fbr-code" data-copy><b>${r.code}</b><span class="fbr-mono">Tap to copy</span></button>
+        <div class="fbr-row"><a class="fbr-btn fbr-go" href="${url}">Shop with ${r.percent}% off</a><button class="fbr-btn fbr-ghost" data-back>Back</button></div>
+        <p class="fbr-mono fbr-foot">${r.sent ? 'Also sent to ' + r.sent : 'It is saved to your account'}</p></section>`));
+      el.querySelector('[data-copy]').onclick = async e => { try { await navigator.clipboard.writeText(r.code); e.currentTarget.querySelector('span').textContent = 'Copied'; } catch { /* shown on screen to type */ } };
+      el.querySelector('[data-back]').onclick = home;
+    }
+
+    // ----- a race -----
+    async function startRace(c) {
+      if (!T) { show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`)); try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js'].map(f => load(assets + f).catch(() => {}))); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The race could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); } }
+      stopRace(); if (sound && !audio) audio = makeAudio();
+      const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = CARS[myId];
+      let gmap = null; if (opts.mapsKey) gmap = await loadMap(track).catch(() => null);
+      // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
+      const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
+      let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin) }).catch(() => null);
+      const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
+      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula)); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look }) : null; } catch (e) { scene.userData.city = null; } }
+      const sights = scene.userData.city, camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
+      // the grid: rivals ahead in pairs, the player at the back
+      const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
+      const dark = Boolean(look && c.theme && c.theme.night);
+      for (const k of cars) { k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: k.spec.shape === 'formula' ? 'open' : k.spec.shape }, { night: dark }) : carModel(T, k.spec); scene.add(k.model); }
+      const player = cars[RIVALS], profile = track.profile(rival);
+      const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
+        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">Stick to steer · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>Close up, then pull out to pass</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
+        <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
+      const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
+      q('[data-quit]').onclick = cities;
+      // The controls. Left thumb: a stick. It starts wherever the thumb lands on the left half of the screen, and how far it is pushed is how
+      // fast the car moves across the road. Right thumb: Gas and Brake, and it can roll from one to the other without lifting.
+      // On a keyboard: arrows or WASD, with space as a second brake.
+      const held = { x: 0, g: 0, b: 0 }, stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { g: q('[data-g]'), b: q('[data-b]') }, presses = new Map();
+      const stick = { id: null, ox: 0, oy: 0 }, reach = () => Math.max(38, stickEl.offsetWidth * 0.38);
+      const moveStick = e => { const R = reach(); let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; if (Math.abs(dx) > R) { stick.ox = e.clientX - Math.sign(dx) * R; dx = Math.sign(dx) * R; } // pushed past the edge, the stick comes with the thumb, so turning back answers at once
+        const len = Math.hypot(dx, dy), k = len > R ? R / len : 1, x = dx / R; held.x = Math.abs(x) < 0.1 ? 0 : (x - Math.sign(x) * 0.1) / 0.9; knob.style.transform = `translate(${(dx * k).toFixed(1)}px,${(dy * k).toFixed(1)}px)`; };
+      const overBtn = e => { let best = null, bd = Infinity; for (const k of ['g', 'b']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
+      const syncBtns = () => { let g = 0, b = 0; presses.forEach(k => { if (k === 'g') g = 1; else if (k === 'b') b = 1; }); if ((g && !held.g) || (b && !held.b)) buzz(8); held.g = g; held.b = b; btn.g.classList.toggle('on', !!(g || keys.g)); btn.b.classList.toggle('on', !!(b || keys.b)); };
+      const down = e => { if (e.target.closest && e.target.closest('[data-quit]')) return; e.preventDefault(); const box = root.getBoundingClientRect(), k = overBtn(e);
+        if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; const sr = stickEl.getBoundingClientRect(), home = stickEl.classList.contains('on') ? null : sr; if (home) { stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
+        else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k); syncBtns(); } };
+      const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
+      const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
+      hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
+      const keys = {}, key = e => { const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'g', w: 'g', W: 'g', ArrowDown: 'b', s: 'b', S: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); if (stick.id == null) knob.style.transform = keys.l === keys.r ? '' : `translate(${keys.l ? -reach() : reach()}px,0)`; };
+      const input = () => ({ x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), g: held.g || keys.g, b: held.b || keys.b });
+      window.addEventListener('keydown', key); window.addEventListener('keyup', key);
+
+      gl.style.display = gmap ? 'none' : 'block'; mapEl.style.display = gmap ? 'block' : 'none';
+      let renderer = null; if (!gmap && !look) renderer = new T.WebGLRenderer({ canvas: gl, antialias: true, powerPreference: 'high-performance' });
+      const size = () => { if (!renderer && !look) return; const w = root.clientWidth, h = root.clientHeight; if (look) look.resize(w, h); else { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); } camera.aspect = w / h; camera.updateProjectionMatrix(); };
+      size(); window.addEventListener('resize', size);
+      if (gmap) gmap.attach(scene, camera, T);
+
+      const run = { c, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now() };
+      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.rev(0, false); } };
+      call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
+
+      // the lights: five on, one a second, then all out
+      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 5) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; run.gear = null; if (audio) audio.beep(880, 0.4); buzz(60); } }, 800);
+
+      let last = performance.now();
+      const frame = now => {
+        if (race?.run !== run) return; raf = requestAnimationFrame(frame);
+        const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, ms => { buzz(ms); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
+        // smoke off the rear tyres under hard braking, dust off the kerb's edge
+        if (look) { const hard = run.go && !run.over && player.v > 22 && (held.b || keys.b || run.assist); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
+        // the cars on the road
+        for (const k of cars) { k.model.position.set(k.x, k.y, 0); k.model.rotation.z = k.h;
+          // what the model shows of the driving: wheels turning and steering, the body leaning, the brake lights
+          if (k.model.userData.update) { let turn = k.h - (k.ph ?? k.h); while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI; const braking = k.me ? Boolean(held.b || keys.b || run.assist) : k.v < (k.pv ?? k.v) - 0.03; k.model.userData.update(dt, { v: k.v, steer: clamp(turn / Math.max(dt, 1e-3) * 1.6, -1, 1), braking: braking && run.go }); k.ph = k.h; k.pv = k.v; } }
+        // the camera, behind and above, swinging round a little later than the car does
+        let d = player.h - run.cam; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; run.cam += d * Math.min(1, dt * 5);
+        const fx = Math.cos(run.cam), fy = Math.sin(run.cam);
+        if (gmap) gmap.follow(track.toLatLng(player.x + fx * 14, player.y + fy * 14), 90 - run.cam * 180 / Math.PI, player.v);
+        else { // on a tall screen the view is opened up and lifted, so the skyline and what stands beside the road are in the picture
+          const tall = camera.aspect < 1, back = (tall ? 10.5 : 9) + player.v * 0.05, high = (tall ? 5.3 : 4.1) + player.v * 0.012, ahead = tall ? 18 : 10;
+          // before the lights go out the camera comes down from above and in front of the car, round to its place behind it
+          const e = clamp((now - run.t0) / 3800, 0, 1), ease = 1 - Math.pow(1 - e, 3), swing = (1 - ease) * 2.6, dist = lerp(30, back, ease), ox = Math.cos(run.cam + Math.PI + swing), oy = Math.sin(run.cam + Math.PI + swing);
+          // a little shake at speed and on the dusty edge
+          const shake = run.go && !run.over ? (clamp((player.v - 55) / 40, 0, 1) * 0.035 + (run.dusty ? 0.05 : 0)) : 0, jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
+          camera.position.set(player.x + ox * dist + jx, player.y + oy * dist, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, tall ? 2.4 : 0.2, ease)); camera.fov = (tall ? 80 : 60) + player.v * 0.16; camera.updateProjectionMatrix(); if (look) { look.follow(player.x, player.y); look.render(camera, { speed: clamp((player.v - 28) / 62, 0, 1) }); } else renderer.render(scene, camera); }
+        // the dials
+        const pos = placeOf(cars, player);
+        q('[data-pos]').textContent = 'P' + pos; q('[data-lap]').textContent = Math.min(track.laps, Math.floor(Math.max(0, player.prog) / track.n) + 1); q('[data-kmh]').textContent = Math.round(player.v * 3.6);
+        if (run.go && !run.over) q('[data-time]').textContent = fmt(run.clock);
+        const flag = run.go && !run.over ? (run.held ? 'Blocked · pull out' : run.tow ? 'Slipstream' : run.dusty ? 'Dusty edge' : '') : ''; if (flag !== run.flag) { run.flag = flag; const el = q('[data-flag]'); el.textContent = flag; el.className = 'fbr-flag' + (flag ? ' on' : '') + (run.held ? ' warn' : ''); }
+        // seven gears: the rev bar and the engine's note climb through each one and drop at the change
+        { const fr = clamp(player.v / player.spec.top, 0, 1), gr = Math.min(7, 1 + Math.floor(Math.pow(fr, 0.9) * 7)), a = Math.pow((gr - 1) / 7, 1 / 0.9), b = Math.pow(gr / 7, 1 / 0.9), rev = clamp(0.3 + 0.7 * (fr - a) / (b - a), 0, 1);
+          // on the grid the gas revs the engine in neutral
+          const gas = Boolean(held.g || keys.g); run.idle = lerp(run.idle ?? 0.14, gas ? 0.86 + Math.random() * 0.1 : 0.14, Math.min(1, dt * (gas ? 7 : 4))); const shown = run.go ? rev : run.idle;
+          if (gr !== run.gear) { run.gear = gr; q('[data-gear]').textContent = run.go ? gr : 'N'; } q('[data-rev]').style.transform = `scaleX(${shown.toFixed(3)})`; q('[data-rev]').classList.toggle('hot', shown > 0.9);
+          if (audio) audio.rev(run.go ? 0.12 + rev * 0.7 + gr * 0.026 : 0.1 + run.idle * 0.6, run.go ? !run.over : run.idle > 0.2); }
+        // where the car is: the street, and the landmark it is passing
+        if (sights) sights.tick(now / 1000, player.x, player.y);
+        const street = track.street(player.idx); if (street !== run.street) { run.street = street; q('[data-street]').textContent = street; }
+        let sight = ''; if (sights) { let best = Infinity; for (const m of sights.marks) { if (!m.call) continue; const dd = Math.hypot(m.x - player.x, m.y - player.y); if (dd < m.call && dd / m.call < best) { best = dd / m.call; sight = m.name; } } }
+        if (sight !== run.sight) { run.sight = sight; const el = q('[data-sight]'); if (sight) el.textContent = sight; el.parentNode.classList.toggle('sight', Boolean(sight)); }
+        drawMini(mini, track, cars, sights ? sights.marks : null);
+        if (!run.over && player.prog >= track.total) { run.over = true; finish(run, pos, run.clock); }
+      };
+      raf = requestAnimationFrame(frame);
+    }
+    function stopRace() { if (race) { race.stop(); race = null; } stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
+
+    function drawMini(g, track, cars, marks) {
+      const W = 220, P = track.P; if (!track.box) { const xs = P.map(p => p.x), ys = P.map(p => p.y); track.box = { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, s: (W - 36) / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) }; }
+      const { cx, cy, s } = track.box, X = x => W / 2 + (x - cx) * s, Y = y => W / 2 - (y - cy) * s;
+      g.clearRect(0, 0, W, W); g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i <= track.n; i += 2) { const p = P[i % track.n]; i ? g.lineTo(X(p.x), Y(p.y)) : g.moveTo(X(p.x), Y(p.y)); } g.closePath();
+      g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 9; g.stroke(); g.strokeStyle = '#141416'; g.lineWidth = 5; g.stroke();
+      if (marks) for (const m of marks) { if (!m.call) continue; const x = X(m.x), y = Y(m.y); if (x < 4 || y < 4 || x > W - 4 || y > W - 4) continue; g.fillStyle = '#f6c343'; g.strokeStyle = '#141416'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath(); g.fill(); g.stroke(); }
+      for (const k of cars) { g.beginPath(); g.arc(X(k.x), Y(k.y), k.me ? 8 : 5.5, 0, 6.3); g.fillStyle = k.me ? '#C1121F' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#141416'; g.stroke(); }
+    }
+
+    async function finish(run, pos, ms) {
+      const c = run.c, podium = pos <= 3, first = !won(c.id), car = CARS[c.id]; buzz(podium ? [60, 40, 120] : 40); if (audio) { audio.rev(0, false); audio.beep(podium ? 1040 : 300, 0.5); }
+      if (podium && (!prog.wins[c.id] || ms < prog.wins[c.id].bestMs)) { prog.wins[c.id] = { bestMs: Math.round(ms), pos }; save(); }
+      const out = podium ? await call('/finish', { run: run.token, city: c.id, timeMs: Math.round(ms), position: pos }) : null;
+      if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== c.id), { city: c.id, receipt: out.receipt }]; save(); } }
+      const got = out && out.reward, all = ORDER.every(won), nextId = ORDER[ORDER.indexOf(c.id) + 1];
+      const el = show($(`<section class="fbr-screen fbr-won ${podium ? '' : 'lost'}"><p class="fbr-mono">${c.name} · ${fmt(ms)}</p><h2 class="fbr-big">P${pos}</h2>
+        <p class="fbr-lede">${podium ? (first ? `Podium. You unlocked the <b>${car.name}</b>${nextId ? ` and <b>${circuits.find(x => x.id === nextId).name}</b>` : ''}.` : 'Podium again. Your best time is kept.') : 'Off the podium. Brake where the line turns red, and get on the power early.'}</p>
+        ${got ? `<button class="fbr-reward" data-reward><span class="fbr-mono">You won · ${got.percent}% off</span><b>${got.code}</b><span>Tap to use it</span></button>`
+          : podium && !signedIn ? `<a class="fbr-reward" href="${opts.signInUrl || '#'}"><span class="fbr-mono">${all ? '20' : '10'}% off is waiting</span><b>Sign in to get your code</b><span>Your win is saved on this device</span></a>`
+          : podium && out && out.error ? `<p class="fbr-mono fbr-foot">Your win is saved. The code could not be made just now: open the race again later.</p>` : ''}
+        <div class="fbr-row">${podium && nextId ? '<button class="fbr-btn fbr-go" data-next>Next city</button>' : '<button class="fbr-btn fbr-go" data-again>Race again</button>'}<button class="fbr-btn fbr-ghost" data-home>Home</button></div></section>`));
+      const b = s => el.querySelector(s); if (b('[data-next]')) b('[data-next]').onclick = cities; if (b('[data-again]')) b('[data-again]').onclick = () => startRace(c); b('[data-home]').onclick = home; if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
+    }
+
+    // ----- Google's 3D map: the cars are drawn into the map, and the map's camera follows the player -----
+    async function loadMap(track) {
+      if (!window.google?.maps?.WebGLOverlayView) await new Promise((ok, no) => { window.__fbrMaps = ok; const s = document.createElement('script'); s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(opts.mapsKey)}&v=weekly&loading=async&callback=__fbrMaps`; s.async = true; s.onerror = no; window.gm_authFailure = no; document.head.appendChild(s); setTimeout(no, 9000); });
+      const el = stage.querySelector('.fbr-map'); el.style.display = 'block';
+      const map = new google.maps.Map(el, { center: { lat: track.lat0, lng: track.lng0 }, zoom: 19, tilt: 67.5, heading: 0, mapId: opts.mapId || 'DEMO_MAP_ID', renderingType: google.maps.RenderingType?.VECTOR, disableDefaultUI: true, gestureHandling: 'none', keyboardShortcuts: false, clickableIcons: false, isFractionalZoomEnabled: true });
+      await new Promise(ok => google.maps.event.addListenerOnce(map, 'tilesloaded', ok));
+      const overlay = new google.maps.WebGLOverlayView(); let renderer = null, scene = null, camera = null, three = null;
+      overlay.onContextRestored = ({ gl }) => { renderer = new three.WebGLRenderer({ canvas: gl.canvas, context: gl, ...gl.getContextAttributes() }); renderer.autoClear = false; };
+      overlay.onContextLost = () => { renderer = null; };
+      overlay.onDraw = ({ transformer }) => { if (!renderer || !scene) return; camera.projectionMatrix = new three.Matrix4().fromArray(transformer.fromLatLngAltitude({ lat: track.lat0, lng: track.lng0, altitude: 0 })); renderer.render(scene, camera); renderer.resetState(); };
+      return { attach(s, c, t) { scene = s; camera = c; three = t; overlay.setMap(map); }, detach() { overlay.setMap(null); },
+        follow(center, heading, v) { map.moveCamera({ center, heading, tilt: 67.5, zoom: 20 - Math.min(0.9, v / 90) }); overlay.requestRedraw(); } };
+    }
+
+    // ----- sound: an engine note that rises with speed, and the start beeps -----
+    function makeAudio() {
+      try { const A = new (window.AudioContext || window.webkitAudioContext)(), osc = A.createOscillator(), g = A.createGain(), f = A.createBiquadFilter(); osc.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0; osc.connect(f); f.connect(g); g.connect(A.destination); osc.start();
+        return { rev(t, on) { osc.frequency.setTargetAtTime(70 + t * 210, A.currentTime, 0.06); g.gain.setTargetAtTime(on && sound ? 0.045 : 0, A.currentTime, 0.1); }, beep(hz, s) { if (!sound) return; const o = A.createOscillator(), e = A.createGain(); o.frequency.value = hz; e.gain.value = 0.08; e.gain.setTargetAtTime(0, A.currentTime + s * 0.6, 0.05); o.connect(e); e.connect(A.destination); o.start(); o.stop(A.currentTime + s); } }; } catch { return null; }
+    }
+
+    // ----- begin: the circuits, then what the hub knows about this player (and any wins waiting to be claimed) -----
+    (async () => {
+      show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">City Circuit</p><div class="fbr-spin"></div></section>`));
+      try { circuits = opts.circuits || (await (await fetch(assets + '/circuits.json')).json()).circuits; } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
+      const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
+      if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
+      home();
+    })();
+    return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
+  }
+  window.FBRace = { mount, CARS, ORDER, buildTrack, makeGrid, step, placeOf };
+})();

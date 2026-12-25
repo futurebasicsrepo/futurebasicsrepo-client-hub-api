@@ -2565,6 +2565,45 @@ export async function migrate() {
     create index if not exists payments_deal_idx on payments(deal_id) where deal_id is not null;
     -- when the invoice check last read what the store order of a paid invoice collected (null: not read yet, so it is read once)
     alter table invoices add column if not exists shopify_total_checked_at timestamptz;
+    -- City Circuit, the racing game on the shop (src/race.js): a player is a Shopify customer; a win is kept per city; a run is counted once;
+    -- a reward is a Shopify discount code only that customer can use (one per tier: the first win, and all seven cities)
+    create table if not exists race_players (
+      id uuid primary key default gen_random_uuid(),
+      shopify_customer_id text not null unique,
+      created_at timestamptz not null default now(),
+      seen_at timestamptz not null default now()
+    );
+    create table if not exists race_wins (
+      player_id uuid not null references race_players(id) on delete cascade,
+      city text not null,
+      best_ms integer not null,
+      position smallint not null,
+      wins integer not null default 1,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      primary key (player_id, city)
+    );
+    create table if not exists race_runs (
+      id uuid primary key,
+      player_id uuid not null references race_players(id) on delete cascade,
+      city text not null,
+      time_ms integer not null,
+      position smallint not null,
+      created_at timestamptz not null default now()
+    );
+    create table if not exists race_rewards (
+      id uuid primary key default gen_random_uuid(),
+      player_id uuid not null references race_players(id) on delete cascade,
+      tier text not null,
+      percent smallint not null,
+      code text,
+      discount_id text,
+      expires_at timestamptz,
+      sent_to text,
+      sent_at timestamptz,
+      created_at timestamptz not null default now(),
+      unique (player_id, tier)
+    );
     create index if not exists money_invoices_deal_idx on money_invoices (deal_id) where deal_id is not null;
     create index if not exists money_invoices_status_idx on money_invoices (status, due_on);
     create index if not exists money_invoices_company_idx on money_invoices (lower(company));

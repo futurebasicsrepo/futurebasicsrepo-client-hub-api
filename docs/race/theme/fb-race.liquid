@@ -1,0 +1,49 @@
+{%- comment -%}
+  City Circuit, the racing game (hub repo: docs/race.md). This section only makes room for the game and says who is playing.
+  The game's script, styles and circuits load from the hub, so a new build needs no theme change.
+
+  Who is playing: the signed-in customer's id and the time, signed with the race phrase below. The hub holds the same phrase
+  (RACE_CUSTOMER_SECRET) and takes no customer id without that signature. The phrase is never printed on the page, only the signature.
+{%- endcomment -%}
+{%- liquid
+  assign hub = section.settings.hub | default: 'https://hub.thefuturebasics.com' | remove_last: '/'
+  assign who = ''
+  if customer and section.settings.phrase != blank
+    assign stamp = 'now' | date: '%s'
+    assign note = customer.id | append: '.' | append: stamp
+    assign who = note | hmac_sha256: section.settings.phrase | prepend: '.' | prepend: note
+  endif
+-%}
+<link rel="preconnect" href="{{ hub }}">
+<link rel="stylesheet" href="{{ hub }}/race/game.css">
+<style>
+  .fb-race{position:relative;height:calc(100dvh - var(--fb-header-h, 0px));min-height:560px;background:#fff}
+  @media (max-width:749px){.fb-race{position:fixed;inset:0;height:100dvh;z-index:50}}
+</style>
+<div class="fb-race" id="fb-race-{{ section.id }}" aria-label="City Circuit, a racing game"></div>
+<noscript><p style="padding:24px">City Circuit needs JavaScript to run.</p></noscript>
+<script src="{{ hub }}/race/game.js" defer></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!window.FBRace) return;
+    FBRace.mount(document.getElementById('fb-race-{{ section.id }}'), {
+      api: {{ hub | json }}, assets: {{ hub | append: '/race' | json }},
+      mapsKey: {{ section.settings.maps_key | json }}, mapId: {{ section.settings.map_id | json }},
+      customer: {{ who | json }},
+      signInUrl: {{ routes.account_login_url | append: '?return_url=/pages/race&return_to=/pages/race' | json }},
+      shopUrl: {{ routes.all_products_collection_url | json }}
+    });
+  });
+</script>
+{% schema %}
+{
+  "name": "City Circuit",
+  "settings": [
+    { "type": "text", "id": "hub", "label": "Hub address", "default": "https://hub.thefuturebasics.com" },
+    { "type": "text", "id": "maps_key", "label": "Google Maps browser key", "info": "Maps JavaScript API. Restrict it to thefuturebasics.com in Google Cloud. Leave empty to race on the plain scene." },
+    { "type": "text", "id": "map_id", "label": "Google Maps map ID", "info": "A vector map ID with tilt and rotation on." },
+    { "type": "text", "id": "phrase", "label": "Race phrase", "info": "The same long random phrase as RACE_CUSTOMER_SECRET on the hub. Without it nobody counts as signed in and no codes are made." }
+  ],
+  "presets": [{ "name": "City Circuit" }]
+}
+{% endschema %}

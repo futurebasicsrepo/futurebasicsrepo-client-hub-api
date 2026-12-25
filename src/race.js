@@ -1,0 +1,76 @@
+// City Circuit, the racing game on the shop: the rules the hub holds (src/race-routes.js serves them; the game is src/race/game.js).
+//
+// The game runs in the shopper's browser, so the hub trusts little of what it is told. What it holds on to:
+//   - who is playing: the shop's page signs the signed-in customer's id with a secret the theme and the hub share (customerToken). The hub
+//     never takes a customer id on its word.
+//   - that a race was run: starting one gets a signed run ticket with its start time; finishing hands it back. A finish sooner than the
+//     circuit can be driven, or on a ticket for another city, or a second finish on one ticket, is refused.
+//   - what a win is worth: the first win is 10% off, all seven cities 20% off, each once per customer, as a code only that customer can use.
+// A player who is not signed in still races. Their win comes back as a signed receipt that their browser keeps and hands in after signing in.
+import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
+
+export const CITIES = ['philadelphia', 'san-francisco', 'las-vegas', 'paris', 'tokyo', 'hong-kong', 'london'];
+export const CARS = ['formula', ...CITIES]; // the starter, and the car each city unlocks
+export const TIERS = [{ tier: 'first', percent: 10, needs: 1 }, { tier: 'all', percent: 20, needs: CITIES.length }];
+export const CODE_DAYS = 30;       // how long a code lasts
+const RUN_HOURS = 2, RECEIPT_DAYS = 14, CUSTOMER_HOURS = 48;
+const TOP_SPEED = 100;             // m/s: faster than any car in the game, so no honest lap is refused
+
+const b64 = s => Buffer.from(s).toString('base64url'), unb64 = s => Buffer.from(String(s), 'base64url').toString('utf8');
+const mac = (secret, text) => createHmac('sha256', String(secret)).update(text).digest('hex');
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
+
+// a signed note: kind.payload.signature. Reading one back gives the payload, or null when it was not signed here or is another kind
+export function seal(secret, kind, payload) { const body = b64(JSON.stringify(payload)); return `${kind}.${body}.${mac(secret, `${kind}.${body}`)}`; }
+export function unseal(secret, kind, token) {
+  const [k, body, sig] = String(token || '').split('.'); if (k !== kind || !body || !sig || !same(sig, mac(secret, `${k}.${body}`))) return null;
+  try { return JSON.parse(unb64(body)); } catch { return null; }
+}
+
+// The shop's page: {{ customer.id }}.{{ now }}.{{ id.now | hmac_sha256: secret }} → the customer's id, or null. The secret is the theme's
+// setting and the hub's RACE_CUSTOMER_SECRET. Good for two days, so a page left open still works and an old token does not last.
+export function customerOf(token, secret, now = Date.now()) {
+  const m = /^(\d{1,20})\.(\d{9,11})\.([0-9a-f]{64})$/.exec(String(token || '')); if (!m || !secret) return null;
+  const [, id, ts, sig] = m; if (!same(sig, mac(secret, `${id}.${ts}`))) return null;
+  const age = now / 1000 - Number(ts); return age > CUSTOMER_HOURS * 3600 || age < -600 ? null : id;
+}
+export const customerToken = (id, secret, now = Date.now()) => { const ts = Math.floor(now / 1000); return `${id}.${ts}.${mac(secret, `${id}.${ts}`)}`; };
+
+// a race is at least 3 km: one lap of most circuits, two of the shortest (the game's buildTrack counts laps the same way)
+export const raceMetres = lengthM => Number(lengthM) * Math.max(1, Math.ceil(3000 / Number(lengthM)));
+// the least time a race of this length can be driven in
+export const leastMs = metres => Math.round(Number(metres) / TOP_SPEED * 1000);
+
+// A finish, checked against its ticket. → { ok: { city, timeMs, position, win } } | { error }
+export function checkFinish({ ticket, city, timeMs, position, lengthM, now = Date.now() }) {
+  if (!ticket) return { error: 'That race was not started here' };
+  if (!CITIES.includes(city) || ticket.city !== city) return { error: 'That race was for another city' };
+  const t = Math.round(Number(timeMs)), p = Math.round(Number(position));
+  if (!Number.isFinite(t) || !Number.isFinite(p) || p < 1 || p > 6) return { error: 'That result cannot be read' };
+  if (now - ticket.at > RUN_HOURS * 3600_000) return { error: 'That race was started too long ago. Race again.' };
+  // the lap cannot be quicker than the circuit allows, and cannot have taken longer than the time since it started (with a little slack for clocks)
+  if (t < leastMs(lengthM) || t > now - ticket.at + 5000) return { error: 'That time is not possible on this circuit' };
+  return { ok: { city, timeMs: t, position: p, win: p <= 3 } };
+}
+export const receiptFresh = (r, now = Date.now()) => Boolean(r && CITIES.includes(r.city) && now - r.at < RECEIPT_DAYS * 86400_000);
+
+// which rewards a player has earned and not been given: wins is the list of cities won, given the tiers already issued
+export function owed(wonCities, given = []) { const n = new Set(wonCities.filter(c => CITIES.includes(c))).size; return TIERS.filter(t => n >= t.needs && !given.includes(t.tier)); }
+// a code that reads well aloud and is hard to guess: RACE10-7KQ2MX
+export function newCode(percent, rand = randomBytes) { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return `RACE${percent}-${[...rand(6)].map(b => A[b % A.length]).join('')}`; }
+
+// what the game is told about a player
+export function progressOf(wins = [], rewards = []) {
+  return { wins: Object.fromEntries(wins.map(w => [w.city, { bestMs: Number(w.best_ms), pos: Number(w.position) }])),
+    rewards: rewards.filter(r => r.code).map(r => ({ tier: r.tier, percent: Number(r.percent), code: r.code, expires: r.expires_at, sent: r.sent_to || '' })).sort((a, b) => b.percent - a.percent) };
+}
+
+// the email that carries a code: → { subject, title, body } (the body goes inside the hub's email shell)
+export function rewardEmail(r, { shopUrl, name = '', esc = v => String(v) }) {
+  const link = `${shopUrl}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`, until = new Date(r.expires_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+  return { subject: `Your City Circuit code: ${r.percent}% off`, title: `${r.percent}% off, won on the circuit`, body: `<p>${r.tier === 'all' ? 'All seven cities. That is the lot.' : 'First win on the board.'} Here is your code:</p>
+      <p style="font:600 28px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:18px 0">${esc(r.code)}</p>
+      <p>${r.percent}% off one order, on your account${name ? ` (${esc(name)})` : ''}, until ${until}.</p>
+      <p><a href="${link}" style="display:inline-block;background:#141416;color:#fff;text-decoration:none;padding:14px 22px;border-radius:999px;font-weight:600">Shop with ${r.percent}% off</a></p>
+      <p style="color:#75757b;font-size:13px">You are getting this because you won a race at ${esc(shopUrl.replace(/^https?:\/\//, ''))}/pages/race.</p>` };
+}
