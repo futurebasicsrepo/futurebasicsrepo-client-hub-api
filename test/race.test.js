@@ -2,7 +2,7 @@
 // own driving (src/race/game.js, run here with no browser).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
 import { CITIES, CARS, TIERS, seal, unseal, customerOf, customerToken, leastMs, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from '../src/race.js';
 
@@ -123,6 +123,25 @@ test('the picture: the renderer, the cars and the city each load as a script, an
   assert.match(css, /\.fbr-stick\{[^}]*left:/); assert.match(css, /\.fbr-btns\{[^}]*right:/); assert.match(css, /@media \(max-height:500px\) and \(orientation:landscape\)/); assert.match(css, /min-height:min\(520px,100dvh\)/);
   // the game asks the hub for three.js, not another site
   assert.match(src('race/game.js'), /import\(assets \+ THREE_PATH\)/); assert.doesNotMatch(src('race/game.js') + src('race/look.js'), /cdnjs|unpkg|jsdelivr/);
+});
+
+test('Philadelphia is drawn from its real buildings: outlines clear of the road, a front and a height each, and the ground photograph under the course', () => {
+  const real = JSON.parse(src('race/real/philadelphia.json')), c = circuits.find(x => x.id === 'philadelphia'), t = G.buildTrack(c), P = t.P;
+  assert.equal(c.real, true, 'circuits.json says Philadelphia has its real buildings'); assert.ok(circuits.filter(x => x.real).every(x => existsSync(new URL(`../src/race/real/${x.id}.json`, import.meta.url))));
+  assert.ok(real.buildings.length > 1500, `${real.buildings.length} buildings`); assert.match(real.source, /OpenStreetMap/);
+  // a front is a photograph that is there, with whole windows and floors to repeat
+  for (const f of real.fronts) { assert.ok(existsSync(new URL(`../src/race/real/${f.file}`, import.meta.url)), `${f.file} is missing`); assert.ok(f.w > 5 && f.h > 5 && f.bays >= 1 && f.floors >= 1); }
+  const toRoad = (x, y) => { let best = Infinity; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)); best = Math.min(best, Math.hypot(x - a.x - dx * k, y - a.y - dy * k)); } return best; };
+  let tall = 0; for (const b of real.buildings) { assert.ok(b[0] > 25 && b[0] <= 4200 && b[1] >= 0 && b[1] < b[0], 'a height in decimetres, above its base'); assert.ok(real.fronts[b[2]], 'a front that exists'); assert.ok(b.length >= 11 && b.length % 2 === 1, 'an outline of three points or more'); if (b[0] > 1500) tall++; }
+  assert.ok(tall >= 8, `${tall} towers over 150 m: the skyline is there`);
+  // no wall stands in the race road (16 m of road and 5 m each side): checked on the buildings beside the course
+  let closest = Infinity; for (const b of real.buildings.slice(0, 700)) for (let i = 5; i < b.length; i += 2) closest = Math.min(closest, toRoad(b[i] / 10, b[i + 1] / 10));
+  assert.ok(closest > 13, `a building comes within ${closest.toFixed(1)} m of the centre line`);
+  // the photograph covers the whole course, and both sizes of it are there
+  const g = real.ground; assert.ok(g && existsSync(new URL(`../src/race/real/${g.file}`, import.meta.url)) && existsSync(new URL(`../src/race/real/${g.small}`, import.meta.url)));
+  assert.ok(P.every(p => p.x > g.x0 + 300 && p.x < g.x1 - 300 && p.y > g.y0 + 300 && p.y < g.y1 - 300), 'the course is well inside the photograph'); assert.match(g.source, /public domain/);
+  // the game loads them from the hub, beside its other files, and says where they came from
+  assert.match(src('race/game.js'), /assets \+ '\/real\/' \+ c\.id \+ '\.json'/); assert.match(src('race/game.js'), /buildings © OpenStreetMap contributors/); assert.match(src('race-routes.js'), /race\/real\//);
 });
 
 // one race with no drawing: the player's hands are `input(run, player)` each frame. → where they finished and how

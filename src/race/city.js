@@ -5,7 +5,8 @@
  * real coordinates (the list is in scripts/race/cities.mjs and ships inside circuits.json). On a Google map none of this is drawn, since
  * the map has the real city; the landmarks are still returned so the game can name them as the car goes by.
  *
- *   FBCity.build(T, scene, track, city, { onMap }) → { marks: [{ name, x, y, call }], tick(seconds) }
+ *   FBCity.build(T, scene, track, city, { onMap, real }) → { marks: [{ name, x, y, call }], tick(seconds) }
+ *   `real` is the city's own buildings (src/race/real/<city>.json, made by scripts/race/build-real.mjs): where a city has them, they stand in place of the made-up blocks.
  */
 (function () {
   'use strict';
@@ -149,13 +150,19 @@
 
     // ---------- flat ground: the city's ground, then water, then parks, painted in that order ----------
     const flatMesh = (geo, color, order, z, o) => { const m = new T.Mesh(geo, new T.MeshStandardMaterial({ color, depthWrite: false, side: T.DoubleSide, roughness: 0.95, metalness: 0, ...(o || {}) })); m.position.z = z; m.renderOrder = order; m.receiveShadow = true; scene.add(m); return m; };
-    flatMesh(new T.PlaneGeometry(40000, 40000), th.ground ?? 0xe9e9e4, -30, -0.06);
+    // Where the city has its ground photographed from the air, that is the ground: the real streets, lawns, river and rooftops, laid exactly
+    // under the course. It arrives a moment after the race is drawn; until then, and beyond its edges, the ground is its average colour.
+    const photo = !night && opts.base && opts.real && opts.real.ground ? opts.real.ground : null;
+    flatMesh(new T.PlaneGeometry(40000, 40000), photo ? (Math.round(photo.mean[0] * 0.66) << 16 | Math.round(photo.mean[1] * 0.66) << 8 | Math.round(photo.mean[2] * 0.66)) : th.ground ?? 0xe9e9e4, -30, -0.06);
+    if (photo) { const slow = (window.devicePixelRatio || 1) < 2 || (navigator.deviceMemory || 8) < 4 || Math.min(window.innerWidth, window.innerHeight) < 360;
+      const m = flatMesh(new T.PlaneGeometry(photo.x1 - photo.x0, photo.y1 - photo.y0), 0xa9a9a9, -25, -0.055, { roughness: 1, envMapIntensity: 0.25 }); m.position.x = (photo.x0 + photo.x1) / 2; m.position.y = (photo.y0 + photo.y1) / 2; m.visible = false;
+      new T.TextureLoader().load(opts.base + (slow ? photo.small : photo.file), t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; m.material.map = t; m.material.needsUpdate = true; m.visible = true; }, undefined, () => { /* the plain ground stays */ }); }
     const shape = pts => { const s = new T.Shape(); pts.forEach((p, i) => i ? s.lineTo(p.x, p.y) : s.moveTo(p.x, p.y)); return new T.ShapeGeometry(s); };
     const strip = (line, w) => { const pos = [], idx = []; line.forEach((p, i) => { const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / d, ny = (b.x - a.x) / d; pos.push(p.x + nx * w / 2, p.y + ny * w / 2, 0, p.x - nx * w / 2, p.y - ny * w / 2, 0); if (i) idx.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2); }); const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
     const waters = (city.water || []).map(w => w.poly ? { poly: w.poly.map(XY) } : { line: w.line.map(XY), w: w.w }), parks = (city.parks || []).map(p => p.map(XY));
     const waterColor = night ? 0x0c2742 : 0x6fb1d6;
-    for (const w of waters) flatMesh(w.poly ? shape(w.poly) : strip(w.line, w.w), waterColor, -20, -0.05, { roughness: 0.08, metalness: 0.35, envMapIntensity: 1.4 });
-    for (const p of parks) flatMesh(shape(p), night ? 0x183a2a : 0x8fc48a, -10, -0.04);
+    if (!photo) { for (const w of waters) flatMesh(w.poly ? shape(w.poly) : strip(w.line, w.w), waterColor, -20, -0.05, { roughness: 0.08, metalness: 0.35, envMapIntensity: 1.4 });
+      for (const p of parks) flatMesh(shape(p), night ? 0x183a2a : 0x8fc48a, -10, -0.04); } // the photograph already has the river and the lawns
     const wet = (x, y, pad = 0) => waters.some(w => w.poly ? inPoly(x, y, w.poly) : w.line.some((a, i) => i && segDist(x, y, w.line[i - 1], a) < w.w / 2 + pad));
     const green = (x, y) => parks.some(p => inPoly(x, y, p));
     // where a bridge carries the road over water: a deck under it, so the road does not seem to float on the river
@@ -166,7 +173,16 @@
     const r = rng(7), spots = [], [lo, hi] = th.tall || [10, 80], pal = th.pal || [0xd9d9d9], BAY = 3.4, FLOOR = 3.3, SHOP = 4.4;
     // what a street front is made of here: stone with tall windows, brick with sashes, boarded houses with bays, glass, or concrete with ribbon windows
     const styles = th.fronts || (night ? ['glass', 'panel', 'glass'] : ['stone', 'brick']);
-    for (let i = 0; i < n; i += 3) for (const side of [-1, 1]) for (const row of [0, 1, 2]) {
+    // The city's real buildings, where it has them: each with its true outline and height. A landmark with a model of its own keeps its plot.
+    const real = opts.real && Array.isArray(opts.real.buildings) && opts.real.buildings.length ? opts.real : null, plots = [], grid = new Map(), GC = 40;
+    if (real) { const own = (city.landmarks || []).map(l => { const at = XY(l.at); return { x: at.x, y: at.y, r: Math.max(l.w || 0, l.d || 0, (l.r || 0) * 2, 20) / 2 + 8 }; });
+      for (const row of real.buildings) { const pts = []; let cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 5; i + 1 < row.length; i += 2) { const x = row[i] / 10, y = row[i + 1] / 10; pts.push({ x, y }); cx += x; cy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (pts.length < 3) continue; cx /= pts.length; cy /= pts.length; if (own.some(l => Math.hypot(cx - l.x, cy - l.y) < l.r)) continue;
+        const f = real.fronts[row[2]] || 'stone', b = { pts, h: row[0] / 10, z0: row[1] / 10, kind: f.kind || f, f: f.file && opts.base ? f : null, c: row[3], shop: row[4] === 1, x0, y0, x1, y1 }; plots.push(b);
+        if (b.z0 < 1) for (let gx = Math.floor(x0 / GC); gx <= Math.floor(x1 / GC); gx++) for (let gy = Math.floor(y0 / GC); gy <= Math.floor(y1 / GC); gy++) { const key = gx + ',' + gy; if (!grid.has(key)) grid.set(key, []); grid.get(key).push(b); } } }
+    // is this spot inside a real building? (so a street tree is not planted through a wall)
+    const built = (x, y) => { const cellOf = grid.get(Math.floor(x / GC) + ',' + Math.floor(y / GC)); return cellOf ? cellOf.some(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && inPoly(x, y, b.pts)) : false; };
+    if (!real) for (let i = 0; i < n; i += 3) for (const side of [-1, 1]) for (const row of [0, 1, 2]) {
       const p = P[i], off = HALF + WALL + 17 + row * 36 + r() * 8, x = p.x - p.ty * off * side, y = p.y + p.tx * off * side, key = `${Math.round(x / cell)},${Math.round(y / cell)}`;
       if (taken.has(key) || wet(x, y, 14) || green(x, y) || lands.some(l => Math.hypot(x - l.x, y - l.y) < l.r + 10)) continue; taken.add(key);
       const tall = r() * r(), floors = Math.max(2, Math.round((lo + tall * (hi - lo) * [0.5, 0.85, 1][row]) / FLOOR)), bays = 5 + Math.floor(r() * 3), deep = 5 + Math.floor(r() * 3);
@@ -186,7 +202,7 @@
     const shops = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 64; const g = c.getContext('2d'), q = rng(77), aw = (th.neon || th.kerb || [0xc1121f, 0x1d4ed8]).concat([0x0b6e4f, 0xf6c343, 0x141416]); g.fillStyle = '#2a2d33'; g.fillRect(0, 0, 512, 64);
       for (let i = 0; i < 8; i++) { const x = i * 64; g.fillStyle = night ? '#ffe2a6' : '#9fb4c2'; g.fillRect(x + 4, 20, 56, 36); g.fillStyle = night ? '#ffd27a' : '#7f95a4'; g.fillRect(x + 4, 20, 56, 8); g.fillStyle = '#1b1d21'; g.fillRect(x + 30, 20, 3, 36); if (i % 3 === 1) { g.fillStyle = '#16181c'; g.fillRect(x + 20, 24, 24, 34); } g.fillStyle = hex(aw[Math.floor(q() * aw.length)]); g.fillRect(x + 2, 8, 60, 12); g.fillStyle = 'rgba(255,255,255,.75)'; for (let k = 0; k < 5; k++) g.fillRect(x + 6 + k * 12, 8, 5, 12); } g.fillStyle = '#3a3d43'; g.fillRect(0, 58, 512, 6);
       const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; return t; })();
-    if (spots.length) {
+    if (spots.length || plots.length) {
       // every building's walls go into one mesh per kind of front (so a whole city is a handful of draws), tinted with the building's colour
       const bins = {}, bin = k => bins[k] || (bins[k] = { pos: [], uv: [], col: [], idx: [] }), tint = new T.Color(), white = new T.Color(0xffffff);
       const wall = (b, ax, ay, bx, by, z0, z1, u0, u1, v0, v1, c, inset = 0, cx = 0, cy = 0) => { const k = b.pos.length / 3, ix = (cx - ax) * inset, iy = (cy - ay) * inset, jx = (cx - bx) * inset, jy = (cy - by) * inset; b.pos.push(ax, ay, z0, bx, by, z0, bx + jx, by + jy, z1, ax + ix, ay + iy, z1); b.uv.push(u0, v0, u1, v0, u1, v1, u0, v1); for (let i = 0; i < 4; i++) b.col.push(c.r, c.g, c.b); b.idx.push(k, k + 1, k + 2, k, k + 2, k + 3); };
@@ -197,10 +213,26 @@
         // the roof: flat with a parapet, or a slate mansard where the city has them
         if (th.roof != null) { for (let e = 0; e < 4; e++) { const [ax, ay] = cn[e], [bx, by] = cn[(e + 1) % 4]; wall(top, ax, ay, bx, by, s.h, s.h + 3.6, 0, 1, 0, 1, roofCol, 0.16, s.x, s.y); } const k = top.pos.length / 3; for (const [x, y] of cn) top.pos.push(x + (s.x - x) * 0.16, y + (s.y - y) * 0.16, s.h + 3.6); top.uv.push(0, 0, 1, 0, 1, 1, 0, 1); for (let i = 0; i < 4; i++) top.col.push(roofCol.r * 0.9, roofCol.g * 0.9, roofCol.b * 0.9); top.idx.push(k, k + 1, k + 2, k, k + 2, k + 3); }
         else { const k = top.pos.length / 3; for (const [x, y] of cn) top.pos.push(x, y, s.h); top.uv.push(0, 0, 1, 0, 1, 1, 0, 1); for (let i = 0; i < 4; i++) top.col.push(roofCol.r, roofCol.g, roofCol.b); top.idx.push(k, k + 1, k + 2, k, k + 2, k + 3); for (let e = 0; e < 4; e++) { const [ax, ay] = cn[e], [bx, by] = cn[(e + 1) % 4]; wall(top, ax, ay, bx, by, s.h, s.h + 0.9, 0, 1, 0, 1, tint.clone().multiplyScalar(0.92)); } } }
+      // a real building: a wall along each side of its outline (windows counted along the street and up the floors), a shopfront at the pavement
+      // where it stands on the course, and a flat roof cut to its outline
+      const roofTint = new T.Color(), photoFronts = {};
+      for (const b of plots) { const P2 = b.pts, m = P2.length, f = b.f, wb = bin(b.kind);
+        // a photographed front covers so many metres, with whole windows across and whole floors up; a drawn one is four windows by four floors
+        const band = !f && b.shop && b.h > SHOP + 3 ? SHOP : 0, bay = f ? f.w / f.bays : BAY, perU = f ? f.bays : 4, floors = Math.max(1, Math.round((b.h - b.z0 - band) / (f ? f.h / f.floors : FLOOR))), perV = f ? f.floors : 4, v0 = f ? 0 : Math.floor(r() * 4) / 4; let u = Math.floor(r() * perU) / perU;
+        if (f) photoFronts[b.kind] = f;
+        tint.setHex(b.c).offsetHSL(0, 0, (r() - 0.5) * 0.05);
+        for (let i = 0; i < m; i++) { const a = P2[i], c = P2[(i + 1) % m], len = Math.hypot(c.x - a.x, c.y - a.y); if (len < 0.05) continue; const du = Math.max(1, Math.round(len / bay)) / perU;
+          wall(wb, a.x, a.y, c.x, c.y, b.z0 + band, b.h, u, u + du, v0, v0 + floors / perV, tint); if (band) wall(shop, a.x, a.y, c.x, c.y, 0, SHOP, u / 2, u / 2 + len / 30, 0, 1, white); u += du; }
+        let tris = []; try { tris = T.ShapeUtils.triangulateShape(P2.map(q => new T.Vector2(q.x, q.y)), []); } catch (e) { tris = []; }
+        const k = top.pos.length / 3; roofTint.copy(roofCol).lerp(tint, b.kind === 'glass' ? 0.1 : 0.22).offsetHSL(0, 0, (r() - 0.5) * 0.08);
+        for (const q of P2) { top.pos.push(q.x, q.y, b.h); top.uv.push(0, 0); top.col.push(roofTint.r, roofTint.g, roofTint.b); } for (const t of tris) top.idx.push(k + t[0], k + t[1], k + t[2]); }
       const meshOf = (b, mat) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.uv, 2)); g.setAttribute('color', new T.Float32BufferAttribute(b.col, 3)); g.setIndex(b.idx); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; scene.add(m); return m; };
       for (const kind of Object.keys(bins)) { const b = bins[kind]; if (!b.pos.length) continue;
         if (kind === 'roof') meshOf(b, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: T.DoubleSide }));
         else if (kind === 'shop') meshOf(b, new T.MeshStandardMaterial({ map: shops, roughness: 0.5, metalness: 0.1, side: T.DoubleSide, emissive: night ? 0xffffff : 0x000000, emissiveMap: night ? shops : null, emissiveIntensity: night ? 0.55 : 0 }));
+        else if (photoFronts[kind]) { const f = photoFronts[kind], mat = new T.MeshStandardMaterial({ color: 0x8d9197, vertexColors: true, roughness: f.rough ?? 0.8, metalness: f.metal ?? 0, envMapIntensity: (f.metal ?? 0) > 0.3 ? 1.25 : 0.55, side: T.DoubleSide }); meshOf(b, mat);
+          // the photograph arrives a moment after the walls: until it does they are plain grey
+          new T.TextureLoader().load(opts.base + f.file, t => { t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; mat.map = t; mat.color.setHex(0xffffff); mat.needsUpdate = true; }, undefined, () => { /* plain walls stay */ }); }
         else { const f = front(kind), shiny = kind === 'glass'; meshOf(b, new T.MeshStandardMaterial({ map: f.map, vertexColors: true, roughness: shiny ? 0.2 : 0.86, metalness: shiny ? 0.55 : 0, envMapIntensity: shiny ? 1.3 : 0.6, side: T.DoubleSide, emissive: night ? (th.lit || 0xfff1c9) : 0x000000, emissiveMap: night ? f.lit : null, emissiveIntensity: night ? 0.6 : 0 })); } }
       const d = new T.Object3D(), tn = new T.Color();
       if (th.neon) { const signs = spots.filter((s, i) => i % 3 === 0 && s.h > 20), neon = new T.InstancedMesh(BOX, new T.MeshBasicMaterial({ color: 0xffffff }), signs.length); signs.forEach((s, i) => { const inward = -s.side, nx = -Math.sin(s.face) * inward, ny = Math.cos(s.face) * inward, hgt = Math.min(s.h * 0.5, 5 + r() * 9); d.position.set(s.x + nx * (s.d / 2 + 0.6), s.y + ny * (s.d / 2 + 0.6), 6 + hgt / 2 + r() * (s.h * 0.3)); d.rotation.set(0, 0, s.rot); { const upright = r() < 0.6; d.scale.set(upright ? 1.6 : Math.min(7, s.w * 0.4), 0.4, upright ? hgt : 2.2); } d.updateMatrix(); neon.setMatrixAt(i, d.matrix); neon.setColorAt(i, tn.setHex(th.neon[Math.floor(r() * th.neon.length)]).multiplyScalar(1.25)); }); scene.add(neon); }
@@ -208,11 +240,11 @@
 
     // ---------- what lines the streets: trees, palms, flags, and lamps at night ----------
     const streetAt = i => { let name = ''; for (const s of city.streets || []) { if (s[0] <= i) name = s[1]; else break; } return name; };
-    const along = (pattern, every, fn) => { if (!pattern) return; const re = new RegExp(pattern, 'i'); for (let i = 0; i < n; i += every) if (re.test(streetAt(i))) for (const side of [-1, 1]) { const p = P[i], off = HALF + WALL + 3.5, x = p.x - p.ty * off * side, y = p.y + p.tx * off * side; if (!wet(x, y, 2)) fn(x, y, i, side); } };
+    const along = (pattern, every, fn) => { if (!pattern) return; const re = new RegExp(pattern, 'i'); for (let i = 0; i < n; i += every) if (re.test(streetAt(i))) for (const side of [-1, 1]) { const p = P[i], off = HALF + WALL + 3.5, x = p.x - p.ty * off * side, y = p.y + p.tx * off * side; if (!wet(x, y, 2) && !built(x, y)) fn(x, y, i, side); } };
     const trunks = [], crowns = [], palms = [];
     along(th.trees, 2, (x, y) => { trunks.push([x, y, 3.2]); crowns.push([x, y, 3.4 + 1.9, 1.9 + r() * 0.9]); });
     along(th.palms, 3, (x, y) => { trunks.push([x, y, 9]); palms.push([x, y, 9.4]); });
-    for (const p of parks) { const xs = p.map(q => q.x), ys = p.map(q => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), want = Math.min(70, Math.round((x1 - x0) * (y1 - y0) / 900)); for (let k = 0, tries = 0; k < want && tries < want * 6; tries++) { const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0); if (!inPoly(x, y, p) || wet(x, y, 3) || P.some((q, i) => i % 2 === 0 && Math.hypot(q.x - x, q.y - y) < HALF + WALL + 9) || lands.some(l => Math.hypot(x - l.x, y - l.y) < Math.min(l.r, 40))) continue; trunks.push([x, y, 3.4]); crowns.push([x, y, 5.6, 2.4 + r() * 1.4]); k++; } }
+    for (const p of parks) { const xs = p.map(q => q.x), ys = p.map(q => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), want = Math.min(70, Math.round((x1 - x0) * (y1 - y0) / 900)); for (let k = 0, tries = 0; k < want && tries < want * 6; tries++) { const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0); if (!inPoly(x, y, p) || wet(x, y, 3) || built(x, y) || P.some((q, i) => i % 2 === 0 && Math.hypot(q.x - x, q.y - y) < HALF + WALL + 9) || lands.some(l => Math.hypot(x - l.x, y - l.y) < Math.min(l.r, 40))) continue; trunks.push([x, y, 3.4]); crowns.push([x, y, 5.6, 2.4 + r() * 1.4]); k++; } }
     const d = new T.Object3D();
     if (trunks.length) { const m = new T.InstancedMesh(new T.CylinderGeometry(0.22, 0.3, 1, 6), new T.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.9 }), trunks.length); m.castShadow = true; trunks.forEach(([x, y, h], i) => { d.position.set(x, y, h / 2); d.rotation.set(Math.PI / 2, 0, 0); d.scale.set(1, h, 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); }); scene.add(m); }
     if (crowns.length) { const m = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshStandardMaterial({ color: th.tree || 0x4c8c4a, flatShading: true, roughness: 0.9 }), crowns.length * 3), tc = new T.Color(); m.castShadow = true; m.receiveShadow = true; crowns.forEach(([x, y, z, s], i) => { [[0, 0, 0, 1], [0.55, 0.3, -0.25, 0.7], [-0.45, -0.4, 0.3, 0.66]].forEach(([dx, dy, dz, k], j) => { const a = i * 1.7; d.position.set(x + (dx * Math.cos(a) - dy * Math.sin(a)) * s, y + (dx * Math.sin(a) + dy * Math.cos(a)) * s, z + dz * s); d.rotation.set(i, j, i + j); d.scale.set(s * k, s * k, s * k * 1.1); d.updateMatrix(); m.setMatrixAt(i * 3 + j, d.matrix); m.setColorAt(i * 3 + j, tc.setHex(th.tree || 0x4c8c4a).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.1)); }); }); scene.add(m); }

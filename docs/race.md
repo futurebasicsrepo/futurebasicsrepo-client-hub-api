@@ -72,6 +72,24 @@ testing.
 It is not photographic. The cars and buildings are modelled in code, not scanned, so it will not match a console racing game made by a
 studio of artists. The next step up in realism for the cities is Google's photorealistic 3D tiles, which needs a Maps key.
 
+## A city from its real buildings (Philadelphia)
+
+Philadelphia is drawn from the real city, not made-up blocks. `node scripts/race/build-real.mjs philadelphia` fetches, once, and writes `src/race/real/`:
+
+- **Buildings** (`philadelphia.json`): every building within about 320 m of the course, and the tall ones further off for the skyline, with its
+  true outline and height from OpenStreetMap (about 2,200, most with a measured height; the towers come in their stepped parts). The race road
+  is wider than some of the streets it runs on, so a wall that would stand in it is moved back to the road's edge.
+- **The ground** (`philadelphia-ground.jpg`, and a small one for slower phones): an aerial photograph from USGS NAIP, which is public domain,
+  laid exactly under the course. The city's sun is set to the same side as the shadows in the photograph.
+- **Building fronts** (`front-*.jpg`): eight photographed fronts (brick, stone, offices, glass) from ambientCG, which are CC0. A building's front
+  is chosen from what it is and how tall it is, and repeated in whole windows and whole floors.
+
+The landmarks with their own models (City Hall, the Basilica, the Art Museum and the rest) keep their plots. A city without these files is drawn
+as before. `circuits.json` marks a city that has them (`real: true`), set by `build-circuits.mjs --scenery` when the file exists.
+
+This is the real shape of the city with photographed materials. It is not a photograph of the city: for that, Google's photorealistic 3D
+tiles would be streamed along the course, which needs a Google Maps key with the Map Tiles API turned on.
+
 ## How the hub keeps it honest
 
 The game runs in the browser, so the hub trusts little of what it is told (`src/race.js`, `src/race-routes.js`).
@@ -120,7 +138,7 @@ With a Google Maps browser key the race is drawn on Google's tilted 3D map (Maps
 the cars and the road drawn on top. Without one it is drawn on a plain scene of the same circuit. The circuits are built ahead of time
 and shipped as a file, so a race makes no routing calls: the only Google cost is one map load per race.
 
-The "Street lines © OpenStreetMap contributors" credit on the home screen is required by OpenStreetMap's licence. Keep it.
+The "Streets and buildings © OpenStreetMap contributors" credit on the home screen is required by OpenStreetMap's licence. Keep it.
 
 ## Settings
 
