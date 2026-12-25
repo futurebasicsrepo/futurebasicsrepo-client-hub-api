@@ -3682,6 +3682,9 @@ app.post('/v1/admin/products/:id/tech-pack/publish',{preHandler:[authenticate,ad
   const client=await pool.connect();
   try{
     await client.query('begin');
+    // The pack's row is locked before its pictures are stored, the same order every other write to a pack takes (the row, then pack_blobs). Publishing used to take
+    // them the other way round, so a design change still being laid into the draft and a publish of the same pack could each wait for the other, and one was stopped.
+    await client.query('select id from tech_packs where id=$1 for update',[ctx.techPack.id]);
     // A new version starts a fresh sign-off chain: both signatures reset and the pack unlocks; acknowledgements stay only for callouts that did not change.
     const row=(await client.query(`update tech_packs set version=version+1,status='published',published_data=$6::jsonb,published_at=now(),published_by=$2,updated_at=now(),ai_reviewed_at=coalesce(ai_reviewed_at,case when ai_status='done' then now() end),ai_reviewed_by=coalesce(ai_reviewed_by,case when ai_status='done' then $2::uuid end),
       verification=$5::jsonb,locked_at=null,
