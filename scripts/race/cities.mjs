@@ -14,7 +14,7 @@ const C = { stone: 0xd9d2c0, cream: 0xe8dcc4, brick: 0xa8523a, glass: 0x9fb8c9, 
 export const CITIES = [
   { id: 'philadelphia', name: 'Philadelphia', country: 'USA',
     corners: [[39.95372, -75.16555], [39.95805, -75.17075], [39.96395, -75.17890], [39.96272, -75.17320], [39.96235, -75.16250], [39.95560, -75.16330]],
-    theme: { sky: [0x4f9fe8, 0xdff1ff], ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway', fronts: ['brick', 'brick', 'stone', 'glass'], sun: [215, 44] },
+    theme: { sky: [0x4f9fe8, 0xdff1ff], ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway', fronts: ['brick', 'brick', 'stone', 'glass'], sun: [136, 47] },
     water: [{ line: [[39.9700, -75.1900], [39.9665, -75.1855], [39.9620, -75.1835], [39.9560, -75.1822], [39.9500, -75.1822]], w: 120 }],
     parks: [[[39.9587, -75.1718], [39.9587, -75.1698], [39.9573, -75.1698], [39.9573, -75.1718]], [[39.9648, -75.1805], [39.9640, -75.1775], [39.9626, -75.1780], [39.9634, -75.1810]], [[39.9547, -75.1663], [39.9547, -75.1650], [39.9537, -75.1650], [39.9537, -75.1663]], [[39.9690, -75.1850], [39.9665, -75.1820], [39.9650, -75.1832], [39.9672, -75.1868]]],
     landmarks: [

@@ -12,7 +12,7 @@
 // A reward is a Shopify discount code only that customer can use, once, for CODE_DAYS days. The customer also gets tags and metafields
 // (city-circuit, city-circuit-10 / -20; city_circuit.code, .percent, .expires) so a Shopify email or text automation can pick them up,
 // and the hub emails the code to the address on their Shopify account.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { CITIES, CARS, TIERS, CODE_DAYS, seal, unseal, customerOf, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from './race.js';
 
@@ -30,6 +30,8 @@ export function registerRaceRoutes(app, d) {
 
   // ---- the game's files: read once, sent with a fingerprint so a browser asks again only for what changed ----
   const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/look.js': ['./race/look.js', 'text/javascript; charset=utf-8'], '/race/cars.js': ['./race/cars.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
+  // a city's real buildings and its ground photographed from the air (src/race/real, made by scripts/race/build-real.mjs)
+  try { for (const name of readdirSync(new URL('./race/real/', import.meta.url))) { if (/^[a-z-]+\.json$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'application/json; charset=utf-8']; else if (/^[a-z-]+\.jpg$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'image/jpeg']; } } catch { /* no city has them yet */ }
   const circuits = JSON.parse(file('./race/circuits.json').toString('utf8')).circuits, lengthOf = Object.fromEntries(circuits.map(c => [c.id, raceMetres(c.lengthM)]));
   for (const [path, [name, type]] of Object.entries(assets)) {
     const body = file(name), etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
@@ -45,7 +47,9 @@ export function registerRaceRoutes(app, d) {
     return reply.header('Cache-Control', 'public, max-age=2592000, immutable').header('Access-Control-Allow-Origin', '*').type('application/javascript; charset=utf-8').send(vendor.get(rel));
   });
   const page = file('./race.html');
-  app.get('/race', async (req, reply) => reply.type('text/html; charset=utf-8').header('X-Robots-Tag', 'noindex').send(page));
+  // the hub's own page of the game uses the shop's two typefaces from Google Fonts, which the hub's usual page rules do not let in
+  const PAGE_RULES = "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  app.get('/race', async (req, reply) => reply.type('text/html; charset=utf-8').header('X-Robots-Tag', 'noindex').header('content-security-policy', PAGE_RULES).send(page));
   // the browser's Maps key is public by nature (Google restricts it to our sites); it is here only so the hub's own page can draw the map
   app.get('/v1/public/race/config', async () => ({ mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '', mapId: env.GOOGLE_MAPS_MAP_ID || '', shopUrl, cities: CITIES, cars: CARS, tiers: TIERS.map(t => ({ percent: t.percent, needs: t.needs })) }));
 

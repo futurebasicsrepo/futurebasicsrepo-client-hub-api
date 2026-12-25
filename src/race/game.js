@@ -223,7 +223,7 @@
         ${best ? `<button class="fbr-reward" data-reward><span class="fbr-mono">Your code · ${best.percent}% off</span><b>${best.code}</b><span>Tap to use it</span></button>` : ''}
         <div class="fbr-row"><button class="fbr-btn fbr-go" data-play>${n ? 'Keep racing' : 'Start racing'}</button><button class="fbr-btn fbr-ghost" data-garage>Garage · ${1 + n}/8</button></div>
         <p class="fbr-mono fbr-foot">${n}/7 cities won${signedIn ? '' : ' · <a data-signin href="' + (opts.signInUrl || '#') + '">sign in</a> to keep your wins and get your code'}</p>
-        <p class="fbr-credit">Street lines © OpenStreetMap contributors${opts.mapsKey ? ' · Map © Google' : ''}</p></section>`));
+        <p class="fbr-credit">Streets and buildings © OpenStreetMap contributors · Aerial photo USGS${opts.mapsKey ? ' · Map © Google' : ''}</p></section>`));
       el.querySelector('[data-play]').onclick = cities; el.querySelector('[data-garage]').onclick = garage;
       const rw = el.querySelector('[data-reward]'); if (rw) rw.onclick = () => reward(best);
     }
@@ -272,8 +272,10 @@
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
       let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin) }).catch(() => null);
+      // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
+      let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
-      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula)); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look }) : null; } catch (e) { scene.userData.city = null; } }
+      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula)); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
       const sights = scene.userData.city, camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
