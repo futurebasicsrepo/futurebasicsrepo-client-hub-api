@@ -47,7 +47,10 @@
       // nearest point to (x, y), looking only just behind and just ahead of where the car was. A car moves under 2 m a frame and points are
       // 8 m apart, so this is all it can have reached, and at a hairpin it cannot hop across to the other leg of the corner.
       near(x, y, from, back = 2, fwd = 4) { let best = from, bd = Infinity; for (let o = -back; o <= fwd; o++) { const i = ((from + o) % n + n) % n, d = (P[i].x - x) ** 2 + (P[i].y - y) ** 2; if (d < bd) { bd = d; best = i; } } return best; },
-      toLatLng(x, y) { return { lat: c.center[0] + y / 110540, lng: c.center[1] + x / (111320 * k) }; } };
+      toLatLng(x, y) { return { lat: c.center[0] + y / 110540, lng: c.center[1] + x / (111320 * k) }; },
+      toXY(lat, lng) { return { x: (lng - c.center[1]) * 111320 * k, y: (lat - c.center[0]) * 110540 }; },
+      // the street a point of the circuit is on (circuits.json lists them as runs: [[first point, name], …])
+      street(i) { let name = ''; for (const st of c.streets || []) { if (st[0] <= i) name = st[1]; else break; } return name || (c.streets?.length ? c.streets[c.streets.length - 1][1] : ''); } };
   }
 
   // ---------- the cars, built from boxes and wheels (forward is +x, up is +z) ----------
@@ -73,29 +76,41 @@
       if (wing) { box(0.36, W * 0.9, 0.06, -L / 2 + 0.25, 0, 0.34 + bh + 0.42, dark); box(0.1, 0.08, 0.4, -L / 2 + 0.25, W * 0.36, 0.34 + bh + 0.2, dark); box(0.1, 0.08, 0.4, -L / 2 + 0.25, -W * 0.36, 0.34 + bh + 0.2, dark); }
       [[L * 0.31, W / 2 - 0.08], [L * 0.31, -W / 2 + 0.08], [-L * 0.31, W / 2 - 0.08], [-L * 0.31, -W / 2 + 0.08]].forEach(([x, y]) => wheel(x, y, 0.34, 0.26));
     }
-    const sh = new T.Mesh(new T.CircleGeometry(2.4, 20), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false })); sh.position.z = 0.03; sh.scale.set(1.15, 0.6, 1); g.add(sh);
+    const sh = new T.Mesh(new T.CircleGeometry(2.4, 20), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false })); sh.position.z = 0.03; sh.scale.set(1.15, 0.6, 1); sh.renderOrder = 30; g.add(sh);
     return g;
   }
 
   // ---------- what is drawn: the road, its edges, the guide line, the start, and (with no map) a city ----------
-  function buildScene(T, track, onMap) {
-    const scene = new T.Scene(), { P, n } = track;
+  function buildScene(T, track, onMap, city) {
+    const scene = new T.Scene(), { P, n } = track, th = (city && city.theme) || {};
     scene.add(new T.AmbientLight(0xffffff, 0.78)); const sun = new T.DirectionalLight(0xffffff, 0.62); sun.position.set(-0.5, -0.8, 1.4); scene.add(sun);
-    const ribbon = (inner, outer, z, color, opacity, colors) => {
+    const ribbon = (inner, outer, z, color, opacity, colors, hard) => {
+      if (hard) { // one colour to each stretch, with a clean edge between them (a kerb's stripes), so each stretch has its own corners
+        const pos = new Float32Array(n * 12), col = new Float32Array(n * 12), idx = [];
+        for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], c = colors(i); pos.set([a.x - a.ty * inner, a.y + a.tx * inner, z, a.x - a.ty * outer, a.y + a.tx * outer, z, b.x - b.ty * inner, b.y + b.tx * inner, z, b.x - b.ty * outer, b.y + b.tx * outer, z], i * 12); for (let k = 0; k < 4; k++) col.set([c.r, c.g, c.b], i * 12 + k * 3); idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2); }
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(idx);
+        const m = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, transparent: opacity < 1, opacity, side: T.DoubleSide, depthWrite: false })); m.renderOrder = Math.round(z * 100); scene.add(m); return m;
+      }
       const pos = new Float32Array((n + 1) * 6), col = colors ? new Float32Array((n + 1) * 6) : null, idx = [];
       for (let i = 0; i <= n; i++) { const p = P[i % n], nx = -p.ty, ny = p.tx; pos.set([p.x + nx * inner, p.y + ny * inner, z, p.x + nx * outer, p.y + ny * outer, z], i * 6); if (col) { const c = colors(i % n); col.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6); } if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); if (col) g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(idx);
-      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: col ? 0xffffff : color, vertexColors: Boolean(col), transparent: opacity < 1, opacity, side: T.DoubleSide, depthWrite: opacity >= 1 })); scene.add(m); return m;
+      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: col ? 0xffffff : color, vertexColors: Boolean(col), transparent: opacity < 1, opacity, side: T.DoubleSide, depthWrite: false })); m.renderOrder = Math.round(z * 100); scene.add(m); return m; // flat on the ground and painted in order of height, so layers never flicker against each other
     };
-    ribbon(-HALF, HALF, 0.02, 0x2a2b30, onMap ? 0.34 : 1);
-    ribbon(HALF - 0.5, HALF, 0.05, 0xffffff, 0.95); ribbon(-HALF, -HALF + 0.5, 0.05, 0xffffff, 0.95);
+    // the road, in the tarmac of the street it is on where that street is known for its colour (The Mall is red)
+    const tar = new T.Color(th.night ? 0x1d1e24 : 0x2a2b30), tints = Object.entries(th.tint || {}).map(([k, v]) => [new RegExp(k, 'i'), new T.Color(v)]), tarAt = i => { const st = track.street(i), hit = tints.find(t => t[0].test(st)); return hit ? hit[1] : tar; };
+    if (onMap) ribbon(-HALF, HALF, 0.02, 0x2a2b30, 0.34); else ribbon(-HALF, HALF, 0.02, 0, 1, tarAt, tints.length > 0);
+    // kerbs in the city's two colours, a car's length of each
+    const kA = new T.Color((th.kerb || [0xffffff, 0xffffff])[0]), kB = new T.Color((th.kerb || [0xffffff, 0xffffff])[1]), kerb = i => (Math.floor(i / 2) % 2 ? kA : kB);
+    ribbon(HALF - 0.9, HALF, 0.05, 0, 1, kerb, true); ribbon(-HALF, -HALF + 0.9, 0.05, 0, 1, kerb, true);
     // the guide line: green where a racer is flat out, through amber to red where they are braking
     const fast = track.profile(CARS.formula), G = new T.Color(0x29c46a), A = new T.Color(0xf4b63f), R = new T.Color(0xe5383b);
     ribbon(-0.35, 0.35, 0.06, 0, onMap ? 0.9 : 0.8, i => { const t = clamp((fast[i] - 18) / 45, 0, 1); return t > 0.5 ? A.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(A, t * 2); });
     // the start line: a chequered band across the road
     const s0 = P[0], chk = new T.Group(); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ color: (a + b) % 2 ? 0x111111 : 0xffffff })); m.position.set(b - 0.5, a - 7.5, 0); chk.add(m); }
     chk.position.set(s0.x, s0.y, 0.07); chk.rotation.z = Math.atan2(s0.ty, s0.tx); scene.add(chk);
-    if (!onMap) {
+    // the city round the road: its sky, water, parks, buildings and landmarks (city.js). On a Google map only the landmarks' names are kept.
+    if (city && window.FBCity) { if (!onMap) { ribbon(HALF, HALF + WALL, 0.01, th.night ? 0x2b2d36 : 0xcfd2cc, 1); ribbon(-HALF - WALL, -HALF, 0.01, th.night ? 0x2b2d36 : 0xcfd2cc, 1); } try { scene.userData.city = window.FBCity.build(T, scene, track, city, { onMap }); } catch (e) { scene.userData.city = null; } }
+    if (!onMap && !scene.userData.city) {
       scene.background = new T.Color(0xdfe6ea); scene.fog = new T.Fog(0xdfe6ea, 260, 900);
       const ground = new T.Mesh(new T.PlaneGeometry(9000, 9000), new T.MeshLambertMaterial({ color: 0xe9e9e4 })); ground.position.z = -0.05; scene.add(ground);
       ribbon(HALF, HALF + WALL, 0.01, 0xcfd2cc, 1); ribbon(-HALF - WALL, -HALF, 0.01, 0xcfd2cc, 1);
@@ -248,17 +263,17 @@
 
     // ----- a race -----
     async function startRace(c) {
-      if (!T) { show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`)); try { await load(THREE_URL); T = window.THREE; } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The race could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); } }
+      if (!T) { show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`)); try { await load(THREE_URL); T = window.THREE; await load(assets + '/city.js').catch(() => {}); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The race could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); } }
       stopRace(); if (sound && !audio) audio = makeAudio();
       const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = CARS[myId];
       let gmap = null; if (opts.mapsKey) gmap = await loadMap(track).catch(() => null);
-      const scene = buildScene(T, track, Boolean(gmap)), camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.5, 2500); camera.up.set(0, 0, 1);
+      const scene = buildScene(T, track, Boolean(gmap), c), sights = scene.userData.city, camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
       for (const k of cars) { k.model = carModel(T, k.spec); scene.add(k.model); }
       const player = cars[RIVALS], profile = track.profile(rival);
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
-        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip">Hold a side to move across the road<br>Pull out to pass · both sides to brake</p><p class="fbr-flag" data-flag></p>
+        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip">Hold a side to move across the road<br>Pull out to pass · both sides to brake</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
         <div class="fbr-speed"><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-pads"><i data-l>◀</i><i data-b>Brake</i><i data-r>▶</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
       q('[data-quit]').onclick = cities;
@@ -295,25 +310,32 @@
         let d = player.h - run.cam; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; run.cam += d * Math.min(1, dt * 5);
         const fx = Math.cos(run.cam), fy = Math.sin(run.cam);
         if (gmap) gmap.follow(track.toLatLng(player.x + fx * 14, player.y + fy * 14), 90 - run.cam * 180 / Math.PI, player.v);
-        else { const back = 8.5 + player.v * 0.05; camera.position.set(player.x - fx * back, player.y - fy * back, 4.1 + player.v * 0.012); camera.lookAt(player.x + fx * 9, player.y + fy * 9, 0.2); camera.fov = 60 + player.v * 0.16; camera.updateProjectionMatrix(); renderer.render(scene, camera); }
+        else { // on a tall screen the view is opened up and lifted, so the skyline and what stands beside the road are in the picture
+          const tall = camera.aspect < 1, back = 8.5 + player.v * 0.05; camera.position.set(player.x - fx * back, player.y - fy * back, (tall ? 4.6 : 4.1) + player.v * 0.012); camera.lookAt(player.x + fx * (tall ? 16 : 9), player.y + fy * (tall ? 16 : 9), tall ? 2.6 : 0.2); camera.fov = (tall ? 82 : 60) + player.v * 0.16; camera.updateProjectionMatrix(); renderer.render(scene, camera); }
         // the dials
         const pos = placeOf(cars, player);
         q('[data-pos]').textContent = 'P' + pos; q('[data-lap]').textContent = Math.min(track.laps, Math.floor(Math.max(0, player.prog) / track.n) + 1); q('[data-kmh]').textContent = Math.round(player.v * 3.6);
         if (run.go && !run.over) q('[data-time]').textContent = fmt(run.clock);
         const flag = run.go && !run.over ? (run.held ? 'Blocked · pull out' : run.tow ? 'Slipstream' : run.dusty ? 'Dusty edge' : '') : ''; if (flag !== run.flag) { run.flag = flag; const el = q('[data-flag]'); el.textContent = flag; el.className = 'fbr-flag' + (flag ? ' on' : '') + (run.held ? ' warn' : ''); }
         if (audio) audio.rev(player.v / player.spec.top, run.go && !run.over);
-        drawMini(mini, track, cars);
+        // where the car is: the street, and the landmark it is passing
+        if (sights) sights.tick(now / 1000, player.x, player.y);
+        const street = track.street(player.idx); if (street !== run.street) { run.street = street; q('[data-street]').textContent = street; }
+        let sight = ''; if (sights) { let best = Infinity; for (const m of sights.marks) { if (!m.call) continue; const dd = Math.hypot(m.x - player.x, m.y - player.y); if (dd < m.call && dd / m.call < best) { best = dd / m.call; sight = m.name; } } }
+        if (sight !== run.sight) { run.sight = sight; const el = q('[data-sight]'); if (sight) el.textContent = sight; el.parentNode.classList.toggle('sight', Boolean(sight)); }
+        drawMini(mini, track, cars, sights ? sights.marks : null);
         if (!run.over && player.prog >= track.total) { run.over = true; finish(run, pos, run.clock); }
       };
       raf = requestAnimationFrame(frame);
     }
     function stopRace() { if (race) { race.stop(); race = null; } stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
 
-    function drawMini(g, track, cars) {
+    function drawMini(g, track, cars, marks) {
       const W = 220, P = track.P; if (!track.box) { const xs = P.map(p => p.x), ys = P.map(p => p.y); track.box = { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, s: (W - 36) / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) }; }
       const { cx, cy, s } = track.box, X = x => W / 2 + (x - cx) * s, Y = y => W / 2 - (y - cy) * s;
       g.clearRect(0, 0, W, W); g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i <= track.n; i += 2) { const p = P[i % track.n]; i ? g.lineTo(X(p.x), Y(p.y)) : g.moveTo(X(p.x), Y(p.y)); } g.closePath();
       g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 9; g.stroke(); g.strokeStyle = '#141416'; g.lineWidth = 5; g.stroke();
+      if (marks) for (const m of marks) { if (!m.call) continue; const x = X(m.x), y = Y(m.y); if (x < 4 || y < 4 || x > W - 4 || y > W - 4) continue; g.fillStyle = '#f6c343'; g.strokeStyle = '#141416'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath(); g.fill(); g.stroke(); }
       for (const k of cars) { g.beginPath(); g.arc(X(k.x), Y(k.y), k.me ? 8 : 5.5, 0, 6.3); g.fillStyle = k.me ? '#C1121F' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#141416'; g.stroke(); }
     }
 

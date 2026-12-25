@@ -1037,7 +1037,8 @@ await journey('J348', 'City Circuit, the racing game on the shop: the hub serves
   ok((await fetch(BASE + '/race/game.js', { headers: { 'If-None-Match': etag } })).status === 304, 'a browser that already has it is told so, with nothing sent again');
   const circ = await (await fetch(BASE + '/race/circuits.json')).json(); ok(circ.circuits.length === 7 && circ.circuits.every(c => c.points.length > 200) && /OpenStreetMap/.test(circ.source), 'the seven circuits come with it, with where the streets came from', circ.circuits.length);
   const cfg = (await call('/v1/public/race/config')).json; ok(cfg.cities.length === 7 && cfg.tiers[0].percent === 10 && cfg.tiers[1].percent === 20 && cfg.tiers[1].needs === 7, 'the game is told the cities and what a win is worth', cfg.tiers);
-  ok((await fetch(BASE + '/race/game.css')).status === 200, 'and its styles');
+  ok((await fetch(BASE + '/race/game.css')).status === 200 && /FBCity/.test(await (await fetch(BASE + '/race/city.js')).text()), 'and its styles, and the script that draws the city round the road');
+  ok(circ.circuits.every(c => c.streets.length >= 4 && c.landmarks.length >= 8 && c.theme), 'each circuit comes with its street names, its landmarks and its colours');
 
   // 2. a race is started here, and a finish is believed only on its own ticket
   ok((await R('/v1/public/race/start', { city: 'atlantis', car: 'formula' })).status === 422, 'a race in a city that is not on the calendar is not started');

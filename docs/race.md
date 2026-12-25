@@ -7,8 +7,8 @@ look are original, and the car names are made up (no car maker's model names, no
 
 1. Opens the page and taps **Race**. The first city is Philadelphia; each city won opens the next:
    Philadelphia, San Francisco, Las Vegas, Paris, Tokyo, Hong Kong, London.
-2. Races five rivals for one lap of a circuit laid on that city's real streets (Hong Kong is short, so it is two laps). The throttle is
-   always open. A thumb on the left or right moves the car across the road; both thumbs, or the middle pad, brake. The car slows itself
+2. Races five rivals for one lap of a circuit laid on that city's real streets, past its landmarks (see "The cities" below). The
+   throttle is always open. A thumb on the left or right moves the car across the road; both thumbs, or the middle pad, brake. The car slows itself
    for a corner it would not make.
 3. Starts last. A rival ahead moves over to cover the shopper's line while they close in, then holds: close up (the slipstream helps),
    pull out, pass. A car is solid, so sitting behind one goes at its speed. A driver who never steers finishes fourth to sixth.
@@ -19,6 +19,31 @@ look are original, and the car names are made up (no car maker's model names, no
 
 A shopper who is not signed in can still race. Their win is kept in their browser as a signed receipt, the finish screen asks them to
 sign in, and the receipt is handed in when they come back signed in.
+
+## The cities
+
+Each circuit is a loop of real streets chosen to pass places the city is known for. The street the car is on shows at the top of the
+screen (in Tokyo and Hong Kong in both scripts), a landmark is named as the car comes up to it, its name hangs over it in the picture,
+and it is marked on the small map.
+
+| City | The lap | What it passes |
+|---|---|---|
+| Philadelphia, 4.6 km, by day | JFK Boulevard, Benjamin Franklin Parkway, Spring Garden Street, Broad Street | City Hall, LOVE Park, the Cathedral Basilica, Logan Circle, the Franklin Institute, the Museum of Art and its steps |
+| San Francisco, 6.0 km, by day | The Embarcadero, Jefferson, Taylor, Columbus Avenue, Montgomery, California, Market | the Ferry Building, Pier 39, Fisherman's Wharf, Washington Square, the Transamerica Pyramid; Coit Tower, Alcatraz and both bridges on the skyline |
+| Las Vegas, 5.3 km, by night | Las Vegas Boulevard (the Strip), Sands Avenue, Koval Lane, Harmon Avenue | the Fountains of Bellagio, the Eiffel Tower at Paris Las Vegas, Caesars Palace, the Flamingo, the Venetian, the High Roller, the Sphere |
+| Paris, 6.7 km, late afternoon | Champs-Élysées, Avenue Kléber, Trocadéro, Pont d'Iéna, the quays, Pont Alexandre III, Cours la Reine | Place de la Concorde, the Arc de Triomphe, the Trocadéro, the Eiffel Tower, Pont Alexandre III, the Grand Palais |
+| Tokyo, 4.5 km, by night | Harumi-dori, Chuo-dori, Tokyo Station, Marunouchi, Hibiya-dori | the Wako clock at Ginza 4-chome, Nihonbashi, Tokyo Station, the Imperial Palace moat; Tokyo Tower and the Skytree on the skyline |
+| Hong Kong, 3.2 km, at dusk | Lung Wo Road, Harcourt Road, Queensway, Des Voeux Road Central, Pedder Street, Connaught Road | Two IFC, the Observation Wheel, Tamar, the Lippo Centre, the Bank of China Tower, the HSBC Building; the Peak and Kowloon behind |
+| London, 5.0 km, overcast | Westminster Bridge, York Road, Waterloo Bridge, Strand, The Mall, Birdcage Walk | Big Ben, the London Eye, Somerset House, Nelson's Column, Admiralty Arch, The Mall (in its red tarmac), Buckingham Palace, Westminster Abbey |
+
+Every city has its own light and colour (`theme` in `scripts/race/cities.mjs`): brick and limestone in Philadelphia, pastel houses and
+palms in San Francisco, neon at night in Las Vegas and Tokyo, cream stone and slate roofs in Paris, glass towers against a sunset in
+Hong Kong, Portland stone in London. Water and parks are drawn where they are.
+
+A landmark is a simple model in its own colours at its real coordinates (`src/race/city.js`). It is not a copy of a building's design or
+of any artwork. Nothing ordinary is built between a landmark and the road, so it can be seen coming.
+
+On a Google map none of this scenery is drawn, because the map has the real city. The street names and the landmark call-outs stay.
 
 ## How the hub keeps it honest
 
@@ -48,8 +73,9 @@ playing. Calls are limited to 240 an hour per kind from one address.
 
 | Part | File |
 |---|---|
-| The game (one file, no build step) | `src/race/game.js`, `src/race/game.css` |
-| Circuits (generated) | `src/race/circuits.json`, built by `node scripts/race/build-circuits.mjs` from OpenStreetMap streets |
+| The game (no build step) | `src/race/game.js`, `src/race/game.css` |
+| The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
+| Circuits, street names and scenery (generated) | `src/race/circuits.json`, built by `node scripts/race/build-circuits.mjs` from the corners, landmarks and colours in `scripts/race/cities.mjs` and OpenStreetMap streets |
 | The hub's own page of the game, for trying a build | `src/race.html` at `/race` (not listed by search engines) |
 | Rules | `src/race.js` |
 | Routes | `src/race-routes.js` |
@@ -57,7 +83,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js`, `game.css` and `circuits.json` from the hub, so a new build of the game needs no theme change.
+The shop's page loads `game.js`, `city.js`, `game.css` and `circuits.json` from the hub, so a new build of the game needs no theme change.
 
 ## The map
 
@@ -82,7 +108,10 @@ The hub's Shopify app needs `write_discounts`, `read_customers` and `write_custo
 ## Changing things
 
 - **A reward**: `TIERS` and `CODE_DAYS` in `src/race.js`.
-- **A circuit**: the corners in `scripts/race/build-circuits.mjs`, then run it. Avoid very acute corners: the road is 16 m wide and
-  folds over itself in the picture when two legs of a corner are closer than that.
+- **A circuit**: its corners in `scripts/race/cities.mjs`, then `node scripts/race/build-circuits.mjs <city>` (needs the network). The
+  build prints the streets it found and any landmark further than 260 m from the road. A corner can name the router for the leg after
+  it (`'car'` keeps off squares and footpaths, `'walk'` crosses them). Corners tighter than a 17 m radius are opened up by the build.
+- **A landmark, a colour, water or a park**: `scripts/race/cities.mjs`, then `node scripts/race/build-circuits.mjs --scenery` (no
+  network). A new kind of model goes in `KIND` in `src/race/city.js`.
 - **How it drives**: `step` in `src/race/game.js`. `test/race.test.js` drives every city with no browser: a hands-off driver must get
   round on the road and miss the podium, and a driver who closes up and pulls out must reach it.

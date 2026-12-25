@@ -7,30 +7,30 @@
 //
 // The street lines are from OpenStreetMap (© OpenStreetMap contributors, ODbL): the game's credits say so.
 // Run: node scripts/race/build-circuits.mjs   (needs the network; the result is committed, so the game never calls a router)
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { CITIES } from './cities.mjs'; // the corners, and what stands beside each circuit (landmarks, water, parks, colours)
 
-const CITIES = [
-  { id: 'philadelphia', name: 'Philadelphia', country: 'USA', laps: 2, corners: [[39.95372, -75.16555], [39.95805, -75.17075], [39.96395, -75.17890], [39.96272, -75.17320], [39.96235, -75.16250], [39.95560, -75.16330]] },
-  { id: 'san-francisco', name: 'San Francisco', country: 'USA', laps: 2, corners: [[37.79930, -122.39790], [37.80640, -122.40560], [37.80560, -122.41330], [37.80480, -122.41760], [37.80020, -122.41030], [37.79780, -122.40620], [37.79905, -122.39860]] },
-  { id: 'las-vegas', name: 'Las Vegas', country: 'USA', laps: 2, corners: [[36.11470, -115.17290], [36.12120, -115.17200], [36.12420, -115.17140], [36.12140, -115.16280], [36.11440, -115.16230], [36.10790, -115.16230], [36.10760, -115.17280]] },
-  { id: 'paris', name: 'Paris', country: 'France', laps: 2, corners: [[48.86610, 2.32000], [48.86930, 2.30900], [48.87300, 2.29790], [48.86950, 2.29900], [48.86450, 2.30120], [48.86460, 2.31100], [48.86480, 2.31900]] },
-  { id: 'tokyo', name: 'Tokyo', country: 'Japan', laps: 2, corners: [[35.67470, 139.76000], [35.67170, 139.76500], [35.67760, 139.76990], [35.68380, 139.77440], [35.68480, 139.76900], [35.68520, 139.76420], [35.68000, 139.76200]] },
-  { id: 'hong-kong', name: 'Hong Kong', country: 'Hong Kong', laps: 3, corners: [[22.28560, 114.15900], [22.28470, 114.16300], [22.28230, 114.16780], [22.28060, 114.16550], [22.28220, 114.16060], [22.28420, 114.15790]] },
-  { id: 'london', name: 'London', country: 'UK', laps: 2, corners: [[51.50080, -0.12640], [51.50400, -0.12640], [51.50730, -0.12770], [51.50560, -0.13300], [51.50200, -0.14030], [51.50110, -0.13450], [51.50090, -0.12950]] },
-];
+// node scripts/race/build-circuits.mjs            asks the router for every circuit again
+// node scripts/race/build-circuits.mjs --scenery  keeps the circuits as they are and only refreshes the scenery from cities.mjs
+// node scripts/race/build-circuits.mjs paris      asks again for the cities named, keeps the rest
+const OUT = new URL('../../src/race/circuits.json', import.meta.url), ARGS = process.argv.slice(2), ONLY = ARGS.filter(a => !a.startsWith('--'));
+const KEPT = (() => { try { return Object.fromEntries(JSON.parse(readFileSync(OUT, 'utf8')).circuits.map(c => [c.id, c])); } catch { return {}; } })();
 
 const R = 6371000, rad = d => d * Math.PI / 180;
 const dist = (a, b) => { const x = rad(b[1] - a[1]) * Math.cos(rad((a[0] + b[0]) / 2)), y = rad(b[0] - a[0]); return Math.hypot(x, y) * R; };
 const length = pts => pts.reduce((n, p, i) => n + (i ? dist(pts[i - 1], p) : 0), 0);
 const ROUTERS = [['car', 'https://router.project-osrm.org/route/v1/driving/'], ['walk', 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/']];
+// a corner may name the router for the leg that starts at it: [lat, lng, 'car'] keeps to roads a car may drive (no squares or footpaths)
 async function leg(a, b) {
   const straight = dist(a, b); let best = null;
-  for (const [how, base] of ROUTERS) {
+  for (const [how, base] of ROUTERS.filter(r => !a[2] || r[0] === a[2])) {
     try {
-      const r = await fetch(`${base}${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson&continue_straight=true`, { signal: AbortSignal.timeout(20000) });
+      const r = await fetch(`${base}${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson&continue_straight=true&steps=true`, { signal: AbortSignal.timeout(20000) });
       const j = await r.json(), g = j.routes?.[0]?.geometry?.coordinates; if (!g) continue;
       const pts = g.map(c => [c[1], c[0]]), len = length(pts);
-      if (!best || len < best.len) best = { how, pts, len, ratio: len / straight };
+      // the street each stretch is on, from the router's turn-by-turn steps
+      const named = (j.routes[0].legs || []).flatMap(l => l.steps || []).flatMap(st => (st.geometry?.coordinates || []).map(c => [c[1], c[0], st.name || '']));
+      if (!best || len < best.len) best = { how, pts, len, ratio: len / straight, named };
       if (len / straight < 1.25) break; // the road runs straight there: no need to ask the other router
     } catch { /* try the next router */ }
     await new Promise(r => setTimeout(r, 400));
@@ -69,18 +69,50 @@ function simplify(pts, tol) {
   return pts.filter((_, i) => keep[i]);
 }
 
+// what stands beside a circuit, as the game wants it
+const scenery = c => ({ theme: c.theme, water: c.water || [], parks: c.parks || [], landmarks: c.landmarks || [] });
+const nearest = (pts, at) => pts.reduce((m, p) => Math.min(m, dist(p, at)), Infinity);
+
+// the radius of the circle through three points, in metres (Infinity on a straight)
+const radius = (a, b, c) => { const k = Math.cos(rad(b[0])) * 111320, P = p => [(p[1] - b[1]) * k, (p[0] - b[0]) * 110540], [ax, ay] = P(a), [cx, cy] = P(c), area = Math.abs(ax * cy - ay * cx) / 2; return area < 1e-6 ? Infinity : Math.hypot(ax, ay) * Math.hypot(cx, cy) * Math.hypot(cx - ax, cy - ay) / (4 * area); };
+// Opens up what is too tight to race: a kink where the route changes carriageway, a jog across a junction, the point of an acute corner.
+// Wherever the line turns tighter than `min` metres, the points around it are averaged with their neighbours, and again, until it does not.
+function ease(pts, min = 17, rounds = 80) {
+  let p = pts; const n = p.length;
+  for (let r = 0; r < rounds; r++) {
+    const tight = new Uint8Array(n); let any = false;
+    for (let i = 0; i < n; i++) if (radius(p[(i - 2 + n) % n], p[i], p[(i + 2) % n]) < min) { any = true; for (let o = -5; o <= 5; o++) tight[(i + o + n) % n] = 1; }
+    if (!any) break;
+    p = p.map((q, i) => { if (!tight[i]) return q; const a = p[(i - 1 + n) % n], c = p[(i + 1) % n]; return [(a[0] + 2 * q[0] + c[0]) / 4, (a[1] + 2 * q[1] + c[1]) / 4]; });
+  }
+  return p;
+}
+
 const out = [];
 for (const c of CITIES) {
-  let pts = []; const notes = [];
+  const kept = KEPT[c.id];
+  if (kept && (ARGS.includes('--scenery') || (ONLY.length && !ONLY.includes(c.id)))) { out.push({ ...kept, name: c.name, country: c.country, ...scenery(c) }); console.log(c.id.padEnd(14), 'kept', `${kept.lengthM} m`); continue; }
+  let pts = []; const notes = [], named = [];
   for (let i = 0; i < c.corners.length; i++) {
     const l = await leg(c.corners[i], c.corners[(i + 1) % c.corners.length]); notes.push(`${l.how} ${Math.round(l.len)}m x${l.ratio.toFixed(2)}`);
-    pts.push(...l.pts.slice(pts.length ? 1 : 0));
+    pts.push(...l.pts.slice(pts.length ? 1 : 0)); named.push(...(l.named || []));
   }
   pts = pts.filter((p, i) => !i || dist(pts[i - 1], p) > 0.5);
   if (dist(pts[0], pts[pts.length - 1]) < 1) pts.pop();
-  const clean = trimStubs(resample(pts, 4)), even = smooth(resample(simplify(clean, 6), 8), 12), len = Math.round(length([...even, even[0]]));
+  const clean = trimStubs(resample(pts, 4)), even = resample(ease(smooth(resample(simplify(clean, 6), 8), 12)), 8), len = Math.round(length([...even, even[0]]));
   const lat = even.reduce((a, p) => a + p[0], 0) / even.length, lng = even.reduce((a, p) => a + p[1], 0) / even.length;
-  out.push({ id: c.id, name: c.name, country: c.country, laps: c.laps, lengthM: len, center: [Number(lat.toFixed(6)), Number(lng.toFixed(6))], points: even.map(p => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))]) });
+  // street names, as runs: [[first point, name], …]. A point takes the name of the nearest named point of the router's line; short
+  // unnamed gaps (a junction, a slip road) keep the street before them.
+  const streets = []; let last = '';
+  even.forEach((p, i) => { let best = '', bd = 40; for (const q of named) { const d = dist(p, q); if (d < bd && q[2]) { bd = d; best = q[2]; } } const name = (best && (c.names?.[best] ?? best)) || last; if (name && name !== last) { streets.push([i, name]); last = name; } });
+  for (let i = streets.length - 1; i > 0; i--) if ((streets[i + 1]?.[0] ?? even.length) - streets[i][0] < 6) streets.splice(i, 1); // a name held for under 50 m is a junction, not a street
+  out.push({ id: c.id, name: c.name, country: c.country, lengthM: len, center: [Number(lat.toFixed(6)), Number(lng.toFixed(6))], points: even.map(p => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))]), streets: streets.filter((s, i) => !i || s[1] !== streets[i - 1][1]), ...scenery(c) });
   console.log(c.id.padEnd(14), `${len} m`, `${even.length} pts`, '|', notes.join(' · '));
 }
-writeFileSync(new URL('../../src/race/circuits.json', import.meta.url), JSON.stringify({ source: 'Street lines © OpenStreetMap contributors (ODbL), via OSRM', builtAt: new Date().toISOString().slice(0, 10), circuits: out }));
+// what a person checking the build wants to know: which landmarks each circuit really passes, and where a corner is too tight
+for (const c of out) {
+  const far = c.landmarks.filter(l => !l.far).map(l => [l.name, Math.round(nearest(c.points, l.at))]).filter(e => e[1] > 260);
+  if (far.length) console.log(' ', c.id, 'landmarks further than 260 m from the road:', far.map(e => `${e[0]} ${e[1]} m`).join(' · '));
+  console.log(' ', c.id, 'streets:', (c.streets || []).map(s => s[1]).filter((n, i, a) => a.indexOf(n) === i).join(', '));
+}
+writeFileSync(OUT, JSON.stringify({ source: 'Street lines © OpenStreetMap contributors (ODbL), via OSRM', builtAt: new Date().toISOString().slice(0, 10), circuits: out }));

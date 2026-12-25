@@ -93,5 +93,12 @@
 .fbr-flag{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 132px);transform:translateX(-50%) translateY(6px);margin:0;padding:6px 12px;border-radius:999px;background:#fff;color:var(--ink);font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;opacity:0;transition:opacity .2s,transform .25s var(--ease)}
 .fbr-flag.on{opacity:1;transform:translateX(-50%)}
 .fbr-flag.warn{background:var(--cue);color:#fff}
+.fbr-where{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 80px);left:12px;right:134px;margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:5px;pointer-events:none}
+.fbr-where span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#fff;background:rgba(20,20,22,.62);padding:5px 9px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbr-where span:empty{display:none}
+.fbr-where b{order:2;font:600 13px/1.2 var(--sans);color:var(--ink);background:#f6c343;padding:6px 11px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;transform:translateY(-6px);transition:opacity .25s,transform .3s var(--ease)}
+.fbr-where.sight b{opacity:1;transform:none}
+.fbr-where b::before{content:'◆ ';font-size:11px}
+@media (min-width:820px){.fbr-where{right:176px}.fbr-where b{font-size:16px}}
 @media (min-width:820px){.fbr-screen{justify-content:center;max-width:none;padding-left:max(48px,calc(50% - 440px));padding-right:max(48px,calc(50% - 440px))}.fbr-cities,.fbr-garage{justify-content:flex-start}.fbr-rail{margin:0;padding:6px 0 12px}.fbr-mini{width:150px;height:150px}.fbr-cars{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){.fbr-screen,.fbr-reward{transition:none;animation:none}}

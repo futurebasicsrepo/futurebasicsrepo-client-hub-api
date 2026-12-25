@@ -85,8 +85,29 @@ test('the seven circuits are closed loops on real ground, and the game and the h
     assert.ok(Math.hypot(first.x - last.x, first.y - last.y) < 20, `${c.id} does not close`);
     for (let i = 1; i < P.length; i++) assert.ok(Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y) < 20, `${c.id} has a gap at ${i}`);
     assert.equal(raceMetres(c.lengthM) / c.lengthM, t.laps, `${c.id}: the hub and the game count the same laps`);
-    assert.ok(leastMs(raceMetres(c.lengthM)) < 60_000, 'the least time the hub allows is well under any real race');
+    assert.ok(leastMs(raceMetres(c.lengthM)) < 75_000, 'the least time the hub allows is well under any real race');
   }
+});
+
+test('every circuit runs on named streets past real landmarks, and each landmark has a model', () => {
+  const city = src('race/city.js'); new Function('window', 'document', city)({}, {}); // the scenery's script parses
+  const kinds = new Set([...city.matchAll(/^      (\w+)\((?:g(?:, l)?(?:, at)?)?\) \{/gm)].map(m => m[1])), dist = (a, b) => Math.hypot((a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180), (a[0] - b[0]) * 110540);
+  // one a city is known by, on each circuit: the race has to go right past it
+  const must = { philadelphia: ['City Hall', 'Philadelphia Museum of Art'], 'san-francisco': ['Ferry Building', 'Transamerica Pyramid'], 'las-vegas': ['Fountains of Bellagio', 'Sphere'], paris: ['Arc de Triomphe', 'Eiffel Tower'], tokyo: ['Tokyo Station', 'Ginza 4-chome, Wako clock'], 'hong-kong': ['Bank of China Tower', 'HSBC Building'], london: ['Big Ben', 'Buckingham Palace', 'London Eye'] };
+  for (const c of circuits) {
+    assert.ok(c.theme && c.theme.sky.length === 2 && c.theme.pal.length >= 4 && c.theme.kerb.length === 2, `${c.id}: its own colours`);
+    assert.ok(c.streets.length >= 4 && c.streets.every(s => Number.isInteger(s[0]) && s[0] < c.points.length && s[1]), `${c.id}: street names`);
+    assert.ok(c.streets.every((s, i) => !i || s[0] > c.streets[i - 1][0]), `${c.id}: streets in order`);
+    const near = c.landmarks.filter(l => !l.far && (l.call ?? 280) > 0).map(l => ({ name: l.name, d: Math.min(...c.points.map(p => dist(p, l.at))) }));
+    assert.ok(near.filter(l => l.d < 300).length >= 5, `${c.id}: passes ${near.filter(l => l.d < 300).length} landmarks`);
+    for (const name of must[c.id]) { const l = near.find(x => x.name === name); assert.ok(l && l.d < 260, `${c.id}: ${name} is ${l ? Math.round(l.d) + ' m' : 'missing'} from the road`); }
+    for (const l of c.landmarks) { assert.ok(kinds.has(l.kind), `${c.id}: no model for ${l.kind} (${l.name})`); assert.ok(Math.abs(l.at[0] - c.center[0]) < 0.08 && Math.abs(l.at[1] - c.center[1]) < 0.12, `${c.id}: ${l.name} is not in this city`); }
+    assert.equal(new Set(c.landmarks.map(l => l.name)).size, c.landmarks.length, `${c.id}: a landmark listed twice`);
+  }
+  // the game can say which street a point is on
+  const t = G.buildTrack(circuits.find(c => c.id === 'london')); assert.match(t.street(0), /Parliament|Westminster|Eastbound|Bridge/); assert.ok(circuits.find(c => c.id === 'london').streets.some(s => s[1] === 'The Mall'));
+  assert.ok(circuits.find(c => c.id === 'tokyo').streets.some(s => /Harumi-dori · 晴海通り/.test(s[1])), 'Tokyo streets carry both scripts');
+  const xy = t.toXY(51.5007, -0.1246), back = t.toLatLng(xy.x, xy.y); assert.ok(Math.abs(back.lat - 51.5007) < 1e-6 && Math.abs(back.lng + 0.1246) < 1e-6);
 });
 
 // one race with no drawing: the player's hands are `input(run, player)` each frame. → where they finished and how
@@ -126,8 +147,8 @@ test('a driver who closes up and pulls out to pass reaches the podium; one who s
   }
   const lazy = ['l', 'r'].flatMap(side => circuits.map(c => race(c, 'formula', () => ({ l: side === 'l', r: side === 'r', b: 0 })).pos));
   assert.ok(lazy.filter(p => p <= 3).length <= 7, `one thumb held down all race reached the podium in ${lazy.filter(p => p <= 3).length} of 14 races`);
-  // Hong Kong is the short circuit, so it is two laps
-  assert.equal(G.buildTrack(circuits.find(c => c.id === 'hong-kong')).laps, 2); assert.equal(G.buildTrack(circuits.find(c => c.id === 'paris')).laps, 1);
+  // every circuit is over 3 km now, so each is one lap; a shorter one would be raced twice
+  for (const c of circuits) assert.equal(G.buildTrack(c).laps, 1, c.id); assert.equal(raceMetres(2490), 4980);
 });
 
 test('each city\'s car is a different drive, and rivals are matched to the car the player brings', () => {
