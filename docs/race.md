@@ -45,6 +45,31 @@ of any artwork. Nothing ordinary is built between a landmark and the road, so it
 
 On a Google map none of this scenery is drawn, because the map has the real city. The street names and the landmark call-outs stay.
 
+## How it looks
+
+The race is drawn with three.js (the copy the Lab uses, served by the hub at `/race/vendor/three/`), in `src/race/look.js`:
+
+- **Light**: a sky per city (sun height and colour, clouds, stars at night), sun shadows that follow the car, and reflections of that
+  sky on paint, glass and water. At night the road is wet, so it mirrors lamps and signs; lamps throw pools of light and cars carry
+  headlights and tail lights.
+- **Effects**: glow round bright things, a blur toward the edges at speed, a darker corner to the picture, tyre smoke under hard
+  braking, dust off the kerb's edge, sparks off the wall.
+- **The road**: textured tarmac with lane lines, kerbs in the city's colours, paving, barriers with boards, a catch fence, a start
+  gantry with the city's name and a stand of people.
+- **Cars** (`src/race/cars.js`): smooth bodies with glossy paint, dark glass, tyres on rims that turn and steer, brake lights, and a
+  body that leans and dips. An open-wheel racer, a quad, and five road cars told apart by proportion.
+- **Buildings** (`src/race/city.js`): street fronts by city (stone with tall windows, brick with sashes, boarded houses, glass,
+  concrete), shopfronts along the pavement, flat or mansard roofs, windows lit at night.
+- **Camera**: before the lights go out it comes down from in front of the car to its place behind it. The HUD shows a rev bar and the
+  gear, and the engine note climbs through seven gears.
+
+**Detail steps down on slow devices.** `look.js` watches the frame time and gives up detail one step at a time: sharpness, then glow
+and blur, then shadows. The race never slows down to keep the picture. `localStorage['fbrace.quality']` (0 to 3) pins a level for
+testing.
+
+It is not photographic. The cars and buildings are modelled in code, not scanned, so it will not match a console racing game made by a
+studio of artists. The next step up in realism for the cities is Google's photorealistic 3D tiles, which needs a Maps key.
+
 ## How the hub keeps it honest
 
 The game runs in the browser, so the hub trusts little of what it is told (`src/race.js`, `src/race-routes.js`).
@@ -73,7 +98,9 @@ playing. Calls are limited to 240 an hour per kind from one address.
 
 | Part | File |
 |---|---|
-| The game (no build step) | `src/race/game.js`, `src/race/game.css` |
+| The game: the race, the HUD (no build step) | `src/race/game.js`, `src/race/game.css` |
+| The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
+| The cars | `src/race/cars.js` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
 | Circuits, street names and scenery (generated) | `src/race/circuits.json`, built by `node scripts/race/build-circuits.mjs` from the corners, landmarks and colours in `scripts/race/cities.mjs` and OpenStreetMap streets |
 | The hub's own page of the game, for trying a build | `src/race.html` at `/race` (not listed by search engines) |
@@ -83,7 +110,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js`, `city.js`, `game.css` and `circuits.json` from the hub, so a new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `cars.js`, `city.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 

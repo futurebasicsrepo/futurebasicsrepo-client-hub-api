@@ -1039,6 +1039,11 @@ await journey('J348', 'City Circuit, the racing game on the shop: the hub serves
   const cfg = (await call('/v1/public/race/config')).json; ok(cfg.cities.length === 7 && cfg.tiers[0].percent === 10 && cfg.tiers[1].percent === 20 && cfg.tiers[1].needs === 7, 'the game is told the cities and what a win is worth', cfg.tiers);
   ok((await fetch(BASE + '/race/game.css')).status === 200 && /FBCity/.test(await (await fetch(BASE + '/race/city.js')).text()), 'and its styles, and the script that draws the city round the road');
   ok(circ.circuits.every(c => c.streets.length >= 4 && c.landmarks.length >= 8 && c.theme), 'each circuit comes with its street names, its landmarks and its colours');
+  ok(/FBLook/.test(await (await fetch(BASE + '/race/look.js')).text()) && /FBCars/.test(await (await fetch(BASE + '/race/cars.js')).text()), 'and the scripts that light the race and build the cars');
+  const three = await fetch(BASE + '/race/vendor/three/build/three.module.js'), addon = await fetch(BASE + '/race/vendor/three/examples/jsm/postprocessing/EffectComposer.js'), addonText = await addon.text();
+  ok(three.status === 200 && three.headers.get('access-control-allow-origin') === '*' && /immutable/.test(three.headers.get('cache-control') || ''), 'three.js is served from the hub, to any site, and kept by the browser', three.status);
+  ok(addon.status === 200 && !/from\s*['"]three['"]/.test(addonText) && addonText.includes("/race/vendor/three/build/three.module.js"), 'its add-ons name it by this address, so they load on the shop\'s page');
+  ok((await fetch(BASE + '/race/vendor/three/package.json')).status === 404 && (await fetch(BASE + '/race/vendor/three/examples/jsm/loaders/GLTFLoader.js')).status === 404 && (await fetch(BASE + '/race/vendor/three/build/..%2f..%2fpackage.json')).status === 404, 'and nothing else from that folder is');
 
   // 2. a race is started here, and a finish is believed only on its own ticket
   ok((await R('/v1/public/race/start', { city: 'atlantis', car: 'formula' })).status === 422, 'a race in a city that is not on the calendar is not started');

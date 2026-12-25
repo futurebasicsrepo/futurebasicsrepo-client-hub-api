@@ -29,12 +29,21 @@ export function registerRaceRoutes(app, d) {
   const limited = (req, reply, what, limit) => throttle(`race-${what}:${req.ip}`, { limit, windowMs: 3600_000 }) || (bad(reply, 'Too many tries from here. Please wait a few minutes.', 429), false);
 
   // ---- the game's files: read once, sent with a fingerprint so a browser asks again only for what changed ----
-  const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
+  const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/look.js': ['./race/look.js', 'text/javascript; charset=utf-8'], '/race/cars.js': ['./race/cars.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
   const circuits = JSON.parse(file('./race/circuits.json').toString('utf8')).circuits, lengthOf = Object.fromEntries(circuits.map(c => [c.id, raceMetres(c.lengthM)]));
   for (const [path, [name, type]] of Object.entries(assets)) {
     const body = file(name), etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
     app.get(path, async (req, reply) => { reply.header('ETag', etag).header('Cache-Control', 'public, max-age=300').header('Access-Control-Allow-Origin', '*'); if (req.headers['if-none-match'] === etag) return reply.code(304).send(); return reply.type(type).send(body); });
   }
+  // three.js, the same copy the Lab uses (from node_modules), for the shop's page to load from here. Its add-ons import "three" by name,
+  // which only works on a page that maps the name; here the name is written out as this address instead.
+  const THREE_DIR = new URL('../node_modules/three/', import.meta.url), vendor = new Map();
+  app.get('/race/vendor/three/*', async (req, reply) => {
+    const rel = String(req.params['*'] || '');
+    if (!/^(build\/three\.(module|core)\.js|examples\/jsm\/(postprocessing|shaders|objects|environments|utils|math)\/[A-Za-z0-9]+\.js)$/.test(rel)) return reply.code(404).send({ error: 'Not found' });
+    if (!vendor.has(rel)) { try { vendor.set(rel, readFileSync(new URL(rel, THREE_DIR), 'utf8').replace(/from\s*(['"])three\1/g, "from '/race/vendor/three/build/three.module.js'")); } catch { return reply.code(404).send({ error: 'Not found' }); } }
+    return reply.header('Cache-Control', 'public, max-age=2592000, immutable').header('Access-Control-Allow-Origin', '*').type('application/javascript; charset=utf-8').send(vendor.get(rel));
+  });
   const page = file('./race.html');
   app.get('/race', async (req, reply) => reply.type('text/html; charset=utf-8').header('X-Robots-Tag', 'noindex').send(page));
   // the browser's Maps key is public by nature (Google restricts it to our sites); it is here only so the hub's own page can draw the map

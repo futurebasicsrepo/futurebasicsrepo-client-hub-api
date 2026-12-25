@@ -110,6 +110,18 @@ test('every circuit runs on named streets past real landmarks, and each landmark
   const xy = t.toXY(51.5007, -0.1246), back = t.toLatLng(xy.x, xy.y); assert.ok(Math.abs(back.lat - 51.5007) < 1e-6 && Math.abs(back.lng + 0.1246) < 1e-6);
 });
 
+test('the picture: the renderer, the cars and the city each load as a script, and detail steps down in order', () => {
+  const w = {}; for (const f of ['race/look.js', 'race/cars.js', 'race/city.js']) new Function('window', 'document', src(f))(w, {});
+  assert.equal(typeof w.FBLook.create, 'function'); assert.equal(typeof w.FBLook.road, 'function'); assert.equal(typeof w.FBCars.build, 'function'); assert.equal(typeof w.FBCity.build, 'function');
+  // from least detail to most: sharper, then effects, then bigger shadows. The lowest still draws; nothing is ever below it.
+  const L = w.FBLook.LEVELS; assert.equal(L.length, 4); for (let i = 1; i < L.length; i++) assert.ok(L[i].dpr >= L[i - 1].dpr && L[i].shadow >= L[i - 1].shadow && Number(L[i].post) >= Number(L[i - 1].post), `level ${i} is not less than level ${i - 1}`);
+  assert.equal(L[0].post, false); assert.equal(L[0].shadow, 0);
+  // every car the game can give has a body to draw: the open-wheel racer, the quad, or one of the road cars
+  const shapes = src('race/cars.js'); for (const [id, c] of Object.entries(G.CARS)) { const shape = c.shape === 'formula' ? 'open' : c.shape; assert.ok(shape === 'open' || shape === 'quad' || new RegExp(`\\b${shape}: \\{ L:`).test(shapes), `${id}: no body for a ${c.shape}`); }
+  // the game asks the hub for three.js, not another site
+  assert.match(src('race/game.js'), /import\(assets \+ THREE_PATH\)/); assert.doesNotMatch(src('race/game.js') + src('race/look.js'), /cdnjs|unpkg|jsdelivr/);
+});
+
 // one race with no drawing: the player's hands are `input(run, player)` each frame. → where they finished and how
 function race(c, carId, input) {
   const track = G.buildTrack(c), me = G.CARS[carId], { cars, rival } = G.makeGrid(track, me, G.ORDER.indexOf(c.id), carId), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me) };

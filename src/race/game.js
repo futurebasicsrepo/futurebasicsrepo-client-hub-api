@@ -12,7 +12,7 @@
  */
 (function () {
   'use strict';
-  const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+  const THREE_PATH = '/vendor/three/build/three.module.js'; // three.js, served by the hub beside the game (src/race-routes.js)
   const ORDER = ['philadelphia', 'san-francisco', 'las-vegas', 'paris', 'tokyo', 'hong-kong', 'london'];
   // The car each city unlocks, and how it drives: top speed (m/s), pull (m/s²), cornering grip (m/s² sideways), brakes (m/s²).
   const CARS = {
@@ -263,18 +263,24 @@
 
     // ----- a race -----
     async function startRace(c) {
-      if (!T) { show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`)); try { await load(THREE_URL); T = window.THREE; await load(assets + '/city.js').catch(() => {}); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The race could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); } }
+      if (!T) { show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`)); try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js'].map(f => load(assets + f).catch(() => {}))); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The race could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); } }
       stopRace(); if (sound && !audio) audio = makeAudio();
       const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = CARS[myId];
       let gmap = null; if (opts.mapsKey) gmap = await loadMap(track).catch(() => null);
-      const scene = buildScene(T, track, Boolean(gmap), c), sights = scene.userData.city, camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
+      // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
+      const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
+      let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin) }).catch(() => null);
+      const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
+      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula)); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look }) : null; } catch (e) { scene.userData.city = null; } }
+      const sights = scene.userData.city, camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
-      for (const k of cars) { k.model = carModel(T, k.spec); scene.add(k.model); }
+      const dark = Boolean(look && c.theme && c.theme.night);
+      for (const k of cars) { k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: k.spec.shape === 'formula' ? 'open' : k.spec.shape }, { night: dark }) : carModel(T, k.spec); scene.add(k.model); }
       const player = cars[RIVALS], profile = track.profile(rival);
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
         <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip">Hold a side to move across the road<br>Pull out to pass · both sides to brake</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
-        <div class="fbr-speed"><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-pads"><i data-l>◀</i><i data-b>Brake</i><i data-r>▶</i></div></section>`));
+        <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-pads"><i data-l>◀</i><i data-b>Brake</i><i data-r>▶</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
       q('[data-quit]').onclick = cities;
       // steering: either half of the screen, or the arrow keys; both halves (or down / space) brake
@@ -286,14 +292,14 @@
       const keys = {}, key = e => { const k = { ArrowLeft: 'l', a: 'l', ArrowRight: 'r', d: 'r', ArrowDown: 'b', s: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); };
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
 
-      const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'); gl.style.display = gmap ? 'none' : 'block'; mapEl.style.display = gmap ? 'block' : 'none';
-      let renderer = null; if (!gmap) renderer = new T.WebGLRenderer({ canvas: gl, antialias: true, powerPreference: 'high-performance' });
-      const size = () => { if (!renderer) return; const w = root.clientWidth, h = root.clientHeight; renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+      gl.style.display = gmap ? 'none' : 'block'; mapEl.style.display = gmap ? 'block' : 'none';
+      let renderer = null; if (!gmap && !look) renderer = new T.WebGLRenderer({ canvas: gl, antialias: true, powerPreference: 'high-performance' });
+      const size = () => { if (!renderer && !look) return; const w = root.clientWidth, h = root.clientHeight; if (look) look.resize(w, h); else { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); } camera.aspect = w / h; camera.updateProjectionMatrix(); };
       size(); window.addEventListener('resize', size);
       if (gmap) gmap.attach(scene, camera, T);
 
-      const run = { c, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me) };
-      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); if (renderer) renderer.dispose(); if (gmap) gmap.detach(); if (audio) audio.rev(0, false); } };
+      const run = { c, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now() };
+      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.rev(0, false); } };
       call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
 
       // the lights: five on, one a second, then all out
@@ -303,21 +309,33 @@
       const frame = now => {
         if (race?.run !== run) return; raf = requestAnimationFrame(frame);
         const dt = Math.min(0.05, (now - last) / 1000); last = now;
-        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, { l: held.l || keys.l, r: held.r || keys.r, b: held.b || keys.b }, profile, buzz); }
+        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, { l: held.l || keys.l, r: held.r || keys.r, b: held.b || keys.b }, profile, ms => { buzz(ms); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
+        // smoke off the rear tyres under hard braking, dust off the kerb's edge
+        if (look) { const hard = run.go && !run.over && player.v > 22 && (held.b || keys.b || run.assist); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
         // the cars on the road
-        for (const k of cars) { k.model.position.set(k.x, k.y, 0); k.model.rotation.z = k.h; }
+        for (const k of cars) { k.model.position.set(k.x, k.y, 0); k.model.rotation.z = k.h;
+          // what the model shows of the driving: wheels turning and steering, the body leaning, the brake lights
+          if (k.model.userData.update) { let turn = k.h - (k.ph ?? k.h); while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI; const braking = k.me ? Boolean(held.b || keys.b || run.assist) : k.v < (k.pv ?? k.v) - 0.03; k.model.userData.update(dt, { v: k.v, steer: clamp(turn / Math.max(dt, 1e-3) * 1.6, -1, 1), braking: braking && run.go }); k.ph = k.h; k.pv = k.v; } }
         // the camera, behind and above, swinging round a little later than the car does
         let d = player.h - run.cam; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; run.cam += d * Math.min(1, dt * 5);
         const fx = Math.cos(run.cam), fy = Math.sin(run.cam);
         if (gmap) gmap.follow(track.toLatLng(player.x + fx * 14, player.y + fy * 14), 90 - run.cam * 180 / Math.PI, player.v);
         else { // on a tall screen the view is opened up and lifted, so the skyline and what stands beside the road are in the picture
-          const tall = camera.aspect < 1, back = 8.5 + player.v * 0.05; camera.position.set(player.x - fx * back, player.y - fy * back, (tall ? 4.6 : 4.1) + player.v * 0.012); camera.lookAt(player.x + fx * (tall ? 16 : 9), player.y + fy * (tall ? 16 : 9), tall ? 2.6 : 0.2); camera.fov = (tall ? 82 : 60) + player.v * 0.16; camera.updateProjectionMatrix(); renderer.render(scene, camera); }
+          const tall = camera.aspect < 1, back = (tall ? 10.5 : 9) + player.v * 0.05, high = (tall ? 5.3 : 4.1) + player.v * 0.012, ahead = tall ? 18 : 10;
+          // before the lights go out the camera comes down from above and in front of the car, round to its place behind it
+          const e = clamp((now - run.t0) / 3800, 0, 1), ease = 1 - Math.pow(1 - e, 3), swing = (1 - ease) * 2.6, dist = lerp(30, back, ease), ox = Math.cos(run.cam + Math.PI + swing), oy = Math.sin(run.cam + Math.PI + swing);
+          // a little shake at speed and on the dusty edge
+          const shake = run.go && !run.over ? (clamp((player.v - 55) / 40, 0, 1) * 0.035 + (run.dusty ? 0.05 : 0)) : 0, jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
+          camera.position.set(player.x + ox * dist + jx, player.y + oy * dist, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, tall ? 2.4 : 0.2, ease)); camera.fov = (tall ? 80 : 60) + player.v * 0.16; camera.updateProjectionMatrix(); if (look) { look.follow(player.x, player.y); look.render(camera, { speed: clamp((player.v - 28) / 62, 0, 1) }); } else renderer.render(scene, camera); }
         // the dials
         const pos = placeOf(cars, player);
         q('[data-pos]').textContent = 'P' + pos; q('[data-lap]').textContent = Math.min(track.laps, Math.floor(Math.max(0, player.prog) / track.n) + 1); q('[data-kmh]').textContent = Math.round(player.v * 3.6);
         if (run.go && !run.over) q('[data-time]').textContent = fmt(run.clock);
         const flag = run.go && !run.over ? (run.held ? 'Blocked · pull out' : run.tow ? 'Slipstream' : run.dusty ? 'Dusty edge' : '') : ''; if (flag !== run.flag) { run.flag = flag; const el = q('[data-flag]'); el.textContent = flag; el.className = 'fbr-flag' + (flag ? ' on' : '') + (run.held ? ' warn' : ''); }
-        if (audio) audio.rev(player.v / player.spec.top, run.go && !run.over);
+        // seven gears: the rev bar and the engine's note climb through each one and drop at the change
+        { const fr = clamp(player.v / player.spec.top, 0, 1), gr = Math.min(7, 1 + Math.floor(Math.pow(fr, 0.9) * 7)), a = Math.pow((gr - 1) / 7, 1 / 0.9), b = Math.pow(gr / 7, 1 / 0.9), rev = clamp(0.3 + 0.7 * (fr - a) / (b - a), 0, 1);
+          if (gr !== run.gear) { run.gear = gr; q('[data-gear]').textContent = run.go ? gr : 'N'; } q('[data-rev]').style.transform = `scaleX(${rev.toFixed(3)})`; q('[data-rev]').classList.toggle('hot', rev > 0.9);
+          if (audio) audio.rev(0.12 + rev * 0.7 + gr * 0.026, run.go && !run.over); }
         // where the car is: the street, and the landmark it is passing
         if (sights) sights.tick(now / 1000, player.x, player.y);
         const street = track.street(player.idx); if (street !== run.street) { run.street = street; q('[data-street]').textContent = street; }

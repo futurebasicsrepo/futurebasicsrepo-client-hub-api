@@ -14,7 +14,7 @@ const C = { stone: 0xd9d2c0, cream: 0xe8dcc4, brick: 0xa8523a, glass: 0x9fb8c9, 
 export const CITIES = [
   { id: 'philadelphia', name: 'Philadelphia', country: 'USA',
     corners: [[39.95372, -75.16555], [39.95805, -75.17075], [39.96395, -75.17890], [39.96272, -75.17320], [39.96235, -75.16250], [39.95560, -75.16330]],
-    theme: { sky: [0x4f9fe8, 0xdff1ff], ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway' },
+    theme: { sky: [0x4f9fe8, 0xdff1ff], ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway', fronts: ['brick', 'brick', 'stone', 'glass'], sun: [215, 44] },
     water: [{ line: [[39.9700, -75.1900], [39.9665, -75.1855], [39.9620, -75.1835], [39.9560, -75.1822], [39.9500, -75.1822]], w: 120 }],
     parks: [[[39.9587, -75.1718], [39.9587, -75.1698], [39.9573, -75.1698], [39.9573, -75.1718]], [[39.9648, -75.1805], [39.9640, -75.1775], [39.9626, -75.1780], [39.9634, -75.1810]], [[39.9547, -75.1663], [39.9547, -75.1650], [39.9537, -75.1650], [39.9537, -75.1663]], [[39.9690, -75.1850], [39.9665, -75.1820], [39.9650, -75.1832], [39.9672, -75.1868]]],
     landmarks: [
@@ -29,7 +29,7 @@ export const CITIES = [
     ] },
   { id: 'san-francisco', name: 'San Francisco', country: 'USA',
     corners: [[37.79660, -122.39470], [37.80105, -122.39885], [37.80665, -122.40560], [37.80835, -122.41010], [37.80805, -122.41570], [37.80395, -122.41495], [37.80055, -122.41020], [37.79790, -122.40640], [37.79555, -122.40335], [37.79325, -122.40290], [37.79375, -122.39690, 'car'], [37.79470, -122.39500, 'car']],
-    theme: { sky: [0x5aa6e6, 0xf3ede2], ground: 0xdcd8cc, pal: [0xf2c6a0, 0xa7d0cd, 0xf7e3a1, 0xe59a8f, 0xffffff, 0xb5c7e3, 0xd9b8d6], tall: [10, 46], kerb: [0xc0362c, 0xffffff], tree: 0x5a9367, trees: 'Embarcadero|Columbus', palms: 'Embarcadero' },
+    theme: { sky: [0x5aa6e6, 0xf3ede2], ground: 0xdcd8cc, pal: [0xf2c6a0, 0xa7d0cd, 0xf7e3a1, 0xe59a8f, 0xffffff, 0xb5c7e3, 0xd9b8d6], tall: [10, 46], kerb: [0xc0362c, 0xffffff], tree: 0x5a9367, trees: 'Embarcadero|Columbus', palms: 'Embarcadero', fronts: ['boards', 'boards', 'stone', 'glass'], sun: [230, 36] },
     water: [{ poly: [[37.7890, -122.3885], [37.7950, -122.3922], [37.8008, -122.3972], [37.8068, -122.4040], [37.8092, -122.4098], [37.8096, -122.4300], [37.8400, -122.4900], [37.8400, -122.3500], [37.7890, -122.3500]] }],
     parks: [[[37.8013, -122.4107], [37.8013, -122.4093], [37.8003, -122.4093], [37.8003, -122.4107]], [[37.8034, -122.4068], [37.8034, -122.4048], [37.8014, -122.4048], [37.8014, -122.4068]]],
     landmarks: [
@@ -47,7 +47,7 @@ export const CITIES = [
     ] },
   { id: 'las-vegas', name: 'Las Vegas', country: 'USA',
     corners: [[36.11470, -115.17290], [36.12120, -115.17200], [36.12420, -115.17140], [36.12140, -115.16280], [36.11440, -115.16230], [36.10790, -115.16230], [36.10760, -115.17280]],
-    theme: { night: 1, sky: [0x07051a, 0x4a1160], ground: 0x1a1722, pal: [0x2a2440, 0x3a2a55, 0x1f2f4f, 0x402040, 0x2b3350], lit: 0xffd9a0, neon: [0xff2d95, 0x00e5ff, 0xffd23f, 0x7b2ff7, 0xff6b35], tall: [18, 130], kerb: [0xff2d95, 0x00e5ff], tree: 0x2f6f4a, palms: 'Las Vegas Boulevard|Strip' },
+    theme: { night: 1, sky: [0x07051a, 0x4a1160], ground: 0x1a1722, pal: [0x2a2440, 0x3a2a55, 0x1f2f4f, 0x402040, 0x2b3350], lit: 0xffd9a0, neon: [0xff2d95, 0x00e5ff, 0xffd23f, 0x7b2ff7, 0xff6b35], tall: [18, 130], kerb: [0xff2d95, 0x00e5ff], tree: 0x2f6f4a, palms: 'Las Vegas Boulevard|Strip', fronts: ['glass', 'panel', 'glass'] },
     water: [{ poly: [[36.1138, -115.1756], [36.1138, -115.17305], [36.1118, -115.17305], [36.1118, -115.1756]] }],
     parks: [],
     landmarks: [
@@ -66,7 +66,7 @@ export const CITIES = [
     ] },
   { id: 'paris', name: 'Paris', country: 'France',
     corners: [[48.86605, 2.32045], [48.86930, 2.30900], [48.87330, 2.29700], [48.87330, 2.29370], [48.86790, 2.29030], [48.86320, 2.28790, 'car'], [48.86250, 2.29010, 'car'], [48.86135, 2.29190, 'walk'], [48.86095, 2.29035, 'walk'], [48.85945, 2.29240], [48.86170, 2.30200], [48.86290, 2.31300], [48.86495, 2.31390], [48.86500, 2.31900]],
-    theme: { sky: [0x6aa3e0, 0xfbe3c6], ground: 0xd8d2c2, pal: [0xe8dcc4, 0xdccfb4, 0xefe6d2, 0xe2d5ba], roof: 0x5b6470, tall: [20, 30], kerb: [0x1d4ed8, 0xffffff], tree: 0x5f9a55, trees: 'Champs|Reine|Albert|Orsay|Branly|Kléber' },
+    theme: { sky: [0x6aa3e0, 0xfbe3c6], ground: 0xd8d2c2, pal: [0xe8dcc4, 0xdccfb4, 0xefe6d2, 0xe2d5ba], roof: 0x5b6470, tall: [20, 30], kerb: [0x1d4ed8, 0xffffff], tree: 0x5f9a55, trees: 'Champs|Reine|Albert|Orsay|Branly|Kléber', fronts: ['stone'], sun: [250, 20], sunColor: 0xffd9a8 },
     water: [{ line: [[48.8520, 2.2760], [48.8572, 2.2862], [48.8605, 2.2922], [48.8628, 2.2990], [48.8634, 2.3060], [48.8637, 2.3137], [48.8632, 2.3205], [48.8610, 2.3290]], w: 125 }],
     parks: [[[48.8668, 2.3130], [48.8684, 2.3190], [48.8670, 2.3198], [48.8660, 2.3150]], [[48.8598, 2.2937], [48.8562, 2.2985], [48.8548, 2.2962], [48.8585, 2.2915]], [[48.8626, 2.2880], [48.8615, 2.2902], [48.8603, 2.2888], [48.8614, 2.2866]], [[48.8618, 2.3115], [48.8618, 2.3145], [48.8580, 2.3142], [48.8580, 2.3112]]],
     landmarks: [
@@ -83,7 +83,7 @@ export const CITIES = [
   { id: 'tokyo', name: 'Tokyo', country: 'Japan',
     corners: [[35.67470, 139.76000], [35.67170, 139.76500], [35.67760, 139.76990], [35.68380, 139.77440], [35.68480, 139.76900], [35.68495, 139.76650], [35.68130, 139.76590], [35.68105, 139.76250]],
     names: { '晴海通り': 'Harumi-dori · 晴海通り', '銀座ガス灯通り': 'Ginza · 銀座', '中央通り': 'Chuo-dori · 中央通り', '東京駅(改札外)': 'Tokyo Station · 東京駅', '東京駅;M11出入口': 'Tokyo Station · 東京駅', '丸の内室町線': 'Marunouchi · 丸の内', '丸の内 2nd': 'Marunouchi · 丸の内', '日比谷通り': 'Hibiya-dori · 日比谷通り', '永代通り': 'Eitai-dori · 永代通り', '行幸通り': 'Gyoko-dori · 行幸通り', '外堀通り': 'Sotobori-dori · 外堀通り' },
-    theme: { night: 1, sky: [0x050818, 0x26357a], ground: 0x16181f, pal: [0x232733, 0x2b3142, 0x1d2430, 0x30323d, 0x26303f], lit: 0xfff1c9, neon: [0xff3b3b, 0x29c4ff, 0xfff275, 0xff7ad9, 0x6dffb0], tall: [22, 110], kerb: [0xff3b3b, 0xffffff], tree: 0x2f6f55, trees: 'Hibiya|Gyoko' },
+    theme: { night: 1, sky: [0x050818, 0x26357a], ground: 0x16181f, pal: [0x232733, 0x2b3142, 0x1d2430, 0x30323d, 0x26303f], lit: 0xfff1c9, neon: [0xff3b3b, 0x29c4ff, 0xfff275, 0xff7ad9, 0x6dffb0], tall: [22, 110], kerb: [0xff3b3b, 0xffffff], tree: 0x2f6f55, trees: 'Hibiya|Gyoko', fronts: ['panel', 'glass', 'glass'] },
     water: [{ line: [[35.6870, 139.7612], [35.6822, 139.7607], [35.6782, 139.7600], [35.6752, 139.7586]], w: 46 }],
     parks: [[[35.6868, 139.7545], [35.6868, 139.7602], [35.6760, 139.7590], [35.6760, 139.7530]], [[35.6752, 139.7540], [35.6752, 139.7582], [35.6716, 139.7578], [35.6716, 139.7540]]],
     landmarks: [
@@ -99,7 +99,7 @@ export const CITIES = [
     ] },
   { id: 'hong-kong', name: 'Hong Kong', country: 'Hong Kong',
     corners: [[22.28440, 114.15880], [22.28290, 114.16170], [22.28120, 114.16520], [22.27930, 114.16900], [22.27790, 114.16900], [22.27800, 114.16560], [22.27935, 114.16210], [22.28080, 114.15940], [22.28235, 114.15800], [22.28335, 114.15815]],
-    theme: { night: 1, sky: [0x1a1250, 0xff9e6d], ground: 0x1c2028, pal: [0x2a6f97, 0x468faf, 0x2c4a63, 0x014f86, 0x3a5a78, 0x51708c], lit: 0xffe9b8, neon: [0xff3b3b, 0x29c4ff, 0xfff275, 0x6dffb0, 0xff7ad9], tall: [50, 190], kerb: [0xd62828, 0xffffff], tree: 0x2e6b4c },
+    theme: { night: 1, sky: [0x1a1250, 0xff9e6d], ground: 0x1c2028, pal: [0x2a6f97, 0x468faf, 0x2c4a63, 0x014f86, 0x3a5a78, 0x51708c], lit: 0xffe9b8, neon: [0xff3b3b, 0x29c4ff, 0xfff275, 0x6dffb0, 0xff7ad9], tall: [50, 190], kerb: [0xd62828, 0xffffff], tree: 0x2e6b4c, fronts: ['glass', 'glass', 'panel'], sun: [262, 7], sunColor: 0xffa65c, sunPower: 1.4, fill: 1.1, exposure: 1.05 },
     water: [{ poly: [[22.2866, 114.1500], [22.2874, 114.1570], [22.2876, 114.1620], [22.2860, 114.1665], [22.2852, 114.1720], [22.2856, 114.1850], [22.2985, 114.1850], [22.2985, 114.1500]] }],
     parks: [[[22.2800, 114.1612], [22.2800, 114.1627], [22.2788, 114.1627], [22.2788, 114.1612]]],
     landmarks: [
@@ -119,7 +119,7 @@ export const CITIES = [
     ] },
   { id: 'london', name: 'London', country: 'UK',
     corners: [[51.50085, -0.12640], [51.50085, -0.12200], [51.50105, -0.11700], [51.50330, -0.11560], [51.50505, -0.11395], [51.50860, -0.11700], [51.51115, -0.11955], [51.50930, -0.12300], [51.50745, -0.12745], [51.50665, -0.12890], [51.50460, -0.13400], [51.50215, -0.14010], [51.50105, -0.13930], [51.50110, -0.13450], [51.50090, -0.12950]],
-    theme: { sky: [0x7f97ad, 0xe6eaee], ground: 0xd3d2ca, pal: [0xd9d3c3, 0xcfc8b6, 0x8d5b4c, 0xe2ddd0, 0xb9b2a0], roof: 0x5b6470, tall: [16, 34], kerb: [0xc1121f, 0xffffff], tree: 0x4f8a4c, trees: 'Mall|Birdcage|Embankment', tint: { Mall: 0x8c3b36 } },
+    theme: { sky: [0x7f97ad, 0xe6eaee], ground: 0xd3d2ca, pal: [0xd9d3c3, 0xcfc8b6, 0x8d5b4c, 0xe2ddd0, 0xb9b2a0], roof: 0x5b6470, tall: [16, 34], kerb: [0xc1121f, 0xffffff], tree: 0x4f8a4c, trees: 'Mall|Birdcage|Embankment', tint: { Mall: 0x8c3b36 }, fronts: ['stone', 'stone', 'brick'], sun: [200, 52], sunPower: 1.7, fill: 1.25, clouds: 0.95, cloud: 0xdfe3e8 },
     water: [{ line: [[51.4900, -0.1238], [51.4975, -0.1228], [51.5009, -0.1218], [51.5045, -0.1203], [51.5086, -0.1170], [51.5098, -0.1100], [51.5095, -0.1000]], w: 235 }, { line: [[51.5040, -0.1310], [51.5030, -0.1350], [51.5022, -0.1385]], w: 34 }],
     parks: [[[51.5047, -0.1300], [51.5053, -0.1385], [51.5028, -0.1400], [51.5012, -0.1385], [51.5015, -0.1300]], [[51.5032, -0.1410], [51.5062, -0.1400], [51.5070, -0.1440], [51.5040, -0.1470]], [[51.5010, -0.1272], [51.5010, -0.1262], [51.5004, -0.1262], [51.5004, -0.1272]]],
     landmarks: [
