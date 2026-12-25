@@ -14,7 +14,7 @@
 // and the hub emails the code to the address on their Shopify account.
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { CITIES, CARS, TIERS, CODE_DAYS, seal, unseal, customerOf, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres } from './race.js';
+import { CITIES, CARS, TIERS, CODE_DAYS, seal, unseal, customerOf, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from './race.js';
 
 const file = name => readFileSync(new URL(name, import.meta.url));
 const DISCOUNT_CREATE = `mutation RaceDiscountCreate($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message code } } }`;
@@ -72,13 +72,9 @@ export function registerRaceRoutes(app, d) {
     await shopifyGraphql(METAFIELDS_SET, { m: [['code', 'single_line_text_field', r.code], ['percent', 'number_integer', String(r.percent)], ['expires', 'date', new Date(r.expires_at).toISOString().slice(0, 10)]].map(([key, type, value]) => ({ ownerId: gid, namespace: 'city_circuit', key, type, value })) }).catch(e => log.warn?.({ err: e.message }, 'race metafields not set'));
     if (!sendHubEmail || env.RACE_EMAIL === 'off') return;
     const c = (await shopifyGraphql(CUSTOMER, { id: gid }).catch(() => null))?.customer, to = c?.defaultEmailAddress?.emailAddress; if (!to) return;
-    const link = `${shopUrl}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`, until = new Date(r.expires_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-    await sendHubEmail({ to, subject: `Your City Circuit code: ${r.percent}% off`, html: hubEmailShell(`${r.percent}% off, won on the circuit`, `<p>${r.tier === 'all' ? 'All seven cities. That is the lot.' : 'First win on the board.'} Here is your code:</p>
-      <p style="font:600 28px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:18px 0">${emailEscape(r.code)}</p>
-      <p>${r.percent}% off one order, on your account${c.displayName ? ` (${emailEscape(c.displayName)})` : ''}, until ${until}.</p>
-      <p><a href="${link}" style="display:inline-block;background:#141416;color:#fff;text-decoration:none;padding:14px 22px;border-radius:999px;font-weight:600">Shop with ${r.percent}% off</a></p>
-      <p style="color:#75757b;font-size:13px">You are getting this because you won a race at ${emailEscape(shopUrl.replace(/^https?:\/\//, ''))}/pages/race.</p>`) });
-    await pool.query('update race_rewards set sent_to=$2, sent_at=now() where id=$1', [r.id, to]);
+    // marked as emailed only when the email service took it
+    const m = rewardEmail(r, { shopUrl, name: c.displayName || '', esc: emailEscape });
+    if (await sendHubEmail({ to, subject: m.subject, html: hubEmailShell(m.title, m.body) })) await pool.query('update race_rewards set sent_to=$2, sent_at=now() where id=$1', [r.id, to]);
   }
 
   // ---- the calls ----

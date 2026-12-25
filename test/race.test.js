@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { CITIES, CARS, TIERS, seal, unseal, customerOf, customerToken, leastMs, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres } from '../src/race.js';
+import { CITIES, CARS, TIERS, seal, unseal, customerOf, customerToken, leastMs, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from '../src/race.js';
 
 const src = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 const { circuits } = JSON.parse(src('race/circuits.json'));
@@ -62,6 +62,14 @@ test('the first win earns 10%, all seven cities 20%, each once', () => {
   assert.equal(newCode(20, n => Buffer.alloc(n)), 'RACE20-AAAAAA');
   const p = progressOf([{ city: 'paris', best_ms: '91000', position: 2 }], [{ tier: 'first', percent: 10, code: 'RACE10-AAAAAA', expires_at: 'x', sent_to: null }, { tier: 'all', percent: 20, code: null }]);
   assert.deepEqual(p.wins, { paris: { bestMs: 91000, pos: 2 } }); assert.deepEqual(p.rewards.map(r => r.code), ['RACE10-AAAAAA'], 'a reward with no code yet is not shown');
+});
+
+test('the email carries the code, what it is worth, until when, and a link that applies it', () => {
+  const m = rewardEmail({ code: 'RACE10-7KQ2MX', percent: 10, tier: 'first', expires_at: '2027-01-24T02:00:00Z' }, { shopUrl: 'https://thefuturebasics.com', name: 'Ada <b>', esc: v => String(v).replace(/</g, '&lt;') });
+  assert.equal(m.subject, 'Your City Circuit code: 10% off'); assert.match(m.title, /10% off/);
+  assert.ok(m.body.includes('RACE10-7KQ2MX') && m.body.includes('https://thefuturebasics.com/discount/RACE10-7KQ2MX?redirect=%2Fcollections%2Fall'));
+  assert.match(m.body, /10% off one order, on your account \(Ada &lt;b>\), until January 24\./); assert.match(m.body, /First win on the board/);
+  assert.match(rewardEmail({ code: 'RACE20-AAAAAA', percent: 20, tier: 'all', expires_at: '2027-01-24T02:00:00Z' }, { shopUrl: 'https://thefuturebasics.com' }).body, /All seven cities/);
 });
 
 test('the seven circuits are closed loops on real ground, and the game and the hub name the same cities and cars', () => {

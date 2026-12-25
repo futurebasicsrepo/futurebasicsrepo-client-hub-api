@@ -64,3 +64,13 @@ export function progressOf(wins = [], rewards = []) {
   return { wins: Object.fromEntries(wins.map(w => [w.city, { bestMs: Number(w.best_ms), pos: Number(w.position) }])),
     rewards: rewards.filter(r => r.code).map(r => ({ tier: r.tier, percent: Number(r.percent), code: r.code, expires: r.expires_at, sent: r.sent_to || '' })).sort((a, b) => b.percent - a.percent) };
 }
+
+// the email that carries a code: → { subject, title, body } (the body goes inside the hub's email shell)
+export function rewardEmail(r, { shopUrl, name = '', esc = v => String(v) }) {
+  const link = `${shopUrl}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`, until = new Date(r.expires_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+  return { subject: `Your City Circuit code: ${r.percent}% off`, title: `${r.percent}% off, won on the circuit`, body: `<p>${r.tier === 'all' ? 'All seven cities. That is the lot.' : 'First win on the board.'} Here is your code:</p>
+      <p style="font:600 28px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:18px 0">${esc(r.code)}</p>
+      <p>${r.percent}% off one order, on your account${name ? ` (${esc(name)})` : ''}, until ${until}.</p>
+      <p><a href="${link}" style="display:inline-block;background:#141416;color:#fff;text-decoration:none;padding:14px 22px;border-radius:999px;font-weight:600">Shop with ${r.percent}% off</a></p>
+      <p style="color:#75757b;font-size:13px">You are getting this because you won a race at ${esc(shopUrl.replace(/^https?:\/\//, ''))}/pages/race.</p>` };
+}
