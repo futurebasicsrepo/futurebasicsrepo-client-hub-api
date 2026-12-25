@@ -1,0 +1,4 @@
+{
+  "sections": { "race": { "type": "fb-race", "settings": {} } },
+  "order": ["race"]
+}

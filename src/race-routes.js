@@ -1,0 +1,112 @@
+// City Circuit on the hub: the game's files, and the calls it makes (rules in src/race.js, the game in src/race/game.js, docs/race.md).
+//
+// The shop's page (thefuturebasics.com/pages/race) loads /race/game.js and /race/game.css from here and talks to /v1/public/race/*.
+// The hub's own /race page is the same game, for trying a build before the shop shows it.
+//
+//   POST /v1/public/race/session { customer?, receipts? }      who is playing and what they have won; hands in wins made while signed out
+//   POST /v1/public/race/start   { city, car }                 a signed ticket for one race
+//   POST /v1/public/race/finish  { run, city, timeMs, position, customer? }
+//        signed in:  the win is kept, the city's car unlocks, and a reward that is now earned is issued → { progress, reward }
+//        signed out: the win comes back as a signed receipt for the browser to keep                    → { receipt }
+//
+// A reward is a Shopify discount code only that customer can use, once, for CODE_DAYS days. The customer also gets tags and metafields
+// (city-circuit, city-circuit-10 / -20; city_circuit.code, .percent, .expires) so a Shopify email or text automation can pick them up,
+// and the hub emails the code to the address on their Shopify account.
+import { readFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { CITIES, CARS, TIERS, CODE_DAYS, seal, unseal, customerOf, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres } from './race.js';
+
+const file = name => readFileSync(new URL(name, import.meta.url));
+const DISCOUNT_CREATE = `mutation RaceDiscountCreate($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message code } } }`;
+const CUSTOMER = `query RaceCustomer($id: ID!) { customer(id: $id) { id displayName defaultEmailAddress { emailAddress } } }`;
+const TAGS_ADD = `mutation RaceTags($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`;
+const METAFIELDS_SET = `mutation RaceMetafields($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`;
+
+export function registerRaceRoutes(app, d) {
+  const { pool, shopifyGraphql = null, shopifyReady = () => false, sendHubEmail = null, hubEmailShell = (t, b) => b, emailEscape = v => String(v), throttle = () => true, env = process.env, log = console, secret = 'dev' } = d;
+  const shopUrl = String(env.RACE_SHOP_URL || 'https://thefuturebasics.com').replace(/\/$/, ''), customerSecret = () => env.RACE_CUSTOMER_SECRET || '';
+  const bad = (reply, error, code = 422) => reply.code(code).send({ error });
+  const limited = (req, reply, what, limit) => throttle(`race-${what}:${req.ip}`, { limit, windowMs: 3600_000 }) || (bad(reply, 'Too many tries from here. Please wait a few minutes.', 429), false);
+
+  // ---- the game's files: read once, sent with a fingerprint so a browser asks again only for what changed ----
+  const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
+  const circuits = JSON.parse(file('./race/circuits.json').toString('utf8')).circuits, lengthOf = Object.fromEntries(circuits.map(c => [c.id, raceMetres(c.lengthM)]));
+  for (const [path, [name, type]] of Object.entries(assets)) {
+    const body = file(name), etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
+    app.get(path, async (req, reply) => { reply.header('ETag', etag).header('Cache-Control', 'public, max-age=300').header('Access-Control-Allow-Origin', '*'); if (req.headers['if-none-match'] === etag) return reply.code(304).send(); return reply.type(type).send(body); });
+  }
+  const page = file('./race.html');
+  app.get('/race', async (req, reply) => reply.type('text/html; charset=utf-8').header('X-Robots-Tag', 'noindex').send(page));
+  // the browser's Maps key is public by nature (Google restricts it to our sites); it is here only so the hub's own page can draw the map
+  app.get('/v1/public/race/config', async () => ({ mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '', mapId: env.GOOGLE_MAPS_MAP_ID || '', shopUrl, cities: CITIES, cars: CARS, tiers: TIERS.map(t => ({ percent: t.percent, needs: t.needs })) }));
+
+  // ---- players ----
+  const playerFor = async customerId => (await pool.query(`insert into race_players(shopify_customer_id) values($1) on conflict(shopify_customer_id) do update set seen_at=now() returning *`, [customerId])).rows[0];
+  const stateOf = async playerId => progressOf((await pool.query('select city, best_ms, position from race_wins where player_id=$1', [playerId])).rows, (await pool.query('select tier, percent, code, expires_at, sent_to from race_rewards where player_id=$1', [playerId])).rows);
+  const keepWin = (playerId, w) => pool.query(`insert into race_wins(player_id, city, best_ms, position) values($1,$2,$3,$4)
+    on conflict(player_id, city) do update set best_ms=least(race_wins.best_ms, excluded.best_ms), position=least(race_wins.position, excluded.position), wins=race_wins.wins+1, updated_at=now()`, [playerId, w.city, w.timeMs, w.position]);
+
+  // ---- rewards: every tier the player has earned and not been given. One at a time per player, so two finishes cannot make two codes. ----
+  async function giveRewards(player) {
+    const made = [], db = await pool.connect();
+    try {
+      await db.query('select pg_advisory_lock(7741, $1)', [Number(BigInt(player.shopify_customer_id) % 2147483647n)]);
+      const won = (await db.query('select city from race_wins where player_id=$1', [player.id])).rows.map(r => r.city), given = (await db.query('select tier from race_rewards where player_id=$1 and code is not null', [player.id])).rows.map(r => r.tier);
+      for (const t of owed(won, given)) {
+        if (!shopifyGraphql || !shopifyReady()) throw new Error('The shop is not connected, so the code cannot be made yet');
+        const gid = `gid://shopify/Customer/${player.shopify_customer_id}`, code = newCode(t.percent), ends = new Date(Date.now() + CODE_DAYS * 86400_000);
+        const out = (await shopifyGraphql(DISCOUNT_CREATE, { d: { title: `City Circuit ${t.percent}% · ${code}`, code, startsAt: new Date().toISOString(), endsAt: ends.toISOString(), customerSelection: { customers: { add: [gid] } },
+          customerGets: { value: { percentage: t.percent / 100 }, items: { all: true } }, appliesOncePerCustomer: true, usageLimit: 1 } })).discountCodeBasicCreate;
+        if (out?.userErrors?.length) throw new Error(out.userErrors.map(e => e.message).join('; '));
+        const row = (await db.query(`insert into race_rewards(player_id, tier, percent, code, discount_id, expires_at) values($1,$2,$3,$4,$5,$6)
+          on conflict(player_id, tier) do update set percent=excluded.percent, code=excluded.code, discount_id=excluded.discount_id, expires_at=excluded.expires_at returning *`, [player.id, t.tier, t.percent, code, out?.codeDiscountNode?.id || null, ends])).rows[0];
+        made.push(row); tell(player, row, gid).catch(e => log.warn?.({ err: e.message, player: player.id }, 'race reward not announced'));
+      }
+    } finally { await db.query('select pg_advisory_unlock_all()').catch(() => {}); db.release(); }
+    return made;
+  }
+  // The customer's account carries the reward (for Shopify's own email and text automations), and the hub emails the code to its address.
+  // None of this can fail the reward: the code already exists and is on the player's screen.
+  async function tell(player, r, gid) {
+    await shopifyGraphql(TAGS_ADD, { id: gid, tags: ['city-circuit', `city-circuit-${r.percent}`] }).catch(e => log.warn?.({ err: e.message }, 'race tags not added'));
+    await shopifyGraphql(METAFIELDS_SET, { m: [['code', 'single_line_text_field', r.code], ['percent', 'number_integer', String(r.percent)], ['expires', 'date', new Date(r.expires_at).toISOString().slice(0, 10)]].map(([key, type, value]) => ({ ownerId: gid, namespace: 'city_circuit', key, type, value })) }).catch(e => log.warn?.({ err: e.message }, 'race metafields not set'));
+    if (!sendHubEmail || env.RACE_EMAIL === 'off') return;
+    const c = (await shopifyGraphql(CUSTOMER, { id: gid }).catch(() => null))?.customer, to = c?.defaultEmailAddress?.emailAddress; if (!to) return;
+    const link = `${shopUrl}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`, until = new Date(r.expires_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    await sendHubEmail({ to, subject: `Your City Circuit code: ${r.percent}% off`, html: hubEmailShell(`${r.percent}% off, won on the circuit`, `<p>${r.tier === 'all' ? 'All seven cities. That is the lot.' : 'First win on the board.'} Here is your code:</p>
+      <p style="font:600 28px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:18px 0">${emailEscape(r.code)}</p>
+      <p>${r.percent}% off one order, on your account${c.displayName ? ` (${emailEscape(c.displayName)})` : ''}, until ${until}.</p>
+      <p><a href="${link}" style="display:inline-block;background:#141416;color:#fff;text-decoration:none;padding:14px 22px;border-radius:999px;font-weight:600">Shop with ${r.percent}% off</a></p>
+      <p style="color:#75757b;font-size:13px">You are getting this because you won a race at ${emailEscape(shopUrl.replace(/^https?:\/\//, ''))}/pages/race.</p>`) });
+    await pool.query('update race_rewards set sent_to=$2, sent_at=now() where id=$1', [r.id, to]);
+  }
+
+  // ---- the calls ----
+  app.post('/v1/public/race/session', async (req, reply) => {
+    if (!limited(req, reply, 'session', 240)) return; const b = req.body || {}, cid = customerOf(b.customer, customerSecret());
+    if (!cid) return { signedIn: false, progress: null };
+    const player = await playerFor(cid);
+    // wins made while signed out, handed in now: each receipt was signed here, and counts once however often it is sent
+    for (const token of (Array.isArray(b.receipts) ? b.receipts : []).slice(0, 12)) { const r = unseal(secret, 'receipt', token); if (!receiptFresh(r)) continue; if ((await pool.query('insert into race_runs(id, player_id, city, time_ms, position) values($1,$2,$3,$4,$5) on conflict(id) do nothing', [r.id, player.id, r.city, r.timeMs, r.position])).rowCount) await keepWin(player.id, r); }
+    let error = ''; try { await giveRewards(player); } catch (e) { error = String(e.message || e).slice(0, 200); log.warn?.({ err: error, player: player.id }, 'race reward not made'); }
+    return { signedIn: true, progress: await stateOf(player.id), ...(error ? { rewardError: error } : {}) };
+  });
+  app.post('/v1/public/race/start', async (req, reply) => {
+    if (!limited(req, reply, 'start', 240)) return; const b = req.body || {};
+    if (!CITIES.includes(b.city)) return bad(reply, 'That city is not on the calendar');
+    return { run: seal(secret, 'run', { id: randomUUID(), city: b.city, car: CARS.includes(b.car) ? b.car : 'formula', at: Date.now() }) };
+  });
+  app.post('/v1/public/race/finish', async (req, reply) => {
+    if (!limited(req, reply, 'finish', 240)) return; const b = req.body || {}, ticket = unseal(secret, 'run', b.run);
+    const res = checkFinish({ ticket, city: b.city, timeMs: b.timeMs, position: b.position, lengthM: lengthOf[b.city] }); if (res.error) return bad(reply, res.error);
+    const w = res.ok, cid = customerOf(b.customer, customerSecret());
+    if (!w.win) return { win: false };
+    if (!cid) return { win: true, receipt: seal(secret, 'receipt', { id: ticket.id, city: w.city, timeMs: w.timeMs, position: w.position, at: Date.now() }) };
+    const player = await playerFor(cid);
+    if (!(await pool.query('insert into race_runs(id, player_id, city, time_ms, position) values($1,$2,$3,$4,$5) on conflict(id) do nothing', [ticket.id, player.id, w.city, w.timeMs, w.position])).rowCount) return bad(reply, 'That race was already handed in', 409);
+    await keepWin(player.id, w);
+    let made = [], error = ''; try { made = await giveRewards(player); } catch (e) { error = String(e.message || e).slice(0, 200); log.warn?.({ err: error, player: player.id }, 'race reward not made'); }
+    const progress = await stateOf(player.id), top = made.sort((x, y) => y.percent - x.percent)[0];
+    return { win: true, progress, reward: top ? progress.rewards.find(r => r.code === top.code) : null, ...(error ? { rewardError: error } : {}) };
+  });
+}

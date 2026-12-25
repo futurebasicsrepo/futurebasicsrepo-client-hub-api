@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>City Circuit · Future Basics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/race/game.css">
+<style>html,body{margin:0;height:100%;background:#fff}#race{position:fixed;inset:0;height:100dvh}</style>
+</head>
+<body>
+<!-- The game on its own page: the same files the shop's page loads (docs/race.md). Used to try a build before the shop shows it. -->
+<div id="race"></div>
+<script src="/race/game.js"></script>
+<script>
+(async () => {
+  const cfg = await fetch('/v1/public/race/config').then(r => r.json()).catch(() => ({}));
+  window.fbr = FBRace.mount(document.getElementById('race'), { api: location.origin, assets: '/race', mapsKey: cfg.mapsKey || '', mapId: cfg.mapId || '', shopUrl: cfg.shopUrl || 'https://thefuturebasics.com', signInUrl: (cfg.shopUrl || 'https://thefuturebasics.com') + '/account/login?return_url=/pages/race' });
+})();
+</script>
+</body>
+</html>

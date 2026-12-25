@@ -1,0 +1,97 @@
+/* City Circuit: the racing game's screens and dials. Scoped to .fbr so it sits inside any page (the shop's theme or the hub's own /race). */
+.fbr{--white:#fff;--ink:#141416;--dim:#75757b;--line:rgba(20,20,22,.12);--panel:#f7f7f5;--cue:#C1121F;--sans:"Space Grotesk",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace;--ease:cubic-bezier(.16,1,.3,1);
+  position:relative;width:100%;height:100%;min-height:520px;overflow:hidden;background:var(--white);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.45;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:contain}
+.fbr *,.fbr *:before,.fbr *:after{box-sizing:border-box}
+.fbr button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer}
+.fbr a{color:inherit}
+.fbr-stage,.fbr-ui{position:absolute;inset:0}
+.fbr-gl,.fbr-map{position:absolute;inset:0;width:100%;height:100%;display:none}
+.fbr-mono{font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);margin:0}
+.fbr-mono a{color:var(--ink);text-underline-offset:3px}
+
+/* screens */
+.fbr-screen{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:18px;padding:clamp(20px,5vw,48px);padding-bottom:max(clamp(20px,5vw,48px),env(safe-area-inset-bottom));background:var(--white);opacity:0;transform:translateY(14px);transition:opacity .45s var(--ease),transform .55s var(--ease);overflow:auto}
+.fbr-screen.in{opacity:1;transform:none}
+.fbr-title{font-size:clamp(52px,15vw,112px);line-height:.92;letter-spacing:-.045em;font-weight:600;margin:0}
+.fbr-title em{font-style:normal;color:var(--cue)}
+.fbr-big{font-size:clamp(88px,30vw,200px);line-height:.85;letter-spacing:-.06em;font-weight:600;margin:0}
+.fbr-lede{font-size:clamp(16px,4.2vw,19px);max-width:34em;margin:0;color:var(--ink)}
+.fbr-lede b{font-weight:600}
+.fbr-row{display:flex;gap:10px;flex-wrap:wrap}
+.fbr-btn{flex:1 1 150px;display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 22px;border-radius:999px;font-weight:600;font-size:16px;text-decoration:none;border:1.5px solid var(--ink)!important;transition:transform .2s var(--ease),background .2s}
+.fbr-btn:active{transform:scale(.97)}
+.fbr-go{background:var(--ink)!important;color:var(--white)!important}
+.fbr-ghost{background:transparent}
+.fbr-foot{line-height:1.7}
+.fbr-credit{font-size:11px;color:var(--dim);margin:0}
+.fbr-reward{display:grid;gap:4px;text-align:left;text-decoration:none;padding:16px 18px;border-radius:18px;background:var(--cue)!important;color:#fff!important;animation:fbr-pop .6s var(--ease) both}
+.fbr-reward .fbr-mono{color:rgba(255,255,255,.8)}
+.fbr-reward b{font-size:26px;letter-spacing:.04em;font-family:var(--mono);font-weight:500}
+.fbr-reward span:last-child{font-size:13px;opacity:.85}
+.fbr-code{display:grid;gap:6px;justify-items:start;padding:18px;border:1.5px dashed var(--ink)!important;border-radius:18px}
+.fbr-code b{font-family:var(--mono);font-size:clamp(24px,8vw,40px);letter-spacing:.06em;font-weight:500}
+.fbr-won.lost .fbr-big{color:var(--dim)}
+.fbr-load{align-items:center;justify-content:center;text-align:center}
+.fbr-spin{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--cue);animation:fbr-spin .8s linear infinite}
+@keyframes fbr-spin{to{transform:rotate(360deg)}}
+@keyframes fbr-pop{from{opacity:0;transform:translateY(10px) scale(.97)}}
+
+/* bars and lists */
+.fbr-bar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;position:sticky;top:0}
+.fbr-back{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line)!important;font-size:18px}
+.fbr-cities,.fbr-garage{justify-content:flex-start}
+.fbr-rail{flex:1;display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 calc(-1*clamp(20px,5vw,48px));padding:6px clamp(20px,5vw,48px) 12px;scrollbar-width:none;align-items:stretch}
+.fbr-rail::-webkit-scrollbar{display:none}
+.fbr-city{flex:0 0 min(78vw,330px);scroll-snap-align:center;display:flex;flex-direction:column;gap:8px;text-align:left;padding:20px;border-radius:26px;background:var(--panel)!important;border:1.5px solid transparent!important;transition:transform .25s var(--ease),border-color .2s;min-height:400px}
+.fbr-city:active{transform:scale(.98)}
+.fbr-city>b{font-size:clamp(30px,8vw,40px);line-height:1;letter-spacing:-.03em;font-weight:600}
+.fbr-shape{flex:1;width:100%;min-height:150px}
+.fbr-shape polygon{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round}
+.fbr-city.won .fbr-shape polygon{stroke:var(--tint)}
+.fbr-meta{font-family:var(--mono);font-size:12px;color:var(--dim)}
+.fbr-unlock{font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fbr-unlock i{width:12px;height:12px;border-radius:50%;background:var(--tint)}
+.fbr-unlock b{font-weight:600}
+.fbr-state{margin-top:6px;display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:999px;background:var(--ink);color:#fff;font-weight:600}
+.fbr-city.won .fbr-state{background:transparent;color:var(--ink);border:1.5px solid var(--ink);font-family:var(--mono);font-size:13px;font-weight:500}
+.fbr-city.locked{opacity:.55}
+.fbr-city.locked .fbr-state{background:transparent;color:var(--dim);border:1.5px dashed var(--line);font-size:13px;font-weight:500}
+.fbr-cars{display:grid;gap:10px}
+.fbr-car{display:grid;grid-template-columns:44px 1fr;gap:6px 14px;align-items:center;text-align:left;padding:14px 16px;border-radius:18px;background:var(--panel)!important;border:1.5px solid transparent!important}
+.fbr-car.on{border-color:var(--ink)!important;background:var(--white)!important}
+.fbr-car.locked{opacity:.5}
+.fbr-car b{display:block;font-weight:600}
+.fbr-swatch{width:44px;height:44px;border-radius:14px;background:var(--tint)}
+.fbr-stats{grid-column:1/-1;display:grid;grid-template-columns:48px 1fr 40px 1fr 40px 1fr;gap:8px;align-items:center}
+.fbr-stats em{font-style:normal;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.fbr-stats i{height:5px;border-radius:5px;background:linear-gradient(90deg,var(--ink) var(--v),var(--line) var(--v))}
+
+/* the race: dials over the road */
+.fbr-hud{position:absolute;inset:0;touch-action:none;color:#fff;opacity:0;transition:opacity .4s}
+.fbr-hud.in{opacity:1}
+.fbr-hud .fbr-mono{color:rgba(255,255,255,.75);font-size:10px}
+.fbr-top{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;display:flex;gap:8px;align-items:stretch}
+.fbr-top>div{display:grid;gap:1px;padding:8px 14px;border-radius:14px;background:rgba(20,20,22,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.fbr-top b{font-size:24px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums;display:inline}
+.fbr-top small{font-size:12px;opacity:.7}
+.fbr-top>div:nth-child(3){margin-left:auto}
+.fbr-pause{width:44px;border-radius:14px;background:rgba(20,20,22,.78)!important;color:#fff!important;font-size:16px}
+.fbr-mini{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 66px);right:12px;width:110px;height:110px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.25))}
+.fbr-speed{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 80px);transform:translateX(-50%);display:flex;align-items:baseline;gap:8px;padding:6px 14px;border-radius:14px;background:rgba(20,20,22,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.fbr-speed b{font-size:30px;line-height:1;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;min-width:2.1ch;text-align:right}
+.fbr-pads{position:absolute;left:14px;right:14px;bottom:max(18px,env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:end;pointer-events:none}
+.fbr-pads i{font-style:normal;display:flex;align-items:center;justify-content:center;height:68px;border-radius:22px;background:rgba(20,20,22,.42);border:1.5px solid rgba(255,255,255,.35);font-size:22px;transition:background .12s,transform .12s;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.fbr-pads [data-b]{pointer-events:auto;padding:0 22px;font-family:var(--mono);font-size:12px;letter-spacing:.16em;text-transform:uppercase}
+.fbr-pads i.on{background:rgba(255,255,255,.92);color:var(--ink);transform:scale(.97)}
+.fbr-pads [data-b].on{background:var(--cue);color:#fff;border-color:var(--cue)}
+.fbr-lights{position:absolute;top:28%;left:50%;transform:translateX(-50%);display:flex;gap:10px;padding:12px 14px;border-radius:18px;background:rgba(20,20,22,.86);transition:opacity .5s,transform .5s var(--ease)}
+.fbr-lights i{width:26px;height:26px;border-radius:50%;background:#3a3b40;transition:background .1s,box-shadow .1s}
+.fbr-lights i.on{background:#ff2b2b;box-shadow:0 0 18px #ff2b2b}
+.fbr-hud.go .fbr-lights{opacity:0;transform:translateX(-50%) translateY(-12px)}
+.fbr-tip{position:absolute;top:calc(28% + 70px);left:0;right:0;text-align:center;margin:0;font-size:14px;line-height:1.5;text-shadow:0 1px 8px rgba(0,0,0,.6);transition:opacity .6s 1.5s}
+.fbr-hud.go .fbr-tip{opacity:0}
+.fbr-flag{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 132px);transform:translateX(-50%) translateY(6px);margin:0;padding:6px 12px;border-radius:999px;background:#fff;color:var(--ink);font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;opacity:0;transition:opacity .2s,transform .25s var(--ease)}
+.fbr-flag.on{opacity:1;transform:translateX(-50%)}
+.fbr-flag.warn{background:var(--cue);color:#fff}
+@media (min-width:820px){.fbr-screen{justify-content:center;max-width:none;padding-left:max(48px,calc(50% - 440px));padding-right:max(48px,calc(50% - 440px))}.fbr-cities,.fbr-garage{justify-content:flex-start}.fbr-rail{margin:0;padding:6px 0 12px}.fbr-mini{width:150px;height:150px}.fbr-cars{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){.fbr-screen,.fbr-reward{transition:none;animation:none}}

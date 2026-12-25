@@ -1024,4 +1024,73 @@ await journey('J345', 'Speed: the browser keeps what has not changed. A page is 
   } else ok(true, 'skipped: no browser here');
 });
 
+await journey('J348', 'City Circuit, the racing game on the shop: the hub serves the game, believes a finish only on its own ticket in a time the circuit allows, keeps a win made while signed out until the shopper signs in, and gives a signed-in winner one code only they can use (10% for the first win, 20% for all seven cities), once each, with the customer tagged for the shop\'s own messages and the code emailed', async () => {
+  const { seal, customerToken, CITIES } = await import('../../src/race.js'), HUB = 'smoke-secret', SHOP = 'journey-race-secret';
+  const ip = { 'x-forwarded-for': `198.51.100.${10 + Math.floor(Math.random() * 200)}` }, R = (path, body) => call(path, { body, headers: ip });
+  const race = () => fetch(MOCK + '/__mock/race').then(r => r.json()), ticket = (city, ago = 100_000) => seal(HUB, 'run', { id: crypto.randomUUID(), city, car: 'formula', at: Date.now() - ago });
+  const who = `${Date.now()}`, gid = `gid://shopify/Customer/${who}`, me = customerToken(who, SHOP), mineIn = d => d.filter(x => JSON.stringify(x.customerSelection || {}).includes(gid));
+  await mock('/__mock/race', { refuse: false });
+
+  // 1. the game's files, from the hub, for the shop's page to load
+  const page = await fetch(BASE + '/race'); ok(page.status === 200 && /noindex/.test(page.headers.get('x-robots-tag') || '') && /FBRace\.mount/.test(await page.text()), 'the hub\'s own page of the game loads, and search engines are told not to list it', page.status);
+  const js = await fetch(BASE + '/race/game.js'), etag = js.headers.get('etag'); ok(js.status === 200 && /javascript/.test(js.headers.get('content-type')) && etag && js.headers.get('access-control-allow-origin') === '*', 'the game\'s script is served with a fingerprint, to any site', [js.status, etag]);
+  ok((await fetch(BASE + '/race/game.js', { headers: { 'If-None-Match': etag } })).status === 304, 'a browser that already has it is told so, with nothing sent again');
+  const circ = await (await fetch(BASE + '/race/circuits.json')).json(); ok(circ.circuits.length === 7 && circ.circuits.every(c => c.points.length > 200) && /OpenStreetMap/.test(circ.source), 'the seven circuits come with it, with where the streets came from', circ.circuits.length);
+  const cfg = (await call('/v1/public/race/config')).json; ok(cfg.cities.length === 7 && cfg.tiers[0].percent === 10 && cfg.tiers[1].percent === 20 && cfg.tiers[1].needs === 7, 'the game is told the cities and what a win is worth', cfg.tiers);
+  ok((await fetch(BASE + '/race/game.css')).status === 200, 'and its styles');
+
+  // 2. a race is started here, and a finish is believed only on its own ticket
+  ok((await R('/v1/public/race/start', { city: 'atlantis', car: 'formula' })).status === 422, 'a race in a city that is not on the calendar is not started');
+  const started = await R('/v1/public/race/start', { city: 'paris', car: 'formula' }); ok(started.status === 200 && /^run\./.test(started.json.run), 'starting a race gets a signed ticket', started.status);
+  const early = await R('/v1/public/race/finish', { run: started.json.run, city: 'paris', timeMs: 84_000, position: 1 }); ok(early.status === 422 && /not possible/.test(early.json.error), 'a finish seconds after the start, claiming a full lap, is refused', early.json);
+  const forged = await R('/v1/public/race/finish', { run: seal('not-the-hub', 'run', { id: crypto.randomUUID(), city: 'paris', car: 'formula', at: Date.now() - 100_000 }), city: 'paris', timeMs: 84_000, position: 1 });
+  ok(forged.status === 422 && /not started here/.test(forged.json.error), 'a ticket the hub did not sign is refused', forged.json);
+  ok((await R('/v1/public/race/finish', { run: ticket('paris'), city: 'tokyo', timeMs: 84_000, position: 1 })).status === 422, 'a ticket for one city does not finish another');
+  ok((await R('/v1/public/race/finish', { run: ticket('paris'), city: 'paris', timeMs: 9_000, position: 1 })).status === 422, 'a lap quicker than the circuit can be driven is refused');
+  ok((await R('/v1/public/race/finish', { run: ticket('paris'), city: 'paris', timeMs: 84_000, position: 4 })).json.win === false, 'fourth place is a finish, not a win');
+
+  // 3. signed out: the win comes back as a receipt, and nothing is kept or made yet
+  const out = await R('/v1/public/race/finish', { run: ticket('paris'), city: 'paris', timeMs: 84_000, position: 2 });
+  ok(out.status === 200 && out.json.win === true && /^receipt\./.test(out.json.receipt) && !out.json.reward, 'a podium while signed out comes back as a signed receipt, with no code', Object.keys(out.json));
+  const fake = await R('/v1/public/race/finish', { run: ticket('paris'), city: 'paris', timeMs: 84_000, position: 1, customer: customerToken(who, 'guessed-secret') });
+  ok(fake.json.receipt && !fake.json.reward, 'a customer token the shop did not sign counts as signed out');
+  ok((await R('/v1/public/race/session', { customer: `${who}.1700000000.${'0'.repeat(64)}` })).json.signedIn === false, 'and opens no session');
+  ok(sql(`select count(*) from race_players where shopify_customer_id='${who}'`) === '0' && mineIn((await race()).discounts).length === 0, 'so far the hub knows no such player and the store has no code');
+
+  // 4. signing in hands the receipt in: the win is kept, the first code is made for that customer only, and they are told
+  const sess = await R('/v1/public/race/session', { customer: me, receipts: [out.json.receipt, 'receipt.junk.junk'] }), first = sess.json.progress?.rewards?.[0];
+  ok(sess.json.signedIn === true && sess.json.progress.wins.paris?.pos === 2 && sess.json.progress.wins.paris.bestMs === 84_000, 'signed in, the receipt becomes a kept win', sess.json.progress?.wins);
+  ok(first && first.percent === 10 && /^RACE10-[A-Z2-9]{6}$/.test(first.code), 'and the first win earns a 10% code', first);
+  let store = await race(), d = mineIn(store.discounts);
+  ok(d.length === 1 && d[0].code === first.code && d[0].usageLimit === 1 && d[0].appliesOncePerCustomer === true && d[0].customerGets.value.percentage === 0.1 && d[0].customerGets.items.all === true, 'the store has that code: 10% off one order, used once', d[0]);
+  ok(JSON.stringify(d[0].customerSelection) === JSON.stringify({ customers: { add: [gid] } }), 'usable by that customer and nobody else', d[0]?.customerSelection);
+  const days = (new Date(d[0].endsAt) - Date.now()) / 86400_000; ok(days > 29.9 && days < 30.1, 'good for 30 days', days);
+  let mail = []; for (let i = 0; i < 30 && !mail.length; i++) { mail = ((await call(`/v1/dev/outbox?to=${encodeURIComponent(`racer-${who}@chaos.test`)}`)).json.emails || []).filter(e => /City Circuit code: 10% off/.test(e.subject)); if (!mail.length) await sleep(200); }
+  ok(mail.length === 1 && mail[0].html.includes(first.code) && mail[0].html.includes(`/discount/${first.code}`), 'the code is emailed to the address on their shop account, with a link that applies it', mail.map(e => e.subject));
+  store = await race(); ok((store.tags[gid] || []).includes('city-circuit') && store.tags[gid].includes('city-circuit-10') && store.meta[gid]?.['city_circuit.code'] === first.code && store.meta[gid]['city_circuit.percent'] === '10' && /^\d{4}-\d\d-\d\d$/.test(store.meta[gid]['city_circuit.expires']),
+    'and their shop account carries the tags and the code, for the shop\'s own email and text flows', [store.tags[gid], store.meta[gid]]);
+  const again = await R('/v1/public/race/session', { customer: me, receipts: [out.json.receipt] });
+  ok(again.json.progress.rewards.length === 1 && again.json.progress.rewards[0].code === first.code && mineIn((await race()).discounts).length === 1 && sql(`select wins from race_wins w join race_players p on p.id=w.player_id where p.shopify_customer_id='${who}' and w.city='paris'`) === '1', 'handing the same receipt in again counts nothing twice and makes no second code');
+
+  // 5. signed in: a win is kept as it happens; a ticket counts once; the same city again earns nothing new
+  const t2 = ticket('paris'), better = await R('/v1/public/race/finish', { run: t2, city: 'paris', timeMs: 80_500, position: 1, customer: me });
+  ok(better.json.win && better.json.progress.wins.paris.bestMs === 80_500 && better.json.progress.wins.paris.pos === 1 && better.json.reward === null, 'a quicker win in the same city updates the best time and earns no second code', [better.json.progress?.wins, better.json.reward]);
+  const replay = await R('/v1/public/race/finish', { run: t2, city: 'paris', timeMs: 80_500, position: 1, customer: me }); ok(replay.status === 409, 'the same ticket handed in twice is refused', replay.status);
+  // 6. the other six cities: nothing more until the seventh, then 20%
+  let last = null; for (const city of CITIES.filter(c => c !== 'paris')) { last = await R('/v1/public/race/finish', { run: ticket(city, 200_000), city, timeMs: 150_000, position: 3, customer: me });
+    if (city !== 'london') ok(last.json.win && last.json.reward === null && mineIn((await race()).discounts).length === 1, `${city}: the win is kept and no code is made yet`, last.json.reward); }
+  ok(Object.keys(last.json.progress.wins).length === 7 && last.json.reward?.percent === 20 && /^RACE20-/.test(last.json.reward.code), 'the seventh city earns the 20% code', last.json.reward);
+  d = mineIn((await race()).discounts); ok(d.length === 2 && d[1].customerGets.value.percentage === 0.2 && d[1].usageLimit === 1, 'and the store has it, once', d.length);
+  ok(last.json.progress.rewards.map(r => r.percent).join() === '20,10', 'the player sees both codes, the bigger first');
+  const more = await R('/v1/public/race/finish', { run: ticket('tokyo'), city: 'tokyo', timeMs: 84_000, position: 1, customer: me }); ok(more.json.reward === null && mineIn((await race()).discounts).length === 2, 'winning again after that makes no third code');
+
+  // 7. the store refuses to make a code (the app lacks the permission): the win is kept, the player is told, and the code is made once it can be
+  const who2 = `${Date.now() + 7}`, me2 = customerToken(who2, SHOP), gid2 = `gid://shopify/Customer/${who2}`; await mock('/__mock/race', { refuse: true });
+  const stuck = await R('/v1/public/race/finish', { run: ticket('london'), city: 'london', timeMs: 84_000, position: 1, customer: me2 });
+  ok(stuck.status === 200 && stuck.json.win && stuck.json.progress.wins.london && !stuck.json.reward && /write_discounts/.test(stuck.json.rewardError || ''), 'when the store refuses, the win is still kept and the reason comes back', [stuck.status, stuck.json.rewardError]);
+  ok(sql(`select count(*) from race_rewards r join race_players p on p.id=r.player_id where p.shopify_customer_id='${who2}'`) === '0', 'and no code is recorded that does not exist');
+  await mock('/__mock/race', { refuse: false });
+  const healed = await R('/v1/public/race/session', { customer: me2 }); ok(healed.json.progress.rewards.length === 1 && healed.json.progress.rewards[0].percent === 10 && (await race()).discounts.filter(x => JSON.stringify(x.customerSelection).includes(gid2)).length === 1, 'the next time they open the game the code is made', healed.json.progress?.rewards);
+});
+
 summary(); process.exit(bad ? 1 : 0);

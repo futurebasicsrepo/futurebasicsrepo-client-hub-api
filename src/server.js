@@ -73,6 +73,7 @@ import { registerLabSignalRoutes } from './lab-signals-routes.js';
 import { registerLabMarketRoutes } from './lab-market-routes.js';
 import { PAGE_CC, IMMUTABLE_CC, versionAssets, isCurrentAsset, guardPage } from './page-cache.js';
 import { askedSql } from './money.js'; // what an invoice asks for itself: its total less the deposits and credits it takes off
+import { registerRaceRoutes } from './race-routes.js'; // City Circuit, the racing game on the shop: its files, wins and discount codes
 import { moneyPaidSql, moneyPaidCountSql, roomMoneyPayments, roomMoneyInvoices, projectOrders } from './room-money.js'; // what a room paid on Money invoices (Stripe, by hand, QuickBooks), beside its store orders
 import { registerLabConceptRoutes } from './lab-concept-routes.js';
 import { registerLabViewRoutes } from './lab-view-routes.js';
@@ -930,6 +931,8 @@ const money=registerMoneyRoutes(app, { pool, authenticate, adminOnly, getSetting
 const signatures=registerSignatureRoutes(app,{pool,authenticate,adminOnly,log:app.log});
 const contracts=registerContractRoutes(app, { signatures, pool, authenticate, adminOnly, getSetting, setSetting, money, env: process.env, sendHubEmail, hubEmailShell, hubButton, emailEscape, notifyStaff, secret: process.env.JWT_SECRET || 'dev', publicUrl: clientHubUrl, workUrl: workHubUrl, throttle, log: app.log });
 app.get('/contracts', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./contracts.html', import.meta.url), 'utf8')));
+// City Circuit: the racing game the shop's /pages/race loads from here, with its wins and its Shopify discount codes (docs/race.md)
+registerRaceRoutes(app, { pool, shopifyGraphql, shopifyReady: shopifyConfigured, sendHubEmail, hubEmailShell, emailEscape, throttle, env: process.env, log: app.log, secret: process.env.JWT_SECRET || 'dev' });
 // The signing page may load Stripe.js and its frames (the Payment Element, Apple Pay and Google Pay, and the bank sign-in) when STRIPE_PUBLISHABLE_KEY is set.
 const STRIPE_JS=()=>/^pk_(test|live)_/.test(String(process.env.STRIPE_PUBLISHABLE_KEY||'').trim());
 app.get('/sign/:token', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('referrer-policy', 'no-referrer').header('content-security-policy', `upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'${STRIPE_JS() ? ' https://js.stripe.com https://*.js.stripe.com' : ''}; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'${qbConfigOf(process.env).payments ? ' ' + qbConfigOf(process.env).paymentsOrigin : ''}${STRIPE_JS() ? ' https://api.stripe.com https://*.stripe.com' : ''}${STRIPE_JS() ? "; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://*.stripe.com" : ''}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`).header('permissions-policy', `camera=(), microphone=(), geolocation=()${STRIPE_JS() ? ', payment=(self "https://js.stripe.com" "https://*.js.stripe.com")' : ''}`).type('text/html').send(readFileSync(new URL('./sign.html', import.meta.url), 'utf8')));

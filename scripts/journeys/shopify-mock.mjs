@@ -37,6 +37,7 @@ http.createServer(async (req, res) => {
     const x = JSON.parse(body || '{}'); if (x.payouts) state.payouts = x.payouts; if ('deny' in x) state.denyPayouts = x.deny === true; if ('noAccount' in x) state.noPayoutsAccount = x.noAccount === true; return send(res, 200, { payouts: (state.payouts || []).length });
   }
   if (url === '/__mock/drafts') return send(res, 200, { drafts: [...drafts.values()] });
+  if (url === '/__mock/race') { if (req.method === 'POST') { state.refuseDiscounts = JSON.parse(body || '{}').refuse === true; } return send(res, 200, { discounts: state.discounts || [], tags: state.raceTags || {}, meta: state.raceMeta || {}, refusing: Boolean(state.refuseDiscounts) }); }
   // products already in a merchant's store (made in its own admin): { token, products: [{ title, prices: ['24.00', ..] }] } → their ids
   if (url === '/__mock/merchant-seed' && req.method === 'POST') { const x = JSON.parse(body || '{}'), M = pmap(x.token), made = [];
     for (const q of x.products || []) { const id = `gid://shopify/Product/${++state.n}`; M.set(id, { id, title: q.title, handle: String(q.title).toLowerCase().replace(/[^a-z0-9]+/g, '-'), status: q.status || 'ACTIVE', minimum: q.minimum ?? null, inventory: q.inventory ?? null, variants: (q.prices || ['1.00']).map(pr => ({ id: `gid://shopify/ProductVariant/${++state.n}`, price: pr, selectedOptions: [], inventoryItem: {} })) }); made.push(id); }
@@ -73,6 +74,12 @@ http.createServer(async (req, res) => {
     const total = { shopMoney: { amount: d.amount.toFixed(2), currencyCode: 'USD' } }, orderTotal = { shopMoney: { amount: Number(d.collected ?? d.total ?? d.amount).toFixed(2), currencyCode: 'USD' } };
     return send(res, 200, { data: { draftOrder: { id: d.id, name: d.name, invoiceUrl: d.invoiceUrl, status: d.paid ? 'COMPLETED' : 'OPEN', updatedAt: d.updatedAt, totalPriceSet: total, order: d.paid ? { id: `gid://shopify/Order/${d.id.split('/').pop()}`, name: `#P${d.id.split('/').pop()}`, processedAt: d.paidAt || d.updatedAt, displayFinancialStatus: d.financial || 'PAID', displayFulfillmentStatus: 'UNFULFILLED', totalPriceSet: orderTotal } : null } } });
   }
+  // City Circuit's rewards (src/race-routes.js): a discount code for one customer, their tags and metafields, and their email address
+  if (name === 'RaceDiscountCreate') { const x = variables.d || {}; state.discounts = state.discounts || []; if (state.refuseDiscounts) return send(res, 200, { data: { discountCodeBasicCreate: { codeDiscountNode: null, userErrors: [{ field: ['basicCodeDiscount'], message: 'Access denied for discountCodeBasicCreate field. Required access: `write_discounts` access scope.', code: 'ACCESS_DENIED' }] } } });
+    const id = `gid://shopify/DiscountCodeNode/${++state.n}`; state.discounts.push({ id, ...x }); return send(res, 200, { data: { discountCodeBasicCreate: { codeDiscountNode: { id }, userErrors: [] } } }); }
+  if (name === 'RaceTags') { state.raceTags = state.raceTags || {}; state.raceTags[variables.id] = [...new Set([...(state.raceTags[variables.id] || []), ...variables.tags])]; return send(res, 200, { data: { tagsAdd: { userErrors: [] } } }); }
+  if (name === 'RaceMetafields') { state.raceMeta = state.raceMeta || {}; for (const m of variables.m) (state.raceMeta[m.ownerId] = state.raceMeta[m.ownerId] || {})[`${m.namespace}.${m.key}`] = m.value; return send(res, 200, { data: { metafieldsSet: { userErrors: [] } } }); }
+  if (name === 'RaceCustomer') return send(res, 200, { data: { customer: { id: variables.id, displayName: 'Race Winner', defaultEmailAddress: { emailAddress: `racer-${variables.id.split('/').pop()}@chaos.test` } } } });
   if (name === 'MoneyPayouts') {
     if (state.denyPayouts) return send(res, 200, { data: { shopifyPaymentsAccount: null }, errors: [{ message: 'Access denied for shopifyPaymentsAccount field. Required access: the `read_shopify_payments` or the `read_shopify_payments_accounts` access scope.' }] });
     if (state.noPayoutsAccount) return send(res, 200, { data: { shopifyPaymentsAccount: null } });

@@ -1,0 +1,134 @@
+// City Circuit, the racing game on the shop: the rules the hub holds (src/race.js), the circuits (src/race/circuits.json) and the game's
+// own driving (src/race/game.js, run here with no browser).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { CITIES, CARS, TIERS, seal, unseal, customerOf, customerToken, leastMs, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres } from '../src/race.js';
+
+const src = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
+const { circuits } = JSON.parse(src('race/circuits.json'));
+const win = {}; vm.runInNewContext(src('race/game.js'), { window: win, document: {}, localStorage: { getItem: () => null, setItem() {} }, performance, console });
+const G = win.FBRace;
+
+test('a signed note reads back only with the secret and the kind it was sealed with', () => {
+  const t = seal('s3', 'run', { id: 'a', city: 'paris', at: 5 });
+  assert.deepEqual(unseal('s3', 'run', t), { id: 'a', city: 'paris', at: 5 });
+  assert.equal(unseal('other', 'run', t), null);
+  assert.equal(unseal('s3', 'receipt', t), null, 'a run ticket is not a receipt');
+  const [k, body, sig] = t.split('.'); const forged = Buffer.from(JSON.stringify({ id: 'a', city: 'tokyo', at: 5 })).toString('base64url');
+  assert.equal(unseal('s3', 'run', `${k}.${forged}.${sig}`), null, 'a changed payload is refused');
+  for (const junk of ['', null, 'run', 'run..', `${k}.${body}.`]) assert.equal(unseal('s3', 'run', junk), null);
+});
+
+test('the shop\'s customer token names the customer only when the shared secret signed it, and only for two days', () => {
+  const now = Date.UTC(2026, 11, 25), t = customerToken('7654321098765', 'shh', now);
+  assert.equal(customerOf(t, 'shh', now), '7654321098765');
+  assert.equal(customerOf(t, 'wrong', now), null);
+  assert.equal(customerOf(t, '', now), null, 'no secret set: nobody is signed in');
+  assert.equal(customerOf(t.replace(/^7/, '8'), 'shh', now), null, 'another customer\'s id with this signature');
+  assert.equal(customerOf(t, 'shh', now + 47 * 3600_000), '7654321098765');
+  assert.equal(customerOf(t, 'shh', now + 49 * 3600_000), null, 'too old');
+  assert.equal(customerOf(customerToken('1', 'shh', now + 3600_000), 'shh', now), null, 'dated in the future');
+  for (const junk of ['', 'abc', '1.2.3', null, undefined]) assert.equal(customerOf(junk, 'shh', now), null);
+});
+
+test('a finish is believed only on its own ticket, for its own city, in a time the circuit allows', () => {
+  const now = 1_800_000_000_000, lengthM = 4400, ticket = { id: 'r1', city: 'tokyo', at: now - 100_000 };
+  const ok = checkFinish({ ticket, city: 'tokyo', timeMs: 92_500.4, position: 2, lengthM, now });
+  assert.deepEqual(ok, { ok: { city: 'tokyo', timeMs: 92_500, position: 2, win: true } });
+  assert.equal(checkFinish({ ticket, city: 'tokyo', timeMs: 92_500, position: 4, lengthM, now }).ok.win, false, 'fourth is not a win');
+  assert.match(checkFinish({ ticket: null, city: 'tokyo', timeMs: 92_500, position: 1, lengthM, now }).error, /not started here/);
+  assert.match(checkFinish({ ticket, city: 'paris', timeMs: 92_500, position: 1, lengthM, now }).error, /another city/);
+  assert.match(checkFinish({ ticket, city: 'tokyo', timeMs: leastMs(lengthM) - 1, position: 1, lengthM, now }).error, /not possible/, 'quicker than the circuit can be driven');
+  assert.match(checkFinish({ ticket, city: 'tokyo', timeMs: 110_000, position: 1, lengthM, now }).error, /not possible/, 'longer than the time since the start');
+  assert.match(checkFinish({ ticket: { ...ticket, at: now - 3 * 3600_000 }, city: 'tokyo', timeMs: 92_500, position: 1, lengthM, now }).error, /too long ago/);
+  for (const position of [0, 7, 'x', null]) assert.match(checkFinish({ ticket, city: 'tokyo', timeMs: 92_500, position, lengthM, now }).error, /cannot be read/);
+  assert.equal(receiptFresh({ city: 'tokyo', at: now - 86400_000 }, now), true);
+  assert.equal(receiptFresh({ city: 'tokyo', at: now - 15 * 86400_000 }, now), false);
+  assert.equal(receiptFresh({ city: 'atlantis', at: now }, now), false);
+});
+
+test('the first win earns 10%, all seven cities 20%, each once', () => {
+  assert.deepEqual(TIERS.map(t => [t.percent, t.needs]), [[10, 1], [20, 7]]);
+  assert.deepEqual(owed([]), []);
+  assert.deepEqual(owed(['paris']).map(t => t.tier), ['first']);
+  assert.deepEqual(owed(['paris', 'paris', 'atlantis', 'tokyo']).map(t => t.tier), ['first'], 'a repeat and an unknown city add nothing');
+  assert.deepEqual(owed(['paris'], ['first']), []);
+  assert.deepEqual(owed(CITIES, ['first']).map(t => t.percent), [20]);
+  assert.deepEqual(owed(CITIES, ['first', 'all']), []);
+  assert.deepEqual(owed(CITIES).map(t => t.tier), ['first', 'all'], 'a player who hands in seven receipts at once gets both');
+  const code = newCode(10); assert.match(code, /^RACE10-[A-HJ-NP-Z2-9]{6}$/); assert.notEqual(code, newCode(10));
+  assert.equal(newCode(20, n => Buffer.alloc(n)), 'RACE20-AAAAAA');
+  const p = progressOf([{ city: 'paris', best_ms: '91000', position: 2 }], [{ tier: 'first', percent: 10, code: 'RACE10-AAAAAA', expires_at: 'x', sent_to: null }, { tier: 'all', percent: 20, code: null }]);
+  assert.deepEqual(p.wins, { paris: { bestMs: 91000, pos: 2 } }); assert.deepEqual(p.rewards.map(r => r.code), ['RACE10-AAAAAA'], 'a reward with no code yet is not shown');
+});
+
+test('the seven circuits are closed loops on real ground, and the game and the hub name the same cities and cars', () => {
+  assert.deepEqual(circuits.map(c => c.id), CITIES); assert.deepEqual([...G.ORDER], CITIES); assert.deepEqual(Object.keys(G.CARS), CARS);
+  const names = Object.values(G.CARS).map(c => c.name); assert.equal(new Set(names).size, names.length);
+  // our own names: no car maker's model name, and no racing series
+  for (const n of names) assert.doesNotMatch(n, /\bGT-?R\b|\bF1\b|Formula ?(1|One)|Nissan|Ferrari|Porsche|Skyline|Gran Turismo/i, n);
+  const where = { philadelphia: [39.95, -75.17], 'san-francisco': [37.79, -122.41], 'las-vegas': [36.12, -115.17], paris: [48.86, 2.32], tokyo: [35.68, 139.76], 'hong-kong': [22.28, 114.16], london: [51.5, -0.13] };
+  for (const c of circuits) {
+    assert.ok(c.points.length > 200 && c.lengthM > 2000 && c.lengthM < 7000, `${c.id} ${c.lengthM} m`);
+    const [lat, lng] = where[c.id]; for (const [a, b] of c.points) assert.ok(Math.abs(a - lat) < 0.06 && Math.abs(b - lng) < 0.06, `${c.id} strays from the city`);
+    const t = G.buildTrack(c), P = t.P, first = P[0], last = P[P.length - 1];
+    assert.ok(Math.hypot(first.x - last.x, first.y - last.y) < 20, `${c.id} does not close`);
+    for (let i = 1; i < P.length; i++) assert.ok(Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y) < 20, `${c.id} has a gap at ${i}`);
+    assert.equal(raceMetres(c.lengthM) / c.lengthM, t.laps, `${c.id}: the hub and the game count the same laps`);
+    assert.ok(leastMs(raceMetres(c.lengthM)) < 60_000, 'the least time the hub allows is well under any real race');
+  }
+});
+
+// one race with no drawing: the player's hands are `input(run, player)` each frame. → where they finished and how
+function race(c, carId, input) {
+  const track = G.buildTrack(c), me = G.CARS[carId], { cars, rival } = G.makeGrid(track, me, G.ORDER.indexOf(c.id), carId), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me) };
+  const profile = track.profile(rival), player = cars.find(k => k.me), dt = 1 / 60; let off = 0, frames = 0;
+  while (player.prog < track.total && run.clock < 400_000) {
+    run.clock += dt * 1000; G.step(run, dt, input(run, player, cars), profile, () => {}); frames++;
+    const p = track.P[player.idx]; if (Math.abs((player.x - p.x) * -p.ty + (player.y - p.y) * p.tx) > 8.5) off++;
+  }
+  return { pos: G.placeOf(cars, player), seconds: run.clock / 1000, finished: player.prog >= track.total, offRoad: off / frames, track };
+}
+
+test('a driver who never touches the screen stays on the road and finishes every city, but does not win', () => {
+  for (const c of circuits) {
+    const r = race(c, 'formula', () => ({ l: 0, r: 0, b: 0 }));
+    assert.ok(r.finished, `${c.id}: the car did not get round`);
+    assert.ok(r.offRoad < 0.08, `${c.id}: off the road ${Math.round(r.offRoad * 100)}% of the time`);
+    assert.ok(r.seconds > 45 && r.seconds < 240, `${c.id}: ${r.seconds.toFixed(1)} s`);
+    assert.ok(r.seconds * 1000 > leastMs(raceMetres(c.lengthM)) * 1.5, `${c.id}: an honest lap is far from the time the hub refuses`);
+    assert.ok(r.pos >= 4, `${c.id}: doing nothing finished P${r.pos}; a win has to be driven for`);
+  }
+});
+
+test('a driver who closes up and pulls out to pass reaches the podium; one who sits on a kerb all race mostly does not', () => {
+  // a person: sits in the tow of the car ahead, pulls out to the roomier side once close, and looks again every `react` seconds
+  const human = react => { let target = null, t = 0, inp = { l: 0, r: 0, b: 0 }; return (run, player, cars) => {
+    t += 1 / 60; if (t < react) return inp; t = 0;
+    const line = run.line ?? 0, sP = run.track.P[player.idx].s, gap = k => { let g = k.s - sP; if (g > run.track.len / 2) g -= run.track.len; if (g < -run.track.len / 2) g += run.track.len; return g; };
+    const a = cars.filter(k => !k.me && !k.done && k.s != null && gap(k) > -6 && gap(k) < 40).sort((x, y) => gap(x) - gap(y))[0];
+    if (!a) target = null; else if (gap(a) > 9) target = a.off; else if (target == null || Math.abs(target - a.off) < 4) target = a.off > 0 ? a.off - 4.8 : a.off + 4.8;
+    const T = target == null ? line : Math.max(-6.5, Math.min(6.5, target)); inp = { l: line < T - 0.6, r: line > T + 0.6, b: 0 }; return inp;
+  }; };
+  for (const react of [0.1, 0.4]) { // quick thumbs, and slow ones
+    const places = circuits.map(c => race(c, 'formula', human(react)).pos);
+    assert.ok(places.filter(p => p <= 3).length >= 6, `reacting every ${react}s: podiums in ${places.filter(p => p <= 3).length} of 7 cities (P${places.join(', P')})`);
+  }
+  const lazy = ['l', 'r'].flatMap(side => circuits.map(c => race(c, 'formula', () => ({ l: side === 'l', r: side === 'r', b: 0 })).pos));
+  assert.ok(lazy.filter(p => p <= 3).length <= 7, `one thumb held down all race reached the podium in ${lazy.filter(p => p <= 3).length} of 14 races`);
+  // Hong Kong is the short circuit, so it is two laps
+  assert.equal(G.buildTrack(circuits.find(c => c.id === 'hong-kong')).laps, 2); assert.equal(G.buildTrack(circuits.find(c => c.id === 'paris')).laps, 1);
+});
+
+test('each city\'s car is a different drive, and rivals are matched to the car the player brings', () => {
+  const c = circuits.find(x => x.id === 'las-vegas'), track = G.buildTrack(c);
+  for (const id of CARS) {
+    const car = G.CARS[id]; for (const k of ['top', 'pull', 'grip', 'brake']) assert.ok(car[k] > 0, `${id}.${k}`);
+    const { cars, rival } = G.makeGrid(track, car, 2, id);
+    assert.equal(cars.length, 6); assert.equal(cars.filter(k => k.me).length, 1);
+    assert.ok(rival.top < car.top * 1.05 && rival.top > car.top * 0.8, `${id}: rivals are paced to the player's car`);
+    assert.ok(cars.find(k => k.me).prog <= Math.min(...cars.filter(k => !k.me).map(k => k.prog)), 'the player starts at the back of the grid');
+  }
+});

@@ -34,6 +34,9 @@ export const NODES = [
   {id:'showcase',lane:'doors',name:'Builds showcase',sub:'builds.thefuturebasics.com',
    what:'A signed-in gallery of the sites and software Future Basics has built, kept in step with GitHub. Viewers sign in with an email code; interest becomes a CRM lead. Staff can also push a build (or any link) into a client room: Open goes to the build\'s prototype (a Shopify dev store, say) rather than the client\'s current site, the build is filed under a software project in the room, and a go-live checklist can go with it: the client\'s side lands under Needs attention in the hub, ours on the work home. The room team opens it and sends notes back, and each of them gets a showcase invite for it. Each site in a room gets a card the size of a project\'s, in the hub and the work room: its picture (staff\'s upload, else the site\'s share image) and a stack tile (platform, whether it is up or locked to visitors, the Shopify app connection, theme and tools), read from the site itself every 12 hours.',
    code:['src/builds-routes.js','src/builds-sync.js','src/builds.html','src/room-sites-routes.js','src/site-peek.js','src/go-live.js','src/picture-send.js'],data:['builds','build_views','build_invites','room_sites','room_site_feedback','room_site_covers','work_assignments','site_monitors','client_shopify_stores'],talks:['sales','hub','workspace']},
+  {id:'race',lane:'doors',name:'City Circuit',sub:'racing game on the shop',
+   what:'A racing game for shoppers on thefuturebasics.com (the page loads the game from the hub; the hub\'s own /race page is the same game for trying a build). Seven cities, one lap each of a circuit laid on real streets, drawn on Google\'s 3D map when a Maps key is set and on a plain scene when not. Each city won unlocks a car. The game runs in the browser, so the hub decides what counts: a race is started with a signed ticket and a finish is believed only on that ticket, for that city, in a time the circuit allows, once. The shop\'s page signs the signed-in customer\'s id with a signing phrase only the theme and the hub hold; a win made while signed out comes back as a signed receipt the browser hands in after sign-in. The first win earns a 10% code and all seven cities a 20% code, each once per customer: a Shopify discount only that customer can use, one order, 30 days. The customer is tagged and given metafields for the shop\'s own email and text flows, and the hub emails the code.',
+   code:['src/race-routes.js','src/race.js','src/race.html','src/race/game.js','src/race/game.css','src/race/circuits.json','scripts/race/build-circuits.mjs'],data:['race_players','race_wins','race_runs','race_rewards'],talks:['shopify','resend','maps','pg']},
   {id:'chat',lane:'doors',name:'Chat widget',sub:'embedded on sites',
    what:'A visitor chat that answers from what Future Basics actually offers, hands off to a person, and turns a conversation into a contact.',
    code:['src/chat-widget.js','src/chat-routes.js','src/chat-assistant.js','src/chat-frame.html'],data:['chat_conversations','chat_messages'],talks:['sales']},
@@ -119,12 +122,15 @@ export const NODES = [
   {id:'github',lane:'ext',t:'ext',name:'GitHub',sub:'showcase sync',
    what:'The builds showcase reads repositories to show what changed and when.',
    code:['src/builds-sync.js'],data:[],talks:[]},
+  {id:'maps',lane:'ext',t:'ext',name:'Google Maps, OpenStreetMap',sub:'3D city map · street geometry',
+   what:'City Circuit draws its races on Google\'s tilted 3D map, loaded by the shopper\'s browser with a browser Maps key that is locked to our sites (set in the theme, and optionally on the hub for its own /race page). The circuits themselves are built ahead of time from OpenStreetMap streets by scripts/race/build-circuits.mjs and shipped as a file, so a race makes no routing calls.',
+   code:['src/race/game.js','scripts/race/build-circuits.mjs'],data:[],talks:[]},
   {id:'listen',lane:'ext',t:'ext',name:'Search and listening',sub:'Brave · Reddit · HN · X · Discord',
    what:'Sources for sales signals and the lead finder. Checks use free calls; paid search is judged by its last real run.',
    code:['src/intel-sources.js','src/proto-leads.js'],data:[],talks:[]}
 ];
 export const EDGES = [
-  ['client','hub'],['client','lab'],['staff','work'],['staff','lab'],['factory','links'],['visitor','hub'],['visitor','showcase'],['visitor','chat'],
+  ['client','hub'],['client','lab'],['staff','work'],['staff','lab'],['factory','links'],['visitor','hub'],['visitor','showcase'],['visitor','chat'],['visitor','race'],['race','shopify'],['race','resend'],['race','maps'],['race','pg'],
   ['hub','auth'],['work','cf'],['cf','auth'],['lab','guard'],['links','techpack'],['links','production'],['links','money'],['showcase','sales'],['showcase','hub'],['showcase','workspace'],['chat','sales'],
   ['auth','access'],['access','guard'],['guard','labsvc'],['access','techpack'],['access','sales'],['access','money'],
   ['labsvc','engines'],['labsvc','techpack'],['techpack','production'],['production','engines'],['client','connector'],['connector','auth'],['connector','labsvc'],['sales','money'],['work','sales'],['intel','sales'],['money','builds'],
