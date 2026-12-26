@@ -283,13 +283,31 @@ test('skating: an ollie, a flip landed and a flip not, a grind held by balance, 
   // a rider who touches nothing rolls to the end at cruising speed: no score, no falls
   { const run = S.newRun(open([]), 1), seen = skate(run, 200, () => ({})); assert.ok(run.over && run.score === 0 && run.bails === 0 && of(seen, 'finish').length === 1); assert.ok(run.clock / 1000 > run.course.length / S.FAST && Math.abs(run.me.v - S.CRUISE) < 0.01, 'at cruising speed'); }
   // the stick up pushes harder, down slows, and across carves, but never off the road
-  { const run = S.newRun(open([]), 1); skate(run, 6, () => ({ y: 1, x: 1 })); assert.ok(Math.abs(run.me.v - S.FAST) < 0.01 && run.me.off > 7 && run.me.off < 8); skate(run, 4, () => ({ y: -1, x: -1 })); assert.ok(Math.abs(run.me.v - S.SLOW) < 0.01 && run.me.off < -7 && run.me.off > -8); }
+  // The stick to the right carries the board to the right of the way she is going (her left is +off, where the game draws her).
+  { const run = S.newRun(open([]), 1); skate(run, 6, () => ({ y: 1, x: 1 })); assert.ok(Math.abs(run.me.v - S.FAST) < 0.01 && run.me.off < -7 && run.me.off > -8, 'stick right: to the right kerb'); skate(run, 4, () => ({ y: -1, x: -1 })); assert.ok(Math.abs(run.me.v - S.SLOW) < 0.01 && run.me.off > 7 && run.me.off < 8, 'stick left: to the left kerb');
+    const q = S.at(run.course, run.me.s), px = q.x - q.ty * run.me.off, py = q.y + q.tx * run.me.off, right = (px - q.x) * q.ty + (py - q.y) * -q.tx; assert.ok(right < -7, 'and +off is drawn on her left'); assert.match(src('race/game.js'), /px = p\.x - p\.ty \* me\.off, py = p\.y \+ p\.tx \* me\.off/); }
   // an ollie: held, then let go, the board leaves the road and comes back; held longer, it goes higher
   { const high = hold => { const run = S.newRun(open([]), 1); let top = 0; skate(run, 7, (r, t) => { top = Math.max(top, r.me.z); return { jump: t >= 4 && t < 4 + hold }; }); return { top, run }; }, quick = high(0.05), long = high(0.5);
     assert.ok(quick.top > 0.55 && quick.top < 1 && long.top > quick.top + 0.6, `${quick.top.toFixed(2)} m and ${long.top.toFixed(2)} m`); assert.equal(quick.run.score, 100, 'a plain ollie is a hundred points'); assert.equal(quick.run.me.mode, 'ride'); }
   // a flip started as the board leaves comes round in time and is banked; the stick picks which
   for (const [stick, name, pts] of [[{}, 'Kickflip', 500], [{ x: -1 }, 'Heelflip', 500], [{ x: 1 }, 'Pop Shove-it', 400], [{ y: -1 }, 'Varial Flip', 700]]) { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: t >= 4 && t < 4.1, ...(t >= 4.13 && t < 4.2 ? { trick: true, ...stick } : {}) }));
     assert.deepEqual(of(seen, 'trick').map(e => e.name), [name]); assert.equal(run.score, pts, name); assert.equal(run.bails, 0); }
+  // the corners of the stick are the harder flips, and Trick pressed again early in a flip makes it the bigger one
+  for (const [stick, name, pts] of [[{ x: -1, y: 1 }, 'Laser Flip', 1200], [{ x: 1, y: 1 }, '360 Shove-it', 800], [{ x: -1, y: -1 }, 'Varial Heelflip', 750], [{ x: 1, y: -1 }, 'Hardflip', 900]]) { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: t >= 4 && t < 4.5, ...(t >= 4.53 && t < 4.6 ? { trick: true, ...stick } : {}) }));
+    assert.deepEqual(of(seen, 'trick').map(e => e.name), [name]); assert.equal(run.score, pts, name); assert.equal(run.bails, 0); }
+  for (const [stick, name, pts] of [[{}, 'Double Kickflip', 950], [{ x: -1 }, 'Double Heelflip', 950], [{ x: 1 }, '360 Shove-it', 800]]) { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: t >= 4 && t < 4.5, ...((t >= 4.53 && t < 4.6) || (t >= 4.66 && t < 4.72) ? { trick: true, ...stick } : {}) }));
+    assert.deepEqual(of(seen, 'trick').map(e => e.name), [name]); assert.equal(run.score, pts, name); assert.equal(of(seen, 'flip').length, 2); }
+  assert.equal(Object.keys(S.FLIPS).length, 11); assert.equal(Object.keys(S.GRABS).length, 5); assert.equal(Object.keys(S.GRINDS).length, 8);
+  // a grab: Ollie pressed again in the air takes hold of the board; it pays for as long as it is held, and must be let go before the board comes down
+  { const grab = (stick, from, to) => { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: (t >= 4 && t < 4.5) || (t >= from && t < to), ...(t >= from && t < to ? stick : {}) })); return { run, seen }; };
+    for (const [stick, name] of [[{}, 'Indy'], [{ x: -1 }, 'Melon'], [{ x: 1 }, 'Stalefish'], [{ y: 1 }, 'Nosegrab'], [{ y: -1 }, 'Tailgrab']]) { const g = grab(stick, 4.56, 4.86); assert.deepEqual(of(g.seen, 'trick').map(e => e.name), [name]); assert.equal(g.run.bails, 0); assert.ok(g.run.score > 480 && g.run.score < 560, `${name} ${g.run.score}`); }
+    assert.ok(grab({}, 4.56, 5.0).run.score > grab({}, 4.56, 4.86).run.score + 80, 'held longer, it pays more'); assert.equal(grab({}, 4.56, 4.66).run.score, 100, 'let go at once, it is only an ollie');
+    const late = grab({}, 4.56, 6); assert.equal(late.run.bails, 1, 'still holding the board as it lands: a bail'); assert.equal(late.run.score, 0); }
+  // the stick picks the grind as the board lands on the rail, and Trick held puts the board across it; the harder ones pay more
+  assert.deepEqual([[0, false, 0], [1, false, 0], [-1, false, 0], [0, false, 1], [0, false, -1], [0, true, 0], [0, true, 1], [0, true, -1]].map(a => S.grindFor(...a)), ['50-50', 'Nosegrind', '5-0', 'Crooked', 'Smith', 'Boardslide', 'Noseslide', 'Tailslide']);
+  assert.ok(S.GRINDS.Crooked.k > S.GRINDS.Nosegrind.k && S.GRINDS.Nosegrind.k > S.GRINDS['50-50'].k && S.GRINDS.Noseslide.slide && S.GRINDS.Boardslide.slide);
+  // a manual with the stick up is on the nose
+  { const run = S.newRun(open([]), 5), seen = skate(run, 6.2, (r, t) => (t >= 4 && t < 5 ? { trick: true, y: t < 4.3 ? 1 : 0, x: S.auto(r).x } : {})); assert.match(of(seen, 'trick')[0].name, /^Nose Manual \d+ m$/); }
   // a 360 flip takes longest to come round: started as the board leaves it lands, even off a tap; started a moment late off a tap it does not, but off a long-held ollie it still does
   { const tre = (hold, late) => { const run = S.newRun(open([]), 1); let up = 0; skate(run, 8, (r, t) => { if (r.me.mode === 'air') up += 1 / 60; return { jump: t >= 4 && t < 4 + hold, ...(r.me.mode === 'air' && up > late && !r.me.flip && !r.me.air.flips ? { trick: true, y: 1 } : {}) }; }); return run; };
     assert.equal(tre(0.05, 0).score, 1000); assert.equal(tre(0.05, 0.15).bails, 1); assert.equal(tre(0.05, 0.15).score, 0); assert.equal(tre(0.5, 0.15).score, 1000); }
@@ -361,5 +379,25 @@ test("the skate run's skater is a real figure: a model with the skeleton the gam
   assert.match(src('race/skate.js'), /return \{ root, pose, wear, get real\(\)/); assert.match(src('race/skate.js'), /if \(rig\) rig\(\); else \{/); assert.match(src('race/skate.js'), /real\/skater\.glb/);
   assert.match(src('race/game.js'), /S\.model \? S\.model\(assets\)/); assert.match(src('race/game.js'), /set\.skater\.wear\(g\)/);
   assert.match(src('race-routes.js'), /loaders\\\/GLTFLoader\\\.js/); assert.match(src('race-routes.js'), /model\/gltf-binary/); assert.match(src('race-routes.js'), /connect-src 'self' blob:/);
+  // pushing, the hips open down the road and the back foot points that way; fallen, the figure is lifted to rest on the road
+  assert.match(src('race/skate.js'), /open = 0\.8 \* push \* \(1 - down\)/); assert.match(src('race/skate.js'), /yB = 1\.45 \* push/); assert.match(src('race/skate.js'), /pose\.lift = -under/); assert.match(src('race/skate.js'), /body\.position\.set\(0, 0, pose\.lift\)/);
   for (const f of ['figure.py', 'dress.py', 'textures.mjs', 'README.md']) assert.ok(existsSync(new URL(`../scripts/race/skater/${f}`, import.meta.url)), `${f} is missing`);
+});
+
+test('no real building stands in the road, and the camera is never inside one', () => {
+  for (const c of circuits.filter(x => x.real)) {
+    const t = G.buildTrack(c), P = t.P, n = t.n, real = JSON.parse(src(`race/real/${c.id}.json`)), RX = real.version >= 2 ? 6 : 5;
+    const B = real.buildings.map(row => { const pts = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = RX; i + 1 < row.length; i += 2) { const x = row[i] / 10, y = row[i + 1] / 10; pts.push([x, y]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { h: row[0] / 10, base: row[1] / 10, pts, x0, y0, x1, y1 }; });
+    const inside = (b, x, y) => { if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) return false; let on = false; const p = b.pts; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) on = !on; return on; };
+    const hit = (x, y, z) => B.some(b => z >= b.base && z <= b.h && inside(b, x, y));
+    // the road, its verge and its barriers: a lattice across the corridor at every point of the course
+    const inRoad = []; for (let i = 0; i < n; i++) for (let off = -12.5; off <= 12.5; off += 2.5) if (hit(P[i].x - P[i].ty * off, P[i].y + P[i].tx * off, 1.5)) inRoad.push(i);
+    assert.deepEqual([...new Set(inRoad)], [], `${c.name}: a building stands in the road at these points of the course`);
+    // the camera: the car anywhere across the road, the camera behind it in the chase and the far view, still turning after the car has turned
+    const inCam = new Set(); for (const [back, high] of [[10.2, 3.1], [15.5, 5.3]]) for (let i = 0; i < n; i++) for (const off of [-7.5, -4, 0, 4, 7.5]) for (const lag of [0, 1, 2]) { const p = P[i], q = P[((i - lag) % n + n) % n], e = G.overRoad(t, p.x - p.ty * off - q.tx * back, p.y + p.tx * off - q.ty * back, i); if (hit(e.x, e.y, high)) inCam.add(i); }
+    assert.deepEqual([...inCam], [], `${c.name}: the camera would be inside a building at these points of the course`);
+    // and a spot already over the road is left where it is
+    const e = G.overRoad(t, P[40].x - P[40].ty * 3, P[40].y + P[40].tx * 3, 40); assert.ok(Math.hypot(e.x - (P[40].x - P[40].ty * 3), e.y - (P[40].y + P[40].tx * 3)) < 1e-9);
+  }
+  assert.match(src('race/game.js'), /const eye = overRoad\(track, player\.x \+ ox \* dist/);
 });

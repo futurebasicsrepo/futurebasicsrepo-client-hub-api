@@ -87,7 +87,11 @@ Philadelphia is drawn from the real city, not made-up blocks. `node scripts/race
 
 - **Buildings** (`philadelphia.json`): every building within about 320 m of the course, and the tall ones further off for the skyline, with its
   true outline and height from OpenStreetMap (about 2,200, most with a measured height; the towers come in their stepped parts). The race road
-  is wider than some of the streets it runs on, so a wall that would stand in it is moved back to the road's edge.
+  is wider than some of the streets it runs on, so the part of a building that would stand in it is cut away along the road's edge. A
+  building that stood right across the road is left as its two halves, one each side. The road, its verge and its barriers are the one
+  place no building may stand: `test/race.test.js` walks every point of the course and fails if one does.
+- **The camera** stays over the road (`overRoad` in `game.js`). At a corner the chase camera would otherwise swing out past the kerb and
+  into the building on the corner; the same test checks that it never ends up inside one.
 - **The ground** (`philadelphia-ground.jpg`, and a small one for slower phones): an aerial photograph from USGS NAIP, which is public domain,
   laid exactly under the course. The city's sun is set to the same side as the shadows in the photograph.
 - **Building fronts** (`front-*.jpg`): nine photographed fronts (brick, stone, limestone, offices, glass) from ambientCG and Poly Haven, which
@@ -159,11 +163,21 @@ tiles would be streamed along the course, which needs a Google Maps key with the
 A second way to play a city, beside the race: on a board, down a stretch of its course, for points. Philadelphia has one (the Parkway,
 from its foot by LOVE Park to the Art Museum). The home screen offers it under the race.
 
-- **What the player does:** the skater rolls on her own. The stick carves across the road (up pushes harder, down slows). **Ollie** pops
-  the board (held longer, higher). **Trick** in the air flips it, and the stick picks the flip: none a kickflip, left a heelflip, right a
-  pop shove-it, down a varial flip, up a 360 flip. Landing on a rail or a ledge grinds it; holding Trick on the ground is a manual. A grind
-  or a manual lasts as long as the balance mark is kept in the middle with the stick. Kickers throw the board up from their lip, and
-  hydrants, cones, benches and crates are there to ollie over. Marks on the road say what is coming: blue to grind, yellow to hop, green to launch.
+- **What the player does:** the skater rolls on their own. The stick carves across the road (right goes right; up pushes harder, down
+  slows). **Ollie** pops the board (held longer, higher). Kickers throw the board up from their lip, and hydrants, cones, benches and
+  crates are there to ollie over. Marks on the road say what is coming: blue to grind, yellow to hop, green to launch.
+- **The tricks** (`FLIPS`, `GRABS`, `GRINDS` in `skate.js`):
+  - **Flips, 11:** **Trick** in the air flips the board, and the stick picks the flip. None a kickflip, left a heelflip, right a pop
+    shove-it, down a varial flip, up a 360 flip; the corners are the harder ones (up-left a laser flip, up-right a 360 shove-it, down-left
+    a varial heelflip, down-right a hardflip). Trick pressed again early in a flip makes it the bigger one (a double kickflip, a double
+    heelflip, a 360 shove-it).
+  - **Grabs, 5:** **Ollie** pressed again in the air takes hold of the board for as long as it is held, and pays by how long. None an
+    Indy, left a Melon, right a Stalefish, up a Nosegrab, down a Tailgrab. Still holding the board as it lands is a bail.
+  - **Grinds, 8:** landing on a rail or a ledge grinds it, and the stick picks which: none a 50-50, right a nosegrind, left a 5-0, up
+    crooked, down a smith. With Trick held the board goes across the rail: a boardslide, up a noseslide, down a tailslide. The harder
+    ones pay more by the metre.
+  - **Manuals:** holding Trick on the ground is a manual; with the stick up it is a nose manual. A grind or a manual lasts as long as
+    the balance mark is kept in the middle with the stick.
 - **Scoring:** tricks done one after another are a combo. Each adds its points and one to the multiplier (to ×12); the same trick again in
   a combo is worth three quarters as much each time. The combo is banked (points × multiplier) after 1.7 s of plain rolling, and a manual
   keeps it going between one thing and the next. A bail (a flip not finished, a block hit, the balance lost) loses the combo.
@@ -178,7 +192,9 @@ from its foot by LOVE Park to the Art Museum). The home screen offers it under t
   `scripts/race/skater` (its README has the steps). The game fetches it while the street is being built (`FBSkate.model`, read by
   three.js's own GLTF reader, which the hub serves beside the rest of three.js) and wears it (`skater.wear`). Nothing is animated by
   hand: each moment the game asks for where the hips, neck, feet and hands should be, and the thigh, shin and arm bones are turned to
-  reach them, the spine leans and opens down the road, and the head looks where the board is going. Until the model arrives, or if it
+  reach them, the spine leans and opens down the road, and the head looks where the board is going. Pushing, they turn to face down
+  the road and the pushing foot points the way they are going. In a fall they are laid on the road on their side, and whatever of them
+  is lowest rests on it, so no part goes under the ground. Until the model arrives, or if it
   cannot be fetched, the jointed figure of plain shapes skates instead. The model is about 870 KB and 29,000 triangles.
 - **How it looks:** a skate run is an open street, not a race track: `FBLook.road(..., { open: true })` leaves out the barriers, the catch
   fence and the start line and lays plain stone kerbs. It is skated in a golden hour: a low sun behind and to one side of the way she is

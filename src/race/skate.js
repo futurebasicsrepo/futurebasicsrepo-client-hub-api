@@ -31,11 +31,32 @@
     shove: { name: 'Pop Shove-it', pts: 400, dur: 0.38, roll: 0, yaw: 0.5 },
     varial: { name: 'Varial Flip', pts: 700, dur: 0.5, roll: 1, yaw: 0.5 },
     tre: { name: '360 Flip', pts: 1000, dur: 0.58, roll: 1, yaw: 1 },
+    varialheel: { name: 'Varial Heelflip', pts: 750, dur: 0.5, roll: -1, yaw: -0.5 },
+    hardflip: { name: 'Hardflip', pts: 900, dur: 0.54, roll: 1, yaw: -0.5 },
+    shove360: { name: '360 Shove-it', pts: 800, dur: 0.52, roll: 0, yaw: 1 },
+    laser: { name: 'Laser Flip', pts: 1200, dur: 0.62, roll: -1, yaw: -1 },
+    double: { name: 'Double Kickflip', pts: 950, dur: 0.6, roll: 2, yaw: 0 },
+    doubleheel: { name: 'Double Heelflip', pts: 950, dur: 0.6, roll: -2, yaw: 0 },
   };
-  // which flip the stick asks for when Trick is pressed: none a kickflip, left a heelflip, right a shove-it, up a 360 flip, down a varial
-  const flipFor = (x, y) => Math.abs(y) > Math.abs(x) && Math.abs(y) > 0.4 ? (y > 0 ? 'tre' : 'varial') : Math.abs(x) > 0.4 ? (x < 0 ? 'heelflip' : 'shove') : 'kickflip';
-  // and which grind, as the board lands on the rail
-  const grindFor = (x, trick) => trick ? 'Boardslide' : x > 0.4 ? 'Nosegrind' : x < -0.4 ? '5-0' : '50-50';
+  // Trick pressed a second time early in a flip turns it into the bigger one
+  const TWICE = { kickflip: 'double', heelflip: 'doubleheel', shove: 'shove360', varial: 'tre', varialheel: 'laser' };
+  // The grabs: Ollie pressed again in the air takes hold of the board, for as long as it is held. hand: F the front hand, B the back one;
+  // at: where on the board it takes hold (along it, and across: + the heel side).
+  const GRABS = {
+    indy: { name: 'Indy', hand: 'B', at: [-0.02, -0.13] }, melon: { name: 'Melon', hand: 'F', at: [0.04, 0.13] }, stale: { name: 'Stalefish', hand: 'B', at: [-0.06, 0.13] },
+    nose: { name: 'Nosegrab', hand: 'F', at: [0.4, 0] }, tail: { name: 'Tailgrab', hand: 'B', at: [-0.4, 0] },
+  };
+  // The grinds, and what each is worth beside a plain 50-50. slide: the board sits across the rail; tip: which truck carries it.
+  const GRINDS = { '50-50': { k: 1 }, '5-0': { k: 1.15, tip: -1 }, Nosegrind: { k: 1.15, tip: 1 }, Crooked: { k: 1.3, tip: 1, skew: 0.35 }, Smith: { k: 1.3, tip: -1, skew: -0.32 },
+    Boardslide: { k: 1.1, slide: 1 }, Noseslide: { k: 1.25, slide: 1, along: 0.3 }, Tailslide: { k: 1.25, slide: 1, along: -0.3 } };
+  // which flip the stick asks for when Trick is pressed: none a kickflip, left a heelflip, right a shove-it, up a 360 flip, down a varial,
+  // and the corners the harder ones (up-left a laser flip, up-right a 360 shove-it, down-left a varial heelflip, down-right a hardflip)
+  const flipFor = (x, y) => { const ax = Math.abs(x), ay = Math.abs(y); if (Math.min(ax, ay) > 0.45) return y > 0 ? (x < 0 ? 'laser' : 'shove360') : (x < 0 ? 'varialheel' : 'hardflip'); return ay > ax && ay > 0.4 ? (y > 0 ? 'tre' : 'varial') : ax > 0.4 ? (x < 0 ? 'heelflip' : 'shove') : 'kickflip'; };
+  // which grab: none an Indy, left a Melon, right a Stalefish, up the nose, down the tail
+  const grabFor = (x, y) => Math.abs(y) > Math.abs(x) && Math.abs(y) > 0.4 ? (y > 0 ? 'nose' : 'tail') : Math.abs(x) > 0.4 ? (x < 0 ? 'melon' : 'stale') : 'indy';
+  // and which grind, as the board lands on the rail: the stick picks the truck (right the nose, left the tail, up crooked, down a smith);
+  // with Trick held the board goes across the rail (a boardslide; up on its nose, down on its tail)
+  const grindFor = (x, trick, y = 0) => { const up = Math.abs(y) > Math.abs(x) && Math.abs(y) > 0.4; return trick ? (up ? (y > 0 ? 'Noseslide' : 'Tailslide') : 'Boardslide') : up ? (y > 0 ? 'Crooked' : 'Smith') : x > 0.4 ? 'Nosegrind' : x < -0.4 ? '5-0' : '50-50'; };
   const GAPS = { hydrant: 'Hydrant hop', cones: 'Cone gap', bench: 'Bench gap', crate: 'Crate gap' };
 
   // ---------- the run laid out: a stretch of the course, and what stands on it ----------
@@ -67,7 +88,7 @@
 
   const newRun = (course, seed = 1) => ({ course, clock: 0, go: false, over: false, score: 0, tricks: 0, bails: 0, best: 0, events: [], rand: rng(seed),
     combo: { pts: 0, mult: 0, t: 0, list: [] },
-    me: { s: 0, off: 0, v: 0, z: 0, vz: 0, mode: 'ride', charge: 0, lean: 0, flip: null, grind: null, man: null, air: null, bal: 0, balV: 0, bailT: 0, manualT: 0, landT: 0, pushing: false, jumpWas: false, trickWas: false } });
+    me: { s: 0, off: 0, v: 0, z: 0, vz: 0, mode: 'ride', charge: 0, lean: 0, flip: null, grab: null, grind: null, man: null, air: null, bal: 0, balV: 0, bailT: 0, manualT: 0, landT: 0, pushing: false, jumpWas: false, trickWas: false } });
 
   // ---------- one step of the run ----------
   // inp: { x, y: the stick, -1 to 1 (y up is positive); jump, trick: held or not }. What happened is left in run.events for the game to show.
@@ -78,10 +99,10 @@
     // a trick goes on the combo: its points (less each time the same one is repeated), and one more on the multiplier. A plain one adds points only.
     const add = (name, pts, plain) => { const base = name.replace(/ \d+ m$/, ''), again = cb.list.filter(n => n === base).length, got = Math.round(pts * Math.pow(0.75, again)); cb.pts += got; if (!plain) { cb.mult = Math.min(MOST, cb.mult + 1); cb.list.push(base); cb.t = COMBO; run.tricks++; } say('trick', { name, pts: got, mult: Math.max(1, cb.mult) }); };
     const bank = () => { if (!cb.pts) return; const total = cb.pts * Math.max(1, cb.mult); run.score += total; if (total > run.best) run.best = total; say('banked', { total, mult: Math.max(1, cb.mult), tricks: cb.list.length }); cb.pts = 0; cb.mult = 0; cb.t = 0; cb.list = []; };
-    const bail = why => { run.bails++; say('bail', { why, lost: cb.pts * Math.max(1, cb.mult) }); cb.pts = 0; cb.mult = 0; cb.t = 0; cb.list = []; me.mode = 'bail'; me.bailT = 1.25; me.flip = null; me.grind = null; me.man = null; me.air = null; me.charge = 0; me.vz = 0; };
+    const bail = why => { run.bails++; say('bail', { why, lost: cb.pts * Math.max(1, cb.mult) }); cb.pts = 0; cb.mult = 0; cb.t = 0; cb.list = []; me.mode = 'bail'; me.bailT = 1.25; me.flip = null; me.grab = null; me.grind = null; me.man = null; me.air = null; me.charge = 0; me.vz = 0; };
     const pop = vz => { if (me.mode === 'manual') endManual(); me.mode = 'air'; me.vz = vz; me.air = { flips: 0, from: 'ollie', gap: null }; me.charge = 0; say('pop'); };
-    const endManual = () => { const m = me.s - me.man.at; if (m > 2) add(`Manual ${Math.round(m)} m`, 100 + m * 30); me.mode = 'ride'; me.man = null; me.bal = 0; me.balV = 0; };
-    const endGrind = () => { const g = me.grind, m = me.s - g.at; add(`${g.name} ${Math.round(m)} m`, 250 + m * 55); me.grind = null; me.bal = 0; me.balV = 0; };
+    const endManual = () => { const m = me.s - me.man.at; if (m > 2) add(`${me.man.nose ? 'Nose Manual' : 'Manual'} ${Math.round(m)} m`, (100 + m * 30) * (me.man.nose ? 1.15 : 1)); me.mode = 'ride'; me.man = null; me.bal = 0; me.balV = 0; };
+    const endGrind = () => { const g = me.grind, m = me.s - g.at; add(`${g.name} ${Math.round(m)} m`, (250 + m * 55) * (GRINDS[g.name] || GRINDS['50-50']).k); me.grind = null; me.bal = 0; me.balV = 0; };
     // balance: it tips further the further it has tipped, it wobbles, and the stick pushes it back
     const balance = (tip, wobble) => { me.balV += (me.bal * tip * 3 + x * 6.5 + (run.rand() - 0.5) * wobble * 6) * dt; me.balV *= 1 - Math.min(1, 1.2 * dt); me.bal += me.balV * dt; return Math.abs(me.bal) <= 1; };
     const done = () => { me.jumpWas = jump; me.trickWas = trick; if (me.s >= c.length && !run.over) { if (me.mode !== 'bail') bank(); run.over = true; say('finish', { score: run.score }); } };
@@ -94,7 +115,7 @@
     const want = y > 0.35 ? FAST : y < -0.35 ? SLOW : CRUISE;
     if (me.mode === 'ride' || me.mode === 'manual') { if (me.v < want) me.v = Math.min(want, me.v + (y > 0.35 ? 5 : 3.6) * dt); else me.v = Math.max(want, me.v - (y < -0.35 ? 9 : 1.6) * dt); me.pushing = me.mode === 'ride' && me.v < want - 0.4 && !me.charge; }
     else { me.pushing = false; if (me.mode === 'grind') me.v = Math.max(6.5, me.v - 0.5 * dt); }
-    if (me.mode !== 'grind') me.off = clamp(me.off + x * (me.mode === 'air' ? 3 : ACROSS) * dt, -(HALF - 0.7), HALF - 0.7);
+    if (me.mode !== 'grind') me.off = clamp(me.off - x * (me.mode === 'air' ? 3 : ACROSS) * dt, -(HALF - 0.7), HALF - 0.7); // off is to her left; the stick to the right goes right
     me.lean = lerp(me.lean, me.mode === 'grind' || me.mode === 'manual' ? me.bal : x, Math.min(1, dt * 8));
     const was = me.s; me.s += me.v * dt;
     const near = f => f.s1 >= was - 1 && f.s0 <= me.s + 1;
@@ -102,7 +123,7 @@
     if (me.mode === 'ride' || me.mode === 'manual') {
       me.z = 0;
       // a manual: on the back wheels for as long as Trick is held and the balance lasts. It keeps a combo going between one thing and the next.
-      if (trick && !jump && me.v > 3) { me.manualT += dt; if (me.mode === 'ride' && me.manualT > 0.14) { me.mode = 'manual'; me.man = { at: me.s }; me.bal = 0; me.balV = (run.rand() - 0.5) * 0.6; say('manual'); } }
+      if (trick && !jump && me.v > 3) { me.manualT += dt; if (me.mode === 'ride' && me.manualT > 0.14) { me.mode = 'manual'; me.man = { at: me.s, nose: y > 0.4 }; me.bal = 0; me.balV = (run.rand() - 0.5) * 0.6; say('manual'); } }
       else { me.manualT = 0; if (me.mode === 'manual') endManual(); }
       if (me.mode === 'manual' && !balance(1.1, 2.2)) { bail('manual'); return done(); }
       // what is on the road here: a block is hit, a ledge is ridden round, a kicker throws the board up from its lip
@@ -116,18 +137,23 @@
     } else if (me.mode === 'air') {
       me.vz -= G * dt; me.z += me.vz * dt;
       // a flip: started by Trick, and it must come round before the board comes down
-      if (trick && !me.trickWas && !me.flip) { const key = flipFor(x, y); me.flip = { key, t: 0, ...FLIPS[key] }; say('flip', { name: FLIPS[key].name }); }
+      if (trick && !me.trickWas && !me.grab) {
+        if (!me.flip) { const key = flipFor(x, y); me.flip = { key, t: 0, ...FLIPS[key] }; say('flip', { name: FLIPS[key].name }); }
+        else if (!me.flip.twice && TWICE[me.flip.key] && me.flip.t < me.flip.dur * 0.6) { const key = TWICE[me.flip.key]; me.flip = { key, t: me.flip.t, twice: true, ...FLIPS[key] }; say('flip', { name: FLIPS[key].name }); } }
+      // a grab: Ollie pressed again in the air; it pays for as long as it is held, and must be let go before the board comes down
+      if (jump && !me.jumpWas && !me.flip && !me.grab) { const key = grabFor(x, y); me.grab = { key, t: 0, ...GRABS[key] }; say('grab', { name: GRABS[key].name }); }
+      if (me.grab) { me.grab.t += dt; if (!jump) { if (me.grab.t > 0.18) { add(me.grab.name, 250 + me.grab.t * 900); me.air.flips++; } me.grab = null; } }
       if (me.flip) { me.flip.t += dt; if (me.flip.t >= me.flip.dur) { add(me.flip.name, me.flip.pts * (me.air.flips ? 1.25 : 1)); me.air.flips++; me.flip = null; } }
       for (const f of c.feats) { if (!near(f)) continue; const dx = Math.abs(me.off - f.off);
         // over a block: cleared if the board is above it, and the gap is named when the board lands
         if (f.type === 'block' && dx < f.w / 2 + 0.25 && me.s >= f.s0 && was <= f.s1) { if (me.z < f.h - 0.12) { bail(f.what); return done(); } if (!f.done) { f.done = true; me.air.gap = f.name; } }
         // coming down onto a rail or a ledge: the board locks on and grinds
         if ((f.type === 'rail' || f.type === 'ledge') && me.vz < 0 && dx < (f.type === 'ledge' ? 0.95 : 0.7) && me.s >= f.s0 && me.s <= f.s1 - 0.6 && me.z <= f.h + 0.1 && me.z >= f.h - 0.4) {
-          if (me.flip) { bail('rail'); return done(); }
+          if (me.flip || me.grab) { bail('rail'); return done(); }
           if (me.air.gap) add(me.air.gap, 350);
-          me.mode = 'grind'; me.z = f.h; me.vz = 0; me.off = f.off; me.grind = { f, at: me.s, name: grindFor(x, trick) }; me.air = null; me.bal = 0; me.balV = (run.rand() - 0.5) * 0.8; say('grind', { name: me.grind.name }); break; } }
+          me.mode = 'grind'; me.z = f.h; me.vz = 0; me.off = f.off; me.grind = { f, at: me.s, name: grindFor(x, trick, y) }; me.air = null; me.bal = 0; me.balV = (run.rand() - 0.5) * 0.8; say('grind', { name: me.grind.name }); break; } }
       if (me.mode === 'air' && me.z <= 0 && me.vz < 0) {
-        if (me.flip) { bail('landing'); return done(); }
+        if (me.flip || me.grab) { bail('landing'); return done(); }
         const a = me.air; me.z = 0; me.vz = 0; me.mode = 'ride'; me.air = null; me.landT = 0.3;
         if (a.gap) add(a.gap, 350); else if (!a.flips && a.from === 'kicker') add('Air', 200, true); else if (!a.flips && a.from === 'ollie') add('Ollie', 100, true);
         say('land'); }
@@ -151,7 +177,7 @@
     if (me.mode !== 'ride') return out;
     const next = c.feats.find(f => f.s1 > me.s + 0.3 && !f.passed); if (!next) return out;
     const d = next.s0 - me.s, aim = next.type === 'kicker' || next.type === 'rail' || next.type === 'ledge' || next.type === 'block' ? next.off : me.off;
-    if (d < 45) out.x = clamp((aim - me.off) * 1.6, -1, 1);
+    if (d < 45) out.x = clamp((me.off - aim) * 1.6, -1, 1);
     if (d < -0.5 && next.type !== 'kicker') next.passed = true; if (next.type === 'kicker' && me.s > next.s1) next.passed = true;
     const lined = Math.abs(me.off - next.off) < 0.35;
     if (lined && next.type !== 'kicker' && d < (next.type === 'block' ? 0.3 : 0.34) * me.v && d > 0.4) { if (!me.jumpWas) out.jump = true; } // one tap: held this step, let go the next
@@ -254,19 +280,26 @@
     const now = { hip: V(0, 0, 0.98), neck: V(0, -0.05, 1.42), fF: V(0.26, 0, 0.185), fB: V(-0.28, 0, 0.185), hF: V(0.3, -0.2, 1.0), hB: V(-0.32, -0.12, 1.0) }, want = { hip: V(0, 0, 0), neck: V(0, 0, 0), fF: V(0, 0, 0), fB: V(0, 0, 0), hF: V(0, 0, 0), hB: V(0, 0, 0) };
     const kF = V(0, 0, 0), kB = V(0, 0, 0), eF = V(0, 0, 0), eB = V(0, 0, 0), hpF = V(0, 0, 0), hpB = V(0, 0, 0), sF = V(0, 0, 0), sB = V(0, 0, 0), hintF = V(0.3, -1, 0.15), hintB = V(-0.3, -1, 0.15), hintE = V(0, 0.5, -1);
     let roll = 0, yaw = 0, pitch = 0, fall = 0, phase = 0;
+    pose.push = 0; pose.fall = 0; pose.lift = 0; // how far into a push and a fall she is, and how far she is lifted to stay on top of the road
     // me: the skater in the run (step's); where: { x, y, h } on the road; t: seconds
     function pose(me, dt, t, where) {
-      const air = me.mode === 'air', grind = me.mode === 'grind', bailed = me.mode === 'bail', flip = me.flip, crouch = bailed ? 0.2 : flip ? 0.78 : air ? 0.62 : grind ? 0.55 : me.mode === 'manual' ? 0.35 : Math.max(me.charge * 0.95, me.landT * 2.2, me.pushing ? 0.22 : 0.12);
-      const hipZ = 0.115 + lerp(0.86, 0.5, clamp(crouch, 0, 1)), lean = clamp(me.lean, -1, 1), lift = flip ? 0.22 : 0, wide = grind || me.mode === 'manual' ? 1 : 0;
+      const air = me.mode === 'air', grind = me.mode === 'grind', bailed = me.mode === 'bail', flip = me.flip, grab = air ? me.grab : null, crouch = bailed ? 0.2 : grab ? 1.2 : flip ? 0.78 : air ? 0.62 : grind ? 0.55 : me.mode === 'manual' ? 0.35 : Math.max(me.charge * 0.95, me.landT * 2.2, me.pushing ? 0.22 : 0.12);
+      const hipZ = 0.115 + lerp(0.86, 0.5, clamp(crouch, 0, 1.3)), lean = clamp(me.lean, -1, 1), lift = flip ? 0.22 : 0, wide = grind || me.mode === 'manual' ? 1 : 0;
       want.hip.set(-0.02 + (me.mode === 'manual' ? -0.1 : 0), 0.07 * crouch - lean * 0.1, hipZ + lift);
       want.neck.set(0.03 + (me.mode === 'manual' ? -0.08 : 0), -0.06 - 0.16 * crouch - lean * 0.16, hipZ + lift + 0.47 - 0.07 * crouch);
       want.fF.set(0.26, 0, 0.185 + lift); want.fB.set(-0.28, 0, 0.185 + lift);
       // pushing: the back foot leaves the board, reaches the road beside it, sweeps back and comes up again
-      if (me.pushing && !air) { phase = (phase + dt * 1.5) % 1; const st = phase < 0.55, k = st ? phase / 0.55 : (phase - 0.55) / 0.45; want.fB.set(st ? lerp(0.12, -0.72, k) : lerp(-0.72, 0.12, k), -0.3, st ? 0.075 : 0.075 + Math.sin(k * Math.PI) * 0.3); } else phase = 0;
+      const pushing = me.pushing && !air && !bailed; pose.push = lerp(pose.push, pushing ? 1 : 0, Math.min(1, dt * 7));
+      if (pushing) { phase = (phase + dt * 1.5) % 1; const st = phase < 0.55, k = st ? phase / 0.55 : (phase - 0.55) / 0.45; want.fB.set(st ? lerp(0.2, -0.62, k) : lerp(-0.62, 0.2, k), -0.27, st ? 0.075 : 0.075 + Math.sin(k * Math.PI) * 0.26); want.hip.x += 0.07; want.neck.x += 0.1; } else phase = 0;
       const up = air ? 0.28 : 0, out = wide ? 0.24 : 0;
       want.hF.set(0.33 + out, -0.2 - lean * 0.1 - (wide ? me.bal * 0.3 : 0), hipZ + lift + 0.14 + up + out * 0.9 + (me.charge > 0.2 ? -0.22 : 0));
       want.hB.set(-0.35 - out, -0.1 + lean * 0.1 + (wide ? me.bal * 0.3 : 0), hipZ + lift + 0.16 + up * 1.3 + out * 0.9 + (me.charge > 0.2 ? -0.22 : 0));
-      if (bailed) { want.hF.set(0.6, -0.3, 0.6); want.hB.set(0.45, 0.35, 0.7); want.fF.set(-0.2, 0.1, 0.3); want.fB.set(-0.6, -0.1, 0.25); }
+      if (pushing) { const sw = Math.cos(phase * Math.PI * 2) * 0.16; want.hF.set(0.3 - sw, -0.26, hipZ + 0.02); want.hB.set(-0.12 + sw, -0.3, hipZ + 0.0); }   // the arms swing against the leg
+      // a grab: one hand goes down to the board, which tips up to meet it
+      if (grab) (grab.hand === 'F' ? want.hF : want.hB).set(grab.at[0], grab.at[1] * 1.15, 0.2);
+      // down: the jointed figure is tipped over as a whole; the real one is laid on the road on its side, a hand out in front
+      if (bailed && !rig) { want.hF.set(0.6, -0.3, 0.6); want.hB.set(0.45, 0.35, 0.7); want.fF.set(-0.2, 0.1, 0.3); want.fB.set(-0.6, -0.1, 0.25); }
+      if (bailed && rig) { want.hip.set(0.4, 0.04, 0.2); want.neck.set(0.92, -0.04, 0.3); want.hF.set(1.3, -0.28, 0.1); want.hB.set(0.85, 0.3, 0.34); want.fF.set(-0.3, 0.1, 0.16); want.fB.set(-0.5, -0.22, 0.14); }
       const k = Math.min(1, dt * (flip || bailed ? 18 : 12)); for (const key of Object.keys(now)) now[key].lerp(want[key], k);
       // the limbs: the real figure's skeleton when it is worn, the jointed one until then
       if (rig) rig(); else {
@@ -278,11 +311,14 @@
       footF.position.copy(now.fF); footF.position.z -= 0.035; footF.position.y -= 0.02; footB.position.copy(now.fB); footB.position.z -= 0.035; footB.position.y -= 0.02; handF.position.copy(now.hF); handB.position.copy(now.hB);
       }
       // the board under her: it comes up with her in the air, turns through a flip, sits across a rail in a boardslide, lifts its nose in a manual
-      const p = flip ? clamp(flip.t / flip.dur, 0, 1) : 0, e = p * p * (3 - 2 * p), wantYaw = grind && me.grind.name === 'Boardslide' ? Math.PI / 2 : 0, wantPitch = me.mode === 'manual' ? -0.26 : grind && me.grind.name === 'Nosegrind' ? 0.2 : grind && me.grind.name === '5-0' ? -0.2 : air && !flip ? -clamp(me.vz * 0.03, -0.2, 0.25) : 0;
-      roll = flip ? flip.roll * e * Math.PI * 2 : lerp(roll > Math.PI ? roll - Math.PI * 2 : roll < -Math.PI ? roll + Math.PI * 2 : roll, -lean * 0.14, Math.min(1, dt * 14)); yaw = flip ? flip.yaw * e * Math.PI * 2 : lerp(yaw > Math.PI ? yaw - Math.PI * 2 : yaw, wantYaw, Math.min(1, dt * 12)); pitch = lerp(pitch, wantPitch, Math.min(1, dt * 12));
+      const p = flip ? clamp(flip.t / flip.dur, 0, 1) : 0, e = p * p * (3 - 2 * p), gd = grind ? GRINDS[me.grind.name] || GRINDS['50-50'] : null, TURN = Math.PI * 2;
+      const wantYaw = gd ? (gd.slide ? Math.PI / 2 : gd.skew || 0) : 0, wantPitch = me.mode === 'manual' ? (me.man && me.man.nose ? 0.26 : -0.26) : gd && gd.tip ? gd.tip * 0.2 : air && !flip ? -clamp(me.vz * 0.03, -0.2, 0.25) : 0, wantRoll = -lean * 0.14 + (grab ? grab.at[1] * 2.2 : 0);
+      if (!flip) { roll -= TURN * Math.round(roll / TURN); yaw -= TURN * Math.round(yaw / TURN); } // a flip that has come round is level again, however many turns it took
+      roll = flip ? flip.roll * e * TURN : lerp(roll, wantRoll, Math.min(1, dt * 14)); yaw = flip ? flip.yaw * e * TURN : lerp(yaw, wantYaw, Math.min(1, dt * 12)); pitch = lerp(pitch, wantPitch, Math.min(1, dt * 12));
       deck.rotation.set(roll, pitch, yaw); deck.position.set(0, 0, 0);
       // a bail: she goes over the front and down, and the board runs on without her
-      fall = lerp(fall, bailed ? 1 : 0, Math.min(1, dt * (bailed ? 7 : 5))); body.rotation.set(-lean * 0.2 * (1 - fall), fall * 1.35, 0); body.position.set(fall * 0.5, 0, -fall * 0.25);
+      fall = lerp(fall, bailed ? 1 : 0, Math.min(1, dt * (bailed ? 7 : 5))); pose.fall = fall;
+      if (rig) { body.rotation.set(-lean * 0.2 * (1 - fall), 0, 0); body.position.set(0, 0, pose.lift); } else { body.rotation.set(-lean * 0.2 * (1 - fall), fall * 1.35, 0); body.position.set(fall * 0.5, 0, -fall * 0.25); }
       if (bailed) { deck.position.set(1.2 + (1.25 - me.bailT) * 2.2, -0.5, 0); deck.rotation.set(roll, 0, yaw + (1.25 - me.bailT) * 5); }
       root.position.set(where.x, where.y, me.z); root.rotation.z = where.h - lean * (air ? 0.05 : 0.16);
     }
@@ -317,25 +353,31 @@
         const par = b => (b.parent && b.parent.isBone ? W[b.parent.name] : NONE);
         const set = (name, qw) => { const b = B[name], pa = par(b); b.quaternion.copy(pa.q).invert().multiply(qw); W[name].q.copy(qw); W[name].p.copy(b.position).applyQuaternion(pa.q).add(pa.p); };
         const carry = name => { const b = B[name], pa = par(b); W[name].q.copy(pa.q).multiply(b.quaternion); W[name].p.copy(b.position).applyQuaternion(pa.q).add(pa.p); };
-        const hipA = V(0, 0, 0), neckA = V(0, 0, 0), sd = V(0, 0, 0), kA = V(0, 0, 0), nA = V(0, 0, 0), d1 = V(0, 0, 0), d2 = V(0, 0, 0), goal = V(0, 0, 0), Rs = Q(), part = Q(), yawQ = Q(), qq = Q(), kneeF = dirA(hintF), kneeB = dirA(hintB), elbow = dirA(hintE);
+        const hipA = V(0, 0, 0), neckA = V(0, 0, 0), sd = V(0, 0, 0), kA = V(0, 0, 0), nA = V(0, 0, 0), d1 = V(0, 0, 0), d2 = V(0, 0, 0), goal = V(0, 0, 0), Rs = Q(), part = Q(), yawQ = Q(), qq = Q(), foot = Q(), kneeF = dirA(hintF), kneeB = dirA(hintB), elbow = dirA(hintE);
         const turn = (k, yaw) => part.copy(ONE).slerp(Rs, k).multiply(yawQ.setFromAxisAngle(upA, yaw));
         const limb = (up, low, end, a, b, hint, flat) => {
           carry(up); const p0 = W[up].p; bend(p0, goal, a, b, hint, kA); d1.subVectors(kA, p0); d2.subVectors(goal, kA); nA.crossVectors(d1, d2); if (nA.lengthSq() < 1e-7) nA.crossVectors(hint, d1);
           set(up, frame(d1, nA, qq).multiply(off[up])); set(low, frame(d2, nA, qq).multiply(off[low])); if (flat) set(end, flat); else carry(end);
         };
         for (const k of Object.keys(parts)) parts[k].visible = false; for (const m of [head, cap, footF, footB, handF, handB]) m.visible = false;
+        const fromA = new T.Matrix4().copy(toA).invert(), low = V(0, 0, 0), kn = V(0, 0, 0), PADS = [['head', 0.2], ['neck_01', 0.12], ['spine_03', 0.16], ['pelvis', 0.14], ['hand_l', 0.05], ['hand_r', 0.05], ['lowerarm_l', 0.05], ['lowerarm_r', 0.05], ['calf_l', 0.07], ['calf_r', 0.07], ['foot_l', 0.08], ['foot_r', 0.08]];
         rig = () => {
+          const push = pose.push, down = pose.fall, open = 0.8 * push * (1 - down);   // pushing, she turns to face down the road
           hipA.copy(now.hip).applyMatrix4(toA); neckA.copy(now.neck).applyMatrix4(toA); sd.subVectors(neckA, hipA).normalize(); Rs.setFromUnitVectors(sd0, sd);
           // the hips sit where they are asked to; the spine carries the lean up to the shoulders and opens them down the road
-          { const b = B.pelvis, pa = par(b); turn(0.45, 0.04); goal.copy(seat).applyQuaternion(part).negate().add(hipA); qq.copy(part).multiply(R.pelvis.q); W.pelvis.q.copy(qq); W.pelvis.p.copy(goal); b.quaternion.copy(pa.q).invert().multiply(qq); b.position.copy(goal).sub(pa.p).applyQuaternion(yawQ.copy(pa.q).invert()); }
-          set('spine_01', turn(0.6, 0.08).multiply(R.spine_01.q)); set('spine_02', turn(0.8, 0.17).multiply(R.spine_02.q)); set('spine_03', turn(1, 0.3).multiply(R.spine_03.q));
-          set('neck_01', turn(0.7, 0.55).multiply(R.neck_01.q)); set('head', turn(0.3, 1.0).multiply(R.head.q));
+          { const b = B.pelvis, pa = par(b); turn(0.45, 0.04 + open); goal.copy(seat).applyQuaternion(part).negate().add(hipA); qq.copy(part).multiply(R.pelvis.q); W.pelvis.q.copy(qq); W.pelvis.p.copy(goal); b.quaternion.copy(pa.q).invert().multiply(qq); b.position.copy(goal).sub(pa.p).applyQuaternion(yawQ.copy(pa.q).invert()); }
+          set('spine_01', turn(0.6, 0.08 + open * 0.95).multiply(R.spine_01.q)); set('spine_02', turn(0.8, 0.17 + open * 0.9).multiply(R.spine_02.q)); set('spine_03', turn(1, 0.3 + open * 0.8).multiply(R.spine_03.q));
+          set('neck_01', turn(0.7, (0.55 + open * 0.6) * (1 - down * 0.7)).multiply(R.neck_01.q)); set('head', turn(0.3, (1.0 + open * 0.35) * (1 - down * 0.8)).multiply(R.head.q));
           carry('clavicle_l'); carry('clavicle_r');
           goal.copy(now.hF).applyMatrix4(toA); limb('upperarm_l', 'lowerarm_l', 'hand_l', UA, FA, elbow, null);
           goal.copy(now.hB).applyMatrix4(toA); limb('upperarm_r', 'lowerarm_r', 'hand_r', UA, FA, elbow, null);
-          // the feet: flat, across the board, the ankle a little behind the middle of the shoe
-          goal.copy(now.fF); goal.z += rise; goal.y += 0.06; goal.applyMatrix4(toA); limb('thigh_l', 'calf_l', 'foot_l', TH, SH, kneeF, R.foot_l.q);
-          goal.copy(now.fB); goal.z += rise; goal.y += 0.06; goal.applyMatrix4(toA); limb('thigh_r', 'calf_r', 'foot_r', TH, SH, kneeB, R.foot_r.q);
+          // the feet: flat on the board, the front one angled a little down the road. Pushing, the back foot points the way she is going
+          // and the knees follow the hips round. Down on the road the feet just follow the legs.
+          const flat = down < 0.4, yF = 0.28 + 0.45 * push, yB = 1.45 * push;
+          goal.copy(now.fF); goal.z += rise; goal.y += 0.06; goal.applyMatrix4(toA); limb('thigh_l', 'calf_l', 'foot_l', TH, SH, kn.copy(kneeF).applyAxisAngle(upA, open), flat ? foot.setFromAxisAngle(upA, yF).multiply(R.foot_l.q) : null);
+          goal.copy(now.fB); goal.z += rise; goal.y += 0.06 * (1 - push); goal.applyMatrix4(toA); limb('thigh_r', 'calf_r', 'foot_r', TH, SH, kn.copy(kneeB).applyAxisAngle(upA, open), flat ? foot.setFromAxisAngle(upA, yB).multiply(R.foot_r.q) : null);
+          // never under the road: whatever of her is lowest (a hand, her head, a hip) rests on it
+          let under = 0; if (down > 0.02) for (const [name, pad] of PADS) { const z = low.copy(W[name].p).applyMatrix4(fromA).z - pad + 0.02; if (z < under) under = z; } pose.lift = -under;
         };
         return true;
       } catch (e) { rig = null; return false; }
@@ -348,5 +390,5 @@
   let figure = null;
   const model = base => figure || (figure = import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => new m.GLTFLoader().loadAsync(base + '/real/skater.glb')).catch(() => { figure = null; return null; }));
 
-  window.FBSkate = { FLIPS, CRUISE, FAST, SLOW, BONES, plan, at, newRun, step, auto, build, model };
+  window.FBSkate = { FLIPS, GRABS, GRINDS, flipFor, grabFor, grindFor, CRUISE, FAST, SLOW, BONES, plan, at, newRun, step, auto, build, model };
 })();
