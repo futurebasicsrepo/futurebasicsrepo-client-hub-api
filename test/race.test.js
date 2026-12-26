@@ -164,6 +164,11 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   assert.ok(real.cross.every(x => Number.isInteger(x[0]) && x[0] >= 0 && x[0] < P.length && x[2] >= 0 && x[2] < 180 && x[1] === x[1].toUpperCase()), 'a crossing has a point on the course, a sign and a bearing');
   assert.ok(real.cross.every((x, i) => i === 0 || x[0] - real.cross[i - 1][0] >= 4), 'crossings are in order and apart');
   assert.match(src('race/look.js'), /real\.cross/); assert.match(src('race/city.js'), /opts\.real\.cross/); assert.match(src('race/game.js'), /track\.profile\(CARS\.formula\), real\)/);
+  // the real streets round the course are laid as asphalt between pavements, each with its width; a crossing knows how wide its street is
+  assert.ok(real.roads.length > 300, `${real.roads.length} runs of street`);
+  assert.ok(real.roads.every(row => row.length >= 5 && row.length % 2 === 1 && row[0] >= 60 && row[0] <= 200), 'a street has a width in decimetres and two points or more');
+  assert.ok(real.cross.every(x => x[3] >= 60 && x[3] <= 200), 'a crossing carries the width of its street');
+  for (const re of [/opts\.real\.roads/, /uGrain/, /stats0\.streets/, /stats0\.rooftops/, /stats0\.parked/, /stats0\.lamps/]) assert.match(src('race/city.js'), re);
   // trees are leaves, flags fly, walls darken at the pavement and photographed windows mirror the sky
   for (const re of [/alphaTest: 0\.5/, /customDepthMaterial/, /stats0\.flags/, /const grounded = /, /const glaze = /, /metalnessMap = both/]) assert.match(src('race/city.js'), re);
   // the game loads them from the hub, beside its other files, and says where they came from

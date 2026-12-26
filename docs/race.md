@@ -131,14 +131,22 @@ Set in the city's `theme` in `cities.mjs`, drawn by `city.js`:
   the road with the green street sign beside it. `build-real.mjs` takes a saved Overpass answer for the roads as a third argument.
 - **Flags** (`flags`): the Parkway flies flags of the world, so the poles along it carry plain national flags that move in the wind.
 
+- **The street grid** (`roads` in the city's file): every named street within 300 m of the course, with its width, from OpenStreetMap. The
+  game lays each as asphalt between pavements, with a yellow line down the wide ones, over the photograph of the ground. Cars are parked
+  at the kerb along each street that crosses the course, placed by that street's width (the fourth value of a `cross` entry).
+- **Street lamps** stand down both sides by day as well as by night (lit only at night), except where a signal stands at a crossing.
+- **Rooftops**: a flat roof sits a little below the top of its walls, which makes the parapet, and big roofs carry their plant.
+
 ### How the street is made to look real
 
 - **Trees** are crowns of leaf cards (one shape, repeated), lit as one soft mass and darker underneath; they cast leaf-shaped shadows.
 - **Windows** in a photographed front are found once, when the picture loads (the darkest part of it), and become glass that mirrors the
   sky; the picture's light and dark become a little relief, so brick and stone catch the sun.
 - **Walls** darken where they meet the pavement, as less of the sky reaches them there.
+- **The ground** photograph is a metre or two to the dot, so a fine grain is laid over it (stronger on grass) to stop it reading as a blur
+  at the height of a car.
 
-`window.fbrScenery` in the browser says what was placed (buildings, named, people, murals, carts, trees, flags, corners).
+`window.fbrScenery` in the browser says what was placed (buildings, named, people, murals, carts, trees, flags, corners, streets, rooftops, parked, lamps).
 
 The landmarks with their own models (City Hall, the Basilica, the Art Museum and the rest) keep their plots. A city without these files is drawn
 as before. `circuits.json` marks a city that has them (`real: true`), set by `build-circuits.mjs --scenery` when the file exists.
