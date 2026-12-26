@@ -87,7 +87,11 @@ Philadelphia is drawn from the real city, not made-up blocks. `node scripts/race
 
 - **Buildings** (`philadelphia.json`): every building within about 320 m of the course, and the tall ones further off for the skyline, with its
   true outline and height from OpenStreetMap (about 2,200, most with a measured height; the towers come in their stepped parts). The race road
-  is wider than some of the streets it runs on, so a wall that would stand in it is moved back to the road's edge.
+  is wider than some of the streets it runs on, so the part of a building that would stand in it is cut away along the road's edge. A
+  building that stood right across the road is left as its two halves, one each side. The road, its verge and its barriers are the one
+  place no building may stand: `test/race.test.js` walks every point of the course and fails if one does.
+- **The camera** stays over the road (`overRoad` in `game.js`). At a corner the chase camera would otherwise swing out past the kerb and
+  into the building on the corner; the same test checks that it never ends up inside one.
 - **The ground** (`philadelphia-ground.jpg`, and a small one for slower phones): an aerial photograph from USGS NAIP, which is public domain,
   laid exactly under the course. The city's sun is set to the same side as the shadows in the photograph.
 - **Building fronts** (`front-*.jpg`): nine photographed fronts (brick, stone, limestone, offices, glass) from ambientCG and Poly Haven, which

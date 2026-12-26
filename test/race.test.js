@@ -363,3 +363,21 @@ test("the skate run's skater is a real figure: a model with the skeleton the gam
   assert.match(src('race-routes.js'), /loaders\\\/GLTFLoader\\\.js/); assert.match(src('race-routes.js'), /model\/gltf-binary/); assert.match(src('race-routes.js'), /connect-src 'self' blob:/);
   for (const f of ['figure.py', 'dress.py', 'textures.mjs', 'README.md']) assert.ok(existsSync(new URL(`../scripts/race/skater/${f}`, import.meta.url)), `${f} is missing`);
 });
+
+test('no real building stands in the road, and the camera is never inside one', () => {
+  for (const c of circuits.filter(x => x.real)) {
+    const t = G.buildTrack(c), P = t.P, n = t.n, real = JSON.parse(src(`race/real/${c.id}.json`)), RX = real.version >= 2 ? 6 : 5;
+    const B = real.buildings.map(row => { const pts = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = RX; i + 1 < row.length; i += 2) { const x = row[i] / 10, y = row[i + 1] / 10; pts.push([x, y]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { h: row[0] / 10, base: row[1] / 10, pts, x0, y0, x1, y1 }; });
+    const inside = (b, x, y) => { if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) return false; let on = false; const p = b.pts; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) on = !on; return on; };
+    const hit = (x, y, z) => B.some(b => z >= b.base && z <= b.h && inside(b, x, y));
+    // the road, its verge and its barriers: a lattice across the corridor at every point of the course
+    const inRoad = []; for (let i = 0; i < n; i++) for (let off = -12.5; off <= 12.5; off += 2.5) if (hit(P[i].x - P[i].ty * off, P[i].y + P[i].tx * off, 1.5)) inRoad.push(i);
+    assert.deepEqual([...new Set(inRoad)], [], `${c.name}: a building stands in the road at these points of the course`);
+    // the camera: the car anywhere across the road, the camera behind it in the chase and the far view, still turning after the car has turned
+    const inCam = new Set(); for (const [back, high] of [[10.2, 3.1], [15.5, 5.3]]) for (let i = 0; i < n; i++) for (const off of [-7.5, -4, 0, 4, 7.5]) for (const lag of [0, 1, 2]) { const p = P[i], q = P[((i - lag) % n + n) % n], e = G.overRoad(t, p.x - p.ty * off - q.tx * back, p.y + p.tx * off - q.ty * back, i); if (hit(e.x, e.y, high)) inCam.add(i); }
+    assert.deepEqual([...inCam], [], `${c.name}: the camera would be inside a building at these points of the course`);
+    // and a spot already over the road is left where it is
+    const e = G.overRoad(t, P[40].x - P[40].ty * 3, P[40].y + P[40].tx * 3, 40); assert.ok(Math.hypot(e.x - (P[40].x - P[40].ty * 3), e.y - (P[40].y + P[40].tx * 3)) < 1e-9);
+  }
+  assert.match(src('race/game.js'), /const eye = overRoad\(track, player\.x \+ ox \* dist/);
+});
