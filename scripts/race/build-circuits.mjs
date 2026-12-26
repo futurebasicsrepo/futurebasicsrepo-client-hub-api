@@ -72,7 +72,7 @@ function simplify(pts, tol) {
 // what stands beside a circuit, as the game wants it
 // `real` says the city has its own buildings to load (src/race/real/<city>.json, made by build-real.mjs)
 const hasReal = id => existsSync(new URL(`../../src/race/real/${id}.json`, import.meta.url));
-const scenery = c => ({ theme: c.theme, water: c.water || [], parks: c.parks || [], landmarks: c.landmarks || [], ...(hasReal(c.id) ? { real: true } : {}) });
+const scenery = c => ({ theme: c.theme, water: c.water || [], parks: c.parks || [], landmarks: c.landmarks || [], ...(hasReal(c.id) ? { real: true } : {}), ...(c.streets ? { streets: c.streets } : {}) }); // a city's own list of streets (cities.mjs) stands in for the router's
 const nearest = (pts, at) => pts.reduce((m, p) => Math.min(m, dist(p, at)), Infinity);
 
 // the radius of the circle through three points, in metres (Infinity on a straight)

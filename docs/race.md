@@ -90,8 +90,27 @@ Philadelphia is drawn from the real city, not made-up blocks. `node scripts/race
   is wider than some of the streets it runs on, so a wall that would stand in it is moved back to the road's edge.
 - **The ground** (`philadelphia-ground.jpg`, and a small one for slower phones): an aerial photograph from USGS NAIP, which is public domain,
   laid exactly under the course. The city's sun is set to the same side as the shadows in the photograph.
-- **Building fronts** (`front-*.jpg`): eight photographed fronts (brick, stone, offices, glass) from ambientCG, which are CC0. A building's front
-  is chosen from what it is and how tall it is, and repeated in whole windows and whole floors.
+- **Building fronts** (`front-*.jpg`): nine photographed fronts (brick, stone, limestone, offices, glass) from ambientCG and Poly Haven, which
+  are CC0. A building's front is chosen from what it is and how tall it is, and repeated in whole windows and whole floors. Museums, churches,
+  courts and other civic buildings wear limestone.
+- **Roofs**: where OpenStreetMap gives a pointed roof or a spire, the building gets one, so the towers end the way the real ones do.
+- **Named buildings** (`named` in the file): the buildings a Philadelphian would name, from the hand list `known` in `scripts/race/cities.mjs`
+  (the Masonic Temple, the Academy of the Fine Arts, the Inquirer Building, the Free Library, the Rodin Museum, Rodeph Shalom and others).
+  The game calls each one out as the car passes. A landmark with its own model is always called first.
+
+### The people and the street
+
+Set in the city's `theme` in `cities.mjs`, drawn by `city.js`:
+
+- **Crowds** (`crowd`, `wear`): about 1,100 people behind the fences, thickest round the landmarks and on the streets `crowd` names (the
+  Parkway, Broad Street, JFK Boulevard), dressed in the town's team colours. Some jump as the cars pass. Visitors stand on the Art Museum steps.
+- **Murals** (`murals`): Philadelphia is the city of murals, so long walls that face the course carry one. They are our own abstract
+  paintings, drawn by the game, not copies of the real ones.
+- **Food carts** (`carts`): carts and trucks by the landmarks with boards for cheesesteaks, soft pretzels, water ice, hoagies and roast pork.
+- **Street names** (`streets`): Philadelphia lists its own, sampled from the road under each part of the course, so the name on screen
+  changes where the street does.
+
+`window.fbrScenery` in the browser says what was placed (buildings, named, people, murals, carts).
 
 The landmarks with their own models (City Hall, the Basilica, the Art Museum and the rest) keep their plots. A city without these files is drawn
 as before. `circuits.json` marks a city that has them (`real: true`), set by `build-circuits.mjs --scenery` when the file exists.

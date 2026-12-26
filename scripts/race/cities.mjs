@@ -14,7 +14,19 @@ const C = { stone: 0xd9d2c0, cream: 0xe8dcc4, brick: 0xa8523a, glass: 0x9fb8c9, 
 export const CITIES = [
   { id: 'philadelphia', name: 'Philadelphia', country: 'USA',
     corners: [[39.95372, -75.16555], [39.95805, -75.17075], [39.96395, -75.17890], [39.96272, -75.17320], [39.96235, -75.16250], [39.95560, -75.16330]],
-    theme: { sky: [0x4f9fe8, 0xdff1ff], ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway', fronts: ['brick', 'brick', 'stone', 'glass'], sun: [136, 47], photoSky: 'day' },
+    theme: { sky: [0x4f9fe8, 0xdff1ff], ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway', fronts: ['brick', 'brick', 'stone', 'glass'], sun: [136, 47], photoSky: 'day', crowd: 'Parkway|Broad|Kennedy', murals: 9, carts: ['CHEESESTEAKS', 'SOFT PRETZELS', 'WATER ICE', 'HOAGIES', 'ROAST PORK', 'COFFEE'],
+      // what people wear to a race here: the town's teams' greens, reds, oranges and blues among the everyday
+      wear: [0x004c54, 0xe81828, 0xf74902, 0x006bb6, 0xffffff, 0x1d1d22, 0x8a8f96, 0x2f5d8a, 0xd9d6cc, 0x004c54, 0xe81828, 0xf6c343] },
+    // The street at each point of the course, where the router's own account of it was wrong: it called everything from Logan Circle to
+    // Broad Street "Logan Circle". These are from asking which road each point is on. [first point, street] runs.
+    streets: [[0, 'John F. Kennedy Boulevard'], [7, 'North 16th Street'], [25, 'Benjamin Franklin Parkway'], [80, 'Logan Circle'], [100, 'Benjamin Franklin Parkway'], [203, 'Eakins Oval'], [225, 'Spring Garden Street'],
+      [250, 'Pennsylvania Avenue'], [280, 'Hamilton Street'], [310, 'North 20th Street'], [325, 'Spring Garden Street'], [425, 'North Broad Street'], [555, 'John F. Kennedy Boulevard']],
+    // the buildings Philadelphia is known by that the course passes, by their name on the map → the name the game calls out
+    known: { 'Masonic Temple': 'Masonic Temple', 'Pennsylvania Academy of the Fine Arts': 'Academy of the Fine Arts', 'Arch Street United Methodist Church': 'Arch Street Methodist Church', 'Inquirer Building': 'The Inquirer Building',
+      'Parkway Central Library': 'Free Library of Philadelphia', 'Barnes Foundation': 'The Barnes Foundation', 'Rodin Museum': 'Rodin Museum', 'Academy of Natural Sciences of Drexel University': 'Academy of Natural Sciences',
+      'Comcast Center': 'Comcast Center', 'Three Logan Square': 'Three Logan Square', 'One Liberty Place': 'One Liberty Place', 'Penn Center Suburban Station': 'Suburban Station', 'Municipal Services Building': 'Municipal Services Building',
+      'Family Court Building': 'Family Court Building', 'Philadelphia Pennsylvania Temple': 'Philadelphia Temple', 'Congregation Rodeph Shalom': 'Rodeph Shalom', 'Calder Gardens': 'Calder Gardens', 'The Packard': 'The Packard Building',
+      'Centre Square I': 'Centre Square', 'Spring Garden Towers': 'Spring Garden Towers', 'Friends Select School': 'Friends Select School', 'Terminal Commerce Building': 'Terminal Commerce Building' },
     water: [{ line: [[39.9700, -75.1900], [39.9665, -75.1855], [39.9620, -75.1835], [39.9560, -75.1822], [39.9500, -75.1822]], w: 120 }],
     parks: [[[39.9587, -75.1718], [39.9587, -75.1698], [39.9573, -75.1698], [39.9573, -75.1718]], [[39.9648, -75.1805], [39.9640, -75.1775], [39.9626, -75.1780], [39.9634, -75.1810]], [[39.9547, -75.1663], [39.9547, -75.1650], [39.9537, -75.1650], [39.9537, -75.1663]], [[39.9690, -75.1850], [39.9665, -75.1820], [39.9650, -75.1832], [39.9672, -75.1868]]],
     landmarks: [

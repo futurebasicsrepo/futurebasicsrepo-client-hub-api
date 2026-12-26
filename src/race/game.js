@@ -288,7 +288,8 @@
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
       if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula)); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
-      const sights = scene.userData.city, camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
+      const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
+      const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
       const dark = Boolean(look && c.theme && c.theme.night);
@@ -373,7 +374,7 @@
         // where the car is: the street, and the landmark it is passing
         if (sights) sights.tick(now / 1000, player.x, player.y);
         const street = track.street(player.idx); if (street !== run.street) { run.street = street; q('[data-street]').textContent = street; }
-        let sight = ''; if (sights) { let best = Infinity; for (const m of sights.marks) { if (!m.call) continue; const dd = Math.hypot(m.x - player.x, m.y - player.y); if (dd < m.call && dd / m.call < best) { best = dd / m.call; sight = m.name; } } }
+        let sight = ''; if (sights) { let best = Infinity; for (const m of sights.marks) { if (!m.call) continue; const dd = Math.hypot(m.x - player.x, m.y - player.y), rank = dd / m.call + (m.minor ? 1 : 0); if (dd < m.call && rank < best) { best = rank; sight = m.name; } } } // a landmark of the city's comes before a building that is only named
         if (sight !== run.sight) { run.sight = sight; const el = q('[data-sight]'); if (sight) el.textContent = sight; el.parentNode.classList.toggle('sight', Boolean(sight)); }
         drawMini(mini, track, cars, sights ? sights.marks : null);
         if (!run.over && player.prog >= track.total) { run.over = true; finish(run, pos, run.clock); }
@@ -387,7 +388,7 @@
       const { cx, cy, s } = track.box, X = x => W / 2 + (x - cx) * s, Y = y => W / 2 - (y - cy) * s;
       g.clearRect(0, 0, W, W); g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i <= track.n; i += 2) { const p = P[i % track.n]; i ? g.lineTo(X(p.x), Y(p.y)) : g.moveTo(X(p.x), Y(p.y)); } g.closePath();
       g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 9; g.stroke(); g.strokeStyle = '#141416'; g.lineWidth = 5; g.stroke();
-      if (marks) for (const m of marks) { if (!m.call) continue; const x = X(m.x), y = Y(m.y); if (x < 4 || y < 4 || x > W - 4 || y > W - 4) continue; g.fillStyle = '#f6c343'; g.strokeStyle = '#141416'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath(); g.fill(); g.stroke(); }
+      if (marks) for (const m of marks) { if (!m.call || m.minor) continue; const x = X(m.x), y = Y(m.y); if (x < 4 || y < 4 || x > W - 4 || y > W - 4) continue; g.fillStyle = '#f6c343'; g.strokeStyle = '#141416'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath(); g.fill(); g.stroke(); }
       for (const k of cars) { g.beginPath(); g.arc(X(k.x), Y(k.y), k.me ? 8 : 5.5, 0, 6.3); g.fillStyle = k.me ? '#C1121F' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#141416'; g.stroke(); }
     }
 

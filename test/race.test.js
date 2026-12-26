@@ -136,14 +136,23 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   // a front is a photograph that is there, with whole windows and floors to repeat
   for (const f of real.fronts) { assert.ok(existsSync(new URL(`../src/race/real/${f.file}`, import.meta.url)), `${f.file} is missing`); assert.ok(f.w > 5 && f.h > 5 && f.bays >= 1 && f.floors >= 1); }
   const toRoad = (x, y) => { let best = Infinity; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)); best = Math.min(best, Math.hypot(x - a.x - dx * k, y - a.y - dy * k)); } return best; };
-  let tall = 0; for (const b of real.buildings) { assert.ok(b[0] > 25 && b[0] <= 4200 && b[1] >= 0 && b[1] < b[0], 'a height in decimetres, above its base'); assert.ok(real.fronts[b[2]], 'a front that exists'); assert.ok(b.length >= 11 && b.length % 2 === 1, 'an outline of three points or more'); if (b[0] > 1500) tall++; }
+  let tall = 0; for (const b of real.buildings) { assert.ok(b[0] > 25 && b[0] <= 4200 && b[1] >= 0 && b[1] < b[0], 'a height in decimetres, above its base'); assert.ok(real.fronts[b[2]], 'a front that exists'); assert.ok(b.length >= 12 && b.length % 2 === 0, 'an outline of three points or more'); assert.ok(b[5] >= 0 && b[5] < b[0] - b[1], 'a pointed roof is shorter than its building'); if (b[0] > 1500) tall++; }
+  assert.equal(real.version, 2); assert.ok(real.buildings.filter(b => b[5] > 0).length >= 40, 'spires and pointed roofs are there');
   assert.ok(tall >= 8, `${tall} towers over 150 m: the skyline is there`);
   // no wall stands in the race road (16 m of road and 5 m each side): checked on the buildings beside the course
-  let closest = Infinity; for (const b of real.buildings.slice(0, 700)) for (let i = 5; i < b.length; i += 2) closest = Math.min(closest, toRoad(b[i] / 10, b[i + 1] / 10));
+  let closest = Infinity; for (const b of real.buildings.slice(0, 700)) for (let i = 6; i < b.length; i += 2) closest = Math.min(closest, toRoad(b[i] / 10, b[i + 1] / 10));
   assert.ok(closest > 13, `a building comes within ${closest.toFixed(1)} m of the centre line`);
   // the photograph covers the whole course, and both sizes of it are there
   const g = real.ground; assert.ok(g && existsSync(new URL(`../src/race/real/${g.file}`, import.meta.url)) && existsSync(new URL(`../src/race/real/${g.small}`, import.meta.url)));
   assert.ok(P.every(p => p.x > g.x0 + 300 && p.x < g.x1 - 300 && p.y > g.y0 + 300 && p.y < g.y1 - 300), 'the course is well inside the photograph'); assert.match(g.source, /public domain/);
+  // the buildings a Philadelphian would name are called out as the car passes, and the town's people, murals and food carts are set
+  const names = real.named.map(n => n[0]); for (const n of ['Masonic Temple', 'Academy of the Fine Arts', 'The Inquirer Building', 'Free Library of Philadelphia', 'Rodin Museum', 'Comcast Center', 'One Liberty Place']) assert.ok(names.includes(n), `${n} is not named`);
+  assert.ok(real.named.every(n => n.length === 5 && n[3] > 5 && n[4] < 320), 'a named building has a place, a height and a distance from the road');
+  assert.ok(real.fronts.some(f => f.file === 'front-limestone.jpg'), 'civic buildings wear limestone');
+  assert.ok(c.theme.murals >= 6 && c.theme.carts.includes('CHEESESTEAKS') && c.theme.carts.includes('WATER ICE') && c.theme.wear.length >= 4 && new RegExp(c.theme.crowd).test('Benjamin Franklin Parkway'));
+  // street names follow the road: Logan Circle is the circle, not the half of the course after it
+  const st = c.streets, at = i => st.filter(x => x[0] <= i).pop()[1]; assert.equal(at(85), 'Logan Circle'); assert.match(at(150), /Parkway/); assert.match(at(230), /Spring Garden/); assert.match(at(450), /Broad/);
+  assert.match(src('race/city.js'), /stats = \{|stats:/); assert.match(src('race/game.js'), /fbrScenery/);
   // the game loads them from the hub, beside its other files, and says where they came from
   assert.match(src('race/game.js'), /assets \+ '\/real\/' \+ c\.id \+ '\.json'/); assert.match(src('race/game.js'), /buildings © OpenStreetMap contributors/); assert.match(src('race-routes.js'), /race\/real\//);
 });

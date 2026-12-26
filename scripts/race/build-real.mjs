@@ -9,13 +9,16 @@
 //
 // What comes out is small enough for a phone: outlines in decimetres from the circuit's centre (the same flat x, y the game drives in),
 // a height, where the building starts above the ground (a tower's upper parts), what its front is made of and its colour.
-// A building is [height, base, front, colour, shop, x0, y0, x1, y1, ...]: lengths in decimetres, front as an index into `fronts`, shop 1 when it stands on the course.
+// A building is [height, base, front, colour, shop, roof, x0, y0, x1, y1, ...]: lengths in decimetres, front as an index into `fronts`, shop 1 when it
+// stands on the course, roof how much of its height is a pointed roof (a spire, a pyramid, a gable; 0 for a flat one).
+// `named` is the buildings a city is known by that the course passes ([name, x, y, height in metres]), for the game to call out by name.
 //
 // The race road is 16 m wide with 5 m of verge and barrier each side, wider than some of the real streets it runs on. A wall that would
 // stand in it is moved back to the edge of that corridor, so the street keeps its walls and the road stays clear. A building right on
 // the centre line (a bridge between two blocks) is left out.
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import sharp from 'sharp';
+import { CITIES } from './cities.mjs';
 
 const ARGS = process.argv.slice(2), [ID, SAVED] = ARGS.filter(a => !a.startsWith('--')), GROUND = !ARGS.includes('--no-ground');
 if (!ID) { console.error('which city? node scripts/race/build-real.mjs philadelphia'); process.exit(1); }
@@ -36,6 +39,8 @@ const FRONTS = [
   { kind: 'panel', from: 'Facade024A', lift: 1.5, w: 27.2, h: 37.2, bays: 8, floors: 12, rough: 0.7, metal: 0.1, tints: [0xffffff, 0xdfe6ee, 0xede5db, 0xf4f4f4] },
   { kind: 'glass', from: 'Facade001', lift: 1.45, w: 15, h: 17.5, bays: 10, floors: 5, rough: 0.16, metal: 0.6, tints: [0xffffff, 0xd4eaff, 0xc6efe8, 0xe6dfff, 0xbfd3e6] },
   { kind: 'darkglass', from: 'Facade023A', lift: 1.6, w: 24, h: 30.4, bays: 16, floors: 8, rough: 0.2, metal: 0.55, tints: [0xffffff, 0xdbe7f4, 0xf0f0f0] },
+  // dressed stone with no windows, for museums, churches, courts and libraries (Poly Haven, CC0; fetched by --surfaces)
+  { kind: 'limestone', file: true, w: 7, h: 7, bays: 1, floors: 1, rough: 0.85, metal: 0, tints: [0xffffff, 0xf6efe0, 0xece6d8, 0xe3dccb] },
 ], KIND = Object.fromEntries(FRONTS.map((f, i) => [f.kind, i]));
 const pick = (roll, table) => { let acc = 0; for (const [kind, share] of table) { acc += share; if (roll < acc) return KIND[kind]; } return KIND[table[table.length - 1][0]]; };
 const k = Math.cos(circuit.center[0] * Math.PI / 180), XY = (lat, lon) => [(lon - circuit.center[1]) * 111320 * k, (lat - circuit.center[0]) * 110540];
@@ -70,7 +75,10 @@ for (const e of data.elements || []) {
 // a building drawn in parts is drawn as its parts only (the outline would fill in the gaps between a tower's steps)
 const parts = raw.filter(b => b.part).map(b => ({ ...b, c: centre(b.r) }));
 const whole = raw.filter(b => !b.part && !(b.a > 60 && parts.some(p => inside(p.c[0], p.c[1], b.r))));
-const out = [], count = { near: 0, skyline: 0, moved: 0, dropped: 0, heights: 0 };
+const out = [], named = new Map(), count = { near: 0, skyline: 0, moved: 0, dropped: 0, heights: 0, roofs: 0 };
+// what a city is known by is listed by hand in cities.mjs (`known`: the name on the map → the name the game calls out)
+const KNOWN = (CITIES.find(c => c.id === ID) || {}).known || {};
+const isCivic = t => /^(museum|gallery|attraction)$/.test(t.tourism || '') || /^(place_of_worship|library|courthouse|theatre|townhall|arts_centre)$/.test(t.amenity || '') || /^(cathedral|church|temple|synagogue|civic|public|museum)$/.test(t.building || '') || Boolean(t.historic && t.historic !== 'no');
 for (const b of [...whole, ...parts]) {
   const t = b.t, q = rnd(b.id), c = centre(b.r), road = toRoad(c[0], c[1]);
   if (/^(roof|carport|shed|garage|garages|construction|bridge)$/.test(t.building || '') || t.layer < 0 || t.location === 'underground') continue;
@@ -96,17 +104,23 @@ for (const b of [...whole, ...parts]) {
     : /terrace|house|semidetached|residential|apartments|detached/.test(kind) ? pick(roll, [['brick', 0.62], ['brownbrick', 0.3], ['panel', 0.08]]) : pick(roll, [['brick', 0.5], ['brownbrick', 0.25], ['band', 0.1], ['panel', 0.15]]);
   // its shade: the tag's own colour is only a hint (the picture already has the material's colour), so it is one of the front's tints
   const tints = FRONTS[front].tints, colour = tints[Math.floor(q() * tints.length)];
-  const d10 = v => Math.round(v * 10);
-  out.push({ d: road.d, row: [d10(h), d10(base), front, colour, road.d < 70 && base < 1 && h > 7 ? 1 : 0, ...r.flatMap(p => [d10(p[0]), d10(p[1])])] });
+  const d10 = v => Math.round(v * 10), civic = isCivic(t) && !b.part;
+  // a pointed roof where the map says there is one: the top `roof` metres of the building narrow to a point (a spire, a pyramid, a gable)
+  let roof = /^(pyramidal|gabled|hipped|half-hipped|dome|onion|round|cone|gambrel|mansard)$/.test(t['roof:shape'] || '') ? (metres(t['roof:height']) ?? Math.min(h * 0.22, Math.sqrt(b.a) * 0.4)) : 0; roof = Math.max(0, Math.min(roof, h - base - 2.5)); if (roof > 0.6) count.roofs++; else roof = 0;
+  const useFront = civic && h < 60 ? KIND.limestone : front, tintOf = FRONTS[useFront].tints;
+  out.push({ d: road.d, row: [d10(h), d10(base), useFront, useFront === front ? colour : tintOf[Math.floor(q() * tintOf.length)], road.d < 70 && base < 1 && h > 7 && !civic ? 1 : 0, d10(roof), ...r.flatMap(p => [d10(p[0]), d10(p[1])])] });
   if (road.d < NEAR) count.near++; else count.skyline++;
 }
 out.sort((a, b) => a.d - b.d);
+// the buildings the city is known by, wherever they are within sight of the course (also those drawn in parts, whose outline is not itself drawn)
+for (const b of raw) { const name = !b.part && b.t.name && KNOWN[b.t.name]; if (!name) continue; const c = centre(b.r), road = toRoad(c[0], c[1]), was = named.get(name); if (road.d > 300 || (was && was.a >= b.a)) continue;
+  const tall = Math.max(metres(b.t.height) || 0, ...parts.filter(p => inside(p.c[0], p.c[1], b.r)).map(p => metres(p.t.height) || 0), 12); named.set(name, { d: road.d, a: b.a, row: [name, Math.round(c[0]), Math.round(c[1]), Math.round(tall), Math.round(road.d)] }); }
 mkdirSync(new URL('.', OUT), { recursive: true });
 
 // ---------- the fronts: fetched once (--fronts), 512 px each ----------
 // `lift` brightens a dark front, so a street in shade is not a black wall
 if (ARGS.includes('--fronts')) { const { execFileSync } = await import('node:child_process'), { tmpdir } = await import('node:os');
-  for (const f of FRONTS) { const zip = `${tmpdir()}/${f.from}.zip`, r = await fetch(`https://ambientcg.com/get?file=${f.from}_1K-JPG.zip`, { signal: AbortSignal.timeout(170000) }); if (!r.ok) throw new Error(`${f.from}: ${r.status}`);
+  for (const f of FRONTS.filter(f => f.from)) { const zip = `${tmpdir()}/${f.from}.zip`, r = await fetch(`https://ambientcg.com/get?file=${f.from}_1K-JPG.zip`, { signal: AbortSignal.timeout(170000) }); if (!r.ok) throw new Error(`${f.from}: ${r.status}`);
     writeFileSync(zip, Buffer.from(await r.arrayBuffer())); const colour = execFileSync('unzip', ['-p', zip, `${f.from}_1K-JPG_Color.jpg`], { maxBuffer: 64 * 1024 * 1024 });
     writeFileSync(new URL(`../../src/race/real/front-${f.kind}.jpg`, import.meta.url), await sharp(colour).resize(512, 512).modulate({ brightness: f.lift || 1 }).jpeg({ quality: 80, mozjpeg: true }).toBuffer()); console.log(`front-${f.kind}.jpg from ${f.from}`); } }
 
@@ -120,7 +134,7 @@ if (ARGS.includes('--surfaces')) { const PH = 'https://dl.polyhaven.org/file/ph-
   const small = await sharp(sky).resize(720, 360).blur(3).greyscale().raw().toBuffer(); let at = 0; for (let i = 0; i < small.length; i++) if (small[i] > small[at]) at = i;
   const band = await sharp(await sharp(sky).resize(1024, 512).extract({ left: 0, top: 236, width: 1024, height: 14 }).toBuffer()).stats();
   console.log(`sky-day.jpg: sun at u ${(((at % 720) + 0.5) / 720).toFixed(3)}, ${(90 - (Math.floor(at / 720) + 0.5) / 360 * 180).toFixed(1)}° up; haze #${band.channels.slice(0, 3).map(c => Math.round(c.mean).toString(16).padStart(2, '0')).join('')}`);
-  for (const [name, id, lift] of [['road-asphalt', 'asphalt_track', 2.6], ['road-pave', 'concrete_pavement', 1.25]]) {
+  for (const [name, id, lift] of [['road-asphalt', 'asphalt_track', 2.6], ['road-pave', 'concrete_pavement', 1.25], ['front-limestone', 'large_sandstone_blocks', 1.2]]) {
     writeFileSync(real(`${name}.jpg`), await sharp(await get(`${PH}Textures/jpg/1k/${id}/${id}_diff_1k.jpg`)).resize(512, 512).modulate({ brightness: lift, saturation: 0.7 }).jpeg({ quality: 82, mozjpeg: true }).toBuffer());
     writeFileSync(real(`${name}-n.jpg`), await sharp(await get(`${PH}Textures/jpg/1k/${id}/${id}_nor_gl_1k.jpg`)).resize(512, 512).jpeg({ quality: 84 }).toBuffer()); console.log(`${name}.jpg and ${name}-n.jpg from ${id}`); } }
 
@@ -140,7 +154,7 @@ if (GROUND) {
 }
 if (existsSync(bigFile) && existsSync(smallFile)) { const st = await sharp(readFileSync(bigFile)).stats(); ground = { file: `${ID}-ground.jpg`, small: `${ID}-ground-small.jpg`, x0: +gx0.toFixed(1), y0: +gy0.toFixed(1), x1: +gx1.toFixed(1), y1: +gy1.toFixed(1), mean: st.channels.slice(0, 3).map(c => Math.round(c.mean)), source: 'Aerial photograph: USGS National Agriculture Imagery Program (public domain)' }; }
 
-const doc = { id: ID, version: 1, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', fronts: FRONTS.map(f => ({ kind: f.kind, file: `front-${f.kind}.jpg`, w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
+const doc = { id: ID, version: 2, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', named: [...named.values()].sort((a, b) => a.d - b.d).map(x => x.row), fronts: FRONTS.map(f => ({ kind: f.kind, file: `front-${f.kind}.jpg`, w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
 writeFileSync(OUT, JSON.stringify(doc));
 if (ground) console.log(`${ID}: ground photo ${Math.round(gx1 - gx0)} × ${Math.round(gy1 - gy0)} m, ${(readFileSync(bigFile).length / 1024).toFixed(0)} KB and ${(readFileSync(smallFile).length / 1024).toFixed(0)} KB`);
-console.log(`${ID}: ${out.length} buildings (${count.near} beside the course, ${count.skyline} on the skyline), ${count.heights} with a measured height, ${count.moved} with a wall moved out of the road, ${count.dropped} left out · ${(JSON.stringify(doc).length / 1024).toFixed(0)} KB`);
+console.log(`${ID}: ${out.length} buildings (${count.near} beside the course, ${count.skyline} on the skyline), ${count.heights} with a measured height, ${count.roofs} with a pointed roof, ${named.size} known by name, ${count.moved} with a wall moved out of the road, ${count.dropped} left out · ${(JSON.stringify(doc).length / 1024).toFixed(0)} KB`);
