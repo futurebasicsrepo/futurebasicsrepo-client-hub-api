@@ -14,7 +14,7 @@
 // and the hub emails the code to the address on their Shopify account.
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { CITIES, CARS, TIERS, CODE_DAYS, seal, unseal, customerOf, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from './race.js';
+import { CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from './race.js';
 
 const file = name => readFileSync(new URL(name, import.meta.url));
 const DISCOUNT_CREATE = `mutation RaceDiscountCreate($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message code } } }`;
@@ -29,10 +29,12 @@ export function registerRaceRoutes(app, d) {
   const limited = (req, reply, what, limit) => throttle(`race-${what}:${req.ip}`, { limit, windowMs: 3600_000 }) || (bad(reply, 'Too many tries from here. Please wait a few minutes.', 429), false);
 
   // ---- the game's files: read once, sent with a fingerprint so a browser asks again only for what changed ----
-  const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/look.js': ['./race/look.js', 'text/javascript; charset=utf-8'], '/race/cars.js': ['./race/cars.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
+  const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/look.js': ['./race/look.js', 'text/javascript; charset=utf-8'], '/race/cars.js': ['./race/cars.js', 'text/javascript; charset=utf-8'], '/race/skate.js': ['./race/skate.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
   // a city's real buildings and its ground photographed from the air (src/race/real, made by scripts/race/build-real.mjs)
   try { for (const name of readdirSync(new URL('./race/real/', import.meta.url))) { if (/^[a-z-]+\.json$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'application/json; charset=utf-8']; else if (/^[a-z-]+\.jpg$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'image/jpeg']; } } catch { /* no city has them yet */ }
   const circuits = JSON.parse(file('./race/circuits.json').toString('utf8')).circuits, lengthOf = Object.fromEntries(circuits.map(c => [c.id, raceMetres(c.lengthM)]));
+  // a city's skate run: how long its stretch of the course is, and the score that wins it (from circuits.json, as the game reads them)
+  const skateOf = Object.fromEntries(circuits.filter(c => c.skate && SKATE.includes(c.id)).map(c => { const k = Math.cos(c.center[0] * Math.PI / 180); let m = 0; for (let i = c.skate.from; i < c.skate.to; i++) { const a = c.points[i % c.points.length], b = c.points[(i + 1) % c.points.length]; m += Math.hypot((b[1] - a[1]) * 111320 * k, (b[0] - a[0]) * 110540); } return [c.id, { metres: m, target: c.skate.target }]; }));
   for (const [path, [name, type]] of Object.entries(assets)) {
     const body = file(name), etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
     app.get(path, async (req, reply) => { reply.header('ETag', etag).header('Cache-Control', 'public, max-age=300').header('Access-Control-Allow-Origin', '*'); if (req.headers['if-none-match'] === etag) return reply.code(304).send(); return reply.type(type).send(body); });
@@ -103,11 +105,13 @@ export function registerRaceRoutes(app, d) {
   app.post('/v1/public/race/start', async (req, reply) => {
     if (!limited(req, reply, 'start', 240)) return; const b = req.body || {};
     if (!CITIES.includes(b.city)) return bad(reply, 'That city is not on the calendar');
+    if (b.mode === 'skate') { if (!skateOf[b.city]) return bad(reply, 'That city has no skate run'); return { run: seal(secret, 'run', { id: randomUUID(), city: b.city, mode: 'skate', at: Date.now() }) }; }
     return { run: seal(secret, 'run', { id: randomUUID(), city: b.city, car: CARS.includes(b.car) ? b.car : 'formula', at: Date.now() }) };
   });
   app.post('/v1/public/race/finish', async (req, reply) => {
     if (!limited(req, reply, 'finish', 240)) return; const b = req.body || {}, ticket = unseal(secret, 'run', b.run);
-    const res = checkFinish({ ticket, city: b.city, timeMs: b.timeMs, position: b.position, lengthM: lengthOf[b.city] }); if (res.error) return bad(reply, res.error);
+    // a skate run is checked by its own rules (its ticket says which it was), and is then kept and rewarded as a win is
+    const res = ticket && ticket.mode === 'skate' ? checkSkate({ ticket, city: b.city, score: b.score, timeMs: b.timeMs, ...(skateOf[b.city] || {}) }) : checkFinish({ ticket, city: b.city, timeMs: b.timeMs, position: b.position, lengthM: lengthOf[b.city] }); if (res.error) return bad(reply, res.error);
     const w = res.ok, cid = customerOf(b.customer, customerSecret());
     if (!w.win) return { win: false };
     if (!cid) return { win: true, receipt: seal(secret, 'receipt', { id: ticket.id, city: w.city, timeMs: w.timeMs, position: w.position, at: Date.now() }) };

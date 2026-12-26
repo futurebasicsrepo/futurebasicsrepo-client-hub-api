@@ -52,10 +52,29 @@ export function checkFinish({ ticket, city, timeMs, position, lengthM, now = Dat
   if (t < leastMs(lengthM) || t > now - ticket.at + 5000) return { error: 'That time is not possible on this circuit' };
   return { ok: { city, timeMs: t, position: p, win: p <= 3 } };
 }
-export const receiptFresh = (r, now = Date.now()) => Boolean(r && CITIES.includes(r.city) && now - r.at < RECEIPT_DAYS * 86400_000);
+// ---- the skate run: a second way to play a city, for points (src/race/skate.js). A run that reaches its target is a win. ----
+export const SKATE = ['philadelphia'];                       // the cities with a skate run
+export const skateKey = city => `skate-${city}`;             // how a skate win is kept beside the race wins
+export const isSkateKey = key => SKATE.some(c => skateKey(c) === key);
+const SKATE_TOP = 24, SKATE_RATE = 6000;                     // m/s no skater in the game reaches, and points a second no run can average
+// A skate run, checked against its ticket. → { ok: { city (the key it is kept under), timeMs, position: 1, score, win } } | { error }
+export function checkSkate({ ticket, city, score, timeMs, metres, target, now = Date.now() }) {
+  if (!ticket || ticket.mode !== 'skate') return { error: 'That run was not started here' };
+  if (!SKATE.includes(city) || ticket.city !== city) return { error: 'That run was for another city' };
+  const t = Math.round(Number(timeMs)), pts = Math.round(Number(score));
+  if (!Number.isFinite(t) || !Number.isFinite(pts) || pts < 0) return { error: 'That result cannot be read' };
+  if (now - ticket.at > RUN_HOURS * 3600_000) return { error: 'That run was started too long ago. Skate again.' };
+  // the run cannot be quicker than the street is long, cannot have taken longer than the time since it started, and cannot have scored faster than any run can
+  if (t < Number(metres) / SKATE_TOP * 1000 || t > now - ticket.at + 5000) return { error: 'That time is not possible on this run' };
+  if (pts > t / 1000 * SKATE_RATE) return { error: 'That score is not possible on this run' };
+  return { ok: { city: skateKey(city), timeMs: t, position: 1, score: pts, win: pts >= Number(target) } };
+}
+
+export const receiptFresh = (r, now = Date.now()) => Boolean(r && (CITIES.includes(r.city) || isSkateKey(r.city)) && now - r.at < RECEIPT_DAYS * 86400_000);
 
 // which rewards a player has earned and not been given: wins is the list of cities won, given the tiers already issued
-export function owed(wonCities, given = []) { const n = new Set(wonCities.filter(c => CITIES.includes(c))).size; return TIERS.filter(t => n >= t.needs && !given.includes(t.tier)); }
+// (a skate run won counts as a first win; winning every city means every city's race)
+export function owed(wonCities, given = []) { const n = new Set(wonCities.filter(c => CITIES.includes(c))).size, skated = wonCities.some(isSkateKey); return TIERS.filter(t => (t.tier === 'first' ? n >= 1 || skated : n >= t.needs) && !given.includes(t.tier)); }
 // a code that reads well aloud and is hard to guess: RACE10-7KQ2MX
 export function newCode(percent, rand = randomBytes) { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return `RACE${percent}-${[...rand(6)].map(b => A[b % A.length]).join('')}`; }
 

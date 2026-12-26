@@ -19,6 +19,9 @@ export const CITIES = [
       wear: [0x004c54, 0xe81828, 0xf74902, 0x006bb6, 0xffffff, 0x1d1d22, 0x8a8f96, 0x2f5d8a, 0xd9d6cc, 0x004c54, 0xe81828, 0xf6c343] },
     // The street at each point of the course, where the router's own account of it was wrong: it called everything from Logan Circle to
     // Broad Street "Logan Circle". These are from asking which road each point is on. [first point, street] runs.
+    // The skate run (src/race/skate.js): a stretch of the course, from one of its points to another, and the score that wins it. Here the
+    // Parkway, from its foot by LOVE Park to the Art Museum's steps. The hub reads the target from circuits.json too (src/race-routes.js).
+    skate: { from: 26, to: 204, target: 30000, name: 'the Parkway' },
     streets: [[0, 'John F. Kennedy Boulevard'], [7, 'North 16th Street'], [25, 'Benjamin Franklin Parkway'], [80, 'Logan Circle'], [100, 'Benjamin Franklin Parkway'], [203, 'Eakins Oval'], [225, 'Spring Garden Street'],
       [250, 'Pennsylvania Avenue'], [280, 'Hamilton Street'], [310, 'North 20th Street'], [325, 'Spring Garden Street'], [425, 'North Broad Street'], [555, 'John F. Kennedy Boulevard']],
     // the buildings Philadelphia is known by that the course passes, by their name on the map → the name the game calls out

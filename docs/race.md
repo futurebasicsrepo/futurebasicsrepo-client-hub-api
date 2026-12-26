@@ -154,6 +154,29 @@ as before. `circuits.json` marks a city that has them (`real: true`), set by `bu
 This is the real shape of the city with photographed materials. It is not a photograph of the city: for that, Google's photorealistic 3D
 tiles would be streamed along the course, which needs a Google Maps key with the Map Tiles API turned on.
 
+## The skate run
+
+A second way to play a city, beside the race: on a board, down a stretch of its course, for points. Philadelphia has one (the Parkway,
+from its foot by LOVE Park to the Art Museum). The home screen offers it under the race.
+
+- **What the player does:** the skater rolls on her own. The stick carves across the road (up pushes harder, down slows). **Ollie** pops
+  the board (held longer, higher). **Trick** in the air flips it, and the stick picks the flip: none a kickflip, left a heelflip, right a
+  pop shove-it, down a varial flip, up a 360 flip. Landing on a rail or a ledge grinds it; holding Trick on the ground is a manual. A grind
+  or a manual lasts as long as the balance mark is kept in the middle with the stick. Kickers throw the board up from their lip, and
+  hydrants, cones, benches and crates are there to ollie over. Marks on the road say what is coming: blue to grind, yellow to hop, green to launch.
+- **Scoring:** tricks done one after another are a combo. Each adds its points and one to the multiplier (to ×12); the same trick again in
+  a combo is worth three quarters as much each time. The combo is banked (points × multiplier) after 1.7 s of plain rolling, and a manual
+  keeps it going between one thing and the next. A bail (a flip not finished, a block hit, the balance lost) loses the combo.
+- **Winning:** a run that banks the city's target (30,000 on the Parkway) is a win. It earns the same first-win code as a race podium; it
+  is not one of the seven cities for the 20% code. Bronze is half the target, gold two and a half times it.
+- **Where it is:** `src/race/skate.js` is the rules (`plan`, `newRun`, `step`, and `auto`, a player the tests use) and the picture (the
+  skater, a figure of jointed limbs that eases from one stance to the next, her board, and the things on the road). `game.js` starts a
+  run (`startSkate`) and draws its screen. The run itself is set in `scripts/race/cities.mjs` (`skate: { from, to, target, name }`) and
+  carried in `circuits.json`.
+- **What the hub checks** (`checkSkate` in `src/race.js`): the ticket is a skate ticket for that city, the time is no shorter than the
+  street is long and no longer than since it started, and the score is no more than a run can average. A win is kept in `race_wins` under
+  `skate-<city>`, so it sits beside the race wins. The score itself stays on the device.
+
 ## How the hub keeps it honest
 
 The game runs in the browser, so the hub trusts little of what it is told (`src/race.js`, `src/race-routes.js`).
