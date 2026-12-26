@@ -187,3 +187,7 @@
   .fbr-bal{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 96px)}
   .fbr-skatebtn{padding:10px 14px}.fbr-skatebtn b{font-size:18px}
 }
+/* touches go to the HUD itself, never to a read-out on it: a read-out that is swapped while a finger is on it would lose that finger's lift */
+.fbr-hud,.fbr-hud *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.fbr-hud *{pointer-events:none}
+.fbr-hud button{pointer-events:auto}

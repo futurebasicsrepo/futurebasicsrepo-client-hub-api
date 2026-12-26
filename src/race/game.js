@@ -34,6 +34,18 @@
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: progress lasts the visit */ } } };
 
   // ---------- the circuit: a closed line in metres, with what a car needs to know at each point ----------
+  // Touches on the controls. A phone does not always say that a finger has lifted: a long press (Ollie is held for a grab), a swipe that
+  // starts at the edge of the screen or a touch on something the HUD then takes away can each swallow it, and the button would stay held.
+  // So nothing here relies on that one message. The HUD itself holds every touch from the moment it lands (hold). Each time any finger
+  // lifts, what is still held is checked against the fingers that are really on the screen, and anything without a finger is let go; with
+  // no finger left, everything is. A first finger landing clears whatever an earlier touch left behind, and so does putting the page away.
+  const hold = (hud, e) => { try { hud.setPointerCapture(e.pointerId); } catch (err) { /* a pointer that is already gone */ } };
+  const hands = (hud, up, letGo, held) => { const at = new Map(), note = e => { if (e.type === 'pointerdown' && e.isPrimary && e.pointerType === 'touch' && held().length) letGo(); at.set(e.pointerId, [e.clientX, e.clientY]); };
+    const lifted = e => { const on = e.touches ? Array.from(e.touches) : []; if (!on.length) { at.clear(); return letGo(); } for (const id of held()) { const p = at.get(id); if (p && !on.some(t => Math.hypot(t.clientX - p[0], t.clientY - p[1]) < 90)) { at.delete(id); up({ pointerId: id }); } } };
+    const away = () => { if (document.hidden) letGo(); }, menu = e => e.preventDefault();
+    hud.addEventListener('pointerdown', note, true); hud.addEventListener('pointermove', note, true); hud.addEventListener('lostpointercapture', up); hud.addEventListener('contextmenu', menu);
+    window.addEventListener('touchend', lifted, true); window.addEventListener('touchcancel', lifted, true); window.addEventListener('blur', letGo); document.addEventListener('visibilitychange', away);
+    return () => { window.removeEventListener('touchend', lifted, true); window.removeEventListener('touchcancel', lifted, true); window.removeEventListener('blur', letGo); document.removeEventListener('visibilitychange', away); }; };
   // A spot kept over the road: if (x, y) is further from the middle of the course than the kerb, it is brought back to the kerb. The camera
   // uses it: the road's corridor is the one place a city's buildings are known not to stand (scripts/race/build-real.mjs keeps it clear).
   const OVER = { x: 0, y: 0 };
@@ -324,12 +336,13 @@
         const len = Math.hypot(dx, dy), k = len > R ? R / len : 1, x = dx / R; held.x = Math.abs(x) < 0.1 ? 0 : (x - Math.sign(x) * 0.1) / 0.9; knob.style.transform = `translate(${(dx * k).toFixed(1)}px,${(dy * k).toFixed(1)}px)`; };
       const overBtn = e => { let best = null, bd = Infinity; for (const k of ['g', 'b']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
       const syncBtns = () => { let g = 0, b = 0; presses.forEach(k => { if (k === 'g') g = 1; else if (k === 'b') b = 1; }); if ((g && !held.g) || (b && !held.b)) buzz(8); held.g = g; held.b = b; btn.g.classList.toggle('on', !!(g || keys.g)); btn.b.classList.toggle('on', !!(b || keys.b)); };
-      const down = e => { if (e.target.closest && e.target.closest('[data-quit],[data-cam]')) return; e.preventDefault(); const box = root.getBoundingClientRect(), k = overBtn(e);
+      const down = e => { if (e.target.closest && e.target.closest('[data-quit],[data-cam]')) return; e.preventDefault(); hold(hud, e); const box = root.getBoundingClientRect(), k = overBtn(e);
         if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; const sr = stickEl.getBoundingClientRect(), home = stickEl.classList.contains('on') ? null : sr; if (home) { stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
         else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k); syncBtns(); } };
       const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
       const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
       hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
+      const letGo = () => { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); presses.clear(); syncBtns(); }, off = hands(hud, up, letGo, () => [...presses.keys(), ...(stick.id != null ? [stick.id] : [])]);
       const keys = {}, key = e => { if ((e.key === 'c' || e.key === 'C') && e.type === 'keydown' && !e.repeat) return nextView(); const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'g', w: 'g', W: 'g', ArrowDown: 'b', s: 'b', S: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); if (stick.id == null) knob.style.transform = keys.l === keys.r ? '' : `translate(${keys.l ? -reach() : reach()}px,0)`; };
       const input = () => ({ x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), g: held.g || keys.g, b: held.b || keys.b });
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
@@ -341,7 +354,7 @@
       if (gmap) gmap.attach(scene, camera, T);
 
       const run = { c, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now(), aid: { steer: store.get('fbrace.steer', 'manual') === 'assist', brake: store.get('fbrace.brake', true) !== false } };
-      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.rev(0, false); } };
+      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.rev(0, false); } };
       call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
 
       // the lights: five on, one a second, then all out
@@ -427,19 +440,22 @@
       const reach = () => Math.max(38, stickEl.offsetWidth * 0.38), dead = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
       const moveStick = e => { const R = reach(); let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; const len = Math.hypot(dx, dy); if (len > R) { stick.ox += dx * (1 - R / len); stick.oy += dy * (1 - R / len); dx *= R / len; dy *= R / len; } held.x = dead(dx / R); held.y = dead(-dy / R); knob.style.transform = `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`; };
       const overBtn = e => { let best = null, bd = Infinity; for (const k of ['j', 't']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
-      const keys = {}, syncBtns = () => { let j = 0, t = 0; presses.forEach(k => { if (k === 'j') j = 1; else if (k === 't') t = 1; }); if ((j && !held.j) || (t && !held.t)) buzz(8); held.j = j; held.t = t; btn.j.classList.toggle('on', !!(j || keys.j)); btn.t.classList.toggle('on', !!(t || keys.t)); };
-      const down = e => { if (e.target.closest && e.target.closest('[data-quit]')) return; e.preventDefault(); const box = root.getBoundingClientRect(), k = overBtn(e);
+      const keys = {}, syncBtns = () => { let j = 0, t = 0; presses.forEach(k => { if (k === 'j') j = 1; else if (k === 't') t = 1; }); if ((j && !held.j) || (t && !held.t)) buzz(8); if (j && !held.j) held.since = performance.now(); held.j = j; held.t = t; btn.j.classList.toggle('on', !!(j || keys.j)); btn.t.classList.toggle('on', !!(t || keys.t)); };
+      const down = e => { if (e.target.closest && e.target.closest('[data-quit]')) return; e.preventDefault(); hold(hud, e); const box = root.getBoundingClientRect(), k = overBtn(e);
         if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; if (!stickEl.classList.contains('on')) { const sr = stickEl.getBoundingClientRect(); stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
         else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k || 'j'); syncBtns(); } }; // anywhere on the right that is not Trick is Ollie
       const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
       const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; held.y = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
       hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
+      const letGo = () => { stick.id = null; held.x = 0; held.y = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); presses.clear(); syncBtns(); }, off = hands(hud, up, letGo, () => [...presses.keys(), ...(stick.id != null ? [stick.id] : [])]);
       const key = e => { const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd', ' ': 'j', x: 't', X: 't', Shift: 't', Enter: 't' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); };
-      const input = () => ({ x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), y: stick.id != null ? held.y : (keys.u ? 1 : 0) - (keys.d ? 1 : 0), jump: Boolean(held.j || keys.j), trick: Boolean(held.t || keys.t) });
+      // Ollie is let go by itself after 3.5 s: longer than any grab or crouch needs, so a touch the phone never ended cannot hold it for good
+      const input = () => { if (held.j && performance.now() - held.since > 3500) { presses.forEach((k, id) => { if (k === 'j') presses.delete(id); }); syncBtns(); }
+        return { x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), y: stick.id != null ? held.y : (keys.u ? 1 : 0) - (keys.d ? 1 : 0), jump: Boolean(held.j || keys.j), trick: Boolean(held.t || keys.t) }; };
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
       gl.style.display = 'block'; stage.querySelector('.fbr-map').style.display = 'none';
       const size = () => { const w = root.clientWidth, h = root.clientHeight; look.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }; size(); window.addEventListener('resize', size);
-      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); look.dispose(); } };
+      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); look.dispose(); } };
       call('/start', { city: c.id, mode: 'skate' }).then(r => { if (r && r.run) run.token = r.run; });
       // three lights, then go
       let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);

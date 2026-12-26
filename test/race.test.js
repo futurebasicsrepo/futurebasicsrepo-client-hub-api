@@ -401,3 +401,17 @@ test('no real building stands in the road, and the camera is never inside one', 
   }
   assert.match(src('race/game.js'), /const eye = overRoad\(track, player\.x \+ ox \* dist/);
 });
+
+test('a button cannot stay held when the phone never says the finger lifted', () => {
+  const g = src('race/game.js'), css = src('race/game.css');
+  // the HUD holds every touch itself, and its read-outs never take one
+  assert.match(g, /const hold = \(hud, e\) => \{ try \{ hud\.setPointerCapture\(e\.pointerId\)/); assert.equal(g.match(/e\.preventDefault\(\); hold\(hud, e\);/g).length, 2, 'the race and the skate run');
+  assert.match(css, /\.fbr-hud \*\{pointer-events:none\}/); assert.match(css, /\.fbr-hud button\{pointer-events:auto\}/); assert.match(css, /-webkit-touch-callout:none/);
+  // whenever a finger lifts, what is held is checked against the fingers really on the screen; none left, everything is let go
+  assert.match(g, /if \(!on\.length\) \{ at\.clear\(\); return letGo\(\); \}/); assert.match(g, /window\.addEventListener\('touchend', lifted, true\); window\.addEventListener\('touchcancel', lifted, true\)/);
+  // a first finger landing clears what an earlier touch left behind; so does putting the page away
+  assert.match(g, /e\.isPrimary && e\.pointerType === 'touch' && held\(\)\.length\) letGo\(\)/); assert.match(g, /if \(document\.hidden\) letGo\(\)/);
+  assert.equal(g.match(/off = hands\(hud, up, letGo, \(\) => \[\.\.\.presses\.keys\(\)/g).length, 2); assert.equal(g.match(/window\.removeEventListener\('keyup', key\); off\(\);/g).length, 2, 'and the listeners go when the run does');
+  // and Ollie lets go by itself after a few seconds
+  assert.match(g, /held\.j && performance\.now\(\) - held\.since > 3500/);
+});
