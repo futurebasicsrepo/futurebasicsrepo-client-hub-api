@@ -2,7 +2,7 @@
 //
 //   node scripts/race/build-real.mjs philadelphia            fetches the buildings and writes src/race/real/philadelphia.json
 //   node scripts/race/build-real.mjs philadelphia file.json  the same from a saved Overpass answer (no network for the buildings)
-//   add --no-ground to leave the ground photo as it is, --fronts to fetch the photographed building fronts again (they are shared by every city)
+//   add --no-ground to leave the ground photo as it is, --fronts to fetch the photographed building fronts again, --surfaces the sky, asphalt and pavement (all shared by every city)
 //
 // The ground is a real photograph from the air: USGS NAIP imagery, which is in the public domain. It is saved twice, a large one and
 // a small one for slower phones, with the flat x, y of its corners so the game can lay it exactly under the course.
@@ -104,10 +104,25 @@ out.sort((a, b) => a.d - b.d);
 mkdirSync(new URL('.', OUT), { recursive: true });
 
 // ---------- the fronts: fetched once (--fronts), 512 px each ----------
+// `lift` brightens a dark front, so a street in shade is not a black wall
 if (ARGS.includes('--fronts')) { const { execFileSync } = await import('node:child_process'), { tmpdir } = await import('node:os');
   for (const f of FRONTS) { const zip = `${tmpdir()}/${f.from}.zip`, r = await fetch(`https://ambientcg.com/get?file=${f.from}_1K-JPG.zip`, { signal: AbortSignal.timeout(170000) }); if (!r.ok) throw new Error(`${f.from}: ${r.status}`);
     writeFileSync(zip, Buffer.from(await r.arrayBuffer())); const colour = execFileSync('unzip', ['-p', zip, `${f.from}_1K-JPG_Color.jpg`], { maxBuffer: 64 * 1024 * 1024 });
-    writeFileSync(new URL(`../../src/race/real/front-${f.kind}.jpg`, import.meta.url), await sharp(colour).resize(512, 512).modulate({ brightness: f.lift || 1 }).jpeg({ quality: 80, mozjpeg: true }).toBuffer()); // `lift` brightens a dark front, so a street in shade is not a black wall console.log(`front-${f.kind}.jpg from ${f.from}`); } }
+    writeFileSync(new URL(`../../src/race/real/front-${f.kind}.jpg`, import.meta.url), await sharp(colour).resize(512, 512).modulate({ brightness: f.lift || 1 }).jpeg({ quality: 80, mozjpeg: true }).toBuffer()); console.log(`front-${f.kind}.jpg from ${f.from}`); } }
+
+// ---------- the sky and the road's surfaces: fetched once (--surfaces), shared by every city ----------
+// From Poly Haven (polyhaven.com), which gives them to the public domain (CC0): a photographed sky that also lights the scene, race-track
+// asphalt and concrete pavers, each with the map of its surface relief. The numbers the game needs about the sky (where its sun is, the
+// colour of its haze) are printed, and kept in src/race/look.js.
+if (ARGS.includes('--surfaces')) { const PH = 'https://dl.polyhaven.org/file/ph-assets/', real = name => new URL(`../../src/race/real/${name}`, import.meta.url), get = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(280000) }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return Buffer.from(await r.arrayBuffer()); };
+  const sky = await get(PH + 'HDRIs/extra/Tonemapped%20JPG/kloofendal_48d_partly_cloudy_puresky.jpg');
+  writeFileSync(real('sky-day.jpg'), await sharp(sky).resize(2048, 1024).jpeg({ quality: 82, mozjpeg: true }).toBuffer());
+  const small = await sharp(sky).resize(720, 360).blur(3).greyscale().raw().toBuffer(); let at = 0; for (let i = 0; i < small.length; i++) if (small[i] > small[at]) at = i;
+  const band = await sharp(await sharp(sky).resize(1024, 512).extract({ left: 0, top: 236, width: 1024, height: 14 }).toBuffer()).stats();
+  console.log(`sky-day.jpg: sun at u ${(((at % 720) + 0.5) / 720).toFixed(3)}, ${(90 - (Math.floor(at / 720) + 0.5) / 360 * 180).toFixed(1)}° up; haze #${band.channels.slice(0, 3).map(c => Math.round(c.mean).toString(16).padStart(2, '0')).join('')}`);
+  for (const [name, id, lift] of [['road-asphalt', 'asphalt_track', 2.6], ['road-pave', 'concrete_pavement', 1.25]]) {
+    writeFileSync(real(`${name}.jpg`), await sharp(await get(`${PH}Textures/jpg/1k/${id}/${id}_diff_1k.jpg`)).resize(512, 512).modulate({ brightness: lift, saturation: 0.7 }).jpeg({ quality: 82, mozjpeg: true }).toBuffer());
+    writeFileSync(real(`${name}-n.jpg`), await sharp(await get(`${PH}Textures/jpg/1k/${id}/${id}_nor_gl_1k.jpg`)).resize(512, 512).jpeg({ quality: 84 }).toBuffer()); console.log(`${name}.jpg and ${name}-n.jpg from ${id}`); } }
 
 // ---------- the ground, photographed from the air ----------
 const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), PAD = 520, S = Math.min(...la) - PAD / 110540, N = Math.max(...la) + PAD / 110540, W = Math.min(...lo) - PAD / (111320 * k), E = Math.max(...lo) + PAD / (111320 * k);

@@ -8,12 +8,16 @@ look are original, and the car names are made up (no car maker's model names, no
 1. Opens the page and taps **Race**. The first city is Philadelphia; each city won opens the next:
    Philadelphia, San Francisco, Las Vegas, Paris, Tokyo, Hong Kong, London.
 2. Races five rivals for one lap of a circuit laid on that city's real streets, past its landmarks (see "The cities" below). It is
-   driven with two thumbs. The left thumb has a stick: it starts wherever the thumb lands on the left half of the screen, and the further
-   it is pushed the faster the car moves across the road. The right thumb has Gas and Brake, and can roll from one to the other without
-   lifting. Off the gas the car rolls and slows. The car still slows itself for a corner it would not make. On a keyboard: arrows or WASD,
-   space to brake. It plays upright or with the phone on its side.
+   driven with two thumbs. The left thumb has a stick that starts wherever the thumb lands on the left half of the screen, and **the stick
+   turns the car**: pushed right over, it turns as hard as the tyres hold at that speed, so a corner taken too fast runs wide. The right
+   thumb has Gas and Brake, and can roll from one to the other without lifting. Off the gas the car rolls and slows. On a keyboard: arrows
+   or WASD, space to brake, C for the camera. It plays upright or with the phone on its side.
+   Two settings on the home screen, kept on the device: **Steering** (Manual to begin with; Assisted makes the car follow the road while
+   the stick picks its line across it) and **Braking aid** (on to begin with: the car slows itself for a corner it would not make).
+   Facing back down the road for more than a couple of seconds puts the car back on it, pointing the right way.
+   The **Cam** button in a race changes the view: close behind the car (to begin with), further back and higher, or from the nose.
 3. Starts last. A rival ahead moves over to cover the shopper's line while they close in, then holds: close up (the slipstream helps),
-   pull out, pass. A car is solid, so sitting behind one goes at its speed. A driver who holds the gas and never steers finishes fourth to sixth.
+   pull out, pass. A car is solid, so sitting behind one goes at its speed. With assisted steering, a driver who holds the gas and never steers finishes fourth to sixth; with manual steering, a car nobody steers spends the race on the wall.
 4. Finishes on the podium (first to third): that is a win. The city's car unlocks (Philadelphia's is a quad, Tokyo's a twin-turbo
    coupe, and so on) and can be raced anywhere.
 5. First win: a **10% code**. All seven cities: a **20% code**. Each once per customer, for one order, for 30 days, usable only by
@@ -56,8 +60,13 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
   headlights and tail lights.
 - **Effects**: glow round bright things, a blur toward the edges at speed, a darker corner to the picture, tyre smoke under hard
   braking, dust off the kerb's edge, sparks off the wall.
-- **The road**: textured tarmac with lane lines, kerbs in the city's colours, paving, barriers with boards, a catch fence, a start
-  gantry with the city's name and a stand of people.
+- **A photographed sky** where a city's theme asks for one (`photoSky`, Philadelphia so far): a real sky with its clouds, turned so its sun
+  stands where the city's sun does. It is what is seen, what paint and glass reflect, and its haze colours the distance.
+- **The road**: photographed race-track asphalt with the relief of its stones, concrete pavers each side, lane lines, kerbs in the
+  city's colours, barriers with boards, a catch fence, a start gantry with the city's name and a stand of people. A thin broken line
+  shows the way round and where to slow (green, amber, red).
+  The sky, asphalt and pavers are from Poly Haven (CC0), fetched once by `node scripts/race/build-real.mjs <city> --surfaces` into
+  `src/race/real/`. Until they arrive, and if they do not, the drawn sky and road are used.
 - **Cars** (`src/race/cars.js`): smooth bodies with glossy paint, dark glass, tyres on rims that turn and steer, brake lights, and a
   body that leans and dips. An open-wheel racer, a quad, and five road cars told apart by proportion.
 - **Buildings** (`src/race/city.js`): street fronts by city (stone with tall windows, brick with sashes, boarded houses, glass,
