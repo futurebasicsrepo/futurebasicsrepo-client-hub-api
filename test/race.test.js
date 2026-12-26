@@ -153,6 +153,11 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   // street names follow the road: Logan Circle is the circle, not the half of the course after it
   const st = c.streets, at = i => st.filter(x => x[0] <= i).pop()[1]; assert.equal(at(85), 'Logan Circle'); assert.match(at(150), /Parkway/); assert.match(at(230), /Spring Garden/); assert.match(at(450), /Broad/);
   assert.match(src('race/city.js'), /stats = \{|stats:/); assert.match(src('race/game.js'), /fbrScenery/);
+  // the city's great buildings have models of their own, not the general ones: City Hall, the Basilica, the Institute, the Art Museum, the fountains
+  const kinds = Object.fromEntries(c.landmarks.map(l => [l.name, l.kind]));
+  assert.deepEqual([kinds['City Hall'], kinds['Cathedral Basilica'], kinds['The Franklin Institute'], kinds['Philadelphia Museum of Art'], kinds['Swann Fountain, Logan Circle'], kinds['LOVE Park']], ['phlcityhall', 'basilica', 'institute', 'artmuseum', 'swann', 'lovepark']);
+  for (const k of Object.values(kinds)) assert.match(src('race/city.js'), new RegExp(`\\n      ${k}\\(g, l`), `no model for ${k}`);
+  assert.ok(c.landmarks.find(l => l.name === 'Philadelphia Museum of Art').steps, 'the Art Museum keeps its steps (people stand on them)');
   // the real streets that cross the course: a crosswalk on the road, and a signal and the street's sign at each corner
   assert.ok(real.cross.length >= 18, `${real.cross.length} cross streets`); const signs = real.cross.map(x => x[1]);
   for (const nm of ['N 17TH ST', 'N 18TH ST', 'N 20TH ST', 'VINE ST', 'RACE ST', 'ARCH ST', 'CALLOWHILL ST']) assert.ok(signs.includes(nm), `${nm} does not cross the course`);
