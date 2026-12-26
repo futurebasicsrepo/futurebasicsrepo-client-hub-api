@@ -34,6 +34,10 @@
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: progress lasts the visit */ } } };
 
   // ---------- the circuit: a closed line in metres, with what a car needs to know at each point ----------
+  // A spot kept over the road: if (x, y) is further from the middle of the course than the kerb, it is brought back to the kerb. The camera
+  // uses it: the road's corridor is the one place a city's buildings are known not to stand (scripts/race/build-real.mjs keeps it clear).
+  const OVER = { x: 0, y: 0 };
+  function overRoad(track, x, y, from, lim = HALF + 0.5) { const p = track.P[track.near(x, y, from, 6, 6)], off = (x - p.x) * -p.ty + (y - p.y) * p.tx, k = Math.abs(off) > lim ? Math.sign(off) * (Math.abs(off) - lim) : 0; OVER.x = x + p.ty * k; OVER.y = y - p.tx * k; return OVER; }
   function buildTrack(c) {
     const k = Math.cos(c.center[0] * Math.PI / 180), P = c.points.map(p => ({ x: (p[1] - c.center[1]) * 111320 * k, y: (p[0] - c.center[0]) * 110540 })), n = P.length;
     let len = 0;
@@ -367,7 +371,7 @@
           const e = clamp((now - run.t0) / 3800, 0, 1), ease = 1 - Math.pow(1 - e, 3), swing = (1 - ease) * 2.6, dist = lerp(30, back, ease), ox = Math.cos(run.cam + Math.PI + swing), oy = Math.sin(run.cam + Math.PI + swing);
           // a little shake at speed and on the dusty edge
           const shake = run.go && !run.over ? (clamp((player.v - 55) / 40, 0, 1) * 0.035 + (run.dusty ? 0.05 : 0)) : 0, jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
-          camera.position.set(player.x + ox * dist + jx, player.y + oy * dist, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov; run.scene = scene; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ camera.updateProjectionMatrix(); if (look) { look.follow(player.x, player.y); look.render(camera, { speed: clamp((player.v - 28) / 62, 0, 1) }); } else renderer.render(scene, camera); }
+          const eye = overRoad(track, player.x + ox * dist + jx, player.y + oy * dist, player.idx); /* at a corner the camera would swing out past the kerb and into the building on it */ camera.position.set(eye.x, eye.y, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov; run.scene = scene; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ camera.updateProjectionMatrix(); if (look) { look.follow(player.x, player.y); look.render(camera, { speed: clamp((player.v - 28) / 62, 0, 1) }); } else renderer.render(scene, camera); }
         // the dials
         const pos = placeOf(cars, player);
         q('[data-pos]').textContent = 'P' + pos; q('[data-lap]').textContent = Math.min(track.laps, Math.floor(Math.max(0, player.prog) / track.n) + 1); q('[data-kmh]').textContent = Math.round(player.v * 3.6);
@@ -552,5 +556,5 @@
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
-  window.FBRace = { mount, CARS, ORDER, buildTrack, makeGrid, step, placeOf };
+  window.FBRace = { mount, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
 })();

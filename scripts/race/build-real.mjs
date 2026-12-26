@@ -53,6 +53,9 @@ const inside = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i
 // fewer points where a wall is straight (Douglas-Peucker, 0.35 m)
 const simplify = (r, tol = 0.35) => { if (r.length < 5) return r; const keep = new Array(r.length).fill(false); keep[0] = keep[r.length - 1] = true; const go = (a, b) => { let far = 0, at = -1; const [ax, ay] = r[a], [bx, by] = r[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1; for (let i = a + 1; i < b; i++) { const d = Math.abs((r[i][0] - ax) * dy - (r[i][1] - ay) * dx) / L; if (d > far) { far = d; at = i; } } if (far > tol) { keep[at] = true; go(a, at); go(at, b); } }; go(0, r.length - 1); return r.filter((_, i) => keep[i]); };
 const metres = v => { if (v == null) return null; const s = String(v).trim(), m = /^(-?[\d.]+)\s*(m|ft|'|feet)?/i.exec(s); if (!m) return null; const x = parseFloat(m[1]); return Number.isFinite(x) ? (m[2] && /ft|'|feet/i.test(m[2]) ? x * 0.3048 : x) : null; };
+// is an outline clear of the race corridor? no point along its walls reaches into it, and no part of the corridor lies inside it
+const clearOf = r => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), cuts = Math.max(1, Math.ceil(L / 3)); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); for (let s = 0; s < cuts; s++) if (toRoad(p[0] + (q[0] - p[0]) * s / cuts, p[1] + (q[1] - p[1]) * s / cuts).d < CLEAR - 1.2) return false; }
+  for (let j = 0; j < n; j++) { const a = P[j]; if (a[0] < x0 - 14 || a[0] > x1 + 14 || a[1] < y0 - 14 || a[1] > y1 + 14) continue; const bb = P[(j + 1) % n], dx = bb[0] - a[0], dy = bb[1] - a[1], L = Math.hypot(dx, dy) || 1; for (const off of [-12, -6, 0, 6, 12]) if (inside(a[0] - dy / L * off, a[1] + dx / L * off, r)) return false; } return true; };
 const rnd = seed => { let s = (seed % 2147483646) + 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
 
 // ---------- the buildings ----------
@@ -75,7 +78,7 @@ for (const e of data.elements || []) {
 // a building drawn in parts is drawn as its parts only (the outline would fill in the gaps between a tower's steps)
 const parts = raw.filter(b => b.part).map(b => ({ ...b, c: centre(b.r) }));
 const whole = raw.filter(b => !b.part && !(b.a > 60 && parts.some(p => inside(p.c[0], p.c[1], b.r))));
-const out = [], named = new Map(), count = { near: 0, skyline: 0, moved: 0, dropped: 0, heights: 0, roofs: 0 };
+const out = [], named = new Map(), count = { near: 0, skyline: 0, moved: 0, dropped: 0, split: 0, heights: 0, roofs: 0 };
 // what a city is known by is listed by hand in cities.mjs (`known`: the name on the map → the name the game calls out)
 const KNOWN = (CITIES.find(c => c.id === ID) || {}).known || {};
 const isCivic = t => /^(museum|gallery|attraction)$/.test(t.tourism || '') || /^(place_of_worship|library|courthouse|theatre|townhall|arts_centre)$/.test(t.amenity || '') || /^(cathedral|church|temple|synagogue|civic|public|museum)$/.test(t.building || '') || Boolean(t.historic && t.historic !== 'no');
@@ -90,11 +93,24 @@ for (const b of [...whole, ...parts]) {
   const keep = road.d < NEAR || (h > 28 && road.d < 560) || (h > 70 && road.d < SKYLINE); if (!keep) continue;
   if (b.a < 14 || road.d < 5.5) { count.dropped++; continue; }
   let r = simplify(b.r);
-  // walls out of the race corridor: a wall near the road is cut into short lengths, and each point inside the corridor is moved back to its edge
-  if (road.d < 90) { const fine = []; r.forEach((p, i) => { const nx = r[(i + 1) % r.length], L = Math.hypot(nx[0] - p[0], nx[1] - p[1]), cuts = Math.max(1, Math.ceil(L / 6)); for (let s = 0; s < cuts; s++) fine.push([p[0] + (nx[0] - p[0]) * s / cuts, p[1] + (nx[1] - p[1]) * s / cuts]); });
-    let moved = false; const side = Math.sign(road.off) || 1;
-    r = fine.map(p => { const at = toRoad(p[0], p[1]); if (at.d >= CLEAR) return p; moved = true; const a = P[at.i], bb = P[(at.i + 1) % n], dx = bb[0] - a[0], dy = bb[1] - a[1], L = Math.hypot(dx, dy) || 1, push = CLEAR - Math.abs(at.off), sg = Math.abs(at.off) > 0.5 ? Math.sign(at.off) : side; return [p[0] + (-dy / L) * sg * push, p[1] + (dx / L) * sg * push]; });
-    if (moved) { count.moved++; r = simplify(r, 0.25); if (Math.abs(area(r)) < Math.max(14, b.a * 0.3) || r.some(p => toRoad(p[0], p[1]).d < CLEAR - 1.2)) { count.dropped++; continue; } if (area(r) < 0) r.reverse(); } else r = simplify(r); }
+  // walls out of the race corridor. The outline is cut into short lengths and what lies inside the corridor is taken away. Each part left
+  // outside it (one, or two where the building stood across the road) is closed along the corridor's own edge on its side, so no wall is
+  // left folded over the road. A part that still reaches into the corridor after that is left out.
+  let pieces = [r];
+  if (road.d < 90 + Math.sqrt(b.a) * 1.5) { /* a big block can reach the road from further off */ const fine = []; r.forEach((p, i) => { const nx = r[(i + 1) % r.length], L = Math.hypot(nx[0] - p[0], nx[1] - p[1]), cuts = Math.max(1, Math.ceil(L / 6)); for (let s = 0; s < cuts; s++) fine.push([p[0] + (nx[0] - p[0]) * s / cuts, p[1] + (nx[1] - p[1]) * s / cuts]); });
+    const N = fine.length, at = fine.map(p => toRoad(p[0], p[1])), inC = at.map(a => a.d < CLEAR);
+    if (inC.every(Boolean)) { count.dropped++; continue; }
+    if (inC.some(Boolean)) { count.moved++; pieces = [];
+      const first = inC.findIndex((v, i) => !v && inC[(i - 1 + N) % N]), runs = []; for (let k = 0, cur = null; k < N; k++) { const i = (first + k) % N; if (inC[i]) cur = null; else { if (!cur) runs.push(cur = []); cur.push(i); } }
+      const nrm = j => { const a = P[j], bb = P[(j + 1) % n], dx = bb[0] - a[0], dy = bb[1] - a[1], L = Math.hypot(dx, dy) || 1; return [-dy / L, dx / L]; };
+      // a point of the outline, carried across to the corridor's edge on side sg at the same place along the road
+      const edge = (i, sg) => { const [ux, uy] = nrm(at[i].i); return [fine[i][0] - ux * at[i].off + ux * sg * CLEAR, fine[i][1] - uy * at[i].off + uy * sg * CLEAR]; };
+      for (const run of runs) { const closest = run.reduce((m, i) => (at[i].d < at[m].d ? i : m), run[0]); let sg = Math.abs(at[closest].off) > 0.5 ? Math.sign(at[closest].off) : Math.sign(run.reduce((t, i) => t + (at[i].d < 60 ? Math.sign(at[i].off) : 0), 0)) || Math.sign(road.off) || 1;
+        const after = (run[run.length - 1] + 1) % N, before = (run[0] - 1 + N) % N, ia = at[after].i, ib = at[before].i, mid = []; let diff = ((ib - ia) % n + n) % n; if (diff > n / 2) diff -= n;
+        if (Math.abs(diff) < 60) for (let k = Math.sign(diff); Math.abs(k) < Math.abs(diff); k += Math.sign(diff)) { const j = ((ia + k) % n + n) % n, [ux, uy] = nrm(j); mid.push([P[j][0] + ux * sg * CLEAR, P[j][1] + uy * sg * CLEAR]); }
+        let piece = simplify([...run.map(i => fine[i]), edge(after, sg), ...mid, edge(before, sg)], 0.25); if (area(piece) < 0) piece.reverse();
+        if (Math.abs(area(piece)) < Math.max(14, b.a * 0.12) || !clearOf(piece)) continue; pieces.push(piece); }
+      if (!pieces.length) { count.dropped++; continue; } if (pieces.length > 1) count.split++; } }
   // what its front is made of, and its colour: from its tags where they say, otherwise from what it is and how tall
   const mat = (t['building:material'] || t['building:facade:material'] || '').toLowerCase(), kind = t.building || '', roll = q();
   const front = /glass|mirror/.test(mat) ? KIND[roll < 0.6 ? 'glass' : 'darkglass'] : /brick/.test(mat) ? KIND[roll < 0.6 ? 'brick' : 'brownbrick'] : /stone|marble|granite|limestone|sandstone/.test(mat) ? KIND.stone : /concrete|metal|steel|plaster|panel/.test(mat) ? KIND[roll < 0.5 ? 'panel' : 'band']
@@ -108,7 +124,8 @@ for (const b of [...whole, ...parts]) {
   // a pointed roof where the map says there is one: the top `roof` metres of the building narrow to a point (a spire, a pyramid, a gable)
   let roof = /^(pyramidal|gabled|hipped|half-hipped|dome|onion|round|cone|gambrel|mansard)$/.test(t['roof:shape'] || '') ? (metres(t['roof:height']) ?? Math.min(h * 0.22, Math.sqrt(b.a) * 0.4)) : 0; roof = Math.max(0, Math.min(roof, h - base - 2.5)); if (roof > 0.6) count.roofs++; else roof = 0;
   const useFront = civic && h < 60 ? KIND.limestone : front, tintOf = FRONTS[useFront].tints;
-  out.push({ d: road.d, row: [d10(h), d10(base), useFront, useFront === front ? colour : tintOf[Math.floor(q() * tintOf.length)], road.d < 70 && base < 1 && h > 7 && !civic ? 1 : 0, d10(roof), ...r.flatMap(p => [d10(p[0]), d10(p[1])])] });
+  const tint = useFront === front ? colour : tintOf[Math.floor(q() * tintOf.length)];
+  for (const piece of pieces) out.push({ d: road.d, row: [d10(h), d10(base), useFront, tint, road.d < 70 && base < 1 && h > 7 && !civic ? 1 : 0, d10(roof), ...piece.flatMap(p => [d10(p[0]), d10(p[1])])] });
   if (road.d < NEAR) count.near++; else count.skyline++;
 }
 out.sort((a, b) => a.d - b.d);
