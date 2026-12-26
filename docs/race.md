@@ -98,6 +98,22 @@ Philadelphia is drawn from the real city, not made-up blocks. `node scripts/race
   (the Masonic Temple, the Academy of the Fine Arts, the Inquirer Building, the Free Library, the Rodin Museum, Rodeph Shalom and others).
   The game calls each one out as the car passes. A landmark with its own model is always called first.
 
+### The great buildings
+
+Philadelphia's landmarks have models of their own in `city.js` (the `kind` of each landmark in `cities.mjs`), built to the real buildings:
+
+- **City Hall** (`phlcityhall`): a hollow square of tall arched windows under slate mansards with dormers, a pavilion at each corner and in
+  the middle of each side with its archway, and the tower: stone to the clocks, pale metal above, the founder in bronze on top.
+- **Cathedral Basilica** (`basilica`): brownstone, four giant columns under a pediment, the green copper dome on its drum, a gold cross.
+- **The Franklin Institute** (`institute`): tall windows between pilasters, wide steps up to six columns and a pediment.
+- **Philadelphia Museum of Art** (`artmuseum`): golden stone under blue-green tile, eight columns across the middle, a wing each side
+  ending in a temple front, and the steps (the crowd stands on them, so their size is fixed in both places).
+- **Swann Fountain** (`swann`) and **LOVE Park** (`lovepark`): basins of reflecting water, a geyser, bronze figures throwing arcs of water;
+  the park's paving stops short of the road, and its sculpture stays a plain red block (the real one is an artist's work).
+
+Their stone is drawn in code once per colour (`ashlar`, `bays`). A landmark's `clear` is the radius of real buildings its model replaces.
+`run.eye = [x, y, z, lookX, lookY, lookZ, fov]` on the race in progress looks from anywhere (the landmark pictures use it).
+
 ### The people and the street
 
 Set in the city's `theme` in `cities.mjs`, drawn by `city.js`:
@@ -110,7 +126,19 @@ Set in the city's `theme` in `cities.mjs`, drawn by `city.js`:
 - **Street names** (`streets`): Philadelphia lists its own, sampled from the road under each part of the course, so the name on screen
   changes where the street does.
 
-`window.fbrScenery` in the browser says what was placed (buildings, named, people, murals, carts).
+- **Street corners** (`cross` in the city's file): every real street that crosses the course, from OpenStreetMap, with its name as the city's
+  signs write it (N 17TH ST, VINE ST, RACE ST). The road gets a crosswalk each side of the junction, and each corner a signal on an arm over
+  the road with the green street sign beside it. `build-real.mjs` takes a saved Overpass answer for the roads as a third argument.
+- **Flags** (`flags`): the Parkway flies flags of the world, so the poles along it carry plain national flags that move in the wind.
+
+### How the street is made to look real
+
+- **Trees** are crowns of leaf cards (one shape, repeated), lit as one soft mass and darker underneath; they cast leaf-shaped shadows.
+- **Windows** in a photographed front are found once, when the picture loads (the darkest part of it), and become glass that mirrors the
+  sky; the picture's light and dark become a little relief, so brick and stone catch the sun.
+- **Walls** darken where they meet the pavement, as less of the sky reaches them there.
+
+`window.fbrScenery` in the browser says what was placed (buildings, named, people, murals, carts, trees, flags, corners).
 
 The landmarks with their own models (City Hall, the Basilica, the Art Museum and the rest) keep their plots. A city without these files is drawn
 as before. `circuits.json` marks a city that has them (`real: true`), set by `build-circuits.mjs --scenery` when the file exists.
