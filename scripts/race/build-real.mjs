@@ -20,7 +20,7 @@ import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import sharp from 'sharp';
 import { CITIES } from './cities.mjs';
 
-const ARGS = process.argv.slice(2), [ID, SAVED] = ARGS.filter(a => !a.startsWith('--')), GROUND = !ARGS.includes('--no-ground');
+const ARGS = process.argv.slice(2), [ID, SAVED, ROADS] = ARGS.filter(a => !a.startsWith('--')), GROUND = !ARGS.includes('--no-ground');
 if (!ID) { console.error('which city? node scripts/race/build-real.mjs philadelphia'); process.exit(1); }
 const circuit = JSON.parse(readFileSync(new URL('../../src/race/circuits.json', import.meta.url), 'utf8')).circuits.find(c => c.id === ID);
 if (!circuit) { console.error(`no circuit called ${ID}`); process.exit(1); }
@@ -138,6 +138,33 @@ if (ARGS.includes('--surfaces')) { const PH = 'https://dl.polyhaven.org/file/ph-
     writeFileSync(real(`${name}.jpg`), await sharp(await get(`${PH}Textures/jpg/1k/${id}/${id}_diff_1k.jpg`)).resize(512, 512).modulate({ brightness: lift, saturation: 0.7 }).jpeg({ quality: 82, mozjpeg: true }).toBuffer());
     writeFileSync(real(`${name}-n.jpg`), await sharp(await get(`${PH}Textures/jpg/1k/${id}/${id}_nor_gl_1k.jpg`)).resize(512, 512).jpeg({ quality: 84 }).toBuffer()); console.log(`${name}.jpg and ${name}-n.jpg from ${id}`); } }
 
+// ---------- the streets the course crosses ----------
+// Each real street that crosses the course ([track point, the name as a street sign has it, the street's bearing in degrees]), from
+// OpenStreetMap: the game paints a crosswalk there and stands a signal and a street sign at the corner. A third argument is a saved
+// Overpass answer for the roads (ways with a highway and a name, `out tags geom`), so a rebuild need not ask again.
+async function fetchRoads() {
+  if (ROADS) return JSON.parse(readFileSync(ROADS, 'utf8'));
+  const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), box = [Math.min(...la) - 0.001, Math.min(...lo) - 0.001, Math.max(...la) + 0.001, Math.max(...lo) + 0.001].map(v => v.toFixed(5)).join(',');
+  const q = `[out:json][timeout:90];way[highway~"^(primary|secondary|tertiary|residential|unclassified|trunk)$"][name](${box});out tags geom;`;
+  for (const host of ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+    try { const r = await fetch(host, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'city-circuit-build/1.0' }, signal: AbortSignal.timeout(120000) }); if (r.ok) return await r.json(); console.error(`${host}: ${r.status}`); } catch (e) { console.error(`${host}: ${e.message}`); } }
+  return null;
+}
+// the name as the city's street signs write it: N 16TH ST, SPRING GARDEN ST, BENJAMIN FRANKLIN PKWY
+const signName = name => name.replace(/^North /, 'N ').replace(/^South /, 'S ').replace(/^East /, 'E ').replace(/^West /, 'W ').replace(/ Street$/, ' St').replace(/ Avenue$/, ' Ave').replace(/ Boulevard$/, ' Blvd').replace(/ Parkway$/, ' Pkwy').replace(/ Drive$/, ' Dr').replace(/ Place$/, ' Pl').replace(/John F\. Kennedy/, 'JFK').toUpperCase();
+const cross = [];
+{ const roads = await fetchRoads(), own = i => { let nm = ''; for (const st of circuit.streets || []) { if (st[0] <= i) nm = st[1]; else break; } return nm; }, hits = [];
+  const meet = (a, b, c, d) => { const rx = b[0] - a[0], ry = b[1] - a[1], sx = d[0] - c[0], sy = d[1] - c[1], den = rx * sy - ry * sx; if (Math.abs(den) < 1e-9) return null; const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den, u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den; return t >= 0 && t < 1 && u >= 0 && u <= 1 ? t : null; };
+  for (const e of (roads && roads.elements) || []) { const name = e.tags && e.tags.name, g = (e.geometry || []).map(p => XY(p.lat, p.lon)); if (!name || g.length < 2) continue;
+    for (let j = 0; j + 1 < g.length; j++) { const c = g[j], d = g[j + 1]; if (Math.min(c[0], d[0]) > Math.max(...P.map(p => p[0])) + 5) continue;
+      for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; if (Math.abs(a[0] - c[0]) > 400 && Math.abs(a[0] - d[0]) > 400) continue; const t = meet(a, b, c, d); if (t == null) continue;
+        const ca = Math.atan2(b[1] - a[1], b[0] - a[0]), ra = Math.atan2(d[1] - c[1], d[0] - c[0]); let between = Math.abs(ca - ra) % Math.PI; if (between > Math.PI / 2) between = Math.PI - between;
+        // a street the course itself runs on, or one that only peels away from it, is not a crossing
+        if (between < 0.6 || [i - 6, i, i + 6].some(q => own((q + n) % n) === name)) continue;
+        hits.push({ i: t > 0.5 ? (i + 1) % n : i, name, deg: Math.round(((ra * 180 / Math.PI) % 180 + 180) % 180) }); } } }
+  hits.sort((x, y) => x.i - y.i);
+  for (const h of hits) { if (cross.some(c => (c[1] === signName(h.name) && Math.min(Math.abs(c[0] - h.i), n - Math.abs(c[0] - h.i)) < 14) || Math.min(Math.abs(c[0] - h.i), n - Math.abs(c[0] - h.i)) < 4)) continue; cross.push([h.i, signName(h.name), h.deg]); } }
+
 // ---------- the ground, photographed from the air ----------
 const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), PAD = 520, S = Math.min(...la) - PAD / 110540, N = Math.max(...la) + PAD / 110540, W = Math.min(...lo) - PAD / (111320 * k), E = Math.max(...lo) + PAD / (111320 * k);
 const [gx0, gy0] = XY(S, W), [gx1, gy1] = XY(N, E), BIG = 2560, tall = Math.round(BIG * (gy1 - gy0) / (gx1 - gx0)), bigFile = new URL(`../../src/race/real/${ID}-ground.jpg`, import.meta.url), smallFile = new URL(`../../src/race/real/${ID}-ground-small.jpg`, import.meta.url);
@@ -154,7 +181,7 @@ if (GROUND) {
 }
 if (existsSync(bigFile) && existsSync(smallFile)) { const st = await sharp(readFileSync(bigFile)).stats(); ground = { file: `${ID}-ground.jpg`, small: `${ID}-ground-small.jpg`, x0: +gx0.toFixed(1), y0: +gy0.toFixed(1), x1: +gx1.toFixed(1), y1: +gy1.toFixed(1), mean: st.channels.slice(0, 3).map(c => Math.round(c.mean)), source: 'Aerial photograph: USGS National Agriculture Imagery Program (public domain)' }; }
 
-const doc = { id: ID, version: 2, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', named: [...named.values()].sort((a, b) => a.d - b.d).map(x => x.row), fronts: FRONTS.map(f => ({ kind: f.kind, file: `front-${f.kind}.jpg`, w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
+const doc = { id: ID, version: 2, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', cross, named: [...named.values()].sort((a, b) => a.d - b.d).map(x => x.row), fronts: FRONTS.map(f => ({ kind: f.kind, file: `front-${f.kind}.jpg`, w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
 writeFileSync(OUT, JSON.stringify(doc));
 if (ground) console.log(`${ID}: ground photo ${Math.round(gx1 - gx0)} × ${Math.round(gy1 - gy0)} m, ${(readFileSync(bigFile).length / 1024).toFixed(0)} KB and ${(readFileSync(smallFile).length / 1024).toFixed(0)} KB`);
-console.log(`${ID}: ${out.length} buildings (${count.near} beside the course, ${count.skyline} on the skyline), ${count.heights} with a measured height, ${count.roofs} with a pointed roof, ${named.size} known by name, ${count.moved} with a wall moved out of the road, ${count.dropped} left out · ${(JSON.stringify(doc).length / 1024).toFixed(0)} KB`);
+console.log(`${ID}: ${out.length} buildings (${count.near} beside the course, ${count.skyline} on the skyline), ${count.heights} with a measured height, ${count.roofs} with a pointed roof, ${named.size} known by name, ${cross.length} cross streets, ${count.moved} with a wall moved out of the road, ${count.dropped} left out · ${(JSON.stringify(doc).length / 1024).toFixed(0)} KB`);

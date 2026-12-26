@@ -105,7 +105,7 @@
   }
 
   // ---------- the road, and what stands at its edge ----------
-  function road(T, stage, track, city, guide) {
+  function road(T, stage, track, city, guide, real) {
     const { scene, night } = stage, th = (city && city.theme) || {}, { P, n } = track, r = rng(3);
     const tex = (w, h, draw, repeat) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; if (repeat) t.repeat.set(repeat[0], repeat[1]); return t; };
     // a strip along the road between two offsets from its centre line, at height z (or standing up, from z to z2); u runs across, v along
@@ -136,6 +136,12 @@
     // lines: a solid one inside each kerb, and two broken ones marking three lanes
     const paint = new T.MeshBasicMaterial({ color: night ? 0xb9bcc6 : 0xe9e9e4, depthWrite: false, side: T.DoubleSide });
     for (const s of [-1, 1]) { strip(s * (HALF - 1.35), s * (HALF - 1.15), 0.04, paint, { receive: false }); strip(s * 2.6, s * 2.78, 0.04, paint, { keep: i => i % 3 === 0, receive: false }); }
+    // where a real street crosses the course: the wide white bars of a city crosswalk, one set each side of the junction, a little worn
+    if (real && real.cross && real.cross.length) { const pos = [], idx = []; let k = 0;
+      const bars = i => { const a = P[((i % n) + n) % n], lx = a.tx * 3.1, ly = a.ty * 3.1; for (let u = -HALF + 1.7; u < HALF - 2.3; u += 1.45) { const x0 = a.x - a.ty * u, y0 = a.y + a.tx * u, x1 = a.x - a.ty * (u + 0.7), y1 = a.y + a.tx * (u + 0.7); pos.push(x0, y0, 0.045, x1, y1, 0.045, x0 + lx, y0 + ly, 0.045, x1 + lx, y1 + ly, 0.045); idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); k += 4; } };
+      for (const c of real.cross) { bars(c[0] - 2); bars(c[0] + 1); }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: night ? 0xa9acb6 : 0xdcdcd6, transparent: true, opacity: 0.82, depthWrite: false, side: T.DoubleSide })); m.renderOrder = 4; scene.add(m); }
     // kerbs in the city's two colours
     const kA = new T.Color((th.kerb || [0xc1121f, 0xffffff])[0]), kB = new T.Color((th.kerb || [0xc1121f, 0xffffff])[1]), kerbMat = ground({ vertexColors: true, roughness: 0.6 });
     for (const s of [-1, 1]) strip(s * (HALF - 0.9), s * HALF, 0.05, kerbMat, { color: i => (Math.floor(i / 2) % 2 ? kA : kB) });

@@ -287,7 +287,7 @@
       // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
-      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula)); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
+      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
       const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
       const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back

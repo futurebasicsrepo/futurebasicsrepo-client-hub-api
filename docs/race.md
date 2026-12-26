@@ -110,7 +110,19 @@ Set in the city's `theme` in `cities.mjs`, drawn by `city.js`:
 - **Street names** (`streets`): Philadelphia lists its own, sampled from the road under each part of the course, so the name on screen
   changes where the street does.
 
-`window.fbrScenery` in the browser says what was placed (buildings, named, people, murals, carts).
+- **Street corners** (`cross` in the city's file): every real street that crosses the course, from OpenStreetMap, with its name as the city's
+  signs write it (N 17TH ST, VINE ST, RACE ST). The road gets a crosswalk each side of the junction, and each corner a signal on an arm over
+  the road with the green street sign beside it. `build-real.mjs` takes a saved Overpass answer for the roads as a third argument.
+- **Flags** (`flags`): the Parkway flies flags of the world, so the poles along it carry plain national flags that move in the wind.
+
+### How the street is made to look real
+
+- **Trees** are crowns of leaf cards (one shape, repeated), lit as one soft mass and darker underneath; they cast leaf-shaped shadows.
+- **Windows** in a photographed front are found once, when the picture loads (the darkest part of it), and become glass that mirrors the
+  sky; the picture's light and dark become a little relief, so brick and stone catch the sun.
+- **Walls** darken where they meet the pavement, as less of the sky reaches them there.
+
+`window.fbrScenery` in the browser says what was placed (buildings, named, people, murals, carts, trees, flags, corners).
 
 The landmarks with their own models (City Hall, the Basilica, the Art Museum and the rest) keep their plots. A city without these files is drawn
 as before. `circuits.json` marks a city that has them (`real: true`), set by `build-circuits.mjs --scenery` when the file exists.
