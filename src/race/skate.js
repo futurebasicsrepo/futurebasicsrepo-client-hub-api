@@ -194,8 +194,36 @@
       for (const sd of [-1, 1]) { const e = spot(course.length - 0.5, sd * (HALF + 0.6)), post = new T.Mesh(BOX, M(0x23272b, { metalness: 0.5 })); post.scale.set(0.3, 0.3, 6.4); post.position.set(e.x, e.y, 3.2); group.add(post); }
       const b = document.createElement('canvas'); b.width = 1024; b.height = 96; const bg = b.getContext('2d'); bg.fillStyle = '#c1121f'; bg.fillRect(0, 0, 1024, 96); bg.fillStyle = '#fff'; bg.font = '700 58px "Space Grotesk",Arial,sans-serif'; bg.textAlign = 'center'; bg.textBaseline = 'middle'; bg.fillText('FUTURE BASICS  ·  ' + (course.name || 'FINISH').toUpperCase(), 512, 50, 980);
       const bt = new T.CanvasTexture(b); bt.colorSpace = T.SRGBColorSpace; const ban = new T.Mesh(new T.PlaneGeometry(HALF * 2 + 1.6, 1.5), new T.MeshBasicMaterial({ map: bt, side: T.DoubleSide })); ban.position.set(q.x, q.y, 5.9); ban.rotation.set(Math.PI / 2, 0, q.a - Math.PI / 2, 'ZXY'); group.add(ban); } // stood up across the road, facing the skater coming to it
+    // ---------- the street dressed for a skate: it is an open street here, not a race track. Planters of flowers by the kerb, a hedge at the
+    // back of the pavement, café tables under umbrellas, and pigeons on the road that go up as the board comes. Nothing stands where a
+    // street crosses (o.cross: those points of the course). ----------
+    const r = rng(23), PAVE = 5, gaps = new Set(); for (const ci of o.cross || []) for (let k = -2; k <= 2; k++) gaps.add(ci + k);
+    const tubs = [], soil = [], blooms = [], hues = [], hedges = [], stems = [], shades = [], shadeCol = [], tops = [], FLOWER = [0x6f8fe0, 0x9a7fe0, 0xe58fb8, 0xf2c14e, 0xf4f1ea], CLOTH = [0xc1121f, 0xf1ece0, 0x4f6b3c, 0x1d3f6e];
+    for (let sAt = 12, k = 0; sAt < course.length - 6; sAt += 9, k++) { if (gaps.has(at(course, sAt).i)) continue;
+      for (const side of [-1, 1]) { const turn = k + (side > 0 ? 1 : 0);
+        if (turn % 5 !== 4) { const q = spot(sAt, side * (HALF + PAVE - 0.7)); hedges.push([q.x, q.y, 0.56, q.a, 9.06, 0.95, 1.12]); }
+        if (turn % 2 === 0) { const q = spot(sAt, side * (HALF + 1.5)), hue = FLOWER[Math.floor(r() * 4)]; tubs.push([q.x, q.y, 0.3, q.a, 3.4, 1.15, 0.6]); soil.push([q.x, q.y, 0.63, q.a, 3.25, 1, 0.14]);
+          for (let b = 0; b < 15; b++) { const e = spot(sAt + (r() - 0.5) * 2.9, side * (HALF + 1.5) + (r() - 0.5) * 0.78), sz = 0.8 + r() * 0.7; blooms.push([e.x, e.y, 0.8 + r() * 0.2, r() * 3, sz, sz, sz * 0.85]); hues.push(r() < 0.18 ? 0xf4f1ea : hue); } }
+        else if (r() < 0.2) { const q = spot(sAt, side * (HALF + 2.7)); stems.push([q.x, q.y, 1.15, 0, 0.05, 0.05, 2.3]); shades.push([q.x, q.y, 2.28, 0, 1, 1, 1]); shadeCol.push(CLOTH[Math.floor(r() * CLOTH.length)]); stems.push([q.x, q.y, 0.36, 0, 0.07, 0.07, 0.72]); tops.push([q.x, q.y, 0.73, 0, 1, 1, 1]); } } }
+    put(BOX, M(0x8d8a84, { roughness: 0.9 }), tubs); put(BOX, M(0x3f5a34, { roughness: 1 }), soil); put(BOX, M(0x2c3136, { metalness: 0.5, roughness: 0.5 }), stems); put(new T.CylinderGeometry(0.5, 0.5, 0.04, 14).rotateX(Math.PI / 2), M(0xe9e6df, { roughness: 0.5 }), tops);
+    const tint = (m, list) => { if (m) { const c = new T.Color(); list.forEach((h, i) => m.setColorAt(i, c.setHex(h))); } return m; };
+    tint(put(new T.IcosahedronGeometry(0.2, 0), M(0xffffff, { roughness: 0.85, flatShading: true }), blooms), hues); tint(put(new T.ConeGeometry(1.35, 0.5, 10).rotateX(Math.PI / 2), M(0xffffff, { roughness: 0.8, side: T.DoubleSide }), shades), shadeCol);
+    { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), q = rng(31); g.fillStyle = '#35592f'; g.fillRect(0, 0, 128, 128); for (let i = 0; i < 1400; i++) { const v = q(); g.fillStyle = v < 0.5 ? `rgba(20,44,22,${0.25 + q() * 0.4})` : `rgba(120,170,84,${0.2 + q() * 0.4})`; g.beginPath(); g.ellipse(q() * 128, q() * 128, 2 + q() * 3, 1 + q() * 2, q() * 3.14, 0, 6.283); g.fill(); }
+      const leafy = new T.CanvasTexture(c); leafy.colorSpace = T.SRGBColorSpace; leafy.wrapS = leafy.wrapT = T.RepeatWrapping; leafy.repeat.set(4, 1); put(BOX, M(0xffffff, { map: leafy, roughness: 0.95 }), hedges); }
+    // pigeons: a few flocks down the middle of the road. Each bird is a body and two wings; a flock sits until the board is nearly on it, then goes up.
+    const flocks = [], EACH = 8, COUNT = Math.max(3, Math.min(9, Math.round(course.length / 170)));
+    for (let f = 0; f < COUNT; f++) { const sAt = 90 + (f + 0.5 + (r() - 0.5) * 0.5) * (course.length - 200) / COUNT, off = (r() - 0.5) * 1.6, birds = []; if (course.feats.some(x => Math.abs(x.off - off) < 1.6 && x.s0 < sAt + 6 && x.s1 > sAt - 6)) continue;
+      for (let b = 0; b < EACH; b++) { const q = spot(sAt + (r() - 0.5) * 3, off + (r() - 0.5) * 2.4), away = q.a + (r() - 0.5) * 2.6; birds.push({ x: q.x, y: q.y, a: r() * 6.283, away, sp: 5 + r() * 4, up: 2.6 + r() * 2.2, ph: r() * 6 }); } flocks.push({ s: sAt, off, t: -1, gone: false, birds, i0: flocks.length * EACH }); }
+    const wingGeo = new T.BufferGeometry(); wingGeo.setAttribute('position', new T.Float32BufferAttribute([0.07, 0, 0, -0.07, 0, 0, -0.02, 0.26, 0], 3)); wingGeo.computeVertexNormals();
+    const bodies = new T.InstancedMesh(new T.SphereGeometry(0.085, 7, 5), M(0x6f747b, { roughness: 0.8 }), Math.max(1, flocks.length * EACH)), wings = new T.InstancedMesh(wingGeo, M(0x8d9299, { roughness: 0.8, side: T.DoubleSide }), Math.max(1, flocks.length * EACH * 2)), bd = new T.Object3D(); bd.rotation.order = 'ZYX'; bodies.frustumCulled = wings.frustumCulled = false; bodies.castShadow = true; group.add(bodies, wings);
+    const setBird = (i, b, x, y, z, yaw, flap, show) => { bd.position.set(x, y, z); bd.rotation.set(0, 0, yaw); bd.scale.set(show ? 1.7 : 0, show ? 1 : 0, show ? 1 : 0); bd.updateMatrix(); bodies.setMatrixAt(i, bd.matrix); for (const sd of [1, -1]) { bd.rotation.set(sd * flap, 0, yaw); bd.scale.set(show ? 1 : 0, show ? sd : 0, show ? 1 : 0); bd.updateMatrix(); wings.setMatrixAt(i * 2 + (sd > 0 ? 0 : 1), bd.matrix); } };
+    for (const f of flocks) f.birds.forEach((b, j) => setBird(f.i0 + j, b, b.x, b.y, 0.09, b.a, -1.35, true)); // wings folded down their sides
+    // each frame: a flock the board has reached takes off, flies up and away, and is gone
+    const tick = (me, dt) => { let moved = false; for (const f of flocks) { if (f.gone) continue; if (f.t < 0) { if (f.s - me.s < 11 && f.s - me.s > -3 && Math.abs(me.off - f.off) < 5) f.t = 0; else continue; }
+        f.t += dt; moved = true; const done = f.t > 2.8; f.birds.forEach((b, j) => { const t = f.t, k = Math.min(1, t * 2.5); setBird(f.i0 + j, b, b.x + Math.cos(b.away) * b.sp * t * k, b.y + Math.sin(b.away) * b.sp * t * k, 0.09 + b.up * t * k + Math.sin(t * 6 + b.ph) * 0.12, b.away, Math.sin(t * 30 + b.ph) * 1.05, !done); }); if (done) f.gone = true; }
+      if (moved) { bodies.instanceMatrix.needsUpdate = true; wings.instanceMatrix.needsUpdate = true; } return moved; };
     scene.add(group);
-    return { group, skater: skater(T, scene, o) };
+    return { group, skater: skater(T, scene, o), tick, dressed: { planters: tubs.length, flowers: blooms.length, hedges: hedges.length, umbrellas: shades.length, flocks: flocks.length } };
   }
 
   // The skater: a figure of jointed limbs on a board. Nothing is drawn by hand frame by frame: each moment asks for where the hips, the

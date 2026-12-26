@@ -340,6 +340,9 @@ test('the hub checks a skate run by its own rules, keeps it beside the race wins
   assert.deepEqual(owed(['skate-philadelphia']).map(t => t.tier), ['first']); assert.deepEqual(owed(['skate-philadelphia'], ['first']), []); assert.deepEqual(owed(['skate-paris']), []);
   assert.deepEqual(owed([...CITIES.slice(1), 'skate-philadelphia'], ['first']), [], 'six cities and a skate run are not all seven'); assert.deepEqual(owed([...CITIES, 'skate-philadelphia'], ['first']).map(t => t.percent), [20]);
   assert.ok(receiptFresh({ city: 'skate-philadelphia', at: now - 1000 }, now) && !receiptFresh({ city: 'skate-paris', at: now - 1000 }, now));
+  // the skate run's own picture: an open street (no race barriers) in a golden hour, dressed with planters, hedges, umbrellas and pigeons
+  assert.ok(existsSync(new URL('../src/race/real/sky-gold.jpg', import.meta.url))); assert.match(src('race/look.js'), /gold: \{ file: 'sky-gold\.jpg'/); assert.match(src('race/look.js'), /if \(o\.open\) return \{\};/); assert.match(src('race/look.js'), /uGrade/);
+  assert.match(src('race/game.js'), /photoSky: 'gold'/); assert.match(src('race/game.js'), /\{ open: true \}/); assert.match(src('race/skate.js'), /dressed: \{ planters/); assert.match(src('race/skate.js'), /flocks/);
   // the game and the hub name the same files and rules
   assert.match(src('race-routes.js'), /'\/race\/skate\.js'/); assert.match(src('race/game.js'), /'\/skate\.js'/); assert.match(src('race/game.js'), /mode: 'skate'/); assert.match(src('race-routes.js'), /checkSkate\(/);
 });

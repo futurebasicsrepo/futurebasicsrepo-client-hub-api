@@ -173,6 +173,12 @@ from its foot by LOVE Park to the Art Museum). The home screen offers it under t
   skater, a figure of jointed limbs that eases from one stance to the next, her board, and the things on the road). `game.js` starts a
   run (`startSkate`) and draws its screen. The run itself is set in `scripts/race/cities.mjs` (`skate: { from, to, target, name }`) and
   carried in `circuits.json`.
+- **How it looks:** a skate run is an open street, not a race track: `FBLook.road(..., { open: true })` leaves out the barriers, the catch
+  fence and the start line and lays plain stone kerbs. It is skated in a golden hour: a low sun behind and to one side of the way she is
+  going (`sky-gold.jpg`, a second photographed sky, fetched by `build-real.mjs --surfaces`), with the picture a little warmer and deeper
+  (the theme's `grade`: saturation, contrast, tint, vignette). `skate.js` dresses the street: planters of flowers by the kerb, a hedge at the
+  back of the pavement, café tables under umbrellas, and pigeons on the road that go up as the board comes. On a rail the camera drops and
+  swings out to the side, and a big trick or a grind starting slows the world for a beat.
 - **What the hub checks** (`checkSkate` in `src/race.js`): the ticket is a skate ticket for that city, the time is no shorter than the
   street is long and no longer than since it started, and the score is no more than a run can average. A win is kept in `race_wins` under
   `skate-<city>`, so it sits beside the race wins. The score itself stays on the device.

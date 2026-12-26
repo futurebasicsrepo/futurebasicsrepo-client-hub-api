@@ -17,7 +17,7 @@
   // detail, from least to most: the screen's sharpness, the shadow map's size (0: none), and whether glow and blur are drawn
   // A photographed sky (src/race/real, from Poly Haven, CC0), for a city whose theme asks for one (photoSky). `sunU` is how far across the picture
   // its sun is, so the picture can be turned until its sun is where the city's sun is; `haze` is its colour at the horizon, for the distance.
-  const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.592, haze: 0x9da3b2 } };
+  const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.592, haze: 0x9da3b2 }, gold: { file: 'sky-gold.jpg', sunU: 0.598, haze: 0xc9cdd0 } }; // gold: a low clear sun (21° up), for the skate run
   const LEVELS = [{ dpr: 0.75, shadow: 0, post: false }, { dpr: 1, shadow: 1024, post: false }, { dpr: 1.25, shadow: 1024, post: true }, { dpr: 2, shadow: 2048, post: true }];
 
   const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }';
@@ -39,10 +39,10 @@
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`;
-  const FINAL = { uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uVig: { value: 0.32 } },
+  const FINAL = { uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uVig: { value: 0.32 }, uGrade: { value: null }, uTint: { value: null } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     // speed: the edges of the picture smear outward from where the road meets the horizon; and the corners darken a little
-    fragmentShader: 'uniform sampler2D tDiffuse; uniform float uSpeed, uVig; varying vec2 vUv; void main(){ vec2 c = vUv - vec2(0.5, 0.56); float r = length(c); float amt = uSpeed * 0.05 * smoothstep(0.18, 0.8, r); vec3 col = vec3(0.0); for (int i = 0; i < 7; i++){ col += texture2D(tDiffuse, vUv - c * amt * (float(i) / 6.0)).rgb; } col /= 7.0; col *= 1.0 - uVig * smoothstep(0.4, 1.0, length(vUv - 0.5) * 1.35); gl_FragColor = vec4(col, 1.0); }' };
+    fragmentShader: 'uniform sampler2D tDiffuse; uniform float uSpeed, uVig; uniform vec2 uGrade; uniform vec3 uTint; varying vec2 vUv; void main(){ vec2 c = vUv - vec2(0.5, 0.56); float r = length(c); float amt = uSpeed * 0.05 * smoothstep(0.18, 0.8, r); vec3 col = vec3(0.0); for (int i = 0; i < 7; i++){ col += texture2D(tDiffuse, vUv - c * amt * (float(i) / 6.0)).rgb; } col /= 7.0; col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uGrade.x); col = 0.18 * pow(max(col, vec3(0.0)) / 0.18, vec3(uGrade.y)) * uTint; col *= 1.0 - uVig * smoothstep(0.4, 1.0, length(vUv - 0.5) * 1.35); gl_FragColor = vec4(col, 1.0); }' };
 
   async function create(T, o) {
     const th = o.theme || {}, night = Boolean(th.night), canvas = o.canvas, A = (o.assets || '') + '/vendor/three/examples/jsm/';
@@ -71,14 +71,14 @@
     const ps = !night && th.photoSky && SKIES[th.photoSky] && o.assets ? SKIES[th.photoSky] : null;
     if (ps) { const pic = await new Promise(done => { const t = setTimeout(() => done(null), 6000); new T.TextureLoader().load(o.assets + '/real/' + ps.file, x => { clearTimeout(t); done(x); }, undefined, () => { clearTimeout(t); done(null); }); });
       if (pic) { pic.mapping = T.EquirectangularReflectionMapping; pic.colorSpace = T.SRGBColorSpace; const turn = -(az - 90 - (ps.sunU - 0.5) * 360) * Math.PI / 180;
-        scene.background = pic; scene.backgroundRotation.set(Math.PI / 2, turn, 0); // measured: a quarter turn stands the picture up, then it spins about its own upright scene.backgroundIntensity = th.skyPower ?? 1.25; sky.visible = false;
+        scene.background = pic; scene.backgroundRotation.set(Math.PI / 2, turn, 0); scene.backgroundIntensity = th.skyPower ?? 1.25; sky.visible = false; /* measured: a quarter turn stands the picture up, then it spins about its own upright */
         const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(pic).texture; pm.dispose(); scene.environmentRotation.set(Math.PI / 2, turn, 0); scene.environmentIntensity = th.reflect ?? 0.7;
         scene.fog.color.setHex(ps.haze); } }
 
     // ---------- glow and speed blur, when the device can afford them ----------
     let composer = null, bloom = null, final = null, W = 2, H = 2;
     if (PP) { composer = new PP.EffectComposer(renderer, new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: 4 })); const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
-      bloom = new PP.UnrealBloomPass(new T.Vector2(2, 2), night ? 0.42 : 0.18, 0.55, night ? 0.9 : 0.96); composer.addPass(bloom); final = new PP.ShaderPass(FINAL); composer.addPass(final); composer.addPass(new PP.OutputPass()); }
+      bloom = new PP.UnrealBloomPass(new T.Vector2(2, 2), th.bloom ?? (night ? 0.42 : 0.18), 0.55, night ? 0.9 : 0.96); composer.addPass(bloom); final = new PP.ShaderPass(FINAL); const gr = th.grade || {}; final.uniforms.uGrade.value = new T.Vector2(gr.sat ?? 1, gr.contrast ?? 1); final.uniforms.uTint.value = new T.Color(gr.tint ?? 0xffffff); if (gr.vignette != null) final.uniforms.uVig.value = gr.vignette; composer.addPass(final); composer.addPass(new PP.OutputPass()); }
 
     // ---------- keeping the frame rate ----------
     const pinned = Number.isInteger(o.quality) ? clamp(o.quality, 0, LEVELS.length - 1) : null; let level = pinned ?? LEVELS.length - 1, slow = 0, warm = 0, lastFrame = 0;
@@ -105,7 +105,7 @@
   }
 
   // ---------- the road, and what stands at its edge ----------
-  function road(T, stage, track, city, guide, real) {
+  function road(T, stage, track, city, guide, real, o = {}) { // o.open: an open street (the skate run): no race barriers, catch fence or start line, and plain stone kerbs
     const { scene, night } = stage, th = (city && city.theme) || {}, { P, n } = track, r = rng(3);
     const tex = (w, h, draw, repeat) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; if (repeat) t.repeat.set(repeat[0], repeat[1]); return t; };
     // a strip along the road between two offsets from its centre line, at height z (or standing up, from z to z2); u runs across, v along
@@ -143,11 +143,12 @@
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
       const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: night ? 0xa9acb6 : 0xdcdcd6, transparent: true, opacity: 0.82, depthWrite: false, side: T.DoubleSide })); m.renderOrder = 4; scene.add(m); }
     // kerbs in the city's two colours
-    const kA = new T.Color((th.kerb || [0xc1121f, 0xffffff])[0]), kB = new T.Color((th.kerb || [0xc1121f, 0xffffff])[1]), kerbMat = ground({ vertexColors: true, roughness: 0.6 });
+    const kA = new T.Color(o.open ? 0xb9b6ae : (th.kerb || [0xc1121f, 0xffffff])[0]), kB = new T.Color(o.open ? 0xaeaba3 : (th.kerb || [0xc1121f, 0xffffff])[1]), kerbMat = ground({ vertexColors: true, roughness: 0.6 });
     for (const s of [-1, 1]) strip(s * (HALF - 0.9), s * HALF, 0.05, kerbMat, { color: i => (Math.floor(i / 2) % 2 ? kA : kB) });
     // the racing line: green where it is flat out, through amber to red where a car must brake
     if (guide) { const G = new T.Color(0x29c46a), Am = new T.Color(0xf4b63f), R = new T.Color(0xe5383b); strip(-0.13, 0.13, 0.06, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: T.DoubleSide }), { keep: i => i % 2 === 0, color: i => { const t = clamp((guide[i] - 18) / 45, 0, 1); return t > 0.5 ? Am.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(Am, t * 2); }, receive: false }); }
 
+    if (o.open) return {};
     // barriers down both sides: concrete, with boards in the city's colours and the shop's name
     const boards = tex(1024, 64, (g, w, h) => { const cols = [(th.kerb || [0xc1121f])[0], 0x141416, (th.neon || [0x1d4ed8, 0xf6c343, 0x0b6e4f])[0], 0xffffff, (th.neon || [0x1d4ed8, 0xf6c343, 0x0b6e4f])[1] ?? 0xf6c343, 0x141416]; g.fillStyle = '#b9b7b0'; g.fillRect(0, 0, w, h);
       for (let i = 0; i < 6; i++) { const x = i * (w / 6); g.fillStyle = hex(cols[i]); g.fillRect(x + 6, 6, w / 6 - 12, h - 20); g.fillStyle = [0xffffff, 0x141416].includes(cols[i]) && cols[i] === 0xffffff ? '#141416' : '#ffffff'; g.font = '700 26px "Space Grotesk",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i % 2 ? 'FUTURE BASICS' : 'CITY CIRCUIT', x + w / 12, h / 2 - 3, w / 6 - 22); } g.fillStyle = '#8d8b86'; g.fillRect(0, h - 12, w, 12); });

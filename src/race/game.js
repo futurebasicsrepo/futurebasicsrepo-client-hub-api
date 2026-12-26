@@ -396,12 +396,16 @@
       if (!S || !window.FBLook || !c.skate) return fail();
       stopRace(); if (sound && !audio) audio = makeAudio();
       const track = buildTrack(c), course = S.plan(track, c.skate, 7), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
-      const look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin) }).catch(() => null); if (!look) return fail();
+      // A skate run is skated in the golden hour: a low sun behind and to one side of the way she is going (so the fronts she passes are lit and
+      // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
+      const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
+      const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + 125 + 360) % 360, 21], sunColor: 0xffd9ad, sunPower: 3.1, fill: 1.5, exposure: 0.95, bloom: 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
+      const look = await window.FBLook.create(T, { canvas: gl, assets, theme, quality: pin == null ? null : Number(pin) }).catch(() => null); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
-      const scene = look.scene; window.FBLook.road(T, look, track, c, null, real); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; }
+      const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; }
       const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null;
       const camera = new T.PerspectiveCamera(64, 1, 0.3, 9000); camera.up.set(0, 0, 1);
-      const set = S.build(T, scene, course, { night: Boolean(c.theme && c.theme.night) }), run = S.newRun(course, 11); run.c = c; run.track = track; run.token = null; run.t0 = performance.now();
+      const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed); run.c = c; run.track = track; run.token = null; run.t0 = performance.now();
       const num = v => Math.round(v).toLocaleString('en-US');
       const hud = show($(`<section class="fbr-hud fbr-skate"><div class="fbr-top"><div><span class="fbr-mono">Score</span><b data-score>0</b></div><div><span class="fbr-mono">To go</span><b data-togo>${(course.length / 1000).toFixed(1)}</b><small>km</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the run">✕</button></div>
         <div class="fbr-goal" title="The score that wins"><i data-goal></i><span class="fbr-mono">${num(course.target)} wins</span></div>
@@ -432,26 +436,28 @@
       // three lights, then go
       let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);
       // the call-outs: a trick's name as it lands on the combo, what a combo banked, a bail
-      const callEl = q('[data-call]'); let callT = 0; const shout = (text, kind) => { callEl.textContent = text; callEl.className = 'fbr-call on ' + (kind || ''); callT = performance.now(); };
-      let last = performance.now(), camH = null, shake = 0, shownScore = 0;
+      const callEl = q('[data-call]'); let callT = 0; const shout = (text, kind, sub) => { callEl.innerHTML = `<b></b><small></small>`; callEl.firstChild.textContent = text; callEl.lastChild.textContent = sub || ''; callEl.className = 'fbr-call on ' + (kind || ''); callT = performance.now(); };
+      let last = performance.now(), camH = null, shake = 0, shownScore = 0, slowT = 0, drama = 0;
       const frame = now => {
         if (race?.run !== run) return; raf = requestAnimationFrame(frame);
-        const dt = Math.min(0.05, (now - last) / 1000), me = run.me; last = now;
+        // a big trick landing on the combo, or the board locking onto a rail, slows the world for a beat
+        const real_dt = Math.min(0.05, (now - last) / 1000), me = run.me, dt = real_dt * (slowT > 0 ? 0.42 : 1); last = now; slowT = Math.max(0, slowT - real_dt);
         S.step(run, dt, input());
         const p = S.at(course, me.s), px = p.x - p.ty * me.off, py = p.y + p.tx * me.off, h = Math.atan2(p.ty, p.tx);
         for (const e of run.events.splice(0)) {
-          if (e.kind === 'trick') { shout(e.name, e.mult > 1 ? 'hot' : ''); buzz(10); if (audio) audio.beep(520 + Math.min(8, e.mult) * 60, 0.07); }
+          if (e.kind === 'trick') { shout(e.name, e.mult > 1 ? 'hot' : '', '+' + num(e.pts) + (e.mult > 1 ? '  ×' + e.mult : '')); buzz(10); if (me.mode === 'air' && (e.pts >= 600 || e.mult >= 4)) slowT = 0.3; if (audio) audio.beep(520 + Math.min(8, e.mult) * 60, 0.07); }
           else if (e.kind === 'banked') { shout('+' + num(e.total) + (e.mult > 1 ? ' · ×' + e.mult : ''), 'bank'); buzz([12, 30, 24]); if (audio) audio.beep(990, 0.22); }
           else if (e.kind === 'bail') { shout(e.lost ? 'Bail · ' + num(e.lost) + ' lost' : 'Bail', 'bail'); buzz(140); shake = 0.5; if (audio) audio.beep(150, 0.3); }
           else if (e.kind === 'pop' || e.kind === 'launch') { buzz(6); if (audio) audio.beep(e.kind === 'launch' ? 330 : 260, 0.05); }
           else if (e.kind === 'land') { buzz(14); look.fx.smoke(px, py, true); if (audio) audio.beep(120, 0.06); }
-          else if (e.kind === 'grind') { buzz(18); if (audio) audio.beep(700, 0.05); } }
+          else if (e.kind === 'grind') { buzz(18); slowT = 0.16; if (audio) audio.beep(700, 0.05); } }
         if (me.mode === 'grind' && Math.random() < 0.6) look.fx.sparks(px, py, -p.tx, -p.ty); look.fx.update(dt);
-        set.skater.pose(me, dt, now / 1000, { x: px, y: py, h });
+        set.skater.pose(me, dt, now / 1000, { x: px, y: py, h }); set.tick(me, dt);
         // the camera: close behind and a little to one side, low, lifting with the board in the air and easing round the corners
         if (camH == null) camH = h; let dh = h - camH; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; camH += dh * Math.min(1, dt * 4);
-        const tall = camera.aspect < 1, fx = Math.cos(camH), fy = Math.sin(camH), e0 = clamp((now - run.t0) / 2600, 0, 1), ease = 1 - Math.pow(1 - e0, 3), back = lerp(9, (tall ? 3.9 : 3.6) + me.v * 0.045, ease), high = lerp(4.5, (tall ? 2.0 : 1.75) + me.z * 0.55, ease), side = lerp(3.5, 0.7, ease);
-        shake = Math.max(0, shake - dt * 1.6); const jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
+        const tall = camera.aspect < 1, fx = Math.cos(camH), fy = Math.sin(camH), e0 = clamp((now - run.t0) / 2600, 0, 1), ease = 1 - Math.pow(1 - e0, 3), back = lerp(9, (tall ? 3.9 : 3.6) + me.v * 0.045 - drama * 0.9, ease), high = lerp(4.5, (tall ? 2.0 : 1.75) + me.z * 0.55 - drama * 0.8, ease), side = lerp(3.5, 0.7 + drama * 2.1, ease);
+        drama = lerp(drama, me.mode === 'grind' ? 1 : 0, Math.min(1, real_dt * 3.2)); // on a rail the camera drops and swings out to the side
+        shake = Math.max(0, shake - real_dt * 1.6); const jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
         camera.position.set(px - fx * back + fy * side + jx, py - fy * back - fx * side, high + jz); camera.lookAt(px + fx * (tall ? 4 : 5), py + fy * (tall ? 4 : 5), 0.95 + me.z * 0.6); camera.fov = (tall ? 70 : 58) + me.v * 0.5;
         run.scene = scene; if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } camera.updateProjectionMatrix();
         look.follow(px, py); look.render(camera, { speed: clamp((me.v - 9) / 12, 0, 0.75) });
