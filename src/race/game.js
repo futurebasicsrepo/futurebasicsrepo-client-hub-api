@@ -417,7 +417,7 @@
       const num = v => Math.round(v).toLocaleString('en-US');
       const hud = show($(`<section class="fbr-hud fbr-skate"><div class="fbr-top"><div><span class="fbr-mono">Score</span><b data-score>0</b></div><div><span class="fbr-mono">To go</span><b data-togo>${(course.length / 1000).toFixed(1)}</b><small>km</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the run">✕</button></div>
         <div class="fbr-goal" title="The score that wins"><i data-goal></i><span class="fbr-mono">${num(course.target)} wins</span></div>
-        <div class="fbr-lights"><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">Stick to carve · tap Ollie to pop · Trick in the air to flip</span><span class="fbr-keys">Arrows to carve · Space to ollie · X to trick</span><br>Land on a rail to grind · hold Trick on the ground to manual</p>
+        <div class="fbr-lights"><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">Stick to carve · Ollie to pop · Trick in the air to flip (the stick picks which)</span><span class="fbr-keys">Arrows to carve · Space to ollie · X to trick (the arrows pick which)</span><br>Ollie again in the air to grab · land on a rail to grind · hold Trick on the ground to manual</p>
         <div class="fbr-call" data-call></div><div class="fbr-combo" data-combo><b data-cpts></b><i data-cmult></i><u><s data-ctime></s></u></div><div class="fbr-bal" data-bal><i></i></div>
         <p class="fbr-where"><b data-sight></b><span data-street></span></p>
         <div class="fbr-speed"><b data-mph>0</b><span class="fbr-mono">mph</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-t>Trick</i><i class="fbr-gas" data-j>Ollie</i></div></section>`));
@@ -458,7 +458,8 @@
           else if (e.kind === 'bail') { shout(e.lost ? 'Bail · ' + num(e.lost) + ' lost' : 'Bail', 'bail'); buzz(140); shake = 0.5; if (audio) audio.beep(150, 0.3); }
           else if (e.kind === 'pop' || e.kind === 'launch') { buzz(6); if (audio) audio.beep(e.kind === 'launch' ? 330 : 260, 0.05); }
           else if (e.kind === 'land') { buzz(14); look.fx.smoke(px, py, true); if (audio) audio.beep(120, 0.06); }
-          else if (e.kind === 'grind') { buzz(18); slowT = 0.16; if (audio) audio.beep(700, 0.05); } }
+          else if (e.kind === 'grind') { buzz(18); slowT = 0.16; if (audio) audio.beep(700, 0.05); }
+          else if (e.kind === 'grab') { buzz(8); if (audio) audio.beep(440, 0.05); } }
         if (me.mode === 'grind' && Math.random() < 0.6) look.fx.sparks(px, py, -p.tx, -p.ty); look.fx.update(dt);
         set.skater.pose(me, dt, now / 1000, { x: px, y: py, h }); set.tick(me, dt);
         // the camera: close behind and a little to one side, low, lifting with the board in the air and easing round the corners
