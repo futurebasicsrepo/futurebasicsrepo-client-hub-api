@@ -139,7 +139,7 @@ if (ARGS.includes('--surfaces')) { const PH = 'https://dl.polyhaven.org/file/ph-
     writeFileSync(real(`${name}-n.jpg`), await sharp(await get(`${PH}Textures/jpg/1k/${id}/${id}_nor_gl_1k.jpg`)).resize(512, 512).jpeg({ quality: 84 }).toBuffer()); console.log(`${name}.jpg and ${name}-n.jpg from ${id}`); } }
 
 // ---------- the streets the course crosses ----------
-// Each real street that crosses the course ([track point, the name as a street sign has it, the street's bearing in degrees]), from
+// Each real street that crosses the course ([track point, the name as a street sign has it, its bearing in degrees, its width in decimetres]), from
 // OpenStreetMap: the game paints a crosswalk there and stands a signal and a street sign at the corner. A third argument is a saved
 // Overpass answer for the roads (ways with a highway and a name, `out tags geom`), so a rebuild need not ask again.
 async function fetchRoads() {
@@ -152,8 +152,9 @@ async function fetchRoads() {
 }
 // the name as the city's street signs write it: N 16TH ST, SPRING GARDEN ST, BENJAMIN FRANKLIN PKWY
 const signName = name => name.replace(/^North /, 'N ').replace(/^South /, 'S ').replace(/^East /, 'E ').replace(/^West /, 'W ').replace(/ Street$/, ' St').replace(/ Avenue$/, ' Ave').replace(/ Boulevard$/, ' Blvd').replace(/ Parkway$/, ' Pkwy').replace(/ Drive$/, ' Dr').replace(/ Place$/, ' Pl').replace(/John F\. Kennedy/, 'JFK').toUpperCase();
-const cross = [];
-{ const roads = await fetchRoads(), own = i => { let nm = ''; for (const st of circuit.streets || []) { if (st[0] <= i) nm = st[1]; else break; } return nm; }, hits = [];
+const WIDE = { trunk: 15, primary: 14, secondary: 12, tertiary: 10, residential: 8.5, unclassified: 7.5 }, wideOf = t => Math.max(WIDE[t.highway] || 8, Number(t.lanes) ? Math.min(20, Number(t.lanes) * 3.3 + 2.4) : 0); // how wide a street is, kerb to kerb
+const cross = [], roadData = await fetchRoads();
+{ const roads = roadData, own = i => { let nm = ''; for (const st of circuit.streets || []) { if (st[0] <= i) nm = st[1]; else break; } return nm; }, hits = [];
   const meet = (a, b, c, d) => { const rx = b[0] - a[0], ry = b[1] - a[1], sx = d[0] - c[0], sy = d[1] - c[1], den = rx * sy - ry * sx; if (Math.abs(den) < 1e-9) return null; const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den, u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den; return t >= 0 && t < 1 && u >= 0 && u <= 1 ? t : null; };
   for (const e of (roads && roads.elements) || []) { const name = e.tags && e.tags.name, g = (e.geometry || []).map(p => XY(p.lat, p.lon)); if (!name || g.length < 2) continue;
     for (let j = 0; j + 1 < g.length; j++) { const c = g[j], d = g[j + 1]; if (Math.min(c[0], d[0]) > Math.max(...P.map(p => p[0])) + 5) continue;
@@ -161,9 +162,19 @@ const cross = [];
         const ca = Math.atan2(b[1] - a[1], b[0] - a[0]), ra = Math.atan2(d[1] - c[1], d[0] - c[0]); let between = Math.abs(ca - ra) % Math.PI; if (between > Math.PI / 2) between = Math.PI - between;
         // a street the course itself runs on, or one that only peels away from it, is not a crossing
         if (between < 0.6 || [i - 6, i, i + 6].some(q => own((q + n) % n) === name)) continue;
-        hits.push({ i: t > 0.5 ? (i + 1) % n : i, name, deg: Math.round(((ra * 180 / Math.PI) % 180 + 180) % 180) }); } } }
+        hits.push({ i: t > 0.5 ? (i + 1) % n : i, name, w: wideOf(e.tags), deg: Math.round(((ra * 180 / Math.PI) % 180 + 180) % 180) }); } } }
   hits.sort((x, y) => x.i - y.i);
-  for (const h of hits) { if (cross.some(c => (c[1] === signName(h.name) && Math.min(Math.abs(c[0] - h.i), n - Math.abs(c[0] - h.i)) < 14) || Math.min(Math.abs(c[0] - h.i), n - Math.abs(c[0] - h.i)) < 4)) continue; cross.push([h.i, signName(h.name), h.deg]); } }
+  for (const h of hits) { if (cross.some(c => (c[1] === signName(h.name) && Math.min(Math.abs(c[0] - h.i), n - Math.abs(c[0] - h.i)) < 14) || Math.min(Math.abs(c[0] - h.i), n - Math.abs(c[0] - h.i)) < 4)) continue; cross.push([h.i, signName(h.name), h.deg, Math.round(h.w * 10)]); } }
+
+// ---------- the streets round the course ----------
+// Every named street within reach of the course, as a line with its width ([width, x0, y0, x1, y1 … in decimetres]), so the game can lay real
+// asphalt between pavements where the photograph of the ground is only a blur at the height of a car. Tunnels are left out.
+const REACH = 300, laid = [];
+const thin = (line, tol) => { if (line.length < 3) return line; const a = line[0], b = line[line.length - 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1; let far = 0, at = 0; for (let i = 1; i < line.length - 1; i++) { const d = Math.abs((line[i][0] - a[0]) * dy - (line[i][1] - a[1]) * dx) / L; if (d > far) { far = d; at = i; } } return far <= tol ? [a, b] : [...thin(line.slice(0, at + 1), tol).slice(0, -1), ...thin(line.slice(at), tol)]; };
+for (const e of (roadData && roadData.elements) || []) { const t = e.tags || {}, g = (e.geometry || []).map(p => XY(p.lat, p.lon)); if (g.length < 2 || t.tunnel === 'yes' || Number(t.layer) < 0) continue;
+  const w = wideOf(t); let run = [];
+  const flush = () => { if (run.length > 1) laid.push([Math.round(w * 10), ...thin(run, 0.6).flatMap(q => [Math.round(q[0] * 10), Math.round(q[1] * 10)])]); run = []; };
+  for (const q of g) { if (toRoad(q[0], q[1]).d < REACH) run.push(q); else flush(); } flush(); }
 
 // ---------- the ground, photographed from the air ----------
 const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), PAD = 520, S = Math.min(...la) - PAD / 110540, N = Math.max(...la) + PAD / 110540, W = Math.min(...lo) - PAD / (111320 * k), E = Math.max(...lo) + PAD / (111320 * k);
@@ -181,7 +192,7 @@ if (GROUND) {
 }
 if (existsSync(bigFile) && existsSync(smallFile)) { const st = await sharp(readFileSync(bigFile)).stats(); ground = { file: `${ID}-ground.jpg`, small: `${ID}-ground-small.jpg`, x0: +gx0.toFixed(1), y0: +gy0.toFixed(1), x1: +gx1.toFixed(1), y1: +gy1.toFixed(1), mean: st.channels.slice(0, 3).map(c => Math.round(c.mean)), source: 'Aerial photograph: USGS National Agriculture Imagery Program (public domain)' }; }
 
-const doc = { id: ID, version: 2, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', cross, named: [...named.values()].sort((a, b) => a.d - b.d).map(x => x.row), fronts: FRONTS.map(f => ({ kind: f.kind, file: `front-${f.kind}.jpg`, w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
+const doc = { id: ID, version: 2, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', cross, roads: laid, named: [...named.values()].sort((a, b) => a.d - b.d).map(x => x.row), fronts: FRONTS.map(f => ({ kind: f.kind, file: `front-${f.kind}.jpg`, w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
 writeFileSync(OUT, JSON.stringify(doc));
 if (ground) console.log(`${ID}: ground photo ${Math.round(gx1 - gx0)} × ${Math.round(gy1 - gy0)} m, ${(readFileSync(bigFile).length / 1024).toFixed(0)} KB and ${(readFileSync(smallFile).length / 1024).toFixed(0)} KB`);
-console.log(`${ID}: ${out.length} buildings (${count.near} beside the course, ${count.skyline} on the skyline), ${count.heights} with a measured height, ${count.roofs} with a pointed roof, ${named.size} known by name, ${cross.length} cross streets, ${count.moved} with a wall moved out of the road, ${count.dropped} left out · ${(JSON.stringify(doc).length / 1024).toFixed(0)} KB`);
+console.log(`${ID}: ${out.length} buildings (${count.near} beside the course, ${count.skyline} on the skyline), ${count.heights} with a measured height, ${count.roofs} with a pointed roof, ${named.size} known by name, ${cross.length} cross streets, ${laid.length} runs of street laid, ${count.moved} with a wall moved out of the road, ${count.dropped} left out · ${(JSON.stringify(doc).length / 1024).toFixed(0)} KB`);
