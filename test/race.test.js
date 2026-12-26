@@ -121,6 +121,10 @@ test('the picture: the renderer, the cars and the city each load as a script, an
   // the race is driven with a stick on the left and Gas and Brake on the right, and fits a phone held on its side
   const game = src('race/game.js'), css = src('race/game.css'); assert.match(game, /data-stick/); assert.match(game, /data-g>Gas</); assert.match(game, /data-b>Brake</); assert.doesNotMatch(game, /fbr-pads/);
   assert.match(css, /\.fbr-stick\{[^}]*left:/); assert.match(css, /\.fbr-btns\{[^}]*right:/); assert.match(css, /@media \(max-height:500px\) and \(orientation:landscape\)/); assert.match(css, /min-height:min\(520px,100dvh\)/);
+  // three views from one button, the two driving settings on the home screen, and the photographed sky and road beside the game's other files
+  assert.match(game, /VIEWS = \['chase', 'far', 'hood'\]/); assert.match(game, /data-cam/); assert.match(game, /data-steer/); assert.match(game, /data-brake/); assert.match(game, /fbrace\.steer', 'manual'/);
+  for (const f of ['sky-day.jpg', 'road-asphalt.jpg', 'road-asphalt-n.jpg', 'road-pave.jpg', 'road-pave-n.jpg']) assert.ok(existsSync(new URL(`../src/race/real/${f}`, import.meta.url)), `${f} is missing`);
+  assert.match(src('race/look.js'), /SKIES = \{ day: \{ file: 'sky-day\.jpg'/); assert.equal(circuits.find(c => c.id === 'philadelphia').theme.photoSky, 'day');
   // the game asks the hub for three.js, not another site
   assert.match(src('race/game.js'), /import\(assets \+ THREE_PATH\)/); assert.doesNotMatch(src('race/game.js') + src('race/look.js'), /cdnjs|unpkg|jsdelivr/);
 });
@@ -132,21 +136,31 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   // a front is a photograph that is there, with whole windows and floors to repeat
   for (const f of real.fronts) { assert.ok(existsSync(new URL(`../src/race/real/${f.file}`, import.meta.url)), `${f.file} is missing`); assert.ok(f.w > 5 && f.h > 5 && f.bays >= 1 && f.floors >= 1); }
   const toRoad = (x, y) => { let best = Infinity; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)); best = Math.min(best, Math.hypot(x - a.x - dx * k, y - a.y - dy * k)); } return best; };
-  let tall = 0; for (const b of real.buildings) { assert.ok(b[0] > 25 && b[0] <= 4200 && b[1] >= 0 && b[1] < b[0], 'a height in decimetres, above its base'); assert.ok(real.fronts[b[2]], 'a front that exists'); assert.ok(b.length >= 11 && b.length % 2 === 1, 'an outline of three points or more'); if (b[0] > 1500) tall++; }
+  let tall = 0; for (const b of real.buildings) { assert.ok(b[0] > 25 && b[0] <= 4200 && b[1] >= 0 && b[1] < b[0], 'a height in decimetres, above its base'); assert.ok(real.fronts[b[2]], 'a front that exists'); assert.ok(b.length >= 12 && b.length % 2 === 0, 'an outline of three points or more'); assert.ok(b[5] >= 0 && b[5] < b[0] - b[1], 'a pointed roof is shorter than its building'); if (b[0] > 1500) tall++; }
+  assert.equal(real.version, 2); assert.ok(real.buildings.filter(b => b[5] > 0).length >= 40, 'spires and pointed roofs are there');
   assert.ok(tall >= 8, `${tall} towers over 150 m: the skyline is there`);
   // no wall stands in the race road (16 m of road and 5 m each side): checked on the buildings beside the course
-  let closest = Infinity; for (const b of real.buildings.slice(0, 700)) for (let i = 5; i < b.length; i += 2) closest = Math.min(closest, toRoad(b[i] / 10, b[i + 1] / 10));
+  let closest = Infinity; for (const b of real.buildings.slice(0, 700)) for (let i = 6; i < b.length; i += 2) closest = Math.min(closest, toRoad(b[i] / 10, b[i + 1] / 10));
   assert.ok(closest > 13, `a building comes within ${closest.toFixed(1)} m of the centre line`);
   // the photograph covers the whole course, and both sizes of it are there
   const g = real.ground; assert.ok(g && existsSync(new URL(`../src/race/real/${g.file}`, import.meta.url)) && existsSync(new URL(`../src/race/real/${g.small}`, import.meta.url)));
   assert.ok(P.every(p => p.x > g.x0 + 300 && p.x < g.x1 - 300 && p.y > g.y0 + 300 && p.y < g.y1 - 300), 'the course is well inside the photograph'); assert.match(g.source, /public domain/);
+  // the buildings a Philadelphian would name are called out as the car passes, and the town's people, murals and food carts are set
+  const names = real.named.map(n => n[0]); for (const n of ['Masonic Temple', 'Academy of the Fine Arts', 'The Inquirer Building', 'Free Library of Philadelphia', 'Rodin Museum', 'Comcast Center', 'One Liberty Place']) assert.ok(names.includes(n), `${n} is not named`);
+  assert.ok(real.named.every(n => n.length === 5 && n[3] > 5 && n[4] < 320), 'a named building has a place, a height and a distance from the road');
+  assert.ok(real.fronts.some(f => f.file === 'front-limestone.jpg'), 'civic buildings wear limestone');
+  assert.ok(c.theme.murals >= 6 && c.theme.carts.includes('CHEESESTEAKS') && c.theme.carts.includes('WATER ICE') && c.theme.wear.length >= 4 && new RegExp(c.theme.crowd).test('Benjamin Franklin Parkway'));
+  // street names follow the road: Logan Circle is the circle, not the half of the course after it
+  const st = c.streets, at = i => st.filter(x => x[0] <= i).pop()[1]; assert.equal(at(85), 'Logan Circle'); assert.match(at(150), /Parkway/); assert.match(at(230), /Spring Garden/); assert.match(at(450), /Broad/);
+  assert.match(src('race/city.js'), /stats = \{|stats:/); assert.match(src('race/game.js'), /fbrScenery/);
   // the game loads them from the hub, beside its other files, and says where they came from
   assert.match(src('race/game.js'), /assets \+ '\/real\/' \+ c\.id \+ '\.json'/); assert.match(src('race/game.js'), /buildings © OpenStreetMap contributors/); assert.match(src('race-routes.js'), /race\/real\//);
 });
 
 // one race with no drawing: the player's hands are `input(run, player)` each frame. → where they finished and how
-function race(c, carId, input) {
-  const track = G.buildTrack(c), me = G.CARS[carId], { cars, rival } = G.makeGrid(track, me, G.ORDER.indexOf(c.id), carId), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me) };
+// `aid` is the driving aids: { steer: true } is assisted steering (the stick moves the car's line and the car follows the road); without it the stick turns the car
+function race(c, carId, input, aid = { steer: true }) {
+  const track = G.buildTrack(c), me = G.CARS[carId], { cars, rival } = G.makeGrid(track, me, G.ORDER.indexOf(c.id), carId), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me), aid };
   const profile = track.profile(rival), player = cars.find(k => k.me), dt = 1 / 60; let off = 0, frames = 0;
   while (player.prog < track.total && run.clock < 400_000) {
     run.clock += dt * 1000; G.step(run, dt, input(run, player, cars), profile, () => {}); frames++;
@@ -155,7 +169,7 @@ function race(c, carId, input) {
   return { pos: G.placeOf(cars, player), seconds: run.clock / 1000, finished: player.prog >= track.total, offRoad: off / frames, track };
 }
 
-test('a driver who holds the gas and never steers stays on the road and finishes every city, but does not win; off the gas the car stops', () => {
+test('assisted steering: a driver who holds the gas and never steers stays on the road and finishes every city, but does not win; off the gas the car stops', () => {
   for (const c of circuits) {
     const r = race(c, 'formula', () => ({ x: 0, g: 1, b: 0 }));
     assert.ok(r.finished, `${c.id}: the car did not get round`);
@@ -165,7 +179,7 @@ test('a driver who holds the gas and never steers stays on the road and finishes
     assert.ok(r.pos >= 4, `${c.id}: doing nothing finished P${r.pos}; a win has to be driven for`);
   }
   // the gas is the player's: off it the car rolls to a stop. The stick is analog: half over moves the car's line half as fast, and to the right is to the right
-  const track = G.buildTrack(circuits[0]), me = G.CARS.formula, grid = () => { const { cars, rival } = G.makeGrid(track, me, 0, 'formula'); return { run: { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me) }, player: cars.find(k => k.me), profile: track.profile(rival) }; };
+  const track = G.buildTrack(circuits[0]), me = G.CARS.formula, grid = () => { const { cars, rival } = G.makeGrid(track, me, 0, 'formula'); return { run: { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me), aid: { steer: true } }, player: cars.find(k => k.me), profile: track.profile(rival) }; };
   const a = grid(); for (let i = 0; i < 240; i++) G.step(a.run, 1 / 60, { x: 0, g: 1, b: 0 }, a.profile); assert.ok(a.player.v > 20, `four seconds on the gas: ${a.player.v.toFixed(1)} m/s`);
   const rolling = a.player.v; for (let i = 0; i < 60; i++) G.step(a.run, 1 / 60, { x: 0, g: 0, b: 0 }, a.profile); assert.ok(a.player.v < rolling - 2 && a.player.v > rolling - 12, 'a second off the gas it has slowed, but not as a brake would');
   for (let i = 0; i < 1800; i++) G.step(a.run, 1 / 60, { x: 0, g: 0, b: 0 }, a.profile); assert.equal(a.player.v, 0, 'off the gas it rolls to a stop');
@@ -173,7 +187,7 @@ test('a driver who holds the gas and never steers stays on the road and finishes
   assert.ok(from - full.run.line > 3.5 && Math.abs((from - full.run.line) - 2 * (from - half.run.line)) < 0.05, `the line moved ${(from - full.run.line).toFixed(2)} m with the stick right over and ${(from - half.run.line).toFixed(2)} m with it half over`);
 });
 
-test('a driver who closes up and pulls out to pass reaches the podium; one who sits on a kerb all race mostly does not', () => {
+test('assisted steering: a driver who closes up and pulls out to pass reaches the podium; one who sits on a kerb all race mostly does not', () => {
   // a person: sits in the tow of the car ahead, pulls out to the roomier side once close, and looks again every `react` seconds
   const human = react => { let target = null, t = 0, inp = { x: 0, g: 1, b: 0 }; return (run, player, cars) => {
     t += 1 / 60; if (t < react) return inp; t = 0;
@@ -190,6 +204,28 @@ test('a driver who closes up and pulls out to pass reaches the podium; one who s
   assert.ok(lazy.filter(p => p <= 3).length <= 7, `the stick held over all race reached the podium in ${lazy.filter(p => p <= 3).length} of 14 races`);
   // every circuit is over 3 km now, so each is one lap; a shorter one would be raced twice
   for (const c of circuits) assert.equal(G.buildTrack(c).laps, 1, c.id); assert.equal(raceMetres(2490), 4980);
+});
+
+// a hand on the stick: it turns the car toward a point up the road on the line it wants, as a driver does. `aim(run, player, cars)` is that line (metres left of the middle)
+const hands = aim => (run, player, cars) => { const P = run.track.P, n = run.track.n, line = aim(run, player, cars), A = P[(player.idx + Math.max(1, Math.round((7 + player.v * 0.28) / 8))) % n];
+  let d = Math.atan2(A.y + A.tx * line - player.y, A.x - A.ty * line - player.x) - player.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const turn = Math.min(2.2, player.spec.grip / Math.max(player.v, 7)), w = Math.max(-1, Math.min(1, -d * 8 / turn)); return { x: Math.sign(w) * Math.pow(Math.abs(w), 1 / 1.4), g: 1, b: 0 }; };
+
+test('the stick turns the car: hands off it the car does not follow the road; a driver who steers gets round every city and can reach the podium', () => {
+  // nobody steering: the car runs straight on at the first bend and spends the race on the wall, far from the podium
+  for (const c of circuits.slice(0, 3)) { const r = race(c, 'formula', () => ({ x: 0, g: 1, b: 0 }), {}); assert.ok(r.offRoad > 0.3 && r.pos >= 5, `${c.id}: with nobody steering the car was off the road ${Math.round(r.offRoad * 100)}% of the time and finished P${r.pos}`); }
+  // the stick is a wheel: right is right, and more stick is a tighter turn
+  const track = G.buildTrack(circuits[0]), me = G.CARS.formula, go = x => { const { cars, rival } = G.makeGrid(track, me, 0, 'formula'), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me), aid: {} }, p = cars.find(k => k.me), h0 = p.h; for (let i = 0; i < 90; i++) G.step(run, 1 / 60, { x: i < 45 ? 0 : x, g: 1, b: 0 }, track.profile(rival)); return p.h - h0; };
+  assert.ok(go(1) < -0.2 && go(-1) > 0.2 && Math.abs(go(1)) > Math.abs(go(0.5)) * 1.5 && go(0) === 0, `turned ${go(1).toFixed(2)} rad with the stick right over, ${go(0.5).toFixed(2)} half over, ${go(-1).toFixed(2)} left`);
+  // a driver who holds the middle of the road gets round every city without leaving it
+  for (const c of circuits) { const r = race(c, 'formula', hands(() => 0), {}); assert.ok(r.finished && r.offRoad < 0.05, `${c.id}: steering by hand, off the road ${Math.round(r.offRoad * 100)}% of the time`); assert.ok(r.seconds * 1000 > leastMs(raceMetres(c.lengthM)) * 1.5, `${c.id}: ${r.seconds.toFixed(1)} s`); }
+  // and one who closes up on the car ahead and pulls out to pass reaches the podium in most cities
+  const racer = () => { let target = null; return hands((run, player, cars) => { const sP = run.track.P[player.idx].s, gap = k => { let g = k.s - sP; if (g > run.track.len / 2) g -= run.track.len; if (g < -run.track.len / 2) g += run.track.len; return g; };
+    const a = cars.filter(k => !k.me && !k.done && k.s != null && gap(k) > -6 && gap(k) < 40).sort((x, y) => gap(x) - gap(y))[0];
+    if (!a) target = null; else if (gap(a) > 9) target = a.off; else if (target == null || Math.abs(target - a.off) < 4) target = a.off > 0 ? a.off - 4.8 : a.off + 4.8;
+    return target == null ? (run.off || 0) * 0.5 : Math.max(-6.2, Math.min(6.2, target)); }); };
+  const places = circuits.map(c => race(c, 'formula', racer(), {}).pos);
+  assert.ok(places.filter(p => p <= 3).length >= 5, `steering by hand: podiums in ${places.filter(p => p <= 3).length} of 7 cities (P${places.join(', P')})`);
 });
 
 test('each city\'s car is a different drive, and rivals are matched to the car the player brings', () => {
