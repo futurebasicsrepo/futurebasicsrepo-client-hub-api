@@ -31,7 +31,7 @@ export function registerRaceRoutes(app, d) {
   // ---- the game's files: read once, sent with a fingerprint so a browser asks again only for what changed ----
   const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/look.js': ['./race/look.js', 'text/javascript; charset=utf-8'], '/race/cars.js': ['./race/cars.js', 'text/javascript; charset=utf-8'], '/race/skate.js': ['./race/skate.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
   // a city's real buildings and its ground photographed from the air (src/race/real, made by scripts/race/build-real.mjs)
-  try { for (const name of readdirSync(new URL('./race/real/', import.meta.url))) { if (/^[a-z-]+\.json$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'application/json; charset=utf-8']; else if (/^[a-z-]+\.jpg$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'image/jpeg']; } } catch { /* no city has them yet */ }
+  try { for (const name of readdirSync(new URL('./race/real/', import.meta.url))) { if (/^[a-z-]+\.json$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'application/json; charset=utf-8']; else if (/^[a-z-]+\.jpg$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'image/jpeg']; else if (/^[a-z-]+\.glb$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'model/gltf-binary']; } } catch { /* no city has them yet */ }
   const circuits = JSON.parse(file('./race/circuits.json').toString('utf8')).circuits, lengthOf = Object.fromEntries(circuits.map(c => [c.id, raceMetres(c.lengthM)]));
   // a city's skate run: how long its stretch of the course is, and the score that wins it (from circuits.json, as the game reads them)
   const skateOf = Object.fromEntries(circuits.filter(c => c.skate && SKATE.includes(c.id)).map(c => { const k = Math.cos(c.center[0] * Math.PI / 180); let m = 0; for (let i = c.skate.from; i < c.skate.to; i++) { const a = c.points[i % c.points.length], b = c.points[(i + 1) % c.points.length]; m += Math.hypot((b[1] - a[1]) * 111320 * k, (b[0] - a[0]) * 110540); } return [c.id, { metres: m, target: c.skate.target }]; }));
@@ -44,13 +44,13 @@ export function registerRaceRoutes(app, d) {
   const THREE_DIR = new URL('../node_modules/three/', import.meta.url), vendor = new Map();
   app.get('/race/vendor/three/*', async (req, reply) => {
     const rel = String(req.params['*'] || '');
-    if (!/^(build\/three\.(module|core)\.js|examples\/jsm\/(postprocessing|shaders|objects|environments|utils|math)\/[A-Za-z0-9]+\.js)$/.test(rel)) return reply.code(404).send({ error: 'Not found' });
+    if (!/^(build\/three\.(module|core)\.js|examples\/jsm\/(postprocessing|shaders|objects|environments|utils|math)\/[A-Za-z0-9]+\.js|examples\/jsm\/loaders\/GLTFLoader\.js)$/.test(rel)) return reply.code(404).send({ error: 'Not found' });
     if (!vendor.has(rel)) { try { vendor.set(rel, readFileSync(new URL(rel, THREE_DIR), 'utf8').replace(/from\s*(['"])three\1/g, "from '/race/vendor/three/build/three.module.js'")); } catch { return reply.code(404).send({ error: 'Not found' }); } }
     return reply.header('Cache-Control', 'public, max-age=2592000, immutable').header('Access-Control-Allow-Origin', '*').type('application/javascript; charset=utf-8').send(vendor.get(rel));
   });
   const page = file('./race.html');
   // the hub's own page of the game uses the shop's two typefaces from Google Fonts, which the hub's usual page rules do not let in
-  const PAGE_RULES = "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://thefuturebasics.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  const PAGE_RULES = "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' blob: https://thefuturebasics.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
   app.get('/race', async (req, reply) => reply.type('text/html; charset=utf-8').header('X-Robots-Tag', 'noindex').header('content-security-policy', PAGE_RULES).send(page));
   // the browser's Maps key is public by nature (Google restricts it to our sites); it is here only so the hub's own page can draw the map
   app.get('/v1/public/race/config', async () => ({ mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '', mapId: env.GOOGLE_MAPS_MAP_ID || '', shopUrl, cities: CITIES, cars: CARS, tiers: TIERS.map(t => ({ percent: t.percent, needs: t.needs })) }));

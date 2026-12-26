@@ -173,6 +173,13 @@ from its foot by LOVE Park to the Art Museum). The home screen offers it under t
   skater, a figure of jointed limbs that eases from one stance to the next, her board, and the things on the road). `game.js` starts a
   run (`startSkate`) and draws its screen. The run itself is set in `scripts/race/cities.mjs` (`skate: { from, to, target, name }`) and
   carried in `circuits.json`.
+- **The skater:** a real figure, not a drawing: `src/race/real/skater.glb` is a person with a skeleton, skin, a black tee with our
+  wordmark, olive trousers, off-white trainers and a mustard beanie, built from MakeHuman's free (CC0) body and clothes by the scripts in
+  `scripts/race/skater` (its README has the steps). The game fetches it while the street is being built (`FBSkate.model`, read by
+  three.js's own GLTF reader, which the hub serves beside the rest of three.js) and wears it (`skater.wear`). Nothing is animated by
+  hand: each moment the game asks for where the hips, neck, feet and hands should be, and the thigh, shin and arm bones are turned to
+  reach them, the spine leans and opens down the road, and the head looks where the board is going. Until the model arrives, or if it
+  cannot be fetched, the jointed figure of plain shapes skates instead. The model is about 870 KB and 29,000 triangles.
 - **How it looks:** a skate run is an open street, not a race track: `FBLook.road(..., { open: true })` leaves out the barriers, the catch
   fence and the start line and lays plain stone kerbs. It is skated in a golden hour: a low sun behind and to one side of the way she is
   going (`sky-gold.jpg`, a second photographed sky, fetched by `build-real.mjs --surfaces`), with the picture a little warmer and deeper
@@ -214,6 +221,8 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The game: the race, the HUD (no build step) | `src/race/game.js`, `src/race/game.css` |
 | The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
 | The cars | `src/race/cars.js` |
+| The skate run: its rules and its picture | `src/race/skate.js` |
+| The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
 | Circuits, street names and scenery (generated) | `src/race/circuits.json`, built by `node scripts/race/build-circuits.mjs` from the corners, landmarks and colours in `scripts/race/cities.mjs` and OpenStreetMap streets |
 | The hub's own page of the game, for trying a build | `src/race.html` at `/race` (not listed by search engines) |

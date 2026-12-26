@@ -268,13 +268,15 @@
       want.hB.set(-0.35 - out, -0.1 + lean * 0.1 + (wide ? me.bal * 0.3 : 0), hipZ + lift + 0.16 + up * 1.3 + out * 0.9 + (me.charge > 0.2 ? -0.22 : 0));
       if (bailed) { want.hF.set(0.6, -0.3, 0.6); want.hB.set(0.45, 0.35, 0.7); want.fF.set(-0.2, 0.1, 0.3); want.fB.set(-0.6, -0.1, 0.25); }
       const k = Math.min(1, dt * (flip || bailed ? 18 : 12)); for (const key of Object.keys(now)) now[key].lerp(want[key], k);
-      // the limbs
+      // the limbs: the real figure's skeleton when it is worn, the jointed one until then
+      if (rig) rig(); else {
       hpF.copy(now.hip).x += 0.1; hpB.copy(now.hip).x -= 0.1; sF.copy(now.neck); sF.x += 0.18; sF.z -= 0.04; sB.copy(now.neck); sB.x -= 0.18; sB.z -= 0.04;
       bend(hpF, now.fF, A, B, hintF, kF); bend(hpB, now.fB, A, B, hintB, kB); bend(sF, now.hF, U, F, hintE, eF); bend(sB, now.hB, U, F, hintE, eB);
       between(parts.thF, hpF, kF); between(parts.shF, kF, now.fF); between(parts.thB, hpB, kB); between(parts.shB, kB, now.fB); between(parts.uaF, sF, eF); between(parts.faF, eF, now.hF); between(parts.uaB, sB, eB); between(parts.faB, eB, now.hB);
       tmp.copy(now.hip).z += 0.06; between(parts.spine, tmp, now.neck); parts.hips.position.copy(now.hip); parts.hips.rotation.set(0, 0, Math.PI / 2);
       head.position.copy(now.neck); head.position.z += 0.17; head.position.x += 0.035; cap.position.copy(head.position); cap.position.z += 0.012;
       footF.position.copy(now.fF); footF.position.z -= 0.035; footF.position.y -= 0.02; footB.position.copy(now.fB); footB.position.z -= 0.035; footB.position.y -= 0.02; handF.position.copy(now.hF); handB.position.copy(now.hB);
+      }
       // the board under her: it comes up with her in the air, turns through a flip, sits across a rail in a boardslide, lifts its nose in a manual
       const p = flip ? clamp(flip.t / flip.dur, 0, 1) : 0, e = p * p * (3 - 2 * p), wantYaw = grind && me.grind.name === 'Boardslide' ? Math.PI / 2 : 0, wantPitch = me.mode === 'manual' ? -0.26 : grind && me.grind.name === 'Nosegrind' ? 0.2 : grind && me.grind.name === '5-0' ? -0.2 : air && !flip ? -clamp(me.vz * 0.03, -0.2, 0.25) : 0;
       roll = flip ? flip.roll * e * Math.PI * 2 : lerp(roll > Math.PI ? roll - Math.PI * 2 : roll < -Math.PI ? roll + Math.PI * 2 : roll, -lean * 0.14, Math.min(1, dt * 14)); yaw = flip ? flip.yaw * e * Math.PI * 2 : lerp(yaw > Math.PI ? yaw - Math.PI * 2 : yaw, wantYaw, Math.min(1, dt * 12)); pitch = lerp(pitch, wantPitch, Math.min(1, dt * 12));
@@ -284,8 +286,67 @@
       if (bailed) { deck.position.set(1.2 + (1.25 - me.bailT) * 2.2, -0.5, 0); deck.rotation.set(roll, 0, yaw + (1.25 - me.bailT) * 5); }
       root.position.set(where.x, where.y, me.z); root.rotation.z = where.h - lean * (air ? 0.05 : 0.16);
     }
-    return { root, pose };
+    // ---- the real figure (src/race/real/skater.glb, made by scripts/race/skater): a person with a skeleton, worn in place of the jointed one.
+    // The same hips, neck, feet and hands are asked for; here the thigh, shin and arm bones are turned to reach them, the spine leans
+    // and opens towards the way she is going, and the head turns to look down the road. Lengths and the standing pose are read from
+    // the model, so another model with the same bone names can be swapped in.
+    let rig = null;
+    function wear(gltf) {
+      try {
+        const sc = gltf && gltf.scene, wrap = new T.Group(), B = {}; if (!sc) return false; wrap.rotation.x = Math.PI / 2; wrap.add(sc);
+        sc.traverse(n => { if (n.isBone) B[n.name] = n; if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; const m = n.material; if (m && m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; } if (m && m.name === 'skin') m.color.setRGB(0.8, 0.66, 0.57); /* the stock skin is pale; out of doors it is warmer */ } });
+        if (BONES.some(n => !B[n])) return false;
+        // the model is shared between runs: its bones go back to how they were made before anything is measured
+        const made = gltf.userData.made || (gltf.userData.made = Object.fromEntries(Object.entries(B).map(([n, b]) => [n, [b.position.clone(), b.quaternion.clone()]])));
+        for (const n of Object.keys(B)) { B[n].position.copy(made[n][0]); B[n].quaternion.copy(made[n][1]); }
+        body.add(wrap); root.updateMatrixWorld(true);
+        let arm = B.pelvis; while (arm.parent && arm.parent.isBone) arm = arm.parent; arm = arm.parent;
+        const Q = () => new T.Quaternion(), R = {}, W = {}, off = {}, ONE = Q(), NONE = { q: Q(), p: V(0, 0, 0) }, inv = new T.Matrix4().copy(arm.matrixWorld).invert(), m4 = new T.Matrix4(), unit = V(1, 1, 1);
+        for (const n of Object.keys(B)) { R[n] = { q: Q(), p: V(0, 0, 0) }; m4.multiplyMatrices(inv, B[n].matrixWorld).decompose(R[n].p, R[n].q, unit); W[n] = { q: R[n].q.clone(), p: R[n].p.clone() }; }
+        // from the figure's own space (x forward, y left, z up) to the skeleton's
+        const toA = new T.Matrix4().multiplyMatrices(inv, body.matrixWorld), dirA = v => v.clone().transformDirection(toA), upA = dirA(V(0, 0, 1)), fwdA = dirA(V(0, -1, 0)), leftA = dirA(V(1, 0, 0));
+        // a bone's turn from where it points (d) and the axis its joint bends about (n)
+        const fx = V(0, 0, 0), fy = V(0, 0, 0), fz = V(0, 0, 0), fm = new T.Matrix4();
+        const frame = (d, n, out) => { fx.copy(d).normalize(); fy.copy(n).addScaledVector(fx, -n.dot(fx)); if (fy.lengthSq() < 1e-9) fy.set(fx.y, fx.z, fx.x).addScaledVector(fx, -(fx.x * fx.y + fx.y * fx.z + fx.z * fx.x)); fy.normalize(); fz.crossVectors(fx, fy); fm.makeBasis(fx, fy, fz); return out.setFromRotationMatrix(fm); };
+        const aim = (name, child, n0) => { const d0 = V(0, 0, 0).subVectors(R[child].p, R[name].p); off[name] = frame(d0, n0, Q()).invert().multiply(R[name].q); return d0.length(); };
+        const TH = aim('thigh_l', 'calf_l', leftA), SH = aim('calf_l', 'foot_l', leftA); aim('thigh_r', 'calf_r', leftA); aim('calf_r', 'foot_r', leftA);   // knees bend forwards
+        const nl = V(0, 0, 0).subVectors(R.lowerarm_l.p, R.upperarm_l.p).cross(fwdA).normalize(), nr = V(0, 0, 0).subVectors(R.lowerarm_r.p, R.upperarm_r.p).cross(fwdA).normalize();
+        const UA = aim('upperarm_l', 'lowerarm_l', nl), FA = aim('lowerarm_l', 'hand_l', nl); aim('upperarm_r', 'lowerarm_r', nr); aim('lowerarm_r', 'hand_r', nr);                // elbows fold forwards
+        const mid0 = V(0, 0, 0).addVectors(R.thigh_l.p, R.thigh_r.p).multiplyScalar(0.5), sd0 = V(0, 0, 0).subVectors(R.neck_01.p, mid0).normalize(), seat = V(0, 0, 0).subVectors(mid0, R.pelvis.p);
+        const rise = clamp(R.foot_l.p.dot(upA), 0.04, 0.14) - 0.07;   // how much higher this model's ankle sits than the jointed figure's
+        const par = b => (b.parent && b.parent.isBone ? W[b.parent.name] : NONE);
+        const set = (name, qw) => { const b = B[name], pa = par(b); b.quaternion.copy(pa.q).invert().multiply(qw); W[name].q.copy(qw); W[name].p.copy(b.position).applyQuaternion(pa.q).add(pa.p); };
+        const carry = name => { const b = B[name], pa = par(b); W[name].q.copy(pa.q).multiply(b.quaternion); W[name].p.copy(b.position).applyQuaternion(pa.q).add(pa.p); };
+        const hipA = V(0, 0, 0), neckA = V(0, 0, 0), sd = V(0, 0, 0), kA = V(0, 0, 0), nA = V(0, 0, 0), d1 = V(0, 0, 0), d2 = V(0, 0, 0), goal = V(0, 0, 0), Rs = Q(), part = Q(), yawQ = Q(), qq = Q(), kneeF = dirA(hintF), kneeB = dirA(hintB), elbow = dirA(hintE);
+        const turn = (k, yaw) => part.copy(ONE).slerp(Rs, k).multiply(yawQ.setFromAxisAngle(upA, yaw));
+        const limb = (up, low, end, a, b, hint, flat) => {
+          carry(up); const p0 = W[up].p; bend(p0, goal, a, b, hint, kA); d1.subVectors(kA, p0); d2.subVectors(goal, kA); nA.crossVectors(d1, d2); if (nA.lengthSq() < 1e-7) nA.crossVectors(hint, d1);
+          set(up, frame(d1, nA, qq).multiply(off[up])); set(low, frame(d2, nA, qq).multiply(off[low])); if (flat) set(end, flat); else carry(end);
+        };
+        for (const k of Object.keys(parts)) parts[k].visible = false; for (const m of [head, cap, footF, footB, handF, handB]) m.visible = false;
+        rig = () => {
+          hipA.copy(now.hip).applyMatrix4(toA); neckA.copy(now.neck).applyMatrix4(toA); sd.subVectors(neckA, hipA).normalize(); Rs.setFromUnitVectors(sd0, sd);
+          // the hips sit where they are asked to; the spine carries the lean up to the shoulders and opens them down the road
+          { const b = B.pelvis, pa = par(b); turn(0.45, 0.04); goal.copy(seat).applyQuaternion(part).negate().add(hipA); qq.copy(part).multiply(R.pelvis.q); W.pelvis.q.copy(qq); W.pelvis.p.copy(goal); b.quaternion.copy(pa.q).invert().multiply(qq); b.position.copy(goal).sub(pa.p).applyQuaternion(yawQ.copy(pa.q).invert()); }
+          set('spine_01', turn(0.6, 0.08).multiply(R.spine_01.q)); set('spine_02', turn(0.8, 0.17).multiply(R.spine_02.q)); set('spine_03', turn(1, 0.3).multiply(R.spine_03.q));
+          set('neck_01', turn(0.7, 0.55).multiply(R.neck_01.q)); set('head', turn(0.3, 1.0).multiply(R.head.q));
+          carry('clavicle_l'); carry('clavicle_r');
+          goal.copy(now.hF).applyMatrix4(toA); limb('upperarm_l', 'lowerarm_l', 'hand_l', UA, FA, elbow, null);
+          goal.copy(now.hB).applyMatrix4(toA); limb('upperarm_r', 'lowerarm_r', 'hand_r', UA, FA, elbow, null);
+          // the feet: flat, across the board, the ankle a little behind the middle of the shoe
+          goal.copy(now.fF); goal.z += rise; goal.y += 0.06; goal.applyMatrix4(toA); limb('thigh_l', 'calf_l', 'foot_l', TH, SH, kneeF, R.foot_l.q);
+          goal.copy(now.fB); goal.z += rise; goal.y += 0.06; goal.applyMatrix4(toA); limb('thigh_r', 'calf_r', 'foot_r', TH, SH, kneeB, R.foot_r.q);
+        };
+        return true;
+      } catch (e) { rig = null; return false; }
+    }
+    return { root, pose, wear, get real() { return Boolean(rig); } };
   }
 
-  window.FBSkate = { FLIPS, CRUISE, FAST, SLOW, plan, at, newRun, step, auto, build };
+  // The real figure's file, fetched once and kept: three.js's own reader for the format, from the hub beside the rest of the game.
+  const BONES = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'head', 'clavicle_l', 'clavicle_r', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r'];
+  let figure = null;
+  const model = base => figure || (figure = import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => new m.GLTFLoader().loadAsync(base + '/real/skater.glb')).catch(() => { figure = null; return null; }));
+
+  window.FBSkate = { FLIPS, CRUISE, FAST, SLOW, BONES, plan, at, newRun, step, auto, build, model };
 })();

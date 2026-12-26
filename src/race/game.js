@@ -395,6 +395,7 @@
       const S = window.FBSkate, fail = () => show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The skate run could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" data-home>Home</button></section>`)).querySelector('[data-home]').onclick = home;
       if (!S || !window.FBLook || !c.skate) return fail();
       stopRace(); if (sound && !audio) audio = makeAudio();
+      const figure = S.model ? S.model(assets) : null; // the real skater's model starts coming down while the street is built
       const track = buildTrack(c), course = S.plan(track, c.skate, 7), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
       // A skate run is skated in the golden hour: a low sun behind and to one side of the way she is going (so the fronts she passes are lit and
       // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
@@ -405,7 +406,10 @@
       const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; }
       const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null;
       const camera = new T.PerspectiveCamera(64, 1, 0.3, 9000); camera.up.set(0, 0, 1);
-      const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed); run.c = c; run.track = track; run.token = null; run.t0 = performance.now();
+      const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);
+      // she is worn as soon as she arrives: a few seconds are waited for her before the lights, and a late arrival still steps in
+      if (figure) { const worn = g => { if (g && set.skater.wear(g) && window.fbrScenery) window.fbrScenery.skater = 'real'; }; const g = await Promise.race([figure, new Promise(ok => setTimeout(ok, 5000, null))]); if (g) worn(g); else figure.then(worn); }
+      run.c = c; run.track = track; run.token = null; run.t0 = performance.now();
       const num = v => Math.round(v).toLocaleString('en-US');
       const hud = show($(`<section class="fbr-hud fbr-skate"><div class="fbr-top"><div><span class="fbr-mono">Score</span><b data-score>0</b></div><div><span class="fbr-mono">To go</span><b data-togo>${(course.length / 1000).toFixed(1)}</b><small>km</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the run">✕</button></div>
         <div class="fbr-goal" title="The score that wins"><i data-goal></i><span class="fbr-mono">${num(course.target)} wins</span></div>

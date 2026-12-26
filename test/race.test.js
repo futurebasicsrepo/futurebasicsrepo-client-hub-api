@@ -346,3 +346,20 @@ test('the hub checks a skate run by its own rules, keeps it beside the race wins
   // the game and the hub name the same files and rules
   assert.match(src('race-routes.js'), /'\/race\/skate\.js'/); assert.match(src('race/game.js'), /'\/skate\.js'/); assert.match(src('race/game.js'), /mode: 'skate'/); assert.match(src('race-routes.js'), /checkSkate\(/);
 });
+
+test("the skate run's skater is a real figure: a model with the skeleton the game turns", () => {
+  const glb = readFileSync(new URL('../src/race/real/skater.glb', import.meta.url));
+  assert.equal(glb.subarray(0, 4).toString(), 'glTF'); assert.ok(glb.length < 1_200_000, `the model is ${glb.length} bytes`);
+  const len = glb.readUInt32LE(12), doc = JSON.parse(glb.subarray(20, 20 + len).toString('utf8')), names = doc.nodes.map(n => n.name);
+  assert.equal(doc.skins.length >= 1, true); const joints = new Set(doc.skins[0].joints.map(j => doc.nodes[j].name));
+  for (const b of S.BONES) assert.ok(joints.has(b), `the model has no ${b} bone`);
+  assert.deepEqual(doc.materials.map(m => m.name).sort(), ['beanie', 'brows', 'eyes', 'outfit', 'shoes', 'skin']);
+  assert.ok(doc.meshes.every(m => m.primitives.every(p => p.attributes.JOINTS_0 != null && p.attributes.WEIGHTS_0 != null)), 'every part moves with the skeleton');
+  assert.deepEqual(doc.extensionsRequired || [], ['KHR_mesh_quantization'], 'nothing three.js needs a decoder for');
+  assert.ok(names.includes('Root') && names.includes('pelvis'));
+  // the game fetches it beside the street, wears it when it arrives, and keeps the jointed figure until then; the hub serves the model and its reader
+  assert.match(src('race/skate.js'), /return \{ root, pose, wear, get real\(\)/); assert.match(src('race/skate.js'), /if \(rig\) rig\(\); else \{/); assert.match(src('race/skate.js'), /real\/skater\.glb/);
+  assert.match(src('race/game.js'), /S\.model \? S\.model\(assets\)/); assert.match(src('race/game.js'), /set\.skater\.wear\(g\)/);
+  assert.match(src('race-routes.js'), /loaders\\\/GLTFLoader\\\.js/); assert.match(src('race-routes.js'), /model\/gltf-binary/); assert.match(src('race-routes.js'), /connect-src 'self' blob:/);
+  for (const f of ['figure.py', 'dress.py', 'textures.mjs', 'README.md']) assert.ok(existsSync(new URL(`../scripts/race/skater/${f}`, import.meta.url)), `${f} is missing`);
+});

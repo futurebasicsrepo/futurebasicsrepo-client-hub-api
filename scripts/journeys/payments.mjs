@@ -1046,7 +1046,9 @@ await journey('J348', 'City Circuit, the racing game on the shop: the hub serves
   const three = await fetch(BASE + '/race/vendor/three/build/three.module.js'), addon = await fetch(BASE + '/race/vendor/three/examples/jsm/postprocessing/EffectComposer.js'), addonText = await addon.text();
   ok(three.status === 200 && three.headers.get('access-control-allow-origin') === '*' && /immutable/.test(three.headers.get('cache-control') || ''), 'three.js is served from the hub, to any site, and kept by the browser', three.status);
   ok(addon.status === 200 && !/from\s*['"]three['"]/.test(addonText) && addonText.includes("/race/vendor/three/build/three.module.js"), 'its add-ons name it by this address, so they load on the shop\'s page');
-  ok((await fetch(BASE + '/race/vendor/three/package.json')).status === 404 && (await fetch(BASE + '/race/vendor/three/examples/jsm/loaders/GLTFLoader.js')).status === 404 && (await fetch(BASE + '/race/vendor/three/build/..%2f..%2fpackage.json')).status === 404, 'and nothing else from that folder is');
+  ok((await fetch(BASE + '/race/vendor/three/package.json')).status === 404 && (await fetch(BASE + '/race/vendor/three/examples/jsm/loaders/FBXLoader.js')).status === 404 && (await fetch(BASE + '/race/vendor/three/build/..%2f..%2fpackage.json')).status === 404, 'and nothing else from that folder is');
+  { const rd = await fetch(BASE + '/race/vendor/three/examples/jsm/loaders/GLTFLoader.js'), fig = await fetch(BASE + '/race/real/skater.glb'), bytes = Buffer.from(await fig.arrayBuffer());
+    ok(rd.status === 200 && (await rd.text()).includes("from '/race/vendor/three/build/three.module.js'") && fig.status === 200 && /gltf-binary/.test(fig.headers.get('content-type') || '') && bytes.subarray(0, 4).toString() === 'glTF' && fig.headers.get('access-control-allow-origin') === '*', "the skater's model is served, with three.js's reader for it"); }
 
   // 2. a race is started here, and a finish is believed only on its own ticket
   ok((await R('/v1/public/race/start', { city: 'atlantis', car: 'formula' })).status === 422, 'a race in a city that is not on the calendar is not started');
