@@ -146,3 +146,44 @@
   .fbr-where{right:calc(50% + 60px)}
 }
 @media (prefers-reduced-motion:reduce){.fbr-screen,.fbr-reward{transition:none;animation:none}}
+
+/* ---------- the skate run ---------- */
+.fbr .fbr-skatebtn{display:grid;gap:3px;text-align:left;width:100%;padding:14px 18px;border-radius:18px;border:1.5px solid var(--ink)!important;background:var(--ink)!important;color:#fff!important;font:inherit;cursor:pointer;transition:transform .2s var(--ease)}
+.fbr-skatebtn:active{transform:scale(.98)}
+.fbr .fbr-skatebtn .fbr-mono{color:#f6c343}
+.fbr-skatebtn b{font-size:22px;line-height:1.1;font-weight:600;letter-spacing:-.02em}
+.fbr-skatebtn span:last-child{font-size:13px;opacity:.8}
+.fbr-pts{font-size:clamp(64px,19vw,150px);font-variant-numeric:tabular-nums}
+.fbr-skate .fbr-top b{font-size:22px}
+/* how far the score is towards the one that wins */
+.fbr-goal{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 84px);left:12px;right:12px;height:5px;border-radius:3px;background:rgba(20,20,22,.5);overflow:visible;pointer-events:none}
+.fbr-goal i{position:absolute;inset:0;border-radius:3px;background:#fff;transform-origin:left center;transform:scaleX(0);transition:transform .3s var(--ease)}
+.fbr-goal i.won{background:#4be37a}
+.fbr-goal span{position:absolute;right:0;top:9px;font-size:9px!important}
+.fbr-skate .fbr-where{top:calc(max(12px,env(safe-area-inset-top)) + 116px)}
+/* a trick's name as it lands, what a combo banked, a bail */
+.fbr-call{position:absolute;left:0;right:0;top:27%;margin:0;text-align:center;font:700 clamp(26px,8.4vw,54px)/1 var(--sans);letter-spacing:-.03em;text-transform:uppercase;color:#fff;text-shadow:0 2px 0 rgba(20,20,22,.55),0 6px 22px rgba(0,0,0,.5);opacity:0;transform:translateY(10px) scale(.92);transition:opacity .22s,transform .3s var(--ease);pointer-events:none}
+.fbr-call.on{opacity:1;transform:none}
+.fbr-call b{display:block;font-weight:700;transform:skew(-7deg)}
+.fbr-call small{display:block;margin-top:6px;font:600 12px/1 var(--mono);letter-spacing:.16em;color:#fff;opacity:.92}
+.fbr-call.hot{color:#f6c343}
+.fbr-call.bank{color:#4be37a}
+.fbr-call.bail{color:#ff5a4f}
+/* the combo being built: its points, its multiplier, and the time left to add to it */
+.fbr-combo{position:absolute;left:50%;top:calc(27% + clamp(34px,10vw,64px));transform:translateX(-50%) translateY(6px);display:flex;align-items:baseline;gap:8px;padding:7px 13px 10px;border-radius:14px;background:rgba(20,20,22,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);opacity:0;transition:opacity .2s,transform .25s var(--ease);pointer-events:none}
+.fbr-combo.on{opacity:1;transform:translateX(-50%)}
+.fbr-combo b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.fbr-combo i{font:600 15px/1 var(--mono);font-style:normal;color:#141416;background:#f6c343;border-radius:6px;padding:3px 6px}
+.fbr-combo u{position:absolute;left:10px;right:10px;bottom:4px;height:3px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden;text-decoration:none}
+.fbr-combo u s{display:block;height:100%;background:#fff;transform-origin:left center;text-decoration:none}
+/* balance on a rail or in a manual: keep the mark in the middle */
+.fbr-bal{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 216px);width:min(46vw,210px);height:10px;margin-left:calc(min(46vw,210px) / -2);border-radius:6px;background:linear-gradient(90deg,#ff5a4f,rgba(20,20,22,.7) 28%,rgba(20,20,22,.7) 72%,#ff5a4f);border:1.5px solid rgba(255,255,255,.55);opacity:0;transition:opacity .15s;pointer-events:none}
+.fbr-bal.on{opacity:1}
+.fbr-bal i{position:absolute;left:50%;top:-5px;width:6px;height:17px;margin-left:-3px;border-radius:3px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+.fbr-bal.warn i{background:#ff5a4f}
+.fbr-skate .fbr-speed{max-width:none}
+@media (max-height:500px) and (orientation:landscape){
+  .fbr-call{top:20%}.fbr-combo{top:calc(20% + 44px)}
+  .fbr-bal{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 96px)}
+  .fbr-skatebtn{padding:10px 14px}.fbr-skatebtn b{font-size:18px}
+}

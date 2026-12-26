@@ -223,17 +223,18 @@
     // ----- screens -----
     function home() {
       stopRace();
-      const best = prog.rewards.find(r => r.percent === 20) || prog.rewards[0], n = ORDER.filter(won).length;
+      const best = prog.rewards.find(r => r.percent === 20) || prog.rewards[0], n = ORDER.filter(won).length, sk = circuits.find(c => c.skate), skBest = sk && prog.skate && prog.skate[sk.id];
       const el = show($(`<section class="fbr-screen fbr-home">
         <p class="fbr-mono">Future Basics · City Circuit</p>
         <h1 class="fbr-title">Race the <br>city. <br><em>Win the code.</em></h1>
         <p class="fbr-lede">Seven street circuits on real roads. Finish on the podium to unlock each city's car. Your first win is <b>10% off</b>. Win all seven for <b>20% off</b>.</p>
         ${best ? `<button class="fbr-reward" data-reward><span class="fbr-mono">Your code · ${best.percent}% off</span><b>${best.code}</b><span>Tap to use it</span></button>` : ''}
         <div class="fbr-row"><button class="fbr-btn fbr-go" data-play>${n ? 'Keep racing' : 'Start racing'}</button><button class="fbr-btn fbr-ghost" data-garage>Garage · ${1 + n}/8</button></div>
+        ${sk ? `<button class="fbr-skatebtn" data-skate><span class="fbr-mono">New · Skate run</span><b>Skate ${sk.skate.name}</b><span>${skBest ? 'Best ' + skBest.best.toLocaleString('en-US') + (skBest.win ? ' · won' : '') : 'Land ' + sk.skate.target.toLocaleString('en-US') + ' points for 10% off'}</span></button>` : ''}
         <div class="fbr-opts"><button class="fbr-opt" data-steer></button><button class="fbr-opt" data-brake></button></div>
         <p class="fbr-mono fbr-foot">${n}/7 cities won${signedIn ? '' : ' · <a data-signin href="' + (opts.signInUrl || '#') + '">sign in</a> to keep your wins and get your code'}</p>
         <p class="fbr-credit">Streets and buildings © OpenStreetMap contributors · Aerial photo USGS${opts.mapsKey ? ' · Map © Google' : ''}</p></section>`));
-      el.querySelector('[data-play]').onclick = cities; el.querySelector('[data-garage]').onclick = garage;
+      el.querySelector('[data-play]').onclick = cities; el.querySelector('[data-garage]').onclick = garage; if (sk) el.querySelector('[data-skate]').onclick = () => startSkate(sk);
       // how it drives: the stick turns the car (or, assisted, the car follows the road and the stick picks the line); the car may brake itself for corners
       const sb = el.querySelector('[data-steer]'), bb = el.querySelector('[data-brake]'), paint = () => { const assist = store.get('fbrace.steer', 'manual') === 'assist', aidOn = store.get('fbrace.brake', true) !== false; sb.innerHTML = `Steering <b>${assist ? 'Assisted' : 'Manual'}</b>`; sb.setAttribute('aria-pressed', String(assist)); bb.innerHTML = `Braking aid <b>${aidOn ? 'On' : 'Off'}</b>`; bb.setAttribute('aria-pressed', String(aidOn)); };
       sb.onclick = () => { store.set('fbrace.steer', store.get('fbrace.steer', 'manual') === 'assist' ? 'manual' : 'assist'); paint(); }; bb.onclick = () => { store.set('fbrace.brake', !(store.get('fbrace.brake', true) !== false)); paint(); }; paint();
@@ -276,8 +277,15 @@
     }
 
     // ----- a race -----
+    // three.js and the game's other files, fetched the first time a race or a skate run starts
+    async function ready(c) {
+      if (T) return true;
+      show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`));
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js'].map(f => load(assets + f).catch(() => {}))); return true; }
+      catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
+    }
     async function startRace(c) {
-      if (!T) { show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`)); try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js'].map(f => load(assets + f).catch(() => {}))); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The race could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); } }
+      if (!(await ready(c))) return;
       stopRace(); if (sound && !audio) audio = makeAudio();
       const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = CARS[myId];
       let gmap = null; if (opts.mapsKey) gmap = await loadMap(track).catch(() => null);
@@ -380,6 +388,113 @@
         if (!run.over && player.prog >= track.total) { run.over = true; finish(run, pos, run.clock); }
       };
       raf = requestAnimationFrame(frame);
+    }
+    // ----- the skate run: the same city on a board, for points (the rules and the skater are src/race/skate.js) -----
+    async function startSkate(c) {
+      if (!(await ready(c))) return;
+      const S = window.FBSkate, fail = () => show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The skate run could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" data-home>Home</button></section>`)).querySelector('[data-home]').onclick = home;
+      if (!S || !window.FBLook || !c.skate) return fail();
+      stopRace(); if (sound && !audio) audio = makeAudio();
+      const figure = S.model ? S.model(assets) : null; // the real skater's model starts coming down while the street is built
+      const track = buildTrack(c), course = S.plan(track, c.skate, 7), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
+      // A skate run is skated in the golden hour: a low sun behind and to one side of the way she is going (so the fronts she passes are lit and
+      // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
+      const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
+      const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + 125 + 360) % 360, 21], sunColor: 0xffd9ad, sunPower: 3.1, fill: 1.5, exposure: 0.95, bloom: 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
+      const look = await window.FBLook.create(T, { canvas: gl, assets, theme, quality: pin == null ? null : Number(pin) }).catch(() => null); if (!look) return fail();
+      let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
+      const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; }
+      const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null;
+      const camera = new T.PerspectiveCamera(64, 1, 0.3, 9000); camera.up.set(0, 0, 1);
+      const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);
+      // she is worn as soon as she arrives: a few seconds are waited for her before the lights, and a late arrival still steps in
+      if (figure) { const worn = g => { if (g && set.skater.wear(g) && window.fbrScenery) window.fbrScenery.skater = 'real'; }; const g = await Promise.race([figure, new Promise(ok => setTimeout(ok, 5000, null))]); if (g) worn(g); else figure.then(worn); }
+      run.c = c; run.track = track; run.token = null; run.t0 = performance.now();
+      const num = v => Math.round(v).toLocaleString('en-US');
+      const hud = show($(`<section class="fbr-hud fbr-skate"><div class="fbr-top"><div><span class="fbr-mono">Score</span><b data-score>0</b></div><div><span class="fbr-mono">To go</span><b data-togo>${(course.length / 1000).toFixed(1)}</b><small>km</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the run">✕</button></div>
+        <div class="fbr-goal" title="The score that wins"><i data-goal></i><span class="fbr-mono">${num(course.target)} wins</span></div>
+        <div class="fbr-lights"><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">Stick to carve · tap Ollie to pop · Trick in the air to flip</span><span class="fbr-keys">Arrows to carve · Space to ollie · X to trick</span><br>Land on a rail to grind · hold Trick on the ground to manual</p>
+        <div class="fbr-call" data-call></div><div class="fbr-combo" data-combo><b data-cpts></b><i data-cmult></i><u><s data-ctime></s></u></div><div class="fbr-bal" data-bal><i></i></div>
+        <p class="fbr-where"><b data-sight></b><span data-street></span></p>
+        <div class="fbr-speed"><b data-mph>0</b><span class="fbr-mono">mph</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-t>Trick</i><i class="fbr-gas" data-j>Ollie</i></div></section>`));
+      const q = s => hud.querySelector(s), lights = [...hud.querySelectorAll('.fbr-lights i')]; q('[data-quit]').onclick = home;
+      // The controls: the stick under the left thumb (across to carve, up to push, down to slow), Ollie and Trick under the right.
+      const held = { x: 0, y: 0, j: 0, t: 0 }, stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { j: q('[data-j]'), t: q('[data-t]') }, presses = new Map(), stick = { id: null, ox: 0, oy: 0, hx: 0, hy: 0 };
+      const reach = () => Math.max(38, stickEl.offsetWidth * 0.38), dead = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
+      const moveStick = e => { const R = reach(); let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; const len = Math.hypot(dx, dy); if (len > R) { stick.ox += dx * (1 - R / len); stick.oy += dy * (1 - R / len); dx *= R / len; dy *= R / len; } held.x = dead(dx / R); held.y = dead(-dy / R); knob.style.transform = `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`; };
+      const overBtn = e => { let best = null, bd = Infinity; for (const k of ['j', 't']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
+      const keys = {}, syncBtns = () => { let j = 0, t = 0; presses.forEach(k => { if (k === 'j') j = 1; else if (k === 't') t = 1; }); if ((j && !held.j) || (t && !held.t)) buzz(8); held.j = j; held.t = t; btn.j.classList.toggle('on', !!(j || keys.j)); btn.t.classList.toggle('on', !!(t || keys.t)); };
+      const down = e => { if (e.target.closest && e.target.closest('[data-quit]')) return; e.preventDefault(); const box = root.getBoundingClientRect(), k = overBtn(e);
+        if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; if (!stickEl.classList.contains('on')) { const sr = stickEl.getBoundingClientRect(); stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
+        else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k || 'j'); syncBtns(); } }; // anywhere on the right that is not Trick is Ollie
+      const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
+      const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; held.y = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
+      hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
+      const key = e => { const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd', ' ': 'j', x: 't', X: 't', Shift: 't', Enter: 't' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); };
+      const input = () => ({ x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), y: stick.id != null ? held.y : (keys.u ? 1 : 0) - (keys.d ? 1 : 0), jump: Boolean(held.j || keys.j), trick: Boolean(held.t || keys.t) });
+      window.addEventListener('keydown', key); window.addEventListener('keyup', key);
+      gl.style.display = 'block'; stage.querySelector('.fbr-map').style.display = 'none';
+      const size = () => { const w = root.clientWidth, h = root.clientHeight; look.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }; size(); window.addEventListener('resize', size);
+      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); look.dispose(); } };
+      call('/start', { city: c.id, mode: 'skate' }).then(r => { if (r && r.run) run.token = r.run; });
+      // three lights, then go
+      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);
+      // the call-outs: a trick's name as it lands on the combo, what a combo banked, a bail
+      const callEl = q('[data-call]'); let callT = 0; const shout = (text, kind, sub) => { callEl.innerHTML = `<b></b><small></small>`; callEl.firstChild.textContent = text; callEl.lastChild.textContent = sub || ''; callEl.className = 'fbr-call on ' + (kind || ''); callT = performance.now(); };
+      let last = performance.now(), camH = null, shake = 0, shownScore = 0, slowT = 0, drama = 0;
+      const frame = now => {
+        if (race?.run !== run) return; raf = requestAnimationFrame(frame);
+        // a big trick landing on the combo, or the board locking onto a rail, slows the world for a beat
+        const real_dt = Math.min(0.05, (now - last) / 1000), me = run.me, dt = real_dt * (slowT > 0 ? 0.42 : 1); last = now; slowT = Math.max(0, slowT - real_dt);
+        S.step(run, dt, input());
+        const p = S.at(course, me.s), px = p.x - p.ty * me.off, py = p.y + p.tx * me.off, h = Math.atan2(p.ty, p.tx);
+        for (const e of run.events.splice(0)) {
+          if (e.kind === 'trick') { shout(e.name, e.mult > 1 ? 'hot' : '', '+' + num(e.pts) + (e.mult > 1 ? '  ×' + e.mult : '')); buzz(10); if (me.mode === 'air' && (e.pts >= 600 || e.mult >= 4)) slowT = 0.3; if (audio) audio.beep(520 + Math.min(8, e.mult) * 60, 0.07); }
+          else if (e.kind === 'banked') { shout('+' + num(e.total) + (e.mult > 1 ? ' · ×' + e.mult : ''), 'bank'); buzz([12, 30, 24]); if (audio) audio.beep(990, 0.22); }
+          else if (e.kind === 'bail') { shout(e.lost ? 'Bail · ' + num(e.lost) + ' lost' : 'Bail', 'bail'); buzz(140); shake = 0.5; if (audio) audio.beep(150, 0.3); }
+          else if (e.kind === 'pop' || e.kind === 'launch') { buzz(6); if (audio) audio.beep(e.kind === 'launch' ? 330 : 260, 0.05); }
+          else if (e.kind === 'land') { buzz(14); look.fx.smoke(px, py, true); if (audio) audio.beep(120, 0.06); }
+          else if (e.kind === 'grind') { buzz(18); slowT = 0.16; if (audio) audio.beep(700, 0.05); } }
+        if (me.mode === 'grind' && Math.random() < 0.6) look.fx.sparks(px, py, -p.tx, -p.ty); look.fx.update(dt);
+        set.skater.pose(me, dt, now / 1000, { x: px, y: py, h }); set.tick(me, dt);
+        // the camera: close behind and a little to one side, low, lifting with the board in the air and easing round the corners
+        if (camH == null) camH = h; let dh = h - camH; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; camH += dh * Math.min(1, dt * 4);
+        const tall = camera.aspect < 1, fx = Math.cos(camH), fy = Math.sin(camH), e0 = clamp((now - run.t0) / 2600, 0, 1), ease = 1 - Math.pow(1 - e0, 3), back = lerp(9, (tall ? 3.9 : 3.6) + me.v * 0.045 - drama * 0.9, ease), high = lerp(4.5, (tall ? 2.0 : 1.75) + me.z * 0.55 - drama * 0.8, ease), side = lerp(3.5, 0.7 + drama * 2.1, ease);
+        drama = lerp(drama, me.mode === 'grind' ? 1 : 0, Math.min(1, real_dt * 3.2)); // on a rail the camera drops and swings out to the side
+        shake = Math.max(0, shake - real_dt * 1.6); const jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
+        camera.position.set(px - fx * back + fy * side + jx, py - fy * back - fx * side, high + jz); camera.lookAt(px + fx * (tall ? 4 : 5), py + fy * (tall ? 4 : 5), 0.95 + me.z * 0.6); camera.fov = (tall ? 70 : 58) + me.v * 0.5;
+        run.scene = scene; if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } camera.updateProjectionMatrix();
+        look.follow(px, py); look.render(camera, { speed: clamp((me.v - 9) / 12, 0, 0.75) });
+        // the dials
+        const cb = run.combo, live = cb.pts > 0, onNow = me.mode === 'grind' ? cb.pts + Math.round(250 + (me.s - me.grind.at) * 55) : cb.pts;
+        shownScore = lerp(shownScore, run.score, Math.min(1, dt * 9)); q('[data-score]').textContent = num(shownScore); q('[data-togo]').textContent = Math.max(0, (course.length - me.s) / 1000).toFixed(1); q('[data-mph]').textContent = Math.round(me.v * 2.237); if (run.go && !run.over) q('[data-time]').textContent = fmt(run.clock);
+        q('[data-goal]').style.transform = `scaleX(${clamp(run.score / course.target, 0, 1).toFixed(3)})`; q('[data-goal]').classList.toggle('won', run.score >= course.target);
+        const cEl = q('[data-combo]'); cEl.classList.toggle('on', live || me.mode === 'grind'); if (live || me.mode === 'grind') { q('[data-cpts]').textContent = num(onNow); q('[data-cmult]').textContent = '×' + Math.max(1, cb.mult); q('[data-ctime]').style.transform = `scaleX(${me.mode === 'ride' ? clamp(cb.t / 1.7, 0, 1).toFixed(2) : 1})`; }
+        const bEl = q('[data-bal]'), tip = me.mode === 'grind' || me.mode === 'manual'; bEl.classList.toggle('on', tip); if (tip) { bEl.firstElementChild.style.transform = `translateX(${(clamp(me.bal, -1, 1) * 100).toFixed(0)}%)`; bEl.classList.toggle('warn', Math.abs(me.bal) > 0.62); }
+        if (callT && now - callT > 1100) { callEl.classList.remove('on'); callT = 0; }
+        if (sights) sights.tick(now / 1000, px, py);
+        const street = track.street(p.i); if (street !== run.street) { run.street = street; q('[data-street]').textContent = street; }
+        let sight = ''; if (sights) { let best = Infinity; for (const m of sights.marks) { if (!m.call) continue; const dd = Math.hypot(m.x - px, m.y - py), rank = dd / m.call + (m.minor ? 1 : 0); if (dd < m.call && rank < best) { best = rank; sight = m.name; } } }
+        if (sight !== run.sight) { run.sight = sight; const el = q('[data-sight]'); if (sight) el.textContent = sight; el.parentNode.classList.toggle('sight', Boolean(sight)); }
+        if (run.over && !run.done) { run.done = true; setTimeout(() => { if (race?.run === run) finishSkate(run); }, 900); }
+      };
+      raf = requestAnimationFrame(frame);
+    }
+    async function finishSkate(run) {
+      const c = run.c, score = run.score, target = run.course.target, win = score >= target, ms = Math.round(run.clock), num = v => Math.round(v).toLocaleString('en-US');
+      prog.skate ||= {}; const was = prog.skate[c.id], record = !was || score > was.best; prog.skate[c.id] = { best: Math.max(score, was ? was.best : 0), win: win || Boolean(was && was.win) }; save();
+      buzz(win ? [60, 40, 120] : 40); if (audio) audio.beep(win ? 1040 : 300, 0.5);
+      const out = win ? await call('/finish', { run: run.token, city: c.id, mode: 'skate', score, timeMs: ms }) : null;
+      if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== 'skate-' + c.id), { city: 'skate-' + c.id, receipt: out.receipt }]; save(); } }
+      const got = out && out.reward, medal = score >= target * 2.5 ? 'Gold' : win ? 'Silver' : score >= target / 2 ? 'Bronze' : '';
+      const el = show($(`<section class="fbr-screen fbr-won ${win ? '' : 'lost'}"><p class="fbr-mono">${c.name} · ${run.course.name} · ${fmt(ms)}</p><h2 class="fbr-big fbr-pts">${num(score)}</h2>
+        <p class="fbr-lede">${win ? `${medal}. ${num(target)} was the score to beat${record ? ', and this is your best run' : ''}.` : `${medal ? medal + '. ' : ''}${num(target)} wins the code. Link your tricks: land on a rail straight out of a flip, and hold Trick to manual from one thing to the next.`}</p>
+        <p class="fbr-mono fbr-foot">${run.tricks} tricks · best combo ${num(run.best)} · ${run.bails} bail${run.bails === 1 ? '' : 's'}</p>
+        ${got ? `<button class="fbr-reward" data-reward><span class="fbr-mono">You won · ${got.percent}% off</span><b>${got.code}</b><span>Tap to use it</span></button>`
+          : win && !signedIn ? `<a class="fbr-reward" href="${opts.signInUrl || '#'}"><span class="fbr-mono">10% off is waiting</span><b>Sign in to get your code</b><span>Your run is saved on this device</span></a>`
+          : win && out && out.error ? `<p class="fbr-mono fbr-foot">Your run is saved. The code could not be made just now: open the game again later.</p>` : ''}
+        <div class="fbr-row"><button class="fbr-btn fbr-go" data-again>Skate again</button><button class="fbr-btn fbr-ghost" data-home>Home</button></div></section>`));
+      const b = s => el.querySelector(s); b('[data-again]').onclick = () => startSkate(c); b('[data-home]').onclick = home; if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
     }
     function stopRace() { if (race) { race.stop(); race = null; } stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
 
