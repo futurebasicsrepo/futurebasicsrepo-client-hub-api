@@ -401,3 +401,33 @@ test('no real building stands in the road, and the camera is never inside one', 
   }
   assert.match(src('race/game.js'), /const eye = overRoad\(track, player\.x \+ ox \* dist/);
 });
+
+test('a button cannot stay held when the phone never says the finger lifted', () => {
+  const g = src('race/game.js'), css = src('race/game.css');
+  // the HUD holds every touch itself, and its read-outs never take one
+  assert.match(g, /const hold = \(hud, e\) => \{ try \{ hud\.setPointerCapture\(e\.pointerId\)/); assert.equal(g.match(/e\.preventDefault\(\); hold\(hud, e\);/g).length, 2, 'the race and the skate run');
+  assert.match(css, /\.fbr-hud \*\{pointer-events:none\}/); assert.match(css, /\.fbr-hud button\{pointer-events:auto\}/); assert.match(css, /-webkit-touch-callout:none/);
+  // whenever a finger lifts, what is held is checked against the fingers really on the screen; none left, everything is let go
+  assert.match(g, /if \(!on\.length\) \{ at\.clear\(\); return letGo\(\); \}/); assert.match(g, /window\.addEventListener\('touchend', lifted, true\); window\.addEventListener\('touchcancel', lifted, true\)/);
+  // a first finger landing clears what an earlier touch left behind; so does putting the page away
+  assert.match(g, /e\.isPrimary && e\.pointerType === 'touch' && held\(\)\.length\) letGo\(\)/); assert.match(g, /if \(document\.hidden\) letGo\(\)/);
+  assert.equal(g.match(/off = hands\(hud, up, letGo, \(\) => \[\.\.\.presses\.keys\(\)/g).length, 2); assert.equal(g.match(/window\.removeEventListener\('keyup', key\); off\(\);/g).length, 2, 'and the listeners go when the run does');
+  // and Ollie lets go by itself after a few seconds
+  assert.match(g, /held\.j && performance\.now\(\) - held\.since > 3500/);
+});
+
+test("a Maps key brings the fly-in over Google's city, and nothing else", () => {
+  const g = src('race/game.js'), r = src('race-routes.js'), css = src('race/game.css');
+  // the race stays in the built city unless the map is asked for by name
+  assert.match(g, /if \(opts\.mapsKey && opts\.mapRace\) gmap = await loadMap\(track\)/); assert.match(r, /mapRace: env\.RACE_ON_GOOGLE_MAP === '1'/); assert.match(src('race.html'), /mapRace: Boolean\(cfg\.mapRace\)/);
+  assert.match(src('../docs/race/theme/fb-race.liquid'), /mapRace: \{\{ section\.settings\.map_race \| json \}\}/); assert.match(src('../docs/race/theme/fb-race.liquid'), /"id": "map_race", "label": "Race on Google's map", "default": false/);
+  // the fly-in: a day run with a key, once a visit; the city is put up while the street is built, and flown when the street is ready
+  assert.match(g, /const fly = opts\.mapsKey && !flown\[c\.id\] && !\(c\.theme && c\.theme\.night\) \? flyOver\(c, track, course\) : null/); assert.match(g, /importLibrary\('maps3d'\)/); assert.match(g, /new lib\.Map3DElement\(/);
+  assert.match(g, /if \(fly\) await fly\.go\(ui\.querySelector\('\[data-skip\]'\)\)\.catch\(\(\) => false\);\n      run\.t0 = performance\.now\(\);/, 'the lights wait for the flight');
+  assert.match(g, /map\.flyCameraTo\(\{ endCamera: low, durationMillis: 6200 \}\)/); assert.match(g, /good >= 6 \|\| now - t0 > 6000/, 'it sets off when the picture runs smoothly'); assert.match(g, /if \(fly\) setTimeout\(fly\.away, 120\)/);
+  assert.match(g, /if \(!up \|\| !map \|\| gone\) return false; flown\[c\.id\] = true;/, 'no map in time: the run just starts');
+  assert.match(css, /\.fbr-fly3d\{position:absolute;inset:0;background:#0d1117/); assert.match(css, /\.fbr-fly3d\.out\{opacity:0\}/);
+  // the hub's own page lets Google's map in only when a key is set
+  assert.match(r, /env\.GOOGLE_MAPS_BROWSER_KEY \? MAP_RULES : PAGE_RULES/); assert.match(r, /'wasm-unsafe-eval' blob: https:\/\/\*\.googleapis\.com/); assert.match(r, /worker-src blob:/);
+  assert.ok(!/AIza[0-9A-Za-z_-]{20,}/.test(g + r + css + src('race.html')), 'no key is written into the code');
+});

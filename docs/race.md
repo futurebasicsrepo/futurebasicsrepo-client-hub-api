@@ -252,9 +252,21 @@ The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `
 
 ## The map
 
-With a Google Maps browser key the race is drawn on Google's tilted 3D map (Maps JavaScript API, vector map, `WebGLOverlayView`), with
-the cars and the road drawn on top. Without one it is drawn on a plain scene of the same circuit. The circuits are built ahead of time
-and shipped as a file, so a race makes no routing calls: the only Google cost is one map load per race.
+A Google Maps browser key (Maps JavaScript API) turns on one thing by itself, the fly-in. The city the race and the skate run are played
+in is always the one the game builds.
+
+- **The fly-in before a skate run.** Google's photographed 3D city (`Map3DElement`, the "maps3d" library) is put up as soon as the run is
+  chosen, while the street is being built. When the street is ready the camera comes down the course from high over the middle of the run
+  to well above the roofs behind its start, looking the way the board will go, and the picture gives way to the game and the lights. From
+  the air that city is the real place; at street level it is too soft to skate in, which is why play stays on the built street. It is
+  flown once a visit for each city, a tap on Skip ends it, and without a key, at night, or if the map does not arrive in about eight
+  seconds the run just starts. The flight waits for the picture to be running smoothly before it sets off, so a phone still busy with
+  the street does not show it as a few jerks. Cost: one 3D map load for each visit that starts a run.
+- **The race on Google's map** (older, off unless asked for): with `mapRace` on as well, the race is drawn on Google's tilted vector map
+  (`WebGLOverlayView`, needs a map ID) with the cars and the road on top, in place of the built city. Hub: `RACE_ON_GOOGLE_MAP=1`; the
+  shop: the section's "Race on Google's map" setting. One map load per race.
+
+The circuits are built ahead of time and shipped as a file, so nothing here makes routing calls.
 
 The "Streets and buildings © OpenStreetMap contributors" credit on the home screen is required by OpenStreetMap's licence. Keep it.
 
@@ -265,7 +277,7 @@ The "Streets and buildings © OpenStreetMap contributors" credit on the home scr
 | Hub (Railway) | `RACE_CUSTOMER_SECRET` | The race phrase. Long and random. Without it nobody counts as signed in and no codes are made. |
 | Hub | `RACE_SHOP_URL` | The shop's address for links in the email. Default `https://thefuturebasics.com`. |
 | Hub | `RACE_EMAIL=off` | Stops the hub's email (when a Shopify automation sends it instead). |
-| Hub | `GOOGLE_MAPS_BROWSER_KEY`, `GOOGLE_MAPS_MAP_ID` | Only for the hub's own `/race` page. |
+| Hub | `GOOGLE_MAPS_BROWSER_KEY`, `GOOGLE_MAPS_MAP_ID`, `RACE_ON_GOOGLE_MAP` | Only for the hub's own `/race` page. With a key the page's rules also let Google's map in. |
 | Theme section "City Circuit" | Hub address, Google Maps browser key, map ID, race phrase | The shop's page. The Maps key is a browser key: restrict it to the shop's address in Google Cloud. |
 
 The hub's Shopify app needs `write_discounts`, `read_customers` and `write_customers`.

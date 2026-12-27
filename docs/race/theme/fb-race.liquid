@@ -28,7 +28,7 @@
     if (!window.FBRace) return;
     FBRace.mount(document.getElementById('fb-race-{{ section.id }}'), {
       api: {{ hub | json }}, assets: {{ hub | append: '/race' | json }},
-      mapsKey: {{ section.settings.maps_key | json }}, mapId: {{ section.settings.map_id | json }},
+      mapsKey: {{ section.settings.maps_key | json }}, mapId: {{ section.settings.map_id | json }}, mapRace: {{ section.settings.map_race | json }},
       customer: {{ who | json }},
       signInUrl: {{ routes.account_login_url | append: '?return_url=/pages/race&return_to=/pages/race' | json }},
       shopUrl: {{ routes.all_products_collection_url | json }}
@@ -40,8 +40,9 @@
   "name": "City Circuit",
   "settings": [
     { "type": "text", "id": "hub", "label": "Hub address", "default": "https://hub.thefuturebasics.com" },
-    { "type": "text", "id": "maps_key", "label": "Google Maps browser key", "info": "Maps JavaScript API. Restrict it to thefuturebasics.com in Google Cloud. Leave empty to race on the plain scene." },
+    { "type": "text", "id": "maps_key", "label": "Google Maps browser key", "info": "Maps JavaScript API. Restrict it to thefuturebasics.com in Google Cloud. With a key, a skate run opens with a flight over the real city. Leave empty for no flight." },
     { "type": "text", "id": "map_id", "label": "Google Maps map ID", "info": "A vector map ID with tilt and rotation on." },
+    { "type": "checkbox", "id": "map_race", "label": "Race on Google's map", "default": false, "info": "Off: the race is played in the city the game builds. On: it is drawn on Google's map instead (needs the map ID)." },
     { "type": "text", "id": "phrase", "label": "Race phrase", "info": "The same long random phrase as RACE_CUSTOMER_SECRET on the hub. Without it nobody counts as signed in and no codes are made." }
   ],
   "presets": [{ "name": "City Circuit" }]
