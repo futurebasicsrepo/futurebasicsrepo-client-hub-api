@@ -415,3 +415,19 @@ test('a button cannot stay held when the phone never says the finger lifted', ()
   // and Ollie lets go by itself after a few seconds
   assert.match(g, /held\.j && performance\.now\(\) - held\.since > 3500/);
 });
+
+test("a Maps key brings the fly-in over Google's city, and nothing else", () => {
+  const g = src('race/game.js'), r = src('race-routes.js'), css = src('race/game.css');
+  // the race stays in the built city unless the map is asked for by name
+  assert.match(g, /if \(opts\.mapsKey && opts\.mapRace\) gmap = await loadMap\(track\)/); assert.match(r, /mapRace: env\.RACE_ON_GOOGLE_MAP === '1'/); assert.match(src('race.html'), /mapRace: Boolean\(cfg\.mapRace\)/);
+  assert.match(src('../docs/race/theme/fb-race.liquid'), /mapRace: \{\{ section\.settings\.map_race \| json \}\}/); assert.match(src('../docs/race/theme/fb-race.liquid'), /"id": "map_race", "label": "Race on Google's map", "default": false/);
+  // the fly-in: a day run with a key, once a visit; the city is put up while the street is built, and flown when the street is ready
+  assert.match(g, /const fly = opts\.mapsKey && !flown\[c\.id\] && !\(c\.theme && c\.theme\.night\) \? flyOver\(c, track, course\) : null/); assert.match(g, /importLibrary\('maps3d'\)/); assert.match(g, /new lib\.Map3DElement\(/);
+  assert.match(g, /if \(fly\) await fly\.go\(ui\.querySelector\('\[data-skip\]'\)\)\.catch\(\(\) => false\);\n      run\.t0 = performance\.now\(\);/, 'the lights wait for the flight');
+  assert.match(g, /map\.flyCameraTo\(\{ endCamera: low, durationMillis: 6200 \}\)/); assert.match(g, /good >= 6 \|\| now - t0 > 6000/, 'it sets off when the picture runs smoothly'); assert.match(g, /if \(fly\) setTimeout\(fly\.away, 120\)/);
+  assert.match(g, /if \(!up \|\| !map \|\| gone\) return false; flown\[c\.id\] = true;/, 'no map in time: the run just starts');
+  assert.match(css, /\.fbr-fly3d\{position:absolute;inset:0;background:#0d1117/); assert.match(css, /\.fbr-fly3d\.out\{opacity:0\}/);
+  // the hub's own page lets Google's map in only when a key is set
+  assert.match(r, /env\.GOOGLE_MAPS_BROWSER_KEY \? MAP_RULES : PAGE_RULES/); assert.match(r, /'wasm-unsafe-eval' blob: https:\/\/\*\.googleapis\.com/); assert.match(r, /worker-src blob:/);
+  assert.ok(!/AIza[0-9A-Za-z_-]{20,}/.test(g + r + css + src('race.html')), 'no key is written into the code');
+});

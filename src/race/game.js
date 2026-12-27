@@ -304,7 +304,7 @@
       if (!(await ready(c))) return;
       stopRace(); if (sound && !audio) audio = makeAudio();
       const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = CARS[myId];
-      let gmap = null; if (opts.mapsKey) gmap = await loadMap(track).catch(() => null);
+      let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
       let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin) }).catch(() => null);
@@ -414,6 +414,8 @@
       stopRace(); if (sound && !audio) audio = makeAudio();
       const figure = S.model ? S.model(assets) : null; // the real skater's model starts coming down while the street is built
       const track = buildTrack(c), course = S.plan(track, c.skate, 7), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
+      const fly = opts.mapsKey && !flown[c.id] && !(c.theme && c.theme.night) ? flyOver(c, track, course) : null; // the real city from the air, put up while the street is built
+      if (fly) show($(`<section class="fbr-flyover"><p class="fbr-mono">${c.name}</p><h2>${c.skate.name ? 'Skate ' + c.skate.name : 'Skate run'}</h2><button class="fbr-btn" data-skip>Skip</button></section>`));
       // A skate run is skated in the golden hour: a low sun behind and to one side of the way she is going (so the fronts she passes are lit and
       // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
       const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
@@ -426,7 +428,10 @@
       const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);
       // she is worn as soon as she arrives: a few seconds are waited for her before the lights, and a late arrival still steps in
       if (figure) { const worn = g => { if (g && set.skater.wear(g) && window.fbrScenery) window.fbrScenery.skater = 'real'; }; const g = await Promise.race([figure, new Promise(ok => setTimeout(ok, 5000, null))]); if (g) worn(g); else figure.then(worn); }
-      run.c = c; run.track = track; run.token = null; run.t0 = performance.now();
+      run.c = c; run.track = track; run.token = null;
+      // the street is built: now the camera comes down over the real city to the start (if it is there to fly), and the lights wait for it
+      if (fly) await fly.go(ui.querySelector('[data-skip]')).catch(() => false);
+      run.t0 = performance.now();
       const num = v => Math.round(v).toLocaleString('en-US');
       const hud = show($(`<section class="fbr-hud fbr-skate"><div class="fbr-top"><div><span class="fbr-mono">Score</span><b data-score>0</b></div><div><span class="fbr-mono">To go</span><b data-togo>${(course.length / 1000).toFixed(1)}</b><small>km</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause" data-quit aria-label="Leave the run">✕</button></div>
         <div class="fbr-goal" title="The score that wins"><i data-goal></i><span class="fbr-mono">${num(course.target)} wins</span></div>
@@ -453,9 +458,9 @@
       const input = () => { if (held.j && performance.now() - held.since > 3500) { presses.forEach((k, id) => { if (k === 'j') presses.delete(id); }); syncBtns(); }
         return { x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), y: stick.id != null ? held.y : (keys.u ? 1 : 0) - (keys.d ? 1 : 0), jump: Boolean(held.j || keys.j), trick: Boolean(held.t || keys.t) }; };
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
-      gl.style.display = 'block'; stage.querySelector('.fbr-map').style.display = 'none';
+      gl.style.display = 'block'; stage.querySelector('.fbr-map').style.display = 'none'; if (fly) setTimeout(fly.away, 120); // the game is drawing underneath: the city above it fades away
       const size = () => { const w = root.clientWidth, h = root.clientHeight; look.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }; size(); window.addEventListener('resize', size);
-      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); look.dispose(); } };
+      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (fly) fly.away(); look.dispose(); } };
       call('/start', { city: c.id, mode: 'skate' }).then(r => { if (r && r.run) run.token = r.run; });
       // three lights, then go
       let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);
@@ -543,9 +548,39 @@
       const b = s => el.querySelector(s); if (b('[data-next]')) b('[data-next]').onclick = cities; if (b('[data-again]')) b('[data-again]').onclick = () => startRace(c); b('[data-home]').onclick = home; if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
     }
 
+    // ----- Google's script, fetched once (needs opts.mapsKey) -----
+    let mapsUp = null;
+    const loadMaps = () => mapsUp || (mapsUp = new Promise((ok, no) => { if (window.google?.maps?.importLibrary) return ok(window.google.maps); window.__fbrMaps = () => ok(window.google.maps); const s = document.createElement('script'); s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(opts.mapsKey)}&v=weekly&loading=async&callback=__fbrMaps`; s.async = true; s.onerror = no; window.gm_authFailure = no; document.head.appendChild(s); setTimeout(no, 9000); }).catch(e => { mapsUp = null; throw e; }));
+    // ----- The fly-in: Google's photographed 3D city, seen from the air before a skate run. From up there it is the real place; at
+    // street level it is not sharp enough to skate in, so the run itself is on the street the game builds. The city is put up at once
+    // (its pieces arrive while the street is being built), then the camera comes down the course to where the run starts, looking the
+    // way the board will go, and the picture gives way to the game. Once a visit for each city; a tap skips it; without a Maps key, or
+    // if the map does not come, the run just starts.
+    const flown = {};
+    function flyOver(c, track, course) {
+      const S = window.FBSkate, el = $(`<div class="fbr-fly3d"></div>`), wait = ms => new Promise(ok => setTimeout(ok, ms)), ll = (m, alt = 0) => { const q = S.at(course, m), g = track.toLatLng(q.x, q.y); return { lat: g.lat, lng: g.lng, altitude: alt }; };
+      const a = S.at(course, 40), bearing = (Math.atan2(a.tx, a.ty) * 180 / Math.PI + 360) % 360; // the way the run sets off, clockwise from north
+      const high = { center: ll(course.length * 0.5), range: 1500, tilt: 52, heading: (bearing - 16 + 360) % 360 }, low = { center: ll(150), range: 340, tilt: 66, heading: bearing }; // it stops well above the roofs: lower than this the photographed city goes soft
+      let map = null, up = false, gone = false; stage.append(el);
+      const loaded = (async () => { const lib = await (await loadMaps()).importLibrary('maps3d'); if (gone) return;
+        map = new lib.Map3DElement({ ...high, mode: (lib.MapMode && lib.MapMode.SATELLITE) || 'SATELLITE', defaultUIHidden: true }); el.append(map);
+        await Promise.race([new Promise(ok => map.addEventListener('gmp-steadychange', e => { if (e.isSteady) ok(); })), new Promise((ok, no) => map.addEventListener('gmp-error', no)), wait(7000)]); up = true; el.classList.add('in'); })().catch(() => { up = false; });
+      const away = () => { if (gone) return; gone = true; el.classList.add('out'); setTimeout(() => el.remove(), 800); };
+      return { el, away,
+        // the flight itself; resolves when the camera has arrived, the player has skipped it, or it could not be flown
+        async go(skip) { await Promise.race([loaded, wait(opts.flyWait || 8000)]); if (!up || !map || gone) return false; flown[c.id] = true;
+          // A phone that is still busy with the street it has just built would show the flight as a few jerks, or not at all. So the flight
+          // waits for the picture to be running smoothly (or six seconds), and what ends it if Google never says it has landed is counted
+          // in time the picture was really moving, not time on the clock.
+          await new Promise(ok => { const t0 = performance.now(); let last = t0, good = 0; const tick = now => { good = now - last < 120 ? good + 1 : 0; last = now; if (good >= 6 || now - t0 > 6000 || gone) ok(); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+          await new Promise(done => { let over = false, moving = 0, last = performance.now(); const fin = () => { if (over) return; over = true; try { map.stopCameraAnimation(); } catch (e) { /* not flying */ } done(); };
+            const tick = now => { if (over) return; moving += Math.min(120, now - last); last = now; if (moving > 8200 || gone) fin(); else requestAnimationFrame(tick); };
+            map.addEventListener('gmp-animationend', fin, { once: true }); if (skip) skip.onclick = fin; try { map.flyCameraTo({ endCamera: low, durationMillis: 6200 }); requestAnimationFrame(tick); } catch (e) { fin(); } });
+          return true; } };
+    }
     // ----- Google's 3D map: the cars are drawn into the map, and the map's camera follows the player -----
     async function loadMap(track) {
-      if (!window.google?.maps?.WebGLOverlayView) await new Promise((ok, no) => { window.__fbrMaps = ok; const s = document.createElement('script'); s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(opts.mapsKey)}&v=weekly&loading=async&callback=__fbrMaps`; s.async = true; s.onerror = no; window.gm_authFailure = no; document.head.appendChild(s); setTimeout(no, 9000); });
+      await loadMaps(); if (!window.google.maps.WebGLOverlayView) await window.google.maps.importLibrary('maps');
       const el = stage.querySelector('.fbr-map'); el.style.display = 'block';
       const map = new google.maps.Map(el, { center: { lat: track.lat0, lng: track.lng0 }, zoom: 19, tilt: 67.5, heading: 0, mapId: opts.mapId || 'DEMO_MAP_ID', renderingType: google.maps.RenderingType?.VECTOR, disableDefaultUI: true, gestureHandling: 'none', keyboardShortcuts: false, clickableIcons: false, isFractionalZoomEnabled: true });
       await new Promise(ok => google.maps.event.addListenerOnce(map, 'tilesloaded', ok));
