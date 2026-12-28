@@ -246,6 +246,8 @@
     // ----- screens -----
     // the home screen: a page per city over its own film (home.js); home(id) opens it at a city, home() at the next one to win
     let H = null; const home = id => H.open(typeof id === 'string' ? id : undefined);
+    // the trees, walls and street objects are pictures that come over the network: the loading screen waits for them, but not for long
+    const settled = scene => Promise.race([Promise.all(scene.userData.fbWait || []), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {});
     const menu = () => window.FBHome.create({ $, root, ui, show, assets, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, wins: () => prog.wins, won, open, signedIn: () => signedIn, signInUrl: opts.signInUrl, google: Boolean(opts.mapsKey), stop: stopRace,
       reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); } });
     const shape = c => { const xs = c.points.map(p => p[1]), ys = c.points.map(p => p[0]), k = Math.cos(c.center[0] * Math.PI / 180), w = (Math.max(...xs) - Math.min(...xs)) * k, h = Math.max(...ys) - Math.min(...ys), s = 84 / Math.max(w, h); return c.points.filter((_, i) => i % 3 === 0).map(p => `${(50 + ((p[1] - (Math.max(...xs) + Math.min(...xs)) / 2) * k) * s).toFixed(1)},${(50 - (p[0] - (Math.max(...ys) + Math.min(...ys)) / 2) * s).toFixed(1)}`).join(' '); };
@@ -263,7 +265,7 @@
     // three.js and the game's other files, fetched the first time a race or a skate run starts
     async function ready(c, kind) {
       const L = H.loading(c, kind); await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js', '/street.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
@@ -281,7 +283,7 @@
       // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       await L.step(0.52, 'Laying the road'); const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
-      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
+      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } await settled(scene); }
       await L.step(0.92, 'Rolling out the grid'); const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
       const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.2, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
@@ -408,7 +410,7 @@
       const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + 125 + 360) % 360, 21], sunColor: 0xffd9ad, sunPower: 3.1, fill: 1.5, exposure: 0.95, bloom: 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
       const look = await window.FBLook.create(T, { canvas: gl, assets, theme, quality: pin == null ? null : Number(pin) }).catch(() => null); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
-      await L.step(0.52, 'Laying the street'); const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; }
+      await L.step(0.52, 'Laying the street'); const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } await settled(scene);
       const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null;
       const camera = new T.PerspectiveCamera(64, 1, 0.3, 9000); camera.up.set(0, 0, 1);
       const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);

@@ -165,7 +165,7 @@
       const pool = (len, wid, px, color, op) => { const m = new T.Mesh(new T.PlaneGeometry(len, wid), new T.MeshBasicMaterial({ map: t, color, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(px, 0, 0.09); m.renderOrder = 9; g.add(m); };
       pool(26, 9, 14, 0xfff0c8, 0.2); pool(6, 4, -4, 0xff2222, 0.12); }
     const soft = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.filter = 'blur(7px)'; x.fillStyle = '#000'; x.fillRect(16, 14, 96, 36); return new T.CanvasTexture(c); })();
-    const shadow = new T.Mesh(new T.PlaneGeometry(6.4, 2.9), new T.MeshBasicMaterial({ map: soft, color: 0x000000, transparent: true, opacity: wet ? 0.75 : night ? 0.5 : 0.35, depthWrite: false })); shadow.position.z = 0.08; shadow.renderOrder = 8; g.add(shadow);
+    const shadow = new T.Mesh(new T.PlaneGeometry(6.4, 2.9), new T.MeshBasicMaterial({ map: soft, color: 0x000000, transparent: true, opacity: wet ? 0.8 : night ? 0.7 : 0.72, depthWrite: false })); shadow.position.z = 0.08; shadow.renderOrder = 8; g.add(shadow);
 
     // Everything that does not move against its neighbours becomes one mesh to a material: a car of a hundred and fifty parts is drawn in about twenty.
     const fuse = (root, stop) => { const by = new Map(), out = []; root.updateMatrixWorld(true); const inv = new T.Matrix4().copy(root.matrixWorld).invert(), walk = (x) => { for (const k of [...x.children]) { if (stop && stop.has(k)) continue; if (k.isMesh && !k.material.transparent) { const l = by.get(k.material) || []; l.push(k); by.set(k.material, l); out.push(k); } walk(k); } }; walk(root);

@@ -467,17 +467,26 @@ test('every city is built from its real buildings, and nothing of ours stands in
   const T = await import('three'), pen = () => new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 100 }) : /ImageData$/.test(String(k)) && k !== 'putImageData' ? (a, b, w, h) => ({ data: new Uint8ClampedArray((w || a) * (h || b) * 4) }) : /Gradient/.test(String(k)) ? () => ({ addColorStop() {} }) : t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } });
   const doc = { createElement: () => ({ width: 1, height: 1, style: {}, getContext: pen }) }, w = { devicePixelRatio: 1, innerWidth: 400, innerHeight: 800 }, load = T.TextureLoader.prototype.load; T.TextureLoader.prototype.load = () => new T.Texture();
   try {
-    for (const f of ['race/fronts.js', 'race/city.js', 'race/storm.js']) new Function('window', 'document', 'navigator', src(f))(w, doc, {});
+    for (const f of ['race/fronts.js', 'race/street.js', 'race/city.js', 'race/storm.js']) new Function('window', 'document', 'navigator', src(f))(w, doc, {});
     for (const c of circuits) {
       assert.equal(c.real, true, `${c.id} has no real buildings`); const real = JSON.parse(src(`race/real/${c.id}.json`)); assert.match(real.source, /OpenStreetMap/); assert.ok(real.buildings.length > 140, `${c.id}: ${real.buildings.length} buildings`);
       for (const f of real.fronts) assert.ok(w.FBFronts.KINDS[f.kind], `${c.id}: no front called ${f.kind}`);
       const scene = new T.Scene(), s = w.FBCity.build(T, scene, G.buildTrack(c), { ...c, theme: w.FBStorm.dress('clear', c.theme) }, { stage: { sunDir: new T.Vector3(0.4, -0.5, 0.7) }, real, base: 'x/' }).stats;
       assert.deepEqual(s.blocked, [], `${c.id}: these reach into the road`); assert.ok(s.walls > 2000 && s.people > 200, `${c.id}: ${s.walls} walls, ${s.people} people`);
+      // trees, lamps, benches, planters, hydrants, lanterns and bus shelters all stand behind the barriers, on every stretch of the course
+      const Q = G.buildTrack(c).P, inRoad = s.placed.filter(([x, y]) => Q.some(q => Math.hypot(q.x - x, q.y - y) < 13)); assert.ok(s.furniture > 60 && s.placed.length > 200, `${c.id}: ${s.furniture} things on the pavements`); assert.equal(inRoad.length, 0, `${c.id}: ${inRoad.length} things stand inside the barriers, the first at ${inRoad[0]}`);
       let tris = 0, fronts = null; scene.traverse(m => { if (!m.isMesh) return; tris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1); if (m.name === 'fronts') fronts = m; }); assert.ok(tris < 900_000, `${c.id}: ${Math.round(tris / 1000)}k triangles is too many for a phone`);
       // every wall faces out: seen from outside its building, not from within it
       const P = fronts.geometry.attributes.position, N = fronts.geometry.attributes.normal; let wrong = 0; for (let i = 0; i < P.count; i += 4) { const ex = P.getX(i + 1) - P.getX(i), ey = P.getY(i + 1) - P.getY(i); if (ey * N.getX(i) - ex * N.getY(i) < 0) wrong++; } assert.equal(wrong, 0);
     }
   } finally { T.TextureLoader.prototype.load = load; }
+});
+
+test('the wear on the road and the rain on it are two layers of one shader: neither declares what the other does', () => {
+  // (they did once: both had a picture called uNoise, the shader would not build, and in the rain there was no road)
+  const names = f => new Set([...src(f).matchAll(/\buniform\s+(?:float|vec[234]|mat4|sampler2D(?:Array)?)\s+([^;]+);/g)].flatMap(m => m[1].split(',').map(x => x.trim()))), fns = f => new Set([...src(f).matchAll(/\b(?:float|vec[234])\s+(\w+)\s*\((?:float|vec[234]|sampler2D|\))/g)].map(m => m[1]));
+  const look = src('race/look.js'), worn = look.slice(look.indexOf('const NOISE ='), look.indexOf('function road(')), wornNames = new Set([...worn.matchAll(/\buniform\s+\w+\s+(\w+)/g)].map(m => m[1])), wornFns = [...worn.matchAll(/\bfloat\s+(\w+)\(vec2/g)].map(m => m[1]); assert.ok(wornNames.size >= 3 && wornFns.length >= 3);
+  for (const n of wornNames) assert.ok(!names('race/storm.js').has(n), `both declare ${n}`); for (const n of wornFns) assert.ok(!fns('race/storm.js').has(n), `both define ${n}()`);
 });
 
 test('the weather is left to chance: mostly dry, never rain twice running or the same twice, and the player can choose it', () => {
@@ -487,7 +496,7 @@ test('the weather is left to chance: mostly dry, never rain twice running or the
   // each is the city's own look, changed: wet only when it rains, dark only at dusk and at night, and the circuit itself is left alone
   for (const c of circuits) { const before = JSON.stringify(c.theme); for (const k of Object.keys(WEATHER)) { const t = dress(k, c.theme, 40); assert.equal(Boolean(t.wet), wet(k), `${c.id} ${k}`); assert.equal(Boolean(t.night), k === 'dusk' || k === 'storm', `${c.id} ${k}`); assert.equal(t.kerb, c.theme.kerb); assert.ok(t.air > 0 && t.exposure > 0.5 && t.sun.length === 2); if (t.photoSky) assert.ok(existsSync(new URL(`../src/race/real/sky-${t.photoSky}.jpg`, import.meta.url))); } assert.equal(JSON.stringify(c.theme), before); }
   const game = src('race/game.js'); assert.match(game, /store\.get\('fbrace\.sky', 'random'\)/); for (const k of Object.keys(WEATHER)) assert.match(game, new RegExp(`${k}: '${WEATHER[k].name}'`), `${k} is not on the home screen`);
-  assert.ok(src('race-routes.js').includes("'/race/fronts.js'")); assert.match(game, /'\/fronts\.js'/);
+  for (const f of ['fronts.js', 'street.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`)); assert.ok(game.includes(`'/${f}'`)); }
 });
 
 test('the home screen has a film and a still for every city and the skate run, both ways up, and a picture of every car', () => {
