@@ -236,6 +236,9 @@ function glPicture(r,vo,ol){if(!window.FBGL)return false;if(!render.gl){render.g
     if(STK.anyAbove)items.push({src:STK.above,ver:0,m:I})}
   else{items.push({src:docC,ver:docC._v||0,m:I});glPicture.v=docC._v}
   glPicture.on=true;return FBGL.frame({w:r.width,h:r.height,dpr:DPR,view:{PX,PY,Z,VR},page:{w:W,h:H,color:hexRgba(window.PAGEBG||'#ffffff')},items,sharp:!vo})}
+// a read-out that changes every frame of a drag or a pinch (the zoom, a size): its words are changed in place. Replacing them (textContent)
+// makes the browser restyle the page each frame, because the page has style rules that ask what an element holds (:has)
+function setText(e,s){if(!e)return;const n=e.firstChild;if(n&&n===e.lastChild&&n.nodeType===3){if(n.data!==s)n.data=s}else if(e.textContent!==s)e.textContent=s}
 function render(){
   // the picture is out of sight (the flats or the pattern fill the workspace): it is not drawn, so a change the flats carry back while they are
   // worked (an autosave bringing a logo or a size across) costs nothing there; setView draws it when it is shown again
@@ -257,7 +260,7 @@ function render(){
     if(OPT.sym==='v'||OPT.sym==='quad'){vx.moveTo(sx(cx),sy(0));vx.lineTo(sx(cx),sy(H))}if(OPT.sym==='h'||OPT.sym==='quad'){vx.moveTo(sx(0),sy(cy));vx.lineTo(sx(W),sy(cy))}
     if(/^r/.test(OPT.sym))for(const f of maps){const q=f([cx,cy-R]);vx.moveTo(sx(cx),sy(cy));vx.lineTo(sx(q[0]),sy(q[1]))}vx.stroke();vx.restore()}
   if(HOVER&&DRAG&&['brush','eraser','distress','area'].includes(TOOL)){const rad=(TOOL==='distress'?OPT.dsize:TOOL==='area'?OPT.area:TOOL==='eraser'?OPT.esize:OPT.size)/2*Z;vx.strokeStyle='rgba(20,20,22,.8)';vx.lineWidth=1;vx.beginPath();vx.arc(HOVER[0],HOVER[1],Math.max(rad,2),0,Math.PI*2);vx.stroke();vx.strokeStyle='rgba(255,255,255,.8)';vx.beginPath();vx.arc(HOVER[0],HOVER[1],Math.max(rad,2)+1,0,Math.PI*2);vx.stroke()}
-  window.PRO?.overlay(vx);window.VEC?.overlay(vx);window.ILL?.overlay(vx);overlay();$('#zLabel').textContent=Math.round(Z*100)+'%'+(VR?` · ${Math.round(VR)}°`:'');
+  window.PRO?.overlay(vx);window.VEC?.overlay(vx);window.ILL?.overlay(vx);overlay();setText($('#zLabel'),Math.round(Z*100)+'%'+(VR?` · ${Math.round(VR)}°`:''));
 }
 function rotKnob(l){const p=corners(l).map(([a,b])=>[sx(a),sy(b)]),tm=[(p[0][0]+p[1][0])/2,(p[0][1]+p[1][1])/2],c=[sx(l.x),sy(l.y)],d=Math.hypot(tm[0]-c[0],tm[1]-c[1])||1;return[tm[0]+(tm[0]-c[0])/d*28,tm[1]+(tm[1]-c[1])/d*28]}
 // FITTED: the view is still the fit, so a stage that settles or resizes keeps it fitted

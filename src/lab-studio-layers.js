@@ -165,7 +165,7 @@ async function makeReal(l){
     addLayer(fresh('image',{name:`Real · ${l.finish.name} · ${l.name}`.slice(0,60),raster:stamp(c),src:null,dirty:true,x:W/2,y:H/2}),{top:true});D.ai.left=r.left;
     toast(`Done: the real ${l.finish.name.toLowerCase()} is the top layer. Hide it to compare.`)}catch(x){toast(x.message)}finally{busy();if(btn)btn.disabled=false}}
 // the moving parts of the panel follow a drag without the whole panel being drawn again
-function paintFields(){const l=selected();if(!l)return;for(const[k,v]of[['scale',+l.scale.toFixed(2)],['rotd',Math.round(l.rot*180/Math.PI)],['w',l.w],['h',l.h]]){const i=$(`#pLayers [data-p="${k}"]`);if(i&&document.activeElement!==i){i.value=v;if(i.nextElementSibling)i.nextElementSibling.textContent=v+(k==='scale'?'×':k==='rotd'?'°':'px')}}paintSize()}
+function paintFields(){const l=selected();if(!l)return;for(const[k,v]of[['scale',+l.scale.toFixed(2)],['rotd',Math.round(l.rot*180/Math.PI)],['w',l.w],['h',l.h]]){const i=$(`#pLayers [data-p="${k}"]`);if(i&&document.activeElement!==i){if(i.value!==String(v))i.value=v;setText(i.nextElementSibling,v+(k==='scale'?'×':k==='rotd'?'°':'px'))}}paintSize()}
 function setProp(l,p,v){
   if(p==='warpk')return;if(p==='env'&&v!=='none'&&!l.envK)l.envK=40;
   if(p.startsWith('fin.')){if(l.finish)l.finish[p.slice(4)]=Number(v);return}

@@ -41,8 +41,8 @@ export function machineSpeed(readings, ordinary) {
 }
 
 const middle = a => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); return v.length ? v[v.length >> 1] : null; };
-// one line for the log: the clock beside the ordinary machine's, and how much of its written budgets the Studio used. On an ordinary machine
-// the Studio uses about 75% of them; "_machine" is right when a machine whose clock reads the ordinary figures uses about that much.
+// one line for the log: the clock beside the ordinary machine's, and how much of its written budgets the Studio used. The two
+// should rise and fall together from one machine to the next ("_machine_about" has the figures they were set from).
 export function machineLine(results, budgets) {
   const read = results.flatMap(r => r.machine || []), clock = k => middle(read.map(r => r?.[k])), used = k => middle(results.map(r => r[k] / budgets[r.group]?.[r.name]?.[k]));
   const n = v => v == null ? '?' : v.toFixed(1), pc = v => v == null ? '?' : `${Math.round(v * 100)}%`;
