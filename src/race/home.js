@@ -118,6 +118,7 @@
         <div class="fbr-set" data-steer><div><b>Steering</b><span>Assisted follows the road for you</span></div>${seg('steer', store.get('fbrace.steer', 'manual'), [['manual', 'Manual'], ['assist', 'Assisted']])}</div>
         <div class="fbr-set" data-brake><div><b>Braking aid</b><span>Slows the car for corners</span></div>${seg('brake', store.get('fbrace.brake', true) !== false, [[true, 'On'], [false, 'Off']])}</div>
         <div class="fbr-set wide" data-sky><div><b>Weather</b><span>Random changes it every race</span></div>${seg('sky', store.get('fbrace.sky', 'random'), Object.entries(X.SKIES))}</div>
+        ${window.FBRadio ? `<div class="fbr-set wide" data-radio><div><b>Radio</b><span>Public domain music, 1907 to now</span></div>${seg('radio', store.get('fbrace.radio', window.FBRadio.STATIONS[0].id), [...window.FBRadio.STATIONS.map(x => [x.id, x.name]), ['off', 'Off']])}</div>` : ''}
         <button class="fbr-done" data-close>Done</button></div></div>`);
       el.append(s); requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('in'))); const was = document.activeElement;
       const shut = () => { s.classList.remove('in'); removeEventListener('keydown', esc1); setTimeout(() => s.remove(), 360); if (was && was.focus) was.focus({ preventScroll: true }); }, esc1 = e => { if (e.key === 'Escape') shut(); }; addEventListener('keydown', esc1);

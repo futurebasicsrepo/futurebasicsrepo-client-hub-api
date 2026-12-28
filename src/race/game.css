@@ -5,6 +5,10 @@
 :where(.fbr) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer}/* no weight of its own, so a button's own padding always wins */
 .fbr a{color:inherit}
 .fbr-stage,.fbr-ui{position:absolute;inset:0}
+.fbr-gl{background:#15171b}
+.fbr-veil{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(12,13,17,.86);color:#fff;pointer-events:auto}
+.fbr-veil p{margin:0;font-size:17px;font-weight:600}
+.fbr-veil .fbr-btn{flex:0 0 auto;min-height:48px;padding:0 26px;background:#fff!important;color:#141416!important}.fbr-veil [hidden]{display:none}
 .fbr-gl,.fbr-map{position:absolute;inset:0;width:100%;height:100%;display:none}
 .fbr-mono{font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);margin:0}
 .fbr-mono a{color:var(--ink);text-underline-offset:3px}
@@ -87,6 +91,13 @@
 .fbr-where span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#fff;background:rgba(20,20,22,.62);padding:5px 9px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fbr-where span:empty{display:none}
 .fbr-where b{order:2;font:600 13px/1.2 var(--sans);color:var(--ink);background:#f6c343;padding:6px 11px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;transform:translateY(-6px);transition:opacity .25s,transform .3s var(--ease)}
+.fbr-radio{order:1;pointer-events:auto;display:flex;align-items:center;gap:7px;max-width:100%;min-height:28px;padding:4px 11px 4px 9px;border-radius:999px;background:rgba(20,20,22,.62);color:#fff;position:relative}
+.fbr-radio::after{content:'';position:absolute;inset:-8px -6px}
+.fbr-radio svg{flex:none;width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.fbr-where .fbr-radio b{all:unset;flex:none;font:600 12px/1.2 var(--sans)}.fbr-where .fbr-radio b::before{content:none}
+.fbr-where .fbr-radio span{all:unset;font:500 12px/1.2 var(--sans);color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0;opacity:0;transition:max-width .5s var(--ease),opacity .3s}
+.fbr-where .fbr-radio.full span{max-width:240px;opacity:1}
+.fbr-radio:focus-visible{outline:2.5px solid #fff;outline-offset:2px}
 .fbr-where.sight b{opacity:1;transform:none}
 .fbr-where b::before{content:'◆ ';font-size:11px}
 @media (min-width:820px){.fbr-where{right:176px}.fbr-where b{font-size:16px}}

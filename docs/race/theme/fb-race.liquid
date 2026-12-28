@@ -16,10 +16,7 @@
 -%}
 <link rel="preconnect" href="{{ hub }}">
 <link rel="stylesheet" href="{{ hub }}/race/game.css">
-<style>
-  .fb-race{position:relative;height:calc(100dvh - var(--fb-header-h, 0px));min-height:560px;background:#fff}
-  @media (max-width:749px){.fb-race{position:fixed;inset:0;height:100dvh;z-index:50}}
-</style>
+<style>.fb-race{position:fixed;inset:0;height:100dvh;background:#101216}</style>
 <div class="fb-race" id="fb-race-{{ section.id }}" aria-label="City Circuit, a racing game"></div>
 <noscript><p style="padding:24px">City Circuit needs JavaScript to run.</p></noscript>
 <script src="{{ hub }}/race/game.js" defer></script>
@@ -30,8 +27,8 @@
       api: {{ hub | json }}, assets: {{ hub | append: '/race' | json }},
       mapsKey: {{ section.settings.maps_key | json }}, mapId: {{ section.settings.map_id | json }}, mapRace: {{ section.settings.map_race | json }},
       customer: {{ who | json }},
-      signInUrl: {{ routes.account_login_url | append: '?return_url=/pages/race&return_to=/pages/race' | json }},
-      shopUrl: {{ routes.all_products_collection_url | json }}
+      signInUrl: {{ routes.account_login_url | append: '?return_url=/pages/race' | json }},
+      shopUrl: {{ shop.url | json }}
     });
   });
 </script>
