@@ -5471,7 +5471,8 @@ shops.close(); brave.close();
 await journey('J291', 'the Studio stays inside its latency budget: drawing, moving, sizing, turning, liquify, panning, pinching, hovering, the sliders, the tabs, and the flats; and the picture on the graphics chip, the default, inside its own', async () => {
   if (!playwright) { ok(true, 'skipped: no browser here'); return; }
   if (process.env.JOURNEY_PERF === 'off') { ok(true, 'skipped: JOURNEY_PERF=off'); return; }
-  // anything over its budget is measured a second time before it counts: a shared machine adds time, it never takes it away
+  // anything over its budget is measured a second time before it counts: a shared machine adds time, it never takes it away; and the limits
+  // grow with the machine when the machine itself is slow (scripts/perf/machine.mjs), which the log says either way
   const { runPerfTwice: runPerf } = await import('../perf/studio-perf.mjs');
   const r = await runPerf({ base: BASE, token: kyleT, playwright, log: () => {} });
   ok(r.results.filter(x => !x.skipped).length >= 20, 'every interaction was measured', r.results.filter(x => x.skipped).map(x => x.name));
@@ -5481,6 +5482,7 @@ await journey('J291', 'the Studio stays inside its latency budget: drawing, movi
   const g = await runPerf({ base: BASE, token: kyleT, playwright, only: 'picture', gl: true, log: () => {} });
   ok(g.results.filter(x => !x.skipped && x.group === 'picture on the graphics chip').length >= 9 && !g.errors.length, '   and on the graphics chip: every picture interaction measured, no page errors', [g.results.filter(x => x.skipped).map(x => x.name), g.errors.slice(0, 3)]);
   ok(!g.over.length, "   every one inside the chip's budget", g.over.map(x => `${x.group}: ${x.name}: ${x.over.join(', ')}`));
+  for (const [what, x] of [['canvas', r], ['chip', g]]) console.log(`       J291 ${what}: ${x.clock}; limits grown up to ${x.slow.toFixed(2)}x${x.tooSlow ? ' (the machine was too slow at times to time anything)' : ''}`);
 });
 
 await journey('J300', 'Nothing breaks quietly: every staff and designer page opens at a desktop, an iPad and a phone with no error and nothing off the side of the screen; a pattern whose save fails says so in plain words, keeps the work on the page and asks before it is left; a signed-out request leaves no error behind on the server; and a page that breaks in a browser shows in the failure log, without its link\'s token', async () => {

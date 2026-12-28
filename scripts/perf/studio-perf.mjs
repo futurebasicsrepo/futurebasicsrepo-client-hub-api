@@ -9,9 +9,13 @@
 //   run:   node scripts/perf/studio-perf.mjs --base http://127.0.0.1:3200 --token <staff JWT>   (or npm run perf -- …)
 //          runs everything on the canvas, then the picture on the graphics chip (the app's default) against its own budgets; --gl 0|1 for one
 //          PERF_JSON=out.json writes the numbers; --rate 1 runs at full speed; --only picture|flats|panel
+//          --machine times this machine only and prints it beside the ordinary one the budgets are written for
+//   the machine: a fixed drawing of our own is timed right before and after every interaction, and on a slower machine than the ordinary one
+//          the interaction's limits grow by the same factor (machine.mjs); the budgets as written never move
 //   exit:  1 when anything is over its budget, with the table saying which (measured a second time before it counts: runPerfTwice)
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { MOST, machineLine, machineSpeed, openMachine, overBudget } from './machine.mjs';
 
 const BUDGETS = JSON.parse(readFileSync(new URL('./budgets.json', import.meta.url), 'utf8'));
 
@@ -31,8 +35,9 @@ const line = (x0, y0, x1, y1, n = 40) => Array.from({ length: n }, (_, i) => [x0
 export async function runPerf({ base, token, playwright = null, rate = 4, only = '', gl = false, log = console.log } = {}) {
   const q = gl ? '&gl=1' : '&gl=0'; // gl: the picture on the graphics chip (the app's default), held to its own budgets; otherwise the canvas
   playwright ||= createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
-  const b = await playwright.chromium.launch(), results = [], errors = [];
+  const b = await playwright.chromium.launch(), results = [], errors = []; let machine = null, reading = null; // the clock, and its latest reading
   try {
+    machine = await openMachine({ playwright, rate }); reading = await machine.time();
     const ctx = await b.newContext({ viewport: { width: 1180, height: 820 } });
     await ctx.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.studio.names', '0'); } catch { /* fine */ } }, token);
     const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
@@ -45,6 +50,7 @@ export async function runPerf({ base, token, playwright = null, rate = 4, only =
       const out = { group, name, main: r.frames ? (t1 - t0 - (r.release || 0)) / r.frames : null, frame: r.avg ?? null, release: r.release ?? null, once: r.once ?? null };
       for (const k of ['main', 'frame', 'release', 'once']) if (out[k] != null) out[k] = Math.round(out[k] * 10) / 10;
       results.push(out); await p.waitForTimeout(350);
+      const before = reading; reading = await machine.time(); out.speed = machineSpeed([before, reading], BUDGETS._machine); out.machine = [before, reading];
     };
     const throttle = () => cdp.send('Emulation.setCPUThrottlingRate', { rate }), full = () => cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const drive = (sel, pts, o = {}) => ({ src: ([sel, pts, o]) => window.__perfDrive(document.querySelector(sel), pts, o), arg: [sel, pts, o] });
@@ -130,39 +136,49 @@ export async function runPerf({ base, token, playwright = null, rate = 4, only =
         } else results.push({ group: 'flats', name: 'the flats did not open', skipped: true });
       } else results.push({ group: 'flats', name: 'no concept could be made: ' + JSON.stringify(made).slice(0, 120), skipped: true });
     }
-  } finally { await b.close(); }
+  } finally { await machine?.close().catch(() => {}); await b.close(); }
 
   // ---- held to the budgets ----
   const over = [];
   for (const r of results) {
     if (gl && r.group === 'picture') r.group = 'picture on the graphics chip'; // the chip's own budgets
     if (r.skipped) continue; const bud = BUDGETS[r.group]?.[r.name] || BUDGETS[r.group]?.['*'] || {};
-    r.over = Object.entries(bud).filter(([k, v]) => r[k] != null && r[k] > v).map(([k, v]) => `${k} ${r[k]} > ${v}`); if (r.over.length) over.push(r);
+    r.over = overBudget(r, bud, r.speed); if (r.over.length) over.push(r);
   }
   const pad = (s, n) => String(s ?? '').padEnd(n);
   log(`Studio latency at ${rate}× CPU slowdown${gl ? ', the picture on the graphics chip' : ''} (ms; main = main thread per frame, frame = frame to frame)`);
-  log(pad('', 44) + pad('main', 8) + pad('frame', 8) + pad('release', 9) + pad('once', 8) + 'budget');
-  for (const r of results) log(pad(`${r.group}: ${r.name}`, 44) + (r.skipped ? 'skipped' : pad(r.main, 8) + pad(r.frame, 8) + pad(r.release, 9) + pad(r.once, 8) + (r.over.length ? 'OVER ' + r.over.join(', ') : 'ok')));
+  log(pad('', 44) + pad('main', 8) + pad('frame', 8) + pad('release', 9) + pad('once', 8) + pad('machine', 14) + 'budget');
+  for (const r of results) log(pad(`${r.group}: ${r.name}`, 44) + (r.skipped ? 'skipped' : pad(r.main, 8) + pad(r.frame, 8) + pad(r.release, 9) + pad(r.once, 8) + pad(`${r.speed.main.toFixed(2)} ${r.speed.frame.toFixed(2)}`, 14) + (r.over.length ? 'OVER ' + r.over.join(', ') : 'ok')));
+  const timed = results.filter(r => r.speed), slow = Math.max(1, ...timed.map(r => Math.max(r.speed.main, r.speed.frame))), tooSlow = timed.some(r => r.speed.tooSlow);
+  log(`this machine: ${slow > 1 ? `up to ${slow.toFixed(2)}x slower than the ordinary one while it ran, and the limits with it` : 'as fast as the ordinary one, so the limits are the budgets as written'}${tooSlow ? `; past ${MOST}x at times, too slow to time anything on` : ''}`);
+  const clock = machineLine(timed, BUDGETS); log(clock);
   if (errors.length) log('page errors: ' + errors.slice(0, 5).join(' | '));
-  return { results, over, errors };
+  return { results, over, errors, slow, tooSlow, clock };
 }
 
 // A busy machine only ever adds time: a shared test runner draws the pixels in software beside everything else it is doing, and one slow
 // frame puts a figure a millisecond over. So anything over its budget is measured a second time, from a fresh browser and the same fixture,
 // and counts only when it is over both times. Code that got slower is over every time; the budgets themselves do not move.
+// (A machine that is slow all the way through would be over both times too: that is what machine.mjs is for.)
 export async function runPerfTwice(opts = {}) {
   const a = await runPerf(opts); if (!a.over.length) return a;
   const key = r => `${r.group}: ${r.name}`, say = r => `${key(r)}: ${r.over.join(', ')}`, log = opts.log || console.log;
   const b = await runPerf({ ...opts, log: () => {} }), again = new Map(b.over.map(r => [key(r), r])), over = a.over.filter(r => again.has(key(r)));
   for (const r of over) r.over = [...r.over, `and again ${again.get(key(r)).over.join(', ')}`];
   log(`over its budget the first time: ${a.over.map(say).join('; ')}`); log(over.length ? `measured again, still over: ${over.map(key).join('; ')}` : 'measured again: all inside');
-  return { results: a.results, over, errors: [...a.errors, ...b.errors], first: a.over.map(say) };
+  return { results: a.results, over, errors: [...a.errors, ...b.errors], first: a.over.map(say), slow: Math.max(a.slow, b.slow), tooSlow: a.tooSlow || b.tooSlow, clock: a.clock };
 }
 
 // ---- run from the command line ----
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : ''; };
   const base = arg('base') || process.env.PERF_BASE || 'http://127.0.0.1:3000', token = arg('token') || process.env.PERF_TOKEN || '';
+  if (process.argv.includes('--machine')) { // the clock alone: to set budgets.json "_machine", or to see how this machine compares with it
+    const m = await openMachine({ playwright: createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright'), rate: Number(arg('rate')) || 4 }), all = [];
+    for (let i = 0; i < 20; i++) all.push(await m.time()); await m.close();
+    for (const k of ['main', 'frame']) { const v = all.map(r => r[k]).sort((x, y) => x - y); console.log(`${k.padEnd(6)} ${v[10].toFixed(1)} ms (${v[0].toFixed(1)} to ${v.at(-1).toFixed(1)}); an ordinary machine ${BUDGETS._machine[k]}`); }
+    process.exit(0);
+  }
   if (!token) { console.error('studio-perf: a staff token is needed (--token or PERF_TOKEN)'); process.exit(2); }
   // --gl both (the default): everything on the canvas, then the picture on the graphics chip; --gl 0 or --gl 1: one of them
   const mode = arg('gl') || 'both', rate = Number(arg('rate')) || 4, only = arg('only'), runs = [];
