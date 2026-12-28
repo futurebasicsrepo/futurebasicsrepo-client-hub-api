@@ -277,7 +277,7 @@ $('#fTags').addEventListener('click',e=>{const b=e.target.closest('[data-tag]');
 function msg(sel,text,cls=''){const m=$(sel);m.className='msg '+cls;m.innerHTML=text}
 $('#gGo').onclick=async()=>{const b=$('#gGo'),n=Number($('#gCount').value);b.disabled=true;msg('#gMsg',`<span class="busy"><i></i>Drawing ${n===1?'it':n+' takes'}. About ${n===1?'a minute':n+' minutes'}…</span>`);
   try{const r=await api('/v1/lab/library/graphics',{body:{prompt:$('#gPrompt').value,texts:$('#gTexts').value,colors:$('#gColors').value,style:$('#gStyle').value,techniqueId:$('#gTech').value||null,name:$('#gName').value,tags:$('#gTags').value,count:n}});
-    msg('#gMsg',`Done: ${r.ids.length} new in the library.${r.errors.length?' '+esc(r.errors[0]):''}`,'ok');$('#fSource').value='';TAG='';$('#fQ').value='';await loadGraphics()}catch(x){msg('#gMsg',esc(x.message),'bad')}finally{b.disabled=false}};
+    $('#fSource').value='';TAG='';$('#fQ').value='';await loadGraphics();/* said once it can be seen */msg('#gMsg',`Done: ${r.ids.length} new in the library.${r.errors.length?' '+esc(r.errors[0]):''}`,'ok')}catch(x){msg('#gMsg',esc(x.message),'bad')}finally{b.disabled=false}};
 $('#uGo').onclick=()=>$('#uFiles').click();
 $('#uFiles').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let n=0;for(const f of fs){if(f.size>15e6){msg('#uMsg',esc(f.name)+' is over 15 MB.','bad');continue}msg('#uMsg',`<span class="busy"><i></i>Adding ${esc(f.name)}…</span>`);try{await api('/v1/lab/library/graphics/upload',{body:{image:await fileUrl(f),name:f.name.replace(/\.[a-z0-9]+$/i,''),tags:$('#uTags').value}});n++}catch(x){msg('#uMsg',esc(x.message),'bad');return}}msg('#uMsg',`Added ${n}.`,'ok');loadGraphics()};
 
