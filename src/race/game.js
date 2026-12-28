@@ -153,6 +153,8 @@
     }
     return { cars, rival };
   }
+  // Rain: every car on the grid has less grip and longer brakes, by the same share, so a wet race is slower but no less fair
+  const inRain = s => ({ ...s, grip: s.grip * 0.88, brake: s.brake * 0.9, pull: s.pull * 0.96, wet: true });
   // one step: the player from their thumbs, the rivals along the line. input: { x, g, b }: the stick from -1 (full left) to 1 (full right), the gas
   // and the brake; bump(ms) is told when the player hits the wall
   function step(run, dt, input, profile, bump = () => {}) {
@@ -173,8 +175,12 @@
       me.h -= run.wheel * Math.min(2.2, s.grip / Math.max(me.v, 7)) * Math.min(1, me.v / 5) * dt; run.steer = -run.wheel; run.line = off0;
       // facing back down the road for more than a couple of seconds: the car is put back on it, pointing the right way
       const fwd = Math.cos(me.h) * here.tx + Math.sin(me.h) * here.ty; run.wrong = fwd < -0.25; run.wrongFor = run.wrong ? (run.wrongFor || 0) + dt : 0;
-      if (run.wrongFor > 2.5) { me.x = here.x; me.y = here.y; me.h = Math.atan2(here.ty, here.tx); me.v = Math.min(me.v, 8); run.wheel = 0; run.wrongFor = 0; run.wrong = false; }
+      if (run.wrongFor > 2.5) { me.x = here.x; me.y = here.y; me.h = run.wasH = Math.atan2(here.ty, here.tx); run.slip = run.slipV = 0; me.v = Math.min(me.v, 8); run.wheel = 0; run.wrongFor = 0; run.wrong = false; }
     }
+    // The tyres slide. The harder the car is turning for its speed the further its tail hangs out; braking into the turn, and rain, let it go
+    // further. It swings like a weight on a spring, so flicking the stick the other way throws the tail across. A big slide costs a little speed.
+    { let dh = me.h - (run.wasH ?? me.h); while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; if (Math.abs(dh) > 0.4) dh = 0; run.wasH = me.h; const load = clamp(-dh / Math.max(dt, 1e-3) * Math.max(me.v, 7) / s.grip, -1.1, 1.1), loose = (0.07 + (input.b ? 0.13 : 0) + (s.wet ? 0.06 : 0)) * clamp((me.v - 6) / 24, 0, 1), want = load * Math.abs(load) * loose;
+      run.slipV = (run.slipV || 0) + ((want - (run.slip || 0)) * 70 - (run.slipV || 0) * 10) * Math.min(dt, 0.034); run.slip = clamp((run.slip || 0) + run.slipV * Math.min(dt, 0.034), -0.5, 0.5); me.v -= Math.max(0, Math.abs(run.slip) - 0.1) * me.v * 0.35 * dt; }
     // tucked in behind a rival the air is thinner: a tow, worth a little more speed until the player pulls out to pass
     run.tow = cars.some(k => !k.me && k.prog - me.prog >= 1 && k.prog - me.prog <= 5 && (k.x - me.x) ** 2 + (k.y - me.y) ** 2 < 44 * 44 && Math.abs((k.x - me.x) * -here.ty + (k.y - me.y) * here.tx) < 2.6);
     // the last couple of metres by each kerb are dusty: fine for a pass, slower to sit on, so hugging one edge all race is not a way to win
@@ -247,12 +253,13 @@
         ${best ? `<button class="fbr-reward" data-reward><span class="fbr-mono">Your code · ${best.percent}% off</span><b>${best.code}</b><span>Tap to use it</span></button>` : ''}
         <div class="fbr-row"><button class="fbr-btn fbr-go" data-play>${n ? 'Keep racing' : 'Start racing'}</button><button class="fbr-btn fbr-ghost" data-garage>Garage · ${1 + n}/8</button></div>
         ${sk ? `<button class="fbr-skatebtn" data-skate><span class="fbr-mono">New · Skate run</span><b>Skate ${sk.skate.name}</b><span>${skBest ? 'Best ' + skBest.best.toLocaleString('en-US') + (skBest.win ? ' · won' : '') : 'Land ' + sk.skate.target.toLocaleString('en-US') + ' points for 10% off'}</span></button>` : ''}
-        <div class="fbr-opts"><button class="fbr-opt" data-steer></button><button class="fbr-opt" data-brake></button></div>
+        <div class="fbr-opts"><button class="fbr-opt" data-steer></button><button class="fbr-opt" data-brake></button><button class="fbr-opt" data-sky></button></div>
         <p class="fbr-mono fbr-foot">${n}/7 cities won${signedIn ? '' : ' · <a data-signin href="' + (opts.signInUrl || '#') + '">sign in</a> to keep your wins and get your code'}</p>
         <p class="fbr-credit">Streets and buildings © OpenStreetMap contributors · Aerial photo USGS${opts.mapsKey ? ' · Map © Google' : ''}</p></section>`));
       el.querySelector('[data-play]').onclick = cities; el.querySelector('[data-garage]').onclick = garage; if (sk) el.querySelector('[data-skate]').onclick = () => startSkate(sk);
       // how it drives: the stick turns the car (or, assisted, the car follows the road and the stick picks the line); the car may brake itself for corners
-      const sb = el.querySelector('[data-steer]'), bb = el.querySelector('[data-brake]'), paint = () => { const assist = store.get('fbrace.steer', 'manual') === 'assist', aidOn = store.get('fbrace.brake', true) !== false; sb.innerHTML = `Steering <b>${assist ? 'Assisted' : 'Manual'}</b>`; sb.setAttribute('aria-pressed', String(assist)); bb.innerHTML = `Braking aid <b>${aidOn ? 'On' : 'Off'}</b>`; bb.setAttribute('aria-pressed', String(aidOn)); };
+      const sb = el.querySelector('[data-steer]'), bb = el.querySelector('[data-brake]'), kb = el.querySelector('[data-sky]'), paint = () => { const assist = store.get('fbrace.steer', 'manual') === 'assist', aidOn = store.get('fbrace.brake', true) !== false; sb.innerHTML = `Steering <b>${assist ? 'Assisted' : 'Manual'}</b>`; sb.setAttribute('aria-pressed', String(assist)); bb.innerHTML = `Braking aid <b>${aidOn ? 'On' : 'Off'}</b>`; bb.setAttribute('aria-pressed', String(aidOn)); const wetOn = store.get('fbrace.wet', true) !== false; kb.innerHTML = `Weather <b>${wetOn ? 'Rain at night' : 'Clear'}</b>`; kb.setAttribute('aria-pressed', String(wetOn)); };
+      kb.onclick = () => { store.set('fbrace.wet', !(store.get('fbrace.wet', true) !== false)); paint(); };
       sb.onclick = () => { store.set('fbrace.steer', store.get('fbrace.steer', 'manual') === 'assist' ? 'manual' : 'assist'); paint(); }; bb.onclick = () => { store.set('fbrace.brake', !(store.get('fbrace.brake', true) !== false)); paint(); }; paint();
       const rw = el.querySelector('[data-reward]'); if (rw) rw.onclick = () => reward(best);
     }
@@ -297,13 +304,15 @@
     async function ready(c) {
       if (T) return true;
       show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`));
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js'].map(f => load(assets + f).catch(() => {}))); return true; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js'].map(f => load(assets + f).catch(() => {}))); return true; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
-    async function startRace(c) {
-      if (!(await ready(c))) return;
+    async function startRace(round) {
+      if (!(await ready(round))) return;
+      // rain at night (a setting, on to begin with) is the same street under the same city's lights, wet (storm.js)
+      const wet = Boolean(window.FBStorm && window.FBLook && !(opts.mapsKey && opts.mapRace) && store.get('fbrace.wet', true) !== false), c = wet ? { ...round, theme: window.FBStorm.night(round.theme || {}) } : round;
       stopRace(); if (sound && !audio) audio = makeAudio();
-      const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = CARS[myId];
+      const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = wet ? inRain(CARS[myId]) : CARS[myId];
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
@@ -313,19 +322,25 @@
       const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
       if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
       const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
-      const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.6, 9000); camera.up.set(0, 0, 1);
+      const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.2, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
       const dark = Boolean(look && c.theme && c.theme.night);
-      for (const k of cars) { k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: k.spec.shape === 'formula' ? 'open' : k.spec.shape }, { night: dark }) : carModel(T, k.spec); scene.add(k.model); }
-      const player = cars[RIVALS], profile = track.profile(rival);
+      // in the open-wheel car it is an open-wheel grid, each car in its own team's colours; in a city's car the rivals are the other cities' cars
+      const teams = window.FBCars ? window.FBCars.LIVERIES : [], openGrid = me.shape === 'formula';
+      cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, plain: !k.me, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
+      // the rain, and the light of the street on everything (the road and the pavements are made wet first, so they are not taken for dry ground)
+      let storm = null; if (wet && look) { const lit = scene.userData.city || {}; storm = window.FBStorm.create(T, look, track, { lamps: lit.lamps, heads: lit.heads, lit: c.theme.lit, neon: c.theme.neon, small: look.level < 2 }); for (const [m, deep] of look.wetOnes || []) storm.wet(m, deep); storm.dress(scene); look.storm = storm; }
+      const player = cars[RIVALS], profile = track.profile(rival); if (look && look.steady) for (const k of cars) look.steady(k.model); // the cars travel with the camera, so the shutter leaves them sharp
+      const tv = window.FBTV && look ? window.FBTV.director(track, (x, y, i) => overRoad(track, x, y, i, HALF + 1.5)) : null, film = tv ? window.FBTV.tape(cars) : null;
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause fbr-cam" data-cam aria-label="Change the camera view">Cam</button><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
         <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>Close up, then pull out to pass</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
         <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
       q('[data-quit]').onclick = cities;
       // three views, as a racing game has: close behind the car (to begin with), further back and higher, and from the nose
-      const VIEWS = ['chase', 'far', 'hood']; let view = VIEWS.includes(store.get('fbrace.view', 'chase')) ? store.get('fbrace.view', 'chase') : 'chase';
+      // (and over the driver's head, in the open-wheel car)
+      const VIEWS = ['chase', 'cockpit', 'far', 'hood'].filter(v => v !== 'cockpit' || (openGrid && window.FBCars)); let view = VIEWS.includes(store.get('fbrace.view', 'chase')) ? store.get('fbrace.view', 'chase') : 'chase';
       const nextView = () => { view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]; store.set('fbrace.view', view); }; q('[data-cam]').onclick = nextView;
       // The controls. Left thumb: a stick. It starts wherever the thumb lands on the left half of the screen, and how far it is pushed is how
       // fast the car moves across the road. Right thumb: Gas and Brake, and it can roll from one to the other without lifting.
@@ -353,8 +368,8 @@
       size(); window.addEventListener('resize', size);
       if (gmap) gmap.attach(scene, camera, T);
 
-      const run = { c, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now(), aid: { steer: store.get('fbrace.steer', 'manual') === 'assist', brake: store.get('fbrace.brake', true) !== false } };
-      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.rev(0, false); } };
+      const run = { c: round, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now(), aid: { steer: store.get('fbrace.steer', 'manual') === 'assist', brake: store.get('fbrace.brake', true) !== false } };
+      race = { run, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) { audio.rev(0, false); if (audio.weather) audio.weather(0, 0, 0); } } };
       call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
 
       // the lights: five on, one a second, then all out
@@ -367,24 +382,33 @@
         if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, ms => { buzz(ms); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
         // smoke off the rear tyres under hard braking, dust off the kerb's edge
         if (look) { const hard = run.go && !run.over && player.v > 22 && (held.b || keys.b || run.assist); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
+        // after the flag the race is shown again from the cameras round the course, from the tape
+        if (film && run.go && !run.over) film.add(run.clock);
+        let reel = null; if (film && run.over && !gmap) { run.after = (run.after || 0) + dt; if (run.after > 1.6 && film.end - film.start > 4000) { const long = (film.end - film.start) / 1000; run.play = (run.play ?? Math.max(0, long - 45)) + dt; if (run.play > long) { run.play = 0; tv.reset(); } reel = film.at(film.start + run.play * 1000); } }
+        if (reel) reel.forEach((q, i) => { const k = cars[i]; k.model.position.set(q.x, q.y, 0); k.model.rotation.z = q.h; k.model.visible = true; k.at2 = q; if (k.model.userData.update) k.model.userData.update(dt, q); });
         // the cars on the road
-        for (const k of cars) { k.model.position.set(k.x, k.y, 0); k.model.rotation.z = k.h;
+        for (const k of cars) { const yaw = k.yaw = k.me ? k.h - (run.slip || 0) : k.h; if (reel) continue; k.model.position.set(k.x, k.y, 0); k.model.rotation.z = yaw;
           // what the model shows of the driving: wheels turning and steering, the body leaning, the brake lights
-          if (k.model.userData.update) { let turn = k.h - (k.ph ?? k.h); while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI; const braking = k.me ? Boolean(held.b || keys.b || run.assist) : k.v < (k.pv ?? k.v) - 0.03; k.model.userData.update(dt, { v: k.v, steer: clamp(turn / Math.max(dt, 1e-3) * 1.6, -1, 1), braking: braking && run.go }); k.ph = k.h; k.pv = k.v; } }
+          if (k.model.userData.update) { let turn = k.h - (k.ph ?? k.h); while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI; const braking = k.me ? Boolean(held.b || keys.b || run.assist) : k.v < (k.pv ?? k.v) - 0.03; k.show = { v: k.v, steer: clamp(turn / Math.max(dt, 1e-3) * 1.6 - (k.me ? (run.slip || 0) * 2.2 : 0), -1, 1), braking: braking && run.go }; k.model.userData.update(dt, k.show); k.ph = k.h; k.pv = k.v; } }
         // the camera, behind and above, swinging round a little later than the car does
         let d = player.h - run.cam; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; run.cam += d * Math.min(1, dt * 5);
         const fx = Math.cos(run.cam), fy = Math.sin(run.cam);
         if (gmap) gmap.follow(track.toLatLng(player.x + fx * 14, player.y + fy * 14), 90 - run.cam * 180 / Math.PI, player.v);
         else { // on a tall screen the view is opened up and lifted, so the skyline and what stands beside the road are in the picture
           const tall = camera.aspect < 1, sp = player.v, V = view === 'far' ? { back: (tall ? 10.5 : 9) + sp * 0.05, high: (tall ? 5.3 : 4.1) + sp * 0.012, ahead: tall ? 18 : 10, lookZ: tall ? 2.4 : 0.2, fov: (tall ? 80 : 60) + sp * 0.16 }
+            : view === 'cockpit' ? { back: 0.78, high: 1.31, ahead: 12, lookZ: tall ? 0.1 : 0.35, fov: (tall ? 88 : 68) + sp * 0.1 }
             : view === 'hood' ? { back: -0.7, high: 1.02, ahead: 40, lookZ: 0.7, fov: (tall ? 84 : 66) + sp * 0.1 }
             : { back: (tall ? 7.6 : 6.6) + sp * 0.028, high: (tall ? 3.1 : 2.4) + sp * 0.005, ahead: tall ? 5 : 6, lookZ: tall ? 0 : 0.2, fov: (tall ? 74 : 58) + sp * 0.14 }, back = V.back, high = V.high, ahead = V.ahead;
-          if (player.model.visible !== (view !== 'hood')) player.model.visible = view !== 'hood'; if (view === 'hood') run.cam = player.h;
+          if (player.model.visible !== (view !== 'hood')) player.model.visible = view !== 'hood'; if (view === 'hood') run.cam = player.h; if (view === 'cockpit') run.cam = player.yaw ?? player.h; /* bolted to the car */
           // before the lights go out the camera comes down from above and in front of the car, round to its place behind it
-          const e = clamp((now - run.t0) / 3800, 0, 1), ease = 1 - Math.pow(1 - e, 3), swing = (1 - ease) * 2.6, dist = lerp(30, back, ease), ox = Math.cos(run.cam + Math.PI + swing), oy = Math.sin(run.cam + Math.PI + swing);
+          run.intro = (run.intro || 0) + dt; const e = run.t0 < 0 || run.go ? 1 : clamp(run.intro / 3.8, 0, 1), ease = 1 - Math.pow(1 - e, 3), swing = (1 - ease) * 2.6, dist = lerp(30, back, ease), ox = Math.cos(run.cam + Math.PI + swing), oy = Math.sin(run.cam + Math.PI + swing);
           // a little shake at speed and on the dusty edge
           const shake = run.go && !run.over ? (clamp((player.v - 55) / 40, 0, 1) * 0.035 + (run.dusty ? 0.05 : 0)) : 0, jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
-          const eye = overRoad(track, player.x + ox * dist + jx, player.y + oy * dist, player.idx); /* at a corner the camera would swing out past the kerb and into the building on it */ camera.position.set(eye.x, eye.y, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov; run.scene = scene; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ camera.updateProjectionMatrix(); if (look) { look.follow(player.x, player.y); look.render(camera, { speed: clamp((player.v - 28) / 62, 0, 1) }); } else renderer.render(scene, camera); }
+          // before the lights: two shots along the grid, then the driver's own camera (tv.js)
+          const shot = run.tvwant && tv ? { ...tv.kinds[run.tvwant].at(player, run.tvU ?? 0.5, run.tvM ||= tv.kinds[run.tvwant].set(player, 1), 1), tv: true } /* one shot held, for a picture */ : reel ? tv.replay(run.play, reel[cars.length - 1], openGrid) : tv && !run.go && !run.eye ? tv.grid(e / 0.82, player) : null; if (shot && shot.cut) look.cut(); if (run.shot && !shot) { look.cut(); run.t0 = -1e9; } run.shot = shot; if (Boolean(shot) !== run.onAir) { run.onAir = Boolean(shot); hud.classList.toggle('tv', run.onAir); }
+          const eye = overRoad(track, player.x + ox * dist + jx, player.y + oy * dist, player.idx); /* at a corner the camera would swing out past the kerb and into the building on it */ camera.position.set(eye.x, eye.y, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov; run.scene = scene; run.setView ||= v => { view = v; }; run.tape = film; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ if (shot) { camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to[0], shot.to[1], shot.to[2]); camera.fov = shot.fov * (tall ? 1.35 : 1); player.model.visible = true; } if (run.view !== view) { run.view = view; look && look.cut && look.cut(); }
+          camera.updateProjectionMatrix(); const star = reel ? reel[cars.length - 1] : player; if (storm) storm.update(dt, reel ? cars.map((k, i) => Object.assign(k.ghost ||= { me: k.me, model: k.model }, reel[i])) : cars.map(k => Object.assign(k.ghost ||= { me: k.me, model: k.model }, { x: k.x, y: k.y, h: k.yaw ?? k.h, v: k.v })), camera, now / 1000, { x: star.x, y: star.y, h: star.yaw ?? star.h });
+          if (look) { look.follow(star.x, star.y); look.render(camera, { dt, speed: shot ? 0 : clamp((player.v - 28) / 62, 0, 1), drops: wet && !shot && (view === 'cockpit' || view === 'hood') ? 0.9 : 0, focus: shot ? shot.focus : 0, lens: shot ? shot.lens * 0.02 : 0 }); } else renderer.render(scene, camera); }
         // the dials
         const pos = placeOf(cars, player);
         q('[data-pos]').textContent = 'P' + pos; q('[data-lap]').textContent = Math.min(track.laps, Math.floor(Math.max(0, player.prog) / track.n) + 1); q('[data-kmh]').textContent = Math.round(player.v * 3.6);
@@ -395,6 +419,7 @@
           // on the grid the gas revs the engine in neutral
           const gas = Boolean(held.g || keys.g); run.idle = lerp(run.idle ?? 0.14, gas ? 0.86 + Math.random() * 0.1 : 0.14, Math.min(1, dt * (gas ? 7 : 4))); const shown = run.go ? rev : run.idle;
           if (gr !== run.gear) { run.gear = gr; q('[data-gear]').textContent = run.go ? gr : 'N'; } q('[data-rev]').style.transform = `scaleX(${shown.toFixed(3)})`; q('[data-rev]').classList.toggle('hot', shown > 0.9);
+          if (audio && audio.weather) audio.weather(wet && !run.over ? 1 : 0, run.go && !run.over ? player.v / 80 : 0, run.go && !run.over ? Math.max(0, Math.abs(run.slip || 0) - 0.07) * 6 : 0);
           if (audio) audio.rev(run.go ? 0.12 + rev * 0.7 + gr * 0.026 : 0.1 + run.idle * 0.6, run.go ? !run.over : run.idle > 0.2); }
         // where the car is: the street, and the landmark it is passing
         if (sights) sights.tick(now / 1000, player.x, player.y);
@@ -402,7 +427,7 @@
         let sight = ''; if (sights) { let best = Infinity; for (const m of sights.marks) { if (!m.call) continue; const dd = Math.hypot(m.x - player.x, m.y - player.y), rank = dd / m.call + (m.minor ? 1 : 0); if (dd < m.call && rank < best) { best = rank; sight = m.name; } } } // a landmark of the city's comes before a building that is only named
         if (sight !== run.sight) { run.sight = sight; const el = q('[data-sight]'); if (sight) el.textContent = sight; el.parentNode.classList.toggle('sight', Boolean(sight)); }
         drawMini(mini, track, cars, sights ? sights.marks : null);
-        if (!run.over && player.prog >= track.total) { run.over = true; finish(run, pos, run.clock); }
+        if (!run.over && player.prog >= track.total) { run.over = true; run.film = film && film.end - film.start > 4000; finish(run, pos, run.clock); }
       };
       raf = requestAnimationFrame(frame);
     }
@@ -427,7 +452,7 @@
       const camera = new T.PerspectiveCamera(64, 1, 0.3, 9000); camera.up.set(0, 0, 1);
       const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);
       // she is worn as soon as she arrives: a few seconds are waited for her before the lights, and a late arrival still steps in
-      if (figure) { const worn = g => { if (g && set.skater.wear(g) && window.fbrScenery) window.fbrScenery.skater = 'real'; }; const g = await Promise.race([figure, new Promise(ok => setTimeout(ok, 5000, null))]); if (g) worn(g); else figure.then(worn); }
+      if (figure) { const worn = g => { if (g && set.skater.wear(g)) { if (window.fbrScenery) window.fbrScenery.skater = 'real'; if (look.steady) look.steady(set.skater.root); } }; if (look.steady) look.steady(set.skater.root); const g = await Promise.race([figure, new Promise(ok => setTimeout(ok, 5000, null))]); if (g) worn(g); else figure.then(worn); }
       run.c = c; run.track = track; run.token = null;
       // the street is built: now the camera comes down over the real city to the start (if it is there to fly), and the lights wait for it
       if (fly) await fly.go(ui.querySelector('[data-skip]')).catch(() => false);
@@ -490,7 +515,7 @@
         shake = Math.max(0, shake - real_dt * 1.6); const jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
         camera.position.set(px - fx * back + fy * side + jx, py - fy * back - fx * side, high + jz); camera.lookAt(px + fx * (tall ? 4 : 5), py + fy * (tall ? 4 : 5), 0.95 + me.z * 0.6); camera.fov = (tall ? 70 : 58) + me.v * 0.5;
         run.scene = scene; if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } camera.updateProjectionMatrix();
-        look.follow(px, py); look.render(camera, { speed: clamp((me.v - 9) / 12, 0, 0.75) });
+        look.follow(px, py); look.render(camera, { dt, speed: clamp((me.v - 9) / 12, 0, 0.75) });
         // the dials
         const cb = run.combo, live = cb.pts > 0, onNow = me.mode === 'grind' ? cb.pts + Math.round(250 + (me.s - me.grind.at) * 55) : cb.pts;
         shownScore = lerp(shownScore, run.score, Math.min(1, dt * 9)); q('[data-score]').textContent = num(shownScore); q('[data-togo]').textContent = Math.max(0, (course.length - me.s) / 1000).toFixed(1); q('[data-mph]').textContent = Math.round(me.v * 2.237); if (run.go && !run.over) q('[data-time]').textContent = fmt(run.clock);
@@ -544,7 +569,9 @@
         ${got ? `<button class="fbr-reward" data-reward><span class="fbr-mono">You won · ${got.percent}% off</span><b>${got.code}</b><span>Tap to use it</span></button>`
           : podium && !signedIn ? `<a class="fbr-reward" href="${opts.signInUrl || '#'}"><span class="fbr-mono">${all ? '20' : '10'}% off is waiting</span><b>Sign in to get your code</b><span>Your win is saved on this device</span></a>`
           : podium && out && out.error ? `<p class="fbr-mono fbr-foot">Your win is saved. The code could not be made just now: open the race again later.</p>` : ''}
-        <div class="fbr-row">${podium && nextId ? '<button class="fbr-btn fbr-go" data-next>Next city</button>' : '<button class="fbr-btn fbr-go" data-again>Race again</button>'}<button class="fbr-btn fbr-ghost" data-home>Home</button></div></section>`));
+        <div class="fbr-row">${podium && nextId ? '<button class="fbr-btn fbr-go" data-next>Next city</button>' : '<button class="fbr-btn fbr-go" data-again>Race again</button>'}<button class="fbr-btn fbr-ghost" data-home>Home</button>${run.film ? '<button class="fbr-btn fbr-ghost" data-watch>Watch replay</button>' : ''}</div></section>`));
+      // the replay runs behind the result (the panel is glass over it); Watch replay clears the panel away, and a tap brings it back
+      if (run.film) { el.classList.add('fbr-glass'); el.querySelector('[data-watch]').onclick = e => { e.stopPropagation(); el.classList.add('watch'); }; el.addEventListener('click', () => el.classList.remove('watch')); }
       const b = s => el.querySelector(s); if (b('[data-next]')) b('[data-next]').onclick = cities; if (b('[data-again]')) b('[data-again]').onclick = () => startRace(c); b('[data-home]').onclick = home; if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
     }
 
@@ -594,8 +621,14 @@
 
     // ----- sound: an engine note that rises with speed, and the start beeps -----
     function makeAudio() {
-      try { const A = new (window.AudioContext || window.webkitAudioContext)(), osc = A.createOscillator(), g = A.createGain(), f = A.createBiquadFilter(); osc.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0; osc.connect(f); f.connect(g); g.connect(A.destination); osc.start();
-        return { rev(t, on) { osc.frequency.setTargetAtTime(70 + t * 210, A.currentTime, 0.06); g.gain.setTargetAtTime(on && sound ? 0.045 : 0, A.currentTime, 0.1); }, beep(hz, s) { if (!sound) return; const o = A.createOscillator(), e = A.createGain(); o.frequency.value = hz; e.gain.value = 0.08; e.gain.setTargetAtTime(0, A.currentTime + s * 0.6, 0.05); o.connect(e); e.connect(A.destination); o.start(); o.stop(A.currentTime + s); } }; } catch { return null; }
+      try { const A = new (window.AudioContext || window.webkitAudioContext)(), out = A.createGain(), g = A.createGain(), f = A.createBiquadFilter(), bend = A.createWaveShaper(), curve = new Float32Array(257); out.gain.value = 1; out.connect(A.destination); for (let i = 0; i < 257; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.6); } bend.curve = curve; f.type = 'lowpass'; f.frequency.value = 900; f.Q.value = 1.4; g.gain.value = 0; bend.connect(f); f.connect(g); g.connect(out);
+        // the engine: a firing note with its octave below and a slightly sharp partial above, pushed until it growls, and opened up as the revs climb
+        const voices = [[1, 'sawtooth', 0.5], [0.5, 'square', 0.3], [1.503, 'sawtooth', 0.22]].map(([k, type, v]) => { const o = A.createOscillator(), e = A.createGain(); o.type = type; e.gain.value = v; o.connect(e); e.connect(bend); o.start(); return [o, k]; });
+        // the weather: one loop of noise, heard as rain on the road, as wind and water under the tyres, and as tyres letting go
+        const buf = A.createBuffer(1, A.sampleRate * 2, A.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const noise = (type, hz, q) => { const n = A.createBufferSource(), e = A.createGain(), b = A.createBiquadFilter(); n.buffer = buf; n.loop = true; b.type = type; b.frequency.value = hz; b.Q.value = q; e.gain.value = 0; n.connect(b); b.connect(e); e.connect(out); n.start(); return [e.gain, b.frequency]; }, rain = noise('highpass', 3200, 0.4), rush = noise('bandpass', 700, 0.5), slide = noise('bandpass', 1150, 7);
+        return { rev(t, on) { const n = A.currentTime, hz = 58 + t * 235; for (const [o, k] of voices) o.frequency.setTargetAtTime(hz * k, n, 0.045); f.frequency.setTargetAtTime(500 + t * 3400, n, 0.06); g.gain.setTargetAtTime(on && sound ? 0.04 + t * 0.012 : 0, n, 0.1); },
+          weather(wet, v, slip) { const n = A.currentTime, k = sound ? 1 : 0; rain[0].setTargetAtTime(wet * 0.010 * k, n, 0.3); rush[0].setTargetAtTime(v * v * (wet ? 0.075 : 0.03) * k, n, 0.15); rush[1].setTargetAtTime(420 + v * 900, n, 0.2); slide[0].setTargetAtTime(Math.min(1, slip) * (wet ? 0.03 : 0.07) * k, n, 0.06); },
+          beep(hz, s) { if (!sound) return; const o = A.createOscillator(), e = A.createGain(); o.frequency.value = hz; e.gain.value = 0.08; e.gain.setTargetAtTime(0, A.currentTime + s * 0.6, 0.05); o.connect(e); e.connect(out); o.start(); o.stop(A.currentTime + s); } }; } catch { return null; }
     }
 
     // ----- begin: the circuits, then what the hub knows about this player (and any wins waiting to be claimed) -----
@@ -608,5 +641,5 @@
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
-  window.FBRace = { mount, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
+  window.FBRace = { mount, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
 })();

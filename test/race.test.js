@@ -123,8 +123,8 @@ test('the picture: the renderer, the cars and the city each load as a script, an
   // the race is driven with a stick on the left and Gas and Brake on the right, and fits a phone held on its side
   const game = src('race/game.js'), css = src('race/game.css'); assert.match(game, /data-stick/); assert.match(game, /data-g>Gas</); assert.match(game, /data-b>Brake</); assert.doesNotMatch(game, /fbr-pads/);
   assert.match(css, /\.fbr-stick\{[^}]*left:/); assert.match(css, /\.fbr-btns\{[^}]*right:/); assert.match(css, /@media \(max-height:500px\) and \(orientation:landscape\)/); assert.match(css, /min-height:min\(520px,100dvh\)/);
-  // three views from one button, the two driving settings on the home screen, and the photographed sky and road beside the game's other files
-  assert.match(game, /VIEWS = \['chase', 'far', 'hood'\]/); assert.match(game, /data-cam/); assert.match(game, /data-steer/); assert.match(game, /data-brake/); assert.match(game, /fbrace\.steer', 'manual'/);
+  // four views from one button, the two driving settings on the home screen, and the photographed sky and road beside the game's other files
+  assert.match(game, /VIEWS = \['chase', 'cockpit', 'far', 'hood'\]/); assert.match(game, /data-cam/); assert.match(game, /data-steer/); assert.match(game, /data-brake/); assert.match(game, /fbrace\.steer', 'manual'/);
   for (const f of ['sky-day.jpg', 'road-asphalt.jpg', 'road-asphalt-n.jpg', 'road-pave.jpg', 'road-pave-n.jpg']) assert.ok(existsSync(new URL(`../src/race/real/${f}`, import.meta.url)), `${f} is missing`);
   assert.match(src('race/look.js'), /SKIES = \{ day: \{ file: 'sky-day\.jpg'/); assert.equal(circuits.find(c => c.id === 'philadelphia').theme.photoSky, 'day');
   // the game asks the hub for three.js, not another site
@@ -179,8 +179,8 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
 
 // one race with no drawing: the player's hands are `input(run, player)` each frame. → where they finished and how
 // `aid` is the driving aids: { steer: true } is assisted steering (the stick moves the car's line and the car follows the road); without it the stick turns the car
-function race(c, carId, input, aid = { steer: true }) {
-  const track = G.buildTrack(c), me = G.CARS[carId], { cars, rival } = G.makeGrid(track, me, G.ORDER.indexOf(c.id), carId), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me), aid };
+function race(c, carId, input, aid = { steer: true }, rain = false) {
+  const track = G.buildTrack(c), me = rain ? G.inRain(G.CARS[carId]) : G.CARS[carId], { cars, rival } = G.makeGrid(track, me, G.ORDER.indexOf(c.id), carId), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me), aid };
   const profile = track.profile(rival), player = cars.find(k => k.me), dt = 1 / 60; let off = 0, frames = 0;
   while (player.prog < track.total && run.clock < 400_000) {
     run.clock += dt * 1000; G.step(run, dt, input(run, player, cars), profile, () => {}); frames++;
@@ -246,6 +246,9 @@ test('the stick turns the car: hands off it the car does not follow the road; a 
     return target == null ? (run.off || 0) * 0.5 : Math.max(-6.2, Math.min(6.2, target)); }); };
   const places = circuits.map(c => race(c, 'formula', racer(), {}).pos);
   assert.ok(places.filter(p => p <= 3).length >= 5, `steering by hand: podiums in ${places.filter(p => p <= 3).length} of 7 cities (P${places.join(', P')})`);
+  // in the rain it is the same race, slower: the same driver still gets round and still reaches the podium
+  const wet = circuits.map(c => race(c, 'formula', racer(), {}, true)); assert.ok(wet.every(r => r.finished) && wet.filter(r => r.pos <= 3).length >= 5, `in the rain: P${wet.map(r => r.pos).join(', P')}`);
+  const dryT = race(circuits[0], 'formula', hands(() => 0), {}).seconds, wetT = race(circuits[0], 'formula', hands(() => 0), {}, true).seconds; assert.ok(wetT > dryT + 1 && wetT < dryT * 1.25, `a lap in the rain ${wetT.toFixed(1)} s, dry ${dryT.toFixed(1)} s`);
 });
 
 test('each city\'s car is a different drive, and rivals are matched to the car the player brings', () => {
@@ -430,4 +433,31 @@ test("a Maps key brings the fly-in over Google's city, and nothing else", () => 
   // the hub's own page lets Google's map in only when a key is set
   assert.match(r, /env\.GOOGLE_MAPS_BROWSER_KEY \? MAP_RULES : PAGE_RULES/); assert.match(r, /'wasm-unsafe-eval' blob: https:\/\/\*\.googleapis\.com/); assert.match(r, /worker-src blob:/);
   assert.ok(!/AIza[0-9A-Za-z_-]{20,}/.test(g + r + css + src('race.html')), 'no key is written into the code');
+});
+
+test('the tyres slide: the tail hangs out in a hard turn, further under braking and in the rain, swings across when the stick is thrown over, and settles', () => {
+  const track = G.buildTrack(circuits[0]), go = (me, brake) => { const { cars, rival } = G.makeGrid(track, me, 0, 'formula'), run = { track, cars, clock: 0, steer: 0, rival, mine: track.profile(me), aid: { brake: false } }, p = cars.find(k => k.me), pr = track.profile(rival); run.cars = [p]; /* the road to itself */ p.v = 45; let most = 0;
+    for (let i = 0; i < 40; i++) { G.step(run, 1 / 60, { x: 1, g: brake ? 0 : 1, b: brake ? 1 : 0 }, pr); most = Math.max(most, run.slip); } const flick = run; for (let i = 0; i < 22; i++) G.step(flick, 1 / 60, { x: -1, g: 1, b: 0 }, pr); const across = run.slip; for (let i = 0; i < 90; i++) G.step(run, 1 / 60, { x: 0, g: 1, b: 0 }, pr); return { most, across, rest: Math.abs(run.slip) }; };
+  const dry = go(G.CARS.formula, false), braked = go(G.CARS.formula, true), rain = go(G.inRain(G.CARS.formula), false);
+  assert.ok(dry.most > 0.03 && dry.most < 0.2, `dry ${dry.most.toFixed(3)} rad`); assert.ok(braked.most > dry.most * 1.3, `braking into it ${braked.most.toFixed(3)}`); assert.ok(rain.most > dry.most * 1.3, `in the rain ${rain.most.toFixed(3)}`);
+  assert.ok(dry.across < 0, 'thrown the other way, the tail comes across'); assert.ok(dry.rest < 0.02, 'and it settles when the car runs straight');
+  const wet = G.inRain(G.CARS.formula); assert.ok(wet.grip < G.CARS.formula.grip && wet.brake < G.CARS.formula.brake && G.CARS.formula.wet === undefined, 'rain takes grip from a copy, not from the car itself');
+});
+
+test('the broadcast: the race is kept as it is driven, and every camera round the course stands over the road or its pavement', () => {
+  const w = {}; for (const f of ['race/tv.js', 'race/storm.js', 'race/cars.js']) new Function('window', 'document', src(f))(w, {});
+  // the tape: thirty frames a second, read back between frames, and only the last 75 seconds are kept
+  const car = { x: 0, y: 0, h: 0, v: 50, idx: 3 }, tape = w.FBTV.tape([car]); assert.equal(tape.at(0), null, 'nothing on it yet');
+  for (let i = 0; i < 6000; i++) { car.x = i; tape.add(i * 1000 / 60); } assert.ok(tape.end - tape.start > 74_000 && tape.end - tape.start < 76_000, `${Math.round((tape.end - tape.start) / 1000)} s kept`);
+  const t0 = tape.end - 5000; assert.ok(Math.abs(tape.at(t0)[0].x - t0 * 60 / 1000) < 0.6, 'a car is where it was'); assert.equal(tape.at(t0)[0].v, 50);
+  // the cameras: for a car anywhere on every course, each shot stands within the barriers, above the ground, and looks at the car
+  for (const c of circuits) { const track = G.buildTrack(c), tv = w.FBTV.director(track, (x, y, i) => G.overRoad(track, x, y, i, 9.5)); let shots = 0;
+    for (let i = 0; i < track.n; i += 7) for (const [name, kind] of Object.entries(tv.kinds)) for (const side of [-1, 1]) { const p = track.P[i], k = { x: p.x - p.ty * 3 * side, y: p.y + p.tx * 3 * side, h: Math.atan2(p.ty, p.tx), v: 50, idx: i }, m = kind.set(k, side); for (const u of [0, 0.5, 1]) { const s = kind.at(k, u, m, side), near = Math.min(...track.P.map(q => Math.hypot(q.x - s.x, q.y - s.y))); assert.ok(near < 13 /* the barriers */, `${c.id}: the ${name} camera is ${near.toFixed(1)} m from the course at point ${i}`); assert.ok(s.z > 0.3 && s.fov > 8 && s.fov < 80 && s.to.every(Number.isFinite)); shots++; } }
+    assert.ok(shots > 500); const a = tv.replay(0, { x: 0, y: 0, h: 0, v: 40, idx: 0 }, true), b = tv.replay(1, { x: 0, y: 0, h: 0, v: 40, idx: 0 }, true), d = tv.replay(9, { x: 0, y: 0, h: 0, v: 40, idx: 0 }, true); assert.deepEqual([a.cut, b.cut, d.cut], [true, false, true], 'a shot is held, then cut'); }
+  // a wet night is the city's own look, changed: its colours stay, and asking twice is the same as asking once where it matters
+  const th = circuits[0].theme, wet = w.FBStorm.night(th); assert.ok(wet.night && wet.wet && wet.photoSky === null && wet.kerb === th.kerb && !th.wet, 'the circuit itself is not changed');
+  // the grid's teams are made up: six of them, no two alike, none a real team or maker
+  const L = w.FBCars.LIVERIES; assert.equal(L.length, 6); assert.equal(new Set(L.map(x => x.name)).size, 6); assert.equal(new Set(L.map(x => x.no)).size, 6); assert.equal(L[0].name, 'FUTURE BASICS'); for (const x of L) assert.doesNotMatch(x.name, /ferrari|mercedes|red ?bull|mclaren|alpine|aston|williams|haas|sauber|audi|cadillac|honda|renault|lotus|brunvek|draskel|varg|nordlys|halvesk/i);
+  // and the hub hands both new files to the shop, and the player can turn the rain off
+  for (const f of ['storm.js', 'tv.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); } assert.match(src('race/game.js'), /data-sky/); assert.match(src('race/game.js'), /fbrace\.wet', true/); assert.match(src('race/game.js'), /data-watch/);
 });

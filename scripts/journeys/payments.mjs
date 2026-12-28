@@ -1044,6 +1044,7 @@ await journey('J348', 'City Circuit, the racing game on the shop: the hub serves
   ok((await fetch(BASE + '/race/game.css')).status === 200 && /FBCity/.test(await (await fetch(BASE + '/race/city.js')).text()), 'and its styles, and the script that draws the city round the road');
   ok(circ.circuits.every(c => c.streets.length >= 4 && c.landmarks.length >= 8 && c.theme), 'each circuit comes with its street names, its landmarks and its colours');
   ok(/FBLook/.test(await (await fetch(BASE + '/race/look.js')).text()) && /FBCars/.test(await (await fetch(BASE + '/race/cars.js')).text()), 'and the scripts that light the race and build the cars');
+  ok(/FBStorm/.test(await (await fetch(BASE + '/race/storm.js')).text()) && /FBTV/.test(await (await fetch(BASE + '/race/tv.js')).text()), 'and the rain, and the cameras of the replay');
   const three = await fetch(BASE + '/race/vendor/three/build/three.module.js'), addon = await fetch(BASE + '/race/vendor/three/examples/jsm/postprocessing/EffectComposer.js'), addonText = await addon.text();
   ok(three.status === 200 && three.headers.get('access-control-allow-origin') === '*' && /immutable/.test(three.headers.get('cache-control') || ''), 'three.js is served from the hub, to any site, and kept by the browser', three.status);
   ok(addon.status === 200 && !/from\s*['"]three['"]/.test(addonText) && addonText.includes("/race/vendor/three/build/three.module.js"), 'its add-ons name it by this address, so they load on the shop\'s page');

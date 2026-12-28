@@ -122,7 +122,15 @@
 .fbr-where.sight b{opacity:1;transform:none}
 .fbr-where b::before{content:'◆ ';font-size:11px}
 @media (min-width:820px){.fbr-where{right:176px}.fbr-where b{font-size:16px}}
-@media (min-width:820px){.fbr-screen{justify-content:center;max-width:none;padding-left:max(48px,calc(50% - 440px));padding-right:max(48px,calc(50% - 440px))}.fbr-cities,.fbr-garage{justify-content:flex-start}.fbr-rail{margin:0;padding:6px 0 12px}.fbr-mini{width:150px;height:150px}.fbr-cars{grid-template-columns:1fr 1fr}}
+/* filmed from round the course (the grid, the replay): the driving controls step out of the picture */
+.fbr-hud.tv :is(.fbr-stick,.fbr-btns,.fbr-speed,.fbr-flag,.fbr-where){opacity:0;transition:opacity .3s}
+/* the result over the replay */
+.fbr-screen.fbr-glass{--ink:#fff;--dim:#d3d3d8;--line:rgba(255,255,255,.34);background:linear-gradient(to top,rgba(8,9,12,.92) 0,rgba(8,9,12,.74) 46%,rgba(8,9,12,.12) 100%);color:#fff}
+.fbr-glass .fbr-go{background:#fff!important;color:#141416!important}
+.fbr-glass .fbr-ghost{background:rgba(12,13,17,.5)!important;color:#fff!important}
+.fbr-glass.watch{background:none;cursor:pointer}.fbr-glass.watch>*{opacity:0;pointer-events:none}
+.fbr-glass.watch::after{content:"Replay · tap for your result";position:absolute;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:rgba(12,13,17,.72);color:#fff;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+@media (min-width:820px){.fbr-flag{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 104px)}.fbr-screen{justify-content:center;max-width:none;padding-left:max(48px,calc(50% - 440px));padding-right:max(48px,calc(50% - 440px))}.fbr-cities,.fbr-garage{justify-content:flex-start}.fbr-rail{margin:0;padding:6px 0 12px}.fbr-mini{width:150px;height:150px}.fbr-cars{grid-template-columns:1fr 1fr}}
 /* a phone held on its side: short and wide. Each screen fits without its top being cut off, and in a race the map moves to the top middle, out from under the right thumb */
 @media (max-height:500px) and (orientation:landscape){
   .fbr-screen{justify-content:flex-start;gap:10px;padding-top:max(14px,env(safe-area-inset-top));padding-bottom:max(14px,env(safe-area-inset-bottom));padding-left:max(28px,env(safe-area-inset-left));padding-right:max(28px,env(safe-area-inset-right))}

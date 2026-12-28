@@ -18,12 +18,13 @@
   // A photographed sky (src/race/real, from Poly Haven, CC0), for a city whose theme asks for one (photoSky). `sunU` is how far across the picture
   // its sun is, so the picture can be turned until its sun is where the city's sun is; `haze` is its colour at the horizon, for the distance.
   const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.592, haze: 0x9da3b2 }, gold: { file: 'sky-gold.jpg', sunU: 0.598, haze: 0xc9cdd0 } }; // gold: a low clear sun (21° up), for the skate run
-  const LEVELS = [{ dpr: 0.75, shadow: 0, post: false }, { dpr: 1, shadow: 1024, post: false }, { dpr: 1.25, shadow: 1024, post: true }, { dpr: 2, shadow: 2048, post: true }];
+  // mirror: how sharp the wet road's reflection is (a share of the screen; 0: none)
+  const LEVELS = [{ dpr: 0.75, shadow: 0, post: false, mirror: 0 }, { dpr: 1, shadow: 1024, post: false, mirror: 0.3 }, { dpr: 1.25, shadow: 1024, post: true, mirror: 0.4 }, { dpr: 2, shadow: 2048, post: true, mirror: 0.5 }];
 
   const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }';
   // the sky: a colour for straight up and one for the horizon, a sun (or moon) with its glow, clouds by day, stars by night
   const SKY_FRAG = `
-    uniform vec3 uTop, uLow, uSunCol, uCloud; uniform vec3 uSun; uniform float uNight, uClouds, uTime; varying vec3 vDir;
+    uniform vec3 uTop, uLow, uSunCol, uCloud; uniform vec3 uSun; uniform float uNight, uClouds, uTime, uWet; varying vec3 vDir;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
     float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
@@ -34,18 +35,45 @@
       float s = max(dot(d, normalize(uSun)), 0.0);
       col += uSunCol * (pow(s, 8.0) * 0.22 + pow(s, 90.0) * 0.6 + smoothstep(0.9994, 0.9998, s) * (uNight > 0.5 ? 2.2 : 9.0));
       if (uClouds > 0.0 && d.z > 0.02) { vec2 uv = d.xy / (d.z + 0.18) * 1.4 + uTime * 0.004; float c = smoothstep(0.52, 0.86, fbm(uv)) * smoothstep(0.02, 0.3, d.z) * uClouds; col = mix(col, uCloud + uSunCol * 0.12 * s, c); }
-      if (uNight > 0.5 && d.z > 0.05) { vec2 g = floor(d.xy / (d.z + 0.4) * 190.0); float st = step(0.9965, hash(g)); col += vec3(st) * (0.5 + 0.5 * hash(g + 3.1)) * smoothstep(0.05, 0.4, d.z); }
+      if (uWet > 0.5) { float c = fbm(d.xy / (max(d.z, 0.0) + 0.25) * 1.3 + uTime * 0.01); col = mix(uLow, uTop, smoothstep(0.0, 0.5, d.z)) * (0.65 + c * 0.9); }   // low cloud, lit from under by the city
+      else if (uNight > 0.5 && d.z > 0.05) { vec2 g = floor(d.xy / (d.z + 0.4) * 190.0); float st = step(0.9965, hash(g)); col += vec3(st) * (0.5 + 0.5 * hash(g + 3.1)) * smoothstep(0.05, 0.4, d.z); }
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`;
-  const FINAL = { uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uVig: { value: 0.32 }, uGrade: { value: null }, uTint: { value: null } },
+  // The film. First, what the shutter does (SHUTTER): every point is looked up where it was a moment before, from how far away it is and how
+  // the camera has moved, and smeared between the two, as an open shutter smears it: the kerb at the car's side is a streak while the end of
+  // the street is still. The car being filmed moves with the camera, so it is kept sharp (its pixels are marked by an alpha of 0). In the
+  // film shots the same pass throws what is nearer or further than the subject out of focus.
+  const SHUTTER = { uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uBack: { value: null }, uWas: { value: null }, uOpen: { value: 0 }, uFocus: { value: 0 }, uLens: { value: 0 }, uNear: { value: 0.6 }, uFar: { value: 9000 }, uAspect: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    // speed: the edges of the picture smear outward from where the road meets the horizon; and the corners darken a little
-    fragmentShader: 'uniform sampler2D tDiffuse; uniform float uSpeed, uVig; uniform vec2 uGrade; uniform vec3 uTint; varying vec2 vUv; void main(){ vec2 c = vUv - vec2(0.5, 0.56); float r = length(c); float amt = uSpeed * 0.05 * smoothstep(0.18, 0.8, r); vec3 col = vec3(0.0); for (int i = 0; i < 7; i++){ col += texture2D(tDiffuse, vUv - c * amt * (float(i) / 6.0)).rgb; } col /= 7.0; col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uGrade.x); col = 0.18 * pow(max(col, vec3(0.0)) / 0.18, vec3(uGrade.y)) * uTint; col *= 1.0 - uVig * smoothstep(0.4, 1.0, length(vUv - 0.5) * 1.35); gl_FragColor = vec4(col, 1.0); }' };
+    fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 uBack, uWas; uniform float uOpen, uFocus, uLens, uNear, uFar, uAspect; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float away(vec2 uv){ float z = texture2D(tDepth, uv).r; return uNear * uFar / (uFar - z * (uFar - uNear)); }
+      void main(){ vec4 here = texture2D(tDiffuse, vUv); float j = hash(gl_FragCoord.xy) - 0.5; vec3 col = here.rgb;
+        if (uOpen > 0.0 && here.a > 0.5) { float z = texture2D(tDepth, vUv).r; vec4 n = vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0), w = uBack * n; w /= w.w; vec4 q = uWas * w; vec2 v = (n.xy - q.xy / q.w) * 0.5 * uOpen; float L = length(v); v *= min(1.0, 0.075 / max(L, 1e-5));
+          if (L > 0.0008) { vec3 sum = here.rgb; float k = 1.0; for (int i = 0; i < 9; i++) { float t = (float(i) + 0.5 + j) / 9.0 - 0.5; vec4 s = texture2D(tDiffuse, vUv + v * t); float a = 0.02 + s.a; sum += s.rgb * a; k += a; } col = sum / k; } }
+        if (uLens > 0.0) { float d = away(vUv), c = clamp(abs(1.0 / uFocus - 1.0 / d) * uLens, 0.0, 0.011); if (c > 0.0009) { vec3 sum = col; float k = 1.0; for (int i = 0; i < 18; i++) { float r = sqrt((float(i) + 0.5) / 18.0), a = float(i) * 2.39996 + j * 6.28; vec2 o = vec2(cos(a), sin(a) * uAspect) * r * c; vec3 s = min(texture2D(tDiffuse, vUv + o).rgb, vec3(9.0)); float sd = away(vUv + o), g = sd < d - 1.5 && abs(sd - uFocus) < 4.0 ? 0.05 : 1.0; g *= 1.0 + dot(s, vec3(0.25)); sum += s * g; k += g; } col = sum / k; } }
+        gl_FragColor = vec4(col, 1.0); }` };
+  // Then the print (FINAL): colour, contrast, the lens darkening to its corners, a little colour fringe out there, grain, and on a wet night the
+  // drops that gather on the glass and are blown back off it.
+  const FINAL = { uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uVig: { value: 0.32 }, uGrade: { value: null }, uTint: { value: null }, uGrain: { value: 0 }, uDrops: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uSpeed, uVig, uGrain, uDrops, uTime, uAspect; uniform vec2 uGrade; uniform vec3 uTint; varying vec2 vUv;
+      float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      vec3 drop(vec2 uv, float n, float t){ vec2 g = vec2(uv.x / uAspect, uv.y) * n, id = floor(g), f = fract(g) - 0.5; float h = hash(id), life = fract(h * 13.0 + t * (0.05 + h * 0.10)); vec2 c = (vec2(hash(id + 7.1), hash(id + 3.3)) - 0.5) * 0.6; float r = (0.05 + 0.20 * h * h) * smoothstep(0.0, 0.08, life) * smoothstep(1.0, 0.55, life); vec2 d = f - c; float l = length(d); float on = step(0.52, h) * smoothstep(r, r * 0.55, l); return vec3(-d / max(r, 1e-3) * on, on); }
+      void main(){ vec2 uv = vUv; float wet = 0.0;
+        if (uDrops > 0.0) { vec3 a = drop(vUv, 9.0, uTime), b = drop(vUv + 3.7, 17.0, uTime * 1.3); vec2 o = a.xy * 0.05 + b.xy * 0.028; uv += o * uDrops; wet = clamp(a.z + b.z, 0.0, 1.0) * uDrops; }
+        vec2 c = uv - 0.5; float r2 = dot(c, c); vec2 fr = c * r2 * 0.0035; vec3 col = vec3(texture2D(tDiffuse, uv + fr).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - fr).b);
+        if (uSpeed > 0.0) { vec2 e = uv - vec2(0.5, 0.56); float amt = uSpeed * 0.03 * smoothstep(0.25, 0.8, length(e)); vec3 s = col; for (int i = 1; i < 5; i++) s += texture2D(tDiffuse, uv - e * amt * (float(i) / 4.0)).rgb; col = s / 5.0; }
+        col *= 1.0 + wet * 0.25;
+        col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uGrade.x); col = 0.18 * pow(max(col, vec3(0.0)) / 0.18, vec3(uGrade.y)) * uTint;
+        col *= 1.0 - uVig * smoothstep(0.35, 1.0, length(vUv - 0.5) * 1.35);
+        float g = hash(vUv * 917.0 + fract(uTime) * 31.7) - 0.5; col *= 1.0 + g * uGrain * 2.2; col += max(g, 0.0) * uGrain * 0.012; gl_FragColor = vec4(max(col, vec3(0.0)), 1.0); }` };
 
+  const mark = { value: 1 }; // one for every race: a model kept from one run to the next (the skater) keeps answering to it
   async function create(T, o) {
-    const th = o.theme || {}, night = Boolean(th.night), canvas = o.canvas, A = (o.assets || '') + '/vendor/three/examples/jsm/';
+    const th = o.theme || {}, night = Boolean(th.night), wet = Boolean(th.wet), canvas = o.canvas, A = (o.assets || '') + '/vendor/three/examples/jsm/';
     let PP = null; try { const [ec, rp, bp, sp, op] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'ShaderPass', 'OutputPass'].map(f => import(A + 'postprocessing/' + f + '.js'))); PP = { EffectComposer: ec.EffectComposer, RenderPass: rp.RenderPass, UnrealBloomPass: bp.UnrealBloomPass, ShaderPass: sp.ShaderPass, OutputPass: op.OutputPass }; } catch (e) { PP = null; }
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = th.exposure ?? (night ? 1.25 : 0.78);
@@ -56,15 +84,19 @@
     const [az, el] = th.sun || (night ? [140, 48] : [215, 40]), ra = az * Math.PI / 180, re = el * Math.PI / 180, sunDir = new T.Vector3(Math.sin(ra) * Math.cos(re), Math.cos(ra) * Math.cos(re), Math.sin(re));
     const top = new T.Color((th.sky || [0x4f9fe8, 0xdff1ff])[0]), low = new T.Color((th.sky || [0x4f9fe8, 0xdff1ff])[1]), sunCol = new T.Color(th.sunColor ?? (night ? 0xbfd0ff : 0xfff1d6));
     const skyMat = () => new T.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
-      uniforms: { uTop: { value: top }, uLow: { value: low }, uSunCol: { value: sunCol }, uCloud: { value: new T.Color(th.cloud ?? 0xffffff) }, uSun: { value: sunDir }, uNight: { value: night ? 1 : 0 }, uClouds: { value: th.clouds ?? (night ? 0 : 0.55) }, uTime: { value: 0 } } });
+      uniforms: { uTop: { value: top }, uLow: { value: low }, uSunCol: { value: sunCol }, uCloud: { value: new T.Color(th.cloud ?? 0xffffff) }, uSun: { value: sunDir }, uNight: { value: night ? 1 : 0 }, uClouds: { value: th.clouds ?? (night ? 0 : 0.55) }, uTime: { value: 0 }, uWet: { value: wet ? 1 : 0 } } });
     const sky = new T.Mesh(new T.SphereGeometry(1, 32, 16), skyMat()); sky.scale.setScalar(6000); sky.renderOrder = -100; sky.frustumCulled = false; scene.add(sky);
-    scene.fog = new T.Fog(low.clone().lerp(top, 0.25), night ? 300 : 700, night ? 3200 : 6500);
+    scene.fog = wet ? new T.FogExp2(new T.Color(th.haze ?? 0x0d1219), 0.0052) : new T.Fog(low.clone().lerp(top, 0.25), night ? 300 : 700, night ? 3200 : 6500);
     const hemi = new T.HemisphereLight(top.clone().lerp(new T.Color(0xffffff), night ? 0.2 : 0.55), new T.Color(th.ground ?? 0x8a8a84), th.fill ?? (night ? 2.1 : 0.95)); hemi.position.set(0, 0, 1); scene.add(hemi);
     const sun = new T.DirectionalLight(sunCol, th.sunPower ?? (night ? 0.5 : 2.9)); sun.castShadow = true; scene.add(sun); scene.add(sun.target);
     sun.shadow.camera.left = -95; sun.shadow.camera.right = 95; sun.shadow.camera.top = 95; sun.shadow.camera.bottom = -95; sun.shadow.camera.near = 20; sun.shadow.camera.far = 700; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.4;
     // what shiny things reflect: the same sky, and at night a few bright signs so the wet road and the paint pick up colour
     const pmrem = new T.PMREMGenerator(renderer), envScene = new T.Scene(), envSky = new T.Mesh(new T.SphereGeometry(900, 32, 16), skyMat()); envScene.add(envSky);
-    if (night) { const r = rng(21), cols = th.neon || [0xff2d95, 0x00e5ff, 0xffd23f]; for (let i = 0; i < 18; i++) { const a = r() * Math.PI * 2, m = new T.Mesh(new T.PlaneGeometry(40 + r() * 90, 14 + r() * 50), new T.MeshBasicMaterial({ color: new T.Color(cols[i % cols.length]).multiplyScalar(2.4), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(Math.cos(a) * 320, Math.sin(a) * 320, 16 + r() * 90); m.lookAt(0, 0, 20); envScene.add(m); } }
+    // On a wet night the paint shows the street: two rows of lamps running away each side, lit fronts below them, black road underneath.
+    if (wet) { const r = rng(33), card = (w, h, x, y, z, c, k) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(x, y, z); m.lookAt(0, 0, 0); envScene.add(m); }, lit = th.lit || 0xffc88a, neon = th.neon || [0xff3a4a, 0x35d0ff, 0x4dff9a];
+      for (let i = -7; i <= 7; i++) for (const s of [-1, 1]) { card(13, 5, i * 34 + 8, s * 34, 46, lit, 26); if (r() < 0.75) card(18 + r() * 14, 7 + r() * 8, i * 34, s * 78, 7 + r() * 5, r() < 0.7 ? 0xffd9a8 : neon[Math.floor(r() * neon.length)], 1.6 + r() * 2.6); }
+      card(260, 5, 0, 0, 300, 0x9fb4dc, 1.2); const under = new T.Mesh(new T.CircleGeometry(880, 32), new T.MeshBasicMaterial({ color: 0x020203 })); under.position.z = -30; envScene.add(under); }
+    else if (night) { const r = rng(21), cols = th.neon || [0xff2d95, 0x00e5ff, 0xffd23f]; for (let i = 0; i < 18; i++) { const a = r() * Math.PI * 2, m = new T.Mesh(new T.PlaneGeometry(40 + r() * 90, 14 + r() * 50), new T.MeshBasicMaterial({ color: new T.Color(cols[i % cols.length]).multiplyScalar(2.4), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(Math.cos(a) * 320, Math.sin(a) * 320, 16 + r() * 90); m.lookAt(0, 0, 20); envScene.add(m); } }
     scene.environment = pmrem.fromScene(envScene, 0.035).texture; scene.environmentIntensity = th.reflect ?? (night ? 0.9 : 0.45); pmrem.dispose();
     // A real sky, where the city has one: it is what is seen, what the paint and glass reflect, and it tints the shade. It is turned so its sun
     // stands where the city's sun does (the scene is z-up, the picture y-up). If it does not arrive in a few seconds the drawn sky stays.
@@ -76,13 +108,17 @@
         scene.fog.color.setHex(ps.haze); } }
 
     // ---------- glow and speed blur, when the device can afford them ----------
-    let composer = null, bloom = null, final = null, W = 2, H = 2;
-    if (PP) { composer = new PP.EffectComposer(renderer, new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: 4 })); const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
-      bloom = new PP.UnrealBloomPass(new T.Vector2(2, 2), th.bloom ?? (night ? 0.42 : 0.18), 0.55, night ? 0.9 : 0.96); composer.addPass(bloom); final = new PP.ShaderPass(FINAL); const gr = th.grade || {}; final.uniforms.uGrade.value = new T.Vector2(gr.sat ?? 1, gr.contrast ?? 1); final.uniforms.uTint.value = new T.Color(gr.tint ?? 0xffffff); if (gr.vignette != null) final.uniforms.uVig.value = gr.vignette; composer.addPass(final); composer.addPass(new PP.OutputPass()); }
+    let composer = null, bloom = null, final = null, shutter = null, W = 2, H = 2; const vp = new T.Matrix4(), was = new T.Matrix4(); let hadWas = false, storm = null, odd = false;
+    if (PP) { const rt = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: 4 }); rt.depthTexture = new T.DepthTexture(2, 2, T.UnsignedIntType); composer = new PP.EffectComposer(renderer, rt); const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
+      shutter = new PP.ShaderPass(SHUTTER); shutter.uniforms.uBack.value = new T.Matrix4(); shutter.uniforms.uWas.value = new T.Matrix4(); { const draw = shutter.render.bind(shutter); shutter.render = (r, write, read, dt, mask) => { shutter.uniforms.tDepth.value = read.depthTexture; draw(r, write, read, dt, mask); }; } composer.addPass(shutter);
+      bloom = new PP.UnrealBloomPass(new T.Vector2(2, 2), th.bloom ?? (night ? 0.42 : 0.18), 0.55, night ? 0.9 : 0.96); composer.addPass(bloom); final = new PP.ShaderPass(FINAL); const gr = th.grade || {}; final.uniforms.uGrade.value = new T.Vector2(gr.sat ?? 1, gr.contrast ?? 1); final.uniforms.uTint.value = new T.Color(gr.tint ?? 0xffffff); final.uniforms.uGrain.value = gr.grain ?? 0.02; if (gr.vignette != null) final.uniforms.uVig.value = gr.vignette; composer.addPass(final); composer.addPass(new PP.OutputPass()); }
+    // what moves with the camera is marked, so the shutter leaves it sharp. Only while there is a shutter: with the film off (a slower device)
+    // the picture goes straight to the page, where an alpha of 0 would let the page show through the car
+    const steady = root => root.traverse(x => { if (!x.isMesh) return; for (const m of [].concat(x.material)) { if (m.userData.fbSteady || m.transparent) continue; m.userData.fbSteady = true; const f = m.onBeforeCompile, k = m.customProgramCacheKey ? m.customProgramCacheKey.call(m) : ''; m.onBeforeCompile = function (sh, r) { if (f) f.call(this, sh, r); sh.uniforms.uFbMark = mark; sh.fragmentShader = 'uniform float uFbMark;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = uFbMark;'); }; m.customProgramCacheKey = () => k + '|steady'; m.needsUpdate = true; } });
 
     // ---------- keeping the frame rate ----------
     const pinned = Number.isInteger(o.quality) ? clamp(o.quality, 0, LEVELS.length - 1) : null; let level = pinned ?? LEVELS.length - 1, slow = 0, warm = 0, lastFrame = 0;
-    const apply = () => { const q = LEVELS[level], dpr = Math.min(window.devicePixelRatio || 1, q.dpr); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.resolution.set(W * dpr / 2, H * dpr / 2); }
+    const apply = () => { const q = LEVELS[level], dpr = Math.min(window.devicePixelRatio || 1, wet ? Math.min(q.dpr, 1.6) : q.dpr); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.resolution.set(W * dpr / 2, H * dpr / 2); shutter.uniforms.uAspect.value = W / H; final.uniforms.uAspect.value = H / W; } hadWas = false;
       sun.castShadow = q.shadow > 0; if (q.shadow && sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } };
     // ---------- smoke off the tyres, dust off the kerb, sparks off the wall: a small pool of sprites, used again and again ----------
     const puff = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(0.5, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
@@ -91,16 +127,21 @@
     const fx = { smoke(x, y, dusty) { emit(x, y, 0.3, { life: 0.9, vz: 1.4, s0: 0.9, s1: 3.6, a: night ? 0.3 : 0.42, color: dusty ? 0xcbb894 : (night ? 0x9aa0b4 : 0xe6e6e6) }); },
       sparks(x, y, dx, dy) { for (let i = 0; i < 7; i++) emit(x, y, 0.3 + Math.random() * 0.4, { life: 0.32 + Math.random() * 0.2, vx: dx * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vy: dy * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vz: 2 + Math.random() * 4, g: 14, s0: 0.34, s1: 0.08, a: 1, color: 0xffb347, add: true }); },
       update(dt) { for (const b of bits) { if (b.life <= 0) continue; b.life -= dt; if (b.life <= 0) { b.sp.visible = false; continue; } const t = 1 - b.life / b.span, k = b.s0 + (b.s1 - b.s0) * t; b.vz -= b.g * dt; b.sp.position.x += b.vx * dt; b.sp.position.y += b.vy * dt; b.sp.position.z = Math.max(0.1, b.sp.position.z + b.vz * dt); b.sp.scale.set(k, k, 1); b.sp.material.opacity = b.a * (1 - t) * (t < 0.1 ? t * 10 : 1); } } };
-    const stage = { scene, renderer, sun, night, theme: th, fx, assets: o.assets || '', get level() { return level; },
+    const stage = { scene, renderer, sun, night, wet, theme: th, fx, steady, set storm(x) { storm = x; }, get storm() { return storm; }, cut() { hadWas = false; }, assets: o.assets || '', get level() { return level; },
       resize(w, h) { W = Math.max(2, w); H = Math.max(2, h); apply(); },
       // the sun's shadows are drawn only round the car, so the light is carried along with it
       follow(x, y) { sun.target.position.set(x, y, 0); sun.position.set(x + sunDir.x * 320, y + sunDir.y * 320, sunDir.z * 320); },
       render(camera, f) { const now = performance.now();
         sky.position.copy(camera.position); sky.material.uniforms.uTime.value = now / 1000;
-        if (composer && LEVELS[level].post) { composer.userData.rp.camera = camera; final.uniforms.uSpeed.value = clamp(((f && f.speed) || 0), 0, 1); composer.render(); } else renderer.render(scene, camera);
+        const q = LEVELS[level]; f = f || {}; if (storm && (level > 1 || (odd = !odd))) storm.mirror(renderer, scene, camera, q.mirror); // on a slower device the road's reflection is redrawn every other frame
+        mark.value = composer && q.post ? 0 : 1;
+        if (composer && q.post) { composer.userData.rp.camera = camera; const u = shutter.uniforms; camera.updateMatrixWorld(); vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert());
+          // the shutter is open for an eightieth of a second, whatever the device's own frame rate is (f.dt: how much time the drawn movement covers)
+          const gap = Math.max(4, f.dt ? f.dt * 1000 : now - (lastFrame || now - 16)); u.uBack.value.copy(vp).invert(); u.uWas.value.copy(was); u.uOpen.value = hadWas ? Math.min(1.6, 12.5 / gap) : 0; was.copy(vp); hadWas = true; u.uNear.value = camera.near; u.uFar.value = camera.far; u.uFocus.value = f.focus || 10; u.uLens.value = f.lens || 0;
+          final.uniforms.uSpeed.value = clamp(f.speed || 0, 0, 1); final.uniforms.uTime.value = (now / 1000) % 1000; final.uniforms.uDrops.value = f.drops || 0; composer.render(); } else renderer.render(scene, camera);
         // a frame that takes too long, for a couple of seconds running, gives up one step of detail (never while pinned)
         if (pinned == null && lastFrame) { const ms = now - lastFrame; if (++warm > 90) { slow = ms > 26 ? slow + 1 : Math.max(0, slow - 2); if (slow > 100 && level > 0) { level--; slow = 0; warm = 30; apply(); } } } lastFrame = now; },
-      dispose() { renderer.dispose(); if (composer) composer.dispose(); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'emissiveMap', 'roughnessMap', 'alphaMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); if (scene.environment) scene.environment.dispose(); } };
+      dispose() { if (storm) storm.dispose(); renderer.dispose(); if (composer) composer.dispose(); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'emissiveMap', 'roughnessMap', 'alphaMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); if (scene.environment) scene.environment.dispose(); } };
     return stage;
   }
 
@@ -121,7 +162,7 @@
     const tarmac = tex(256, 256, (g, w, h) => { g.fillStyle = '#8a8a8c'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const v = 105 + Math.floor(r() * 80); g.fillStyle = `rgb(${v},${v},${v + 2})`; g.fillRect(r() * w, r() * h, 1.4, 1.4); } for (let i = 0; i < 7; i++) { g.fillStyle = `rgba(60,60,64,${0.1 + r() * 0.14})`; g.fillRect(r() * w, r() * h, 20 + r() * 80, 8 + r() * 40); } g.strokeStyle = 'rgba(40,40,44,.5)'; g.lineWidth = 1; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(r() * w, 0); g.lineTo(r() * w, h); g.stroke(); } }, [2, 1]);
     const tar = new T.Color(th.night ? 0x70727e : 0x5d5e64), tints = Object.entries(th.tint || {}).map(([k, v]) => [new RegExp(k, 'i'), new T.Color(v).multiplyScalar(2.1)]), tarAt = i => { const hit = tints.find(t => t[0].test(track.street(i))); return hit ? hit[1] : tar; };
     const tarMat = ground({ map: tarmac, vertexColors: true, roughness: night ? 0.34 : 0.88, metalness: night ? 0.12 : 0, envMapIntensity: night ? 1.5 : 0.5 });
-    strip(-HALF, HALF, 0.02, tarMat, { color: tarAt, per: 12 });
+    strip(-HALF, HALF, 0.02, tarMat, { color: tarAt, per: 12 }); stage.wetOnes = [[tarMat, 1]];
     // Photographed surfaces (src/race/real, from Poly Haven, CC0) take the place of the drawn ones when they arrive: race-track asphalt with
     // the relief of its stones, so the sun glints off it, and concrete pavers each side. A picture covers a few metres and repeats.
     const photo = (name, repeat, into, tint, relief) => { if (!stage.assets) return; const L = new T.TextureLoader(), set = t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); t.anisotropy = 8; return t; };
@@ -132,27 +173,27 @@
     const paving = tex(128, 128, (g, w, h) => { g.fillStyle = '#c9c7c0'; g.fillRect(0, 0, w, h); for (let i = 0; i < 1600; i++) { const v = 180 + Math.floor(r() * 40); g.fillStyle = `rgb(${v},${v},${v - 6})`; g.fillRect(r() * w, r() * h, 2, 2); } g.strokeStyle = 'rgba(90,90,90,.45)'; g.lineWidth = 1; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke(); g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, h); g.stroke(); } }, [2, 1]);
     const pave = ground({ map: paving, color: night ? 0x6a6c78 : 0xffffff, roughness: night ? 0.55 : 0.9 });
     strip(HALF, HALF + WALL, 0.01, pave, { per: 5 }); strip(-HALF - WALL, -HALF, 0.01, pave, { per: 5 });
-    photo('road-pave', [2, 2], pave, night ? 0.75 : 1.45, 0.8);
+    photo('road-pave', [2, 2], pave, night ? 0.75 : 1.45, 0.8); stage.wetOnes.push([pave, 0.55]);
     // lines: a solid one inside each kerb, and two broken ones marking three lanes
-    const paint = new T.MeshBasicMaterial({ color: night ? 0xb9bcc6 : 0xe9e9e4, depthWrite: false, side: T.DoubleSide });
+    const paint = new T.MeshBasicMaterial({ color: stage.wet ? 0x6d7078 : night ? 0xb9bcc6 : 0xe9e9e4, depthWrite: false, side: T.DoubleSide });
     for (const s of [-1, 1]) { strip(s * (HALF - 1.35), s * (HALF - 1.15), 0.04, paint, { receive: false }); strip(s * 2.6, s * 2.78, 0.04, paint, { keep: i => i % 3 === 0, receive: false }); }
     // where a real street crosses the course: the wide white bars of a city crosswalk, one set each side of the junction, a little worn
     if (real && real.cross && real.cross.length) { const pos = [], idx = []; let k = 0;
       const bars = i => { const a = P[((i % n) + n) % n], lx = a.tx * 3.1, ly = a.ty * 3.1; for (let u = -HALF + 1.7; u < HALF - 2.3; u += 1.45) { const x0 = a.x - a.ty * u, y0 = a.y + a.tx * u, x1 = a.x - a.ty * (u + 0.7), y1 = a.y + a.tx * (u + 0.7); pos.push(x0, y0, 0.045, x1, y1, 0.045, x0 + lx, y0 + ly, 0.045, x1 + lx, y1 + ly, 0.045); idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); k += 4; } };
       for (const c of real.cross) { bars(c[0] - 2); bars(c[0] + 1); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: night ? 0xa9acb6 : 0xdcdcd6, transparent: true, opacity: 0.82, depthWrite: false, side: T.DoubleSide })); m.renderOrder = 4; scene.add(m); }
+      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: stage.wet ? 0x5e6168 : night ? 0xa9acb6 : 0xdcdcd6, transparent: true, opacity: 0.82, depthWrite: false, side: T.DoubleSide })); m.renderOrder = 4; scene.add(m); }
     // kerbs in the city's two colours
     const kA = new T.Color(o.open ? 0xb9b6ae : (th.kerb || [0xc1121f, 0xffffff])[0]), kB = new T.Color(o.open ? 0xaeaba3 : (th.kerb || [0xc1121f, 0xffffff])[1]), kerbMat = ground({ vertexColors: true, roughness: 0.6 });
     for (const s of [-1, 1]) strip(s * (HALF - 0.9), s * HALF, 0.05, kerbMat, { color: i => (Math.floor(i / 2) % 2 ? kA : kB) });
     // the racing line: green where it is flat out, through amber to red where a car must brake
-    if (guide) { const G = new T.Color(0x29c46a), Am = new T.Color(0xf4b63f), R = new T.Color(0xe5383b); strip(-0.13, 0.13, 0.06, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: T.DoubleSide }), { keep: i => i % 2 === 0, color: i => { const t = clamp((guide[i] - 18) / 45, 0, 1); return t > 0.5 ? Am.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(Am, t * 2); }, receive: false }); }
+    if (guide) { const G = new T.Color(0x29c46a), Am = new T.Color(0xf4b63f), R = new T.Color(0xe5383b); strip(-0.13, 0.13, 0.06, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: stage.wet ? 0.34 : 0.5, depthWrite: false, side: T.DoubleSide }), { keep: i => i % 2 === 0, color: i => { const t = clamp((guide[i] - 18) / 45, 0, 1); return t > 0.5 ? Am.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(Am, t * 2); }, receive: false }); }
 
     if (o.open) return {};
     // barriers down both sides: concrete, with boards in the city's colours and the shop's name
     const boards = tex(1024, 64, (g, w, h) => { const cols = [(th.kerb || [0xc1121f])[0], 0x141416, (th.neon || [0x1d4ed8, 0xf6c343, 0x0b6e4f])[0], 0xffffff, (th.neon || [0x1d4ed8, 0xf6c343, 0x0b6e4f])[1] ?? 0xf6c343, 0x141416]; g.fillStyle = '#b9b7b0'; g.fillRect(0, 0, w, h);
       for (let i = 0; i < 6; i++) { const x = i * (w / 6); g.fillStyle = hex(cols[i]); g.fillRect(x + 6, 6, w / 6 - 12, h - 20); g.fillStyle = [0xffffff, 0x141416].includes(cols[i]) && cols[i] === 0xffffff ? '#141416' : '#ffffff'; g.font = '700 26px "Space Grotesk",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i % 2 ? 'FUTURE BASICS' : 'CITY CIRCUIT', x + w / 12, h / 2 - 3, w / 6 - 22); } g.fillStyle = '#8d8b86'; g.fillRect(0, h - 12, w, 12); });
-    const wallMat = new T.MeshStandardMaterial({ map: boards, roughness: 0.7, side: T.DoubleSide, emissive: night ? 0xffffff : 0x000000, emissiveMap: night ? boards : null, emissiveIntensity: night ? 0.22 : 0 });
+    const wallMat = new T.MeshStandardMaterial({ map: boards, roughness: 0.7, side: T.DoubleSide, emissive: night ? 0xffffff : 0x000000, emissiveMap: night ? boards : null, emissiveIntensity: stage.wet ? 0.1 : night ? 0.22 : 0 });
     // the picture runs along the wall (96 m of it, six boards), the right way round from the road on both sides
     for (const s of [-1, 1]) strip(s * (HALF + WALL), s * (HALF + WALL), 0, wallMat, { z2: 1.15, per: 96, along: true, flip: s < 0, order: 0, cast: true });
     // a catch fence above the barrier: posts, and a faint mesh between them
