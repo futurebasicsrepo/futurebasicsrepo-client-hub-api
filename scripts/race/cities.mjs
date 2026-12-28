@@ -21,7 +21,9 @@ export const CITIES = [
     // Broad Street "Logan Circle". These are from asking which road each point is on. [first point, street] runs.
     // The skate run (src/race/skate.js): a stretch of the course, from one of its points to another, and the score that wins it. Here the
     // Parkway, from its foot by LOVE Park to the Art Museum's steps. The hub reads the target from circuits.json too (src/race-routes.js).
-    skate: { from: 26, to: 204, target: 30000, name: 'the Parkway',
+    skate: { from: 26, to: 204, target: 75000, name: 'the Parkway',
+      // flights of steps to skate (roam.js): how far along, how far off the middle (left is plus), how many steps
+      steps: [{ at: 250, off: -21, n: 5 }, { at: 470, off: 24, n: 4 }, { at: 610, off: -21, n: 6 }, { at: 790, off: -24, n: 5 }, { at: 980, off: -21, n: 7 }, { at: 1180, off: -22, n: 5 }, { at: 1370, off: 24, n: 4 }],
       // where she can hop off the board and play: metres along the run, which side (1 is her left), metres from the middle of the street to
       // the middle of the pitch, and who is there (src/race/pitch.js)
       spots: [{ kind: 'hoops', at: 385, side: -1, off: 22.5, name: 'Logan Circle court', who: 'Tasha', line: 'We play to five. Threes are two here. You in?' },
@@ -171,7 +173,7 @@ const SF = CITIES.find(c => c.id === 'san-francisco');
 export const RUNS = [
   { id: 'california-street', city: 'san-francisco', name: 'San Francisco', country: 'USA', hill: true,
     // lanes: where across the road (metres, + to her left) things may stand: not on the uphill cable car track, where the cars come up to meet her
-    skate: { from: 5, to: 180, target: 30000, name: 'California Street', lanes: [-5, -3.2, -1.4, 5], cars: { first: 330, every: 300, speed: 4.2, off: 1.75 },
+    skate: { from: 5, to: 180, target: 60000, name: 'California Street', steps: [{ at: 165, off: 18, n: 4 }, { at: 305, off: -22, n: 5 }, { at: 825, off: -21, n: 5 }, { at: 1335, off: -21, n: 6 }], lanes: [-5, -3.2, -1.4, 5], cars: { first: 330, every: 300, speed: 4.2, off: 1.75 },
       spots: [{ kind: 'soccer', at: 105, side: 1, off: 24, name: 'Huntington Park cage', who: 'Mari', line: 'Leave the board by the gate. We are one short, first to three.' },
         { kind: 'hoops', at: 970, side: 1, off: 22.5, name: 'California Street court', who: 'Theo', line: 'Lunch run, one short. First to five, take it back past the arc.' }],
       sun: [172, 27] }, // the street looks east: late in the day the sun stands over Nob Hill behind her and shines the length of it

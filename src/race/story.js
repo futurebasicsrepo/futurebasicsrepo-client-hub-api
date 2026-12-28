@@ -21,9 +21,9 @@
       joins: 'Future Basics needs somebody behind the camera. I’m in. Take my beanie.' },
     { id: 'sal', city: 'philadelphia', name: 'Sal', role: 'Runs the pretzel cart', where: 'On the Parkway by 18th', at: 232, side: 1, holds: 'bag', look: { skin: [0.98, 0.90, 0.86], hair: 0x6f6a64, shirt: 0x7d2f24, shorts: 0x2a2d33, size: 0.94 }, gear: { kind: 'tee', name: 'Sal’s brick tee', color: 0x7d2f24 },
       steps: [
-        { ask: ['Hey, you with the wheels!', 'My guy at 20th is starving and these don’t stay warm. Can you beat the bus?'], task: 'Get the bag to 20th Street', job: { kind: 'deliver', to: 622, secs: 29 }, done: 'Still warm. You’re quicker than the bus.' },
+        { ask: ['Hey, you with the wheels!', 'My guy at 20th is starving and these don’t stay warm. Can you beat the bus?'], task: 'Get the bag to 20th Street', job: { kind: 'deliver', to: 622, secs: 36 }, done: 'Still warm. You’re quicker than the bus.' },
         { ask: ['You leave marks on every rail on this street, you know that?', 'Go on, then. Give them a real polish.'], task: 'Grind 60 metres in one run', job: { kind: 'grind', n: 60 }, done: 'Shiny. The city should pay you.' },
-        { ask: ['Big order. The whole Art Museum crew.', 'All the way up, and no stopping for photos.'], task: 'Get the bag to the museum end', job: { kind: 'deliver', to: 1180, secs: 72 }, done: 'They tipped. I’m keeping it.' }],
+        { ask: ['Big order. The whole Art Museum crew.', 'All the way up, and no stopping for photos.'], task: 'Get the bag to the museum end', job: { kind: 'deliver', to: 1180, secs: 86 }, done: 'They tipped. I’m keeping it.' }],
       joins: 'A crew has to eat. I’m your guy. Here, wear the shirt.' },
     { id: 'tasha', city: 'philadelphia', name: 'Tasha', role: 'Runs the court', where: 'The court by Logan Circle', game: 'hoops', look: { skin: [1.35, 1.25, 1.2], hair: 0x120e0c, shirt: 0x202226, shorts: 0x8b8e90, size: 0.95 }, gear: { kind: 'tee', name: 'Tasha’s court tee', color: 0x2a656b },
       steps: [
@@ -51,9 +51,9 @@
       joins: 'My pictures, your crew. Deal? This tee is lucky, by the way.' },
     { id: 'wes', city: 'san-francisco', name: 'Wes', role: 'Coffee, uphill both ways', where: 'California Street by Powell', at: 302, side: 1, off: 11.6, holds: 'bag', look: { skin: [0.90, 0.80, 0.73], hair: 0x1a1512, shirt: 0x8b8e90, shorts: 0x2f3a2c, size: 1.02 }, gear: { kind: 'tee', name: 'Wes’s slate tee', color: 0x36506b },
       steps: [
-        { ask: ['Cable car’s full and I’ve got a flat white dying in my hands.', 'Chinatown, before it’s cold. Can you?'], task: 'Get the coffee to Chinatown', job: { kind: 'deliver', to: 702, secs: 21.5 }, done: 'Not a drop spilled? Unreal.' },
+        { ask: ['Cable car’s full and I’ve got a flat white dying in my hands.', 'Chinatown, before it’s cold. Can you?'], task: 'Get the coffee to Chinatown', job: { kind: 'deliver', to: 702, secs: 27 }, done: 'Not a drop spilled? Unreal.' },
         { ask: ['My regulars have a bet on you.', 'They say you only know the one flip.'], task: 'Land 4 different flips', job: { kind: 'flips', n: 4 }, done: 'I just won eleven dollars.' },
-        { ask: ['The bank wants twelve coffees. The bank is at the bottom of the hill.', 'You see where I’m going with this.'], task: 'Get the coffees down to the banks', job: { kind: 'deliver', to: 1190, secs: 55 }, done: 'Twelve for twelve. You’re hired. Kidding. Mostly.' }],
+        { ask: ['The bank wants twelve coffees. The bank is at the bottom of the hill.', 'You see where I’m going with this.'], task: 'Get the coffees down to the banks', job: { kind: 'deliver', to: 1190, secs: 66 }, done: 'Twelve for twelve. You’re hired. Kidding. Mostly.' }],
       joins: 'You need coffee and I need to get off this hill. I’m in.' },
     { id: 'theo', city: 'san-francisco', name: 'Theo', role: 'Lunch-hour jump shot', where: 'The court among the banks', game: 'hoops', look: { skin: [1.6, 1.5, 1.45], hair: 0x120e0c, shirt: 0x202226, shorts: 0x8b8e90, size: 1.05 }, gear: { kind: 'cap', name: 'Theo’s plum beanie', color: 0x5a3350 },
       steps: [
@@ -81,7 +81,7 @@
       begin(r) { run = r; now = ''; shown = null; for (const p of CAST) { count[p.id] = fresh(); if (live(p.id) && step(p.id).job.kind === 'deliver') put(p.id, { step: state(p.id).step, on: false }); } },
       ride(r, dt, events, city) { const out = []; for (const p of CAST) { if (p.city !== city || p.game || !live(p.id)) continue; const c = count[p.id] ||= fresh(), job = step(p.id).job, was = far(job, c)[0];
           for (const e of events) { if (e.kind === 'banked') c.combo = Math.max(c.combo, e.total); else if (e.kind === 'bail') { c.streak = 0; c.flipping = null; } else if (e.kind === 'trick') { c.streak++; } else if (e.kind === 'flip') c.flipping = e.name; if (e.kind === 'trick' && c.flipping) { c.flips.add(c.flipping); c.flipping = null; } }
-          if (r.me.mode === 'grind') { if (c.last != null) c.grind += Math.max(0, r.me.s - c.last); c.last = r.me.s; } else c.last = null;
+          if (r.me.mode === 'grind') { if (c.last != null) c.grind += Math.max(0, r.me.gone - c.last); c.last = r.me.gone; } else c.last = null;
           if (job.kind === 'deliver') { if (c.from == null) c.from = r.clock; const left = job.secs - (r.clock - c.from) / 1000; c.left = left; if (r.me.s >= job.to) finish(p, out); else if (left <= 0) { put(p.id, { step: state(p.id).step, on: false }); if (shown === p.id) shown = null; out.push({ who: p.name, id: p.id, kind: 'late', text: 'Too late, it’s cold. Come by on your next run.' }); } }
           else { const [v, n] = far(job, c); if (v !== was) shown = p.id; if (v >= n) finish(p, out); } } return out; },
       // a game begins (or, with nothing, is over): what is counted in one game starts again

@@ -56,7 +56,7 @@
     function panel(p) {
       const w = X.wins()[p.id];
       if (p.kind === 'skate') { const best = X.skateBest(p.c.city || p.c.id); return `<section class="fbr-page" data-page="${p.id}" aria-label="Skate run, ${esc(p.c.name)}"><div class="fbr-words"><p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
-        <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span>${X.story ? (([n, all]) => `<span>${n ? `Crew <b>${n} of ${all}</b>` : `<b>${all}</b> people to meet`}</span>`)([X.story.of(p.c.city || p.c.id).filter(q => X.story.joined(q.id)).length, X.story.of(p.c.city || p.c.id).length]) : ''}<span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p></div></section>`; }
+        <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span>${X.story ? (([n, all]) => `<span>${n ? `Crew <b>${n} of ${all}</b>` : `<b>${all}</b> people to meet`}</span>`)([X.story.of(p.c.city || p.c.id).filter(q => X.story.joined(q.id)).length, X.story.of(p.c.city || p.c.id).length]) : ''}<span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p><button class="fbr-freely" data-free="${p.id}">Free skate, no clock</button></div></section>`; }
       const laps = Math.max(1, Math.round(3000 / p.c.lengthM)), line = path(X.shape(p.c));
       return `<section class="fbr-page" data-page="${p.id}" aria-label="${esc(p.c.name)}"><div class="fbr-words"><svg class="fbr-line" viewBox="0 0 100 100" aria-hidden="true"><path class="u" d="${line}"/><path class="d" pathLength="1" d="${line}"/><circle r="4.200"><animateMotion dur="7s" repeatCount="indefinite" path="${line}"/></circle></svg>
         <p class="fbr-kick">Round ${p.i + 1} of ${X.ORDER.length} · ${esc(p.c.country)}</p><h1 class="fbr-name">${rise(p.c.name)}</h1>
@@ -97,6 +97,7 @@
       at = -1; el.style.setProperty('--dock', dock.offsetHeight + 'px'); rail.scrollTo({ left: start * width(), behavior: 'instant' }); land(start); addEventListener('resize', fit);
       // the presses
       play.onclick = () => { const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
+      all('[data-free]').forEach(b => { b.onclick = () => { const p = pages.find(x => x.id === b.dataset.free); buzz([12, 40, 24]); b.disabled = true; wipe(() => X.skate(p.c, { free: true })); }; });
       q('[data-garage]').onclick = () => (q('.fbr-shed').dataset.go === 'crew' ? crew() : garage()); all('[data-to]').forEach(b => { b.onclick = () => to(+b.dataset.to, Math.abs(+b.dataset.to - at) > 1); });
       q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'skate' ? lastSkate : last, true); });
       const rw = q('[data-reward]'); if (rw) rw.onclick = () => X.openReward();

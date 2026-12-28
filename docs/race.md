@@ -303,33 +303,57 @@ A second way to play a city, beside the race: on a board, down a street, for poi
 LOVE Park to the Art Museum, and San Francisco's California Street, from Nob Hill down to Market Street. They are the last pages of the home
 screen, and the Skate tab goes to them.
 
-- **What the player does:** the skater rolls on their own. The stick carves across the road (right goes right; up pushes harder, down
-  slows). **Ollie** pops the board (held longer, higher). Kickers throw the board up from their lip, and hydrants, cones, benches and
-  crates are there to ollie over. Marks on the road say what is coming: blue to grind, yellow to hop, green to launch.
+- **What the player does:** goes where they like. The skater rolls on their own and turns the way the stick points: down the street, over the
+  kerb, across a square, between the parked cars, right round and back again. Up pushes harder, down slows and stops. Nobody steers for them,
+  except in the moment after **Grind** is pressed. The city is real to them: buildings, trees, lamps, cars, hedges and trucks are gone round
+  or hit; benches, planters, ledges, steps and handrails can be skated; people on the pavement are brushed past.
+- **How long:** two minutes, which a combo or a trick in the air may finish past. **Free skate** on the home screen has no clock: it ends with
+  the ✕, and wins no code.
+- **How far:** 75 m from the streets that are built (46 m in San Francisco), where they are turned gently back.
+- **The controls** (`src/race/pads.js`): the stick under the left thumb and, under the right, a button for each kind of trick, laid out like a
+  controller's four, with Manual at the shoulder. Each button says what it would do at that moment, and Grind lights up when there is an edge in
+  reach.
+  - **Ollie** (bottom): held longer, higher.
+  - **Flip** (left): one press is the whole trick, off the ground or off a rail. Pressed again early in a flip, the bigger one.
+  - **Grab** (right): one press pops and grabs; it pays for as long as it is held, and is let go in time for the ground by itself.
+  - **Grind** (top): finds the nearest edge ahead, steers to it, pops at the right moment and comes down on it. Held at a slant to a wall, it
+    is a wallride.
+  - **Manual:** held, and balanced with the stick up and down.
+  - **Which one:** the stick as the button is pressed, or the thumb slid off the button in a direction (in the lists below, the same direction
+    means the same trick either way). In the air the stick held over turns the skater.
+  - **A game controller** does the same with its four face buttons; its shoulders turn in the air and its triggers are Manual. **Keys:** arrows or
+    WASD, Space, J flip, L grab, I grind, M manual, Z and C to turn in the air, E to hop off, R for the radio.
+  - A quick tap is never lost and a button never stays held: a press is remembered until the next frame reads it, and what is held is checked
+    against the fingers really on the screen.
 - **The tricks** (`FLIPS`, `GRABS`, `GRINDS` in `skate.js`):
-  - **Flips, 11:** **Trick** in the air flips the board, and the stick picks the flip. None a kickflip, left a heelflip, right a pop
-    shove-it, down a varial flip, up a 360 flip; the corners are the harder ones (up-left a laser flip, up-right a 360 shove-it, down-left
-    a varial heelflip, down-right a hardflip). Trick pressed again early in a flip makes it the bigger one (a double kickflip, a double
-    heelflip, a 360 shove-it).
-  - **Grabs, 5:** **Ollie** pressed again in the air takes hold of the board for as long as it is held, and pays by how long. None an
-    Indy, left a Melon, right a Stalefish, up a Nosegrab, down a Tailgrab. Still holding the board as it lands is a bail.
-  - **Grinds, 8:** landing on a rail or a ledge grinds it, and the stick picks which: none a 50-50, right a nosegrind, left a 5-0, up
-    crooked, down a smith. With Trick held the board goes across the rail: a boardslide, up a noseslide, down a tailslide. The harder
-    ones pay more by the metre.
-  - **Manuals:** holding Trick on the ground is a manual; with the stick up it is a nose manual. A grind or a manual lasts as long as
-    the balance mark is kept in the middle with the stick.
+  - **Flips, 11:** none a kickflip, left a heelflip, right a pop shove-it, down a varial flip, up a 360 flip; the corners are the harder ones
+    (up-left a laser flip, up-right a 360 shove-it, down-left a varial heelflip, down-right a hardflip); twice, a double kickflip, a double
+    heelflip or a 360 shove-it.
+  - **Grabs, 5:** none an Indy, left a Melon, right a Stalefish, up a Nosegrab, down a Tailgrab.
+  - **Grinds, 8:** none a 50-50, right a nosegrind, left a 5-0, up crooked, down a smith; come at from the side the board goes across it: a
+    boardslide, a noseslide, a tailslide. The harder ones pay more by the metre, and Grind pressed again changes to another.
+  - **And:** manuals and nose manuals by the metre, turns in the air from 180°, steps by how many, wallrides, and gaps (a bench, a crate, a
+    hydrant, a car).
+  - A grind or a manual lasts as long as the balance mark is kept in the middle with the stick.
+- **The rules** (`src/race/roam.js`, no browser in it): `world` is a place to skate, made of edges, boxes, posts, walls and flights of steps;
+  `city` makes one from a course, the real buildings (`real/<city>.json`), and what `city.js` and `skate.js` say they have put down (`solids`:
+  whatever is added to a street has to be added there too, or it can be skated through). `step` is one moment, the same at 15 frames a second as
+  at 120; `auto` is a player the tests and nobody else use. Boxed into a corner for most of a second, the skater is put back where there was room.
+- **The steps:** `skate.steps` in `cities.mjs`: metres along, metres off the middle, how many. A bank up, a paved square, the steps, a stone
+  cheek with steel edges on each side and a handrail down the middle. A test keeps them clear of buildings, the road and the courts.
 - **The ledges and the ramps** (`src/race/park.js`): ledges of granite, poured concrete or plywood with steel edges; round, square and
   yellow rails on bolted feet; plywood kickers with a steel lip, their frames showing at the back; crates and cones. Hydrants and benches
   are the scans the pavements use. Which one stands where follows from its place, so a run always looks the same. Each is modelled at the size
   the rules give it (a test measures them), and a grind on a ledge rides the steel of its nearer edge.
 - **Scoring:** tricks done one after another are a combo. Each adds its points and one to the multiplier (to ×12); the same trick again in
-  a combo is worth three quarters as much each time. The combo is banked (points × multiplier) after 1.7 s of plain rolling, and a manual
-  keeps it going between one thing and the next. A bail (a flip not finished, a block hit, the balance lost) loses the combo.
-- **Winning:** a run that banks the city's target (30,000 on the Parkway) is a win. It earns the same first-win code as a race podium; it
-  is not one of the seven cities for the 20% code. Bronze is half the target, gold two and a half times it.
-- **Where it is:** `src/race/skate.js` is the rules (`plan`, `newRun`, `step`, and `auto`, a player the tests use) and the picture (the
-  skater, a figure of jointed limbs that eases from one stance to the next, her board, and the things on the road). `game.js` starts a
-  run (`startSkate`) and draws its screen. The run itself is set in `scripts/race/cities.mjs` (`skate: { from, to, target, name }`) and
+  a combo is worth three quarters as much each time. The combo is banked (points × multiplier) after 1.9 s of plain rolling, and a manual
+  keeps it going between one thing and the next. A bail (a flip not finished, something hit square on, the balance lost) keeps the plain points and
+  loses the multiplier.
+- **Winning:** a run that banks the city's target (75,000 on the Parkway, 60,000 on California Street) is a win. It earns the same first-win code as a race podium; it
+  is not one of the seven cities for the 20% code. Bronze is half the target, gold twice it.
+- **Where it is:** `src/race/roam.js` is the rules; `src/race/skate.js` lays the course (`plan`), holds the tricks, and is the picture (the
+  skater, a figure of jointed limbs that eases from one stance to the next, the board, and the things on the road). `game.js` starts a
+  run (`startSkate`) and draws its screen. The run itself is set in `scripts/race/cities.mjs` (`skate: { from, to, target, name, steps, spots }`) and
   carried in `circuits.json`. A street that is not on a race circuit has a course of its own (`RUNS` in `cities.mjs`, `runs` in
   `circuits.json`); a win there is kept under the city it is in.
 - **The skater:** a real figure, not a drawing: `src/race/real/skater.glb` is a person with a skeleton, skin, a black tee with our
@@ -360,7 +384,7 @@ Beside each run there are places where locals are playing, and she can get off t
 | Philadelphia | the Parkway between 20th and 21st | by Logan Circle |
 | San Francisco | Huntington Park, at the top of Nob Hill | California Street, among the banks |
 
-A pin and a beam of light mark each. From 48 m before it to 20 m past it a **Hop off** button is offered (E on a keyboard). Pressed in the
+A pin and a beam of light mark each. Within about 17 m of it a **Hop off** button is offered (E on a keyboard, up on a controller's cross). Pressed in the
 middle of a trick, it waits for the wheels to be down. The run waits where it was, clock included, and what the game was worth is added to
 the score: at most 8,000, once for each place in a run. Leaving early (the ✕) goes back to the board with nothing.
 
@@ -491,7 +515,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The fronts of the buildings | `src/race/fronts.js` |
 | Trees, lamps, and what stands on the pavements | `src/race/street.js` |
 | The scans behind the trees, walls and street objects, and how they are made | `src/race/real`, `scripts/race/street/` |
-| The skate run: its rules and its picture | `src/race/skate.js` |
+| The skate run: how the board rides, its buttons, and its picture | `src/race/roam.js`, `src/race/pads.js`, `src/race/skate.js` |
 | Hopping off: the people, then each game's rules and its picture | `src/race/player.js`; `src/race/soccer.js`, `src/race/pitch.js`; `src/race/hoops.js`, `src/race/court.js` |
 | The crew: who they are and what they ask, and the talk on the street | `src/race/story.js`, `src/race/folk.js`; `src/race/real/crew-<who>.glb` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |

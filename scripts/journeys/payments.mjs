@@ -1075,16 +1075,16 @@ await journey('J348', 'City Circuit, the racing game on the shop: the hub serves
   ok((await R('/v1/public/race/finish', { run: ticket('paris'), city: 'paris', timeMs: 84_000, position: 4 })).json.win === false, 'fourth place is a finish, not a win');
 
   // 2b. the skate run: a second way to play a city, started and checked by its own rules
-  ok(/FBSkate/.test(await (await fetch(BASE + '/race/skate.js')).text()), 'the skate run is served beside the race');
+  ok(/FBSkate/.test(await (await fetch(BASE + '/race/skate.js')).text()) && /FBRoam/.test(await (await fetch(BASE + '/race/roam.js')).text()) && /FBPads/.test(await (await fetch(BASE + '/race/pads.js')).text()), 'the skate run, its rules and its buttons are served beside the race');
   ok((await R('/v1/public/race/start', { city: 'paris', mode: 'skate' })).status === 422, 'a city with no skate run does not start one');
   { const sf = await R('/v1/public/race/start', { city: 'san-francisco', mode: 'skate' }), late = seal(HUB, 'run', { id: crypto.randomUUID(), city: 'san-francisco', mode: 'skate', at: Date.now() - 150_000 }); ok(sf.status === 200 && (await R('/v1/public/race/finish', { run: late, city: 'san-francisco', mode: 'skate', score: 45_000, timeMs: 20_000 })).status === 422, 'San Francisco has one, and a time its hill does not allow is refused', sf.status); }
   const sk = await R('/v1/public/race/start', { city: 'philadelphia', mode: 'skate' }), skTicket = (ago = 150_000) => seal(HUB, 'run', { id: crypto.randomUUID(), city: 'philadelphia', mode: 'skate', at: Date.now() - ago });
   ok(sk.status === 200 && /^run\./.test(sk.json.run), 'a skate run in Philadelphia gets a signed ticket', sk.status);
-  ok((await R('/v1/public/race/finish', { run: sk.json.run, city: 'philadelphia', mode: 'skate', score: 64_000, timeMs: 110_000 })).status === 422, 'a run handed in seconds after it started is refused');
+  ok((await R('/v1/public/race/finish', { run: sk.json.run, city: 'philadelphia', mode: 'skate', score: 96_000, timeMs: 110_000 })).status === 422, 'a run handed in seconds after it started is refused');
   ok((await R('/v1/public/race/finish', { run: skTicket(), city: 'philadelphia', score: 5_000_000, timeMs: 110_000 })).status === 422, 'a score no run can reach is refused');
-  ok((await R('/v1/public/race/finish', { run: ticket('philadelphia'), city: 'philadelphia', score: 64_000, timeMs: 110_000 })).status === 422, 'a race ticket does not hand in a skate run');
+  ok((await R('/v1/public/race/finish', { run: ticket('philadelphia'), city: 'philadelphia', score: 96_000, timeMs: 110_000 })).status === 422, 'a race ticket does not hand in a skate run');
   ok((await R('/v1/public/race/finish', { run: skTicket(), city: 'philadelphia', score: 12_000, timeMs: 110_000 })).json.win === false, 'a run under the score that wins is a finish, not a win');
-  const skWon = await R('/v1/public/race/finish', { run: skTicket(), city: 'philadelphia', score: 64_000, timeMs: 110_000 });
+  const skWon = await R('/v1/public/race/finish', { run: skTicket(), city: 'philadelphia', score: 96_000, timeMs: 110_000 });
   ok(skWon.status === 200 && skWon.json.win === true && /^receipt\./.test(skWon.json.receipt) && !skWon.json.reward, 'a run over it, signed out, comes back as a signed receipt', Object.keys(skWon.json));
 
   // 3. signed out: the win comes back as a receipt, and nothing is kept or made yet

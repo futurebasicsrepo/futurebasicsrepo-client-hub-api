@@ -382,3 +382,24 @@
 @media (max-height:500px) and (orientation:landscape){.fbr-talk{left:auto;right:max(16px,env(safe-area-inset-right));width:min(52vw,430px);margin:0;padding:16px 18px}.fbr-talk .line{font-size:18px}.fbr-job{top:calc(max(12px,env(safe-area-inset-top)) + 62px)}}
 @media (min-width:820px){.fbr-talk{left:auto;right:5vw;bottom:8vh;margin:0;width:440px}}
 @media (prefers-reduced-motion:reduce){.fbr-talk,.fbr-talk .line,.fbr-mate{animation:none}.fbr-msg,.fbr-job{transition:opacity .2s;transform:none}}
+/* the skate run's buttons (pads.js): one for each kind of trick, laid out like a controller's four, with Manual at the shoulder */
+.fbr-face{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));width:clamp(172px,48vw,214px);aspect-ratio:1;pointer-events:none}
+.fbr-face i,.fbr-man{position:absolute;display:grid;place-content:center;gap:3px;text-align:center;font-style:normal;color:#fff;background:rgba(20,20,22,.52);border:1.5px solid rgba(255,255,255,.42);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:background .08s,color .08s,transform .08s,border-color .15s,box-shadow .15s}
+.fbr-face i{width:40%;aspect-ratio:1;border-radius:50%}
+.fbr-face b,.fbr-man b{font:600 13px/1 var(--sans);letter-spacing:-.01em}.fbr-face small{font:500 9.5px/1.05 var(--sans);opacity:.86;max-width:64px;justify-self:center}.fbr-face small:empty{display:none}
+.fbr-face [data-b=grind]{left:30%;top:0}.fbr-face [data-b=flip]{left:0;top:30%}.fbr-face [data-b=grab]{right:0;top:30%}.fbr-face [data-b=ollie]{left:30%;bottom:0}
+.fbr-man{right:max(12px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + clamp(172px,48vw,214px) + 8px);width:96px;height:44px;border-radius:22px;pointer-events:none}
+.fbr-face .lit{border-color:#f6c343;color:#f6c343;box-shadow:0 0 0 4px rgba(246,195,67,.22)}
+.fbr-face i.on,.fbr-man.on{background:rgba(255,255,255,.95);color:#141416;border-color:#fff;transform:scale(.93)}
+.fbr-hud:not(.soccer) .fbr-btns.fbr-btns,.fbr-hud.soccer :is(.fbr-face,.fbr-man),.fbr-goal[hidden]{display:none}
+.fbr-skate{--pads:calc(max(16px,env(safe-area-inset-bottom)) + clamp(172px,48vw,214px) + 64px)}
+.fbr-skate .fbr-bal{bottom:var(--pads)}.fbr-bal.tall{transform:rotate(-90deg)}
+.fbr .fbr-skate:not(.soccer) .fbr-hop{bottom:calc(var(--pads) + 4px)}
+.fbr-skate .fbr-top b.hurry{color:#ff8a7a}
+.fbr-skate .fbr-speed{left:max(14px,env(safe-area-inset-left));transform:none;bottom:calc(max(18px,env(safe-area-inset-bottom)) + clamp(88px,25vw,128px) + 22px)}
+.fbr-hud.pad :is(.fbr-face,.fbr-man,.fbr-stick){opacity:.35}
+.fbr .fbr-freely{margin-top:14px;padding:11px 18px;border:1.5px solid rgba(255,255,255,.7)!important;border-radius:999px;background:rgba(20,20,22,.35)!important;color:#fff!important;font:600 15px/1 var(--sans);cursor:pointer;pointer-events:auto}
+.fbr .fbr-freely:focus-visible{outline:2.5px solid #fff;outline-offset:3px}
+@media (max-height:500px) and (orientation:landscape){.fbr-face{width:min(196px,54vh)}.fbr-man{bottom:max(16px,env(safe-area-inset-bottom));right:calc(max(12px,env(safe-area-inset-right)) + min(196px,54vh) + 8px)}.fbr .fbr-skate:not(.soccer) .fbr-hop{bottom:max(14px,env(safe-area-inset-bottom))}.fbr-skate .fbr-bal{bottom:84px}}
+.fbr-skate .fbr-tip{left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:12px 18px;border-radius:16px;background:rgba(20,20,22,.74);text-shadow:none}
+@media (max-height:500px) and (orientation:landscape){.fbr-skate .fbr-tip{top:auto;bottom:84px}.fbr-skate .fbr-speed{left:calc(max(14px,env(safe-area-inset-left)) + clamp(88px,25vw,128px) + 14px);bottom:max(18px,env(safe-area-inset-bottom))}}

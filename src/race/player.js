@@ -43,6 +43,13 @@
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.flipY = from.flipY; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return gltf.userData.knit = t;
   }
 
+  // Hands at rest: the model's are held out flat. Each finger is bent towards the palm, about the line across it, by `k` radians a joint. B: the bones by
+  // name; R: how each was made to lie ({ q, p }, in one space).
+  function curl(T, B, R, k) {
+    const v = () => new T.Vector3(), q = new T.Quaternion(); for (const s of ['l', 'r']) { const at = n => R[n + '_' + s] && R[n + '_' + s].p; if (!at('middle_01') || !at('middle_02') || !at('index_01') || !at('pinky_01') || !at('thumb_03')) continue; const along = v().subVectors(at('middle_02'), at('middle_01')).normalize(), across = v().subVectors(at('index_01'), at('pinky_01')), palm = v().crossVectors(along, across).normalize(); if (palm.dot(v().subVectors(at('thumb_03'), at('middle_01'))) < 0) palm.negate();
+      for (const f of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (const j of ['01', '02', '03']) { const n = `${f}_${j}_${s}`, b = B[n]; if (!b || !R[n] || !b.parent || !R[b.parent.name]) continue; const next = R[`${f}_0${+j + 1}_${s}`], d = next ? v().subVectors(next.p, R[n].p).normalize() : along.clone(), axis = v().crossVectors(d, palm).normalize().applyQuaternion(q.copy(R[b.parent.name].q).invert()); b.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis, f === 'thumb' ? k * 0.4 : k * (f === 'index' ? 0.8 : f === 'pinky' ? 1.15 : 1))); } }
+  }
+
   function make(T, SK, gltf, wear, size = 1) {
     const V = (x, y, z) => new T.Vector3(x, y, z), root = new T.Group(), turned = new T.Group(), wrap = new T.Group(), sc = SK.clone(gltf.scene), B = {}; root.userData.hill = 'own'; root.rotation.order = 'ZYX'; root.scale.setScalar(size); root.add(turned); turned.rotation.z = Math.PI / 2; turned.add(wrap); wrap.rotation.x = Math.PI / 2; wrap.add(sc);
     sc.traverse(n => { if (n.isBone) B[n.name] = n; if (!n.isMesh) return; n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; const m = n.material = n.material.clone(); if (m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }
@@ -51,6 +58,7 @@
     root.updateMatrixWorld(true); let arm = B.pelvis; while (arm.parent && arm.parent.isBone) arm = arm.parent; arm = arm.parent;
     const Q = () => new T.Quaternion(), R = {}, W = {}, off = {}, ONE = Q(), NONE = { q: Q(), p: V(0, 0, 0) }, inv = new T.Matrix4().copy(arm.matrixWorld).invert(), m4 = new T.Matrix4(), unit = V(1, 1, 1);
     for (const n of Object.keys(B)) { R[n] = { q: Q(), p: V(0, 0, 0) }; m4.multiplyMatrices(inv, B[n].matrixWorld).decompose(R[n].p, R[n].q, unit); W[n] = { q: R[n].q.clone(), p: R[n].p.clone() }; }
+    curl(T, B, R, 0.42);
     // from the figure's own space (x the way they face, y their left, z up) to the skeleton's
     const toA = new T.Matrix4().multiplyMatrices(inv, root.matrixWorld), dirA = v => v.clone().transformDirection(toA), upA = dirA(V(0, 0, 1)), fwdA = dirA(V(1, 0, 0)), leftA = dirA(V(0, 1, 0));
     const fx = V(0, 0, 0), fy = V(0, 0, 0), fz = V(0, 0, 0), fm = new T.Matrix4(), frame = (d, n, out) => { fx.copy(d).normalize(); fy.copy(n).addScaledVector(fx, -n.dot(fx)); if (fy.lengthSq() < 1e-9) fy.set(fx.y, fx.z, fx.x).addScaledVector(fx, -(fx.x * fx.y + fx.y * fx.z + fx.z * fx.x)); fy.normalize(); fz.crossVectors(fx, fy); fm.makeBasis(fx, fy, fz); return out.setFromRotationMatrix(fm); };
@@ -102,5 +110,5 @@
     }
     return { root, update };
   }
-  window.FBPlayer = { kit, make, dress, person };
+  window.FBPlayer = { kit, make, dress, person, curl };
 })();
