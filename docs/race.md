@@ -84,18 +84,24 @@ testing.
 The cars, the weather and most of the buildings are modelled in code, not scanned. The next step up in realism for the cities is
 Google's photorealistic 3D tiles, which needs a Maps key.
 
-### Rain at night
+### The weather
 
-A race runs on a wet night unless the player sets **Weather** to Clear on the home screen (`localStorage['fbrace.wet']`). It is the same
-city: `FBStorm.night(theme)` changes the sky and the light and keeps the city's colours. `src/race/storm.js` draws it:
+Every race draws its own weather (`FBStorm.pick`): clear 30, golden hour 22, overcast 14, dusk 14, rain at night 11, rain by day 9, out of
+100. It is never the same twice running, and never rain after rain, so about one race in five is wet. The **Weather** setting on the home
+screen fixes it (`localStorage['fbrace.sky']`: `random`, or one of `clear`, `golden`, `overcast`, `dusk`, `rain`, `storm`). The start says
+which it is. `FBStorm.dress(kind, theme, way)` keeps the city's colours and changes the sun, the sky, the exposure and the haze (`air`).
+Four skies are photographs (Poly Haven, CC0): day, golden, grey and dusk. The skate run keeps its golden hour.
+
+### Rain
+
+`src/race/storm.js` draws the two wet ones, and the lamplight at dusk:
 
 - **The city's light.** Every street lamp and lit shopfront is painted once into one picture of the ground. Each surface, raindrop and
-  puff of spray reads the light where it stands from that picture, so 180 lamps cost what one does. Only the followed car's headlights
+  puff of spray reads the light where it stands from that picture, so 180 lamps cost what one does (by day the lamps are out and the sky lights the rain). Only the followed car's headlights
   are a real lamp.
 - **The wet road.** The street is drawn a second time from under the road and laid into the tarmac: sharp in the puddles, drawn out into
   long streaks where the water is a film. Drops ring the puddles near the car.
 - **Rain and spray.** Streaks lean with the camera's speed and catch the lamps. Tyres lift plumes, lit red by the car's rain light.
-- **Lit windows** on the photographed fronts, different in every building.
 
 Rain takes the same share of grip and braking from every car (`inRain`), so a wet race is slower but no less fair.
 
@@ -117,6 +123,26 @@ the result; **Watch replay** clears the panel away and a tap brings it back. Eve
 The car's body turns further than the way it is going (`run.slip`): a little in any hard turn, more under braking and in the rain. It
 swings like a weight on a spring, so throwing the stick over brings the tail across. A big slide costs speed. The path the car takes is
 still set by its grip, so the steering is no harder than before.
+
+## The fronts
+
+`src/race/fronts.js` draws every wall of a city with one shader, in metres, as one mesh. Nothing is a picture, so a front is as sharp at
+3 m as at 300. In each bay and floor there is a window set back into the wall: its frame, sill and lintel, the shadow the sun throws into
+it, and a room behind the glass that shifts as the car goes by. At street level there are shops with a name over the window (plain words
+for what is sold, no real business). `KINDS` is the list of building types: brick, stone, Haussmann with iron balconies, stucco,
+Victorian boards, tiled blocks with air-conditioners, office piers, ribbon windows, glass, and a slate mansard. Each has its own bay,
+floor, window and colours. A building's own number deals out blinds, curtains and lit windows.
+
+Near the road the fronts also get cornices, awnings, hanging signs and (in cities whose theme says `escapes`) fire escapes. A landmark
+model's plain walls are faced the same way (`FACE` in `city.js`). A window smaller than a pixel fades to the front's average colour.
+
+**All seven cities use their real buildings.** `node scripts/race/build-real.mjs <city>` makes `src/race/real/<city>.json` from
+OpenStreetMap. `BUILT` in that script says what each city builds with, for buildings whose tags do not say. The aerial ground photograph
+is of the United States only; elsewhere the ground is drawn as worn paving.
+
+**Nothing stands in the road.** As a city is built, each landmark's lower 4.6 m is measured against the course. One that reaches into it
+is moved straight back until it does not, and an arch the course runs through gets an opening as wide as the road. `stats.blocked` lists
+any that still reach in; `test/race.test.js` builds every city and fails if there is one.
 
 ## A city from its real buildings (Philadelphia)
 
@@ -276,6 +302,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The cars | `src/race/cars.js` |
 | Rain at night: light, wet road, rain, spray | `src/race/storm.js` |
 | The grid shots and the replay | `src/race/tv.js` |
+| The fronts of the buildings | `src/race/fronts.js` |
 | The skate run: its rules and its picture | `src/race/skate.js` |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
@@ -287,7 +314,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 

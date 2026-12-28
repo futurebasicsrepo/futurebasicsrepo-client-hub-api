@@ -14,7 +14,7 @@ const C = { stone: 0xd9d2c0, cream: 0xe8dcc4, brick: 0xa8523a, glass: 0x9fb8c9, 
 export const CITIES = [
   { id: 'philadelphia', name: 'Philadelphia', country: 'USA',
     corners: [[39.95372, -75.16555], [39.95805, -75.17075], [39.96395, -75.17890], [39.96272, -75.17320], [39.96235, -75.16250], [39.95560, -75.16330]],
-    theme: { sky: [0x4f9fe8, 0xdff1ff], ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway', fronts: ['brick', 'brick', 'stone', 'glass'], sun: [136, 47], photoSky: 'day', crowd: 'Parkway|Broad|Kennedy', murals: 9, carts: ['CHEESESTEAKS', 'SOFT PRETZELS', 'WATER ICE', 'HOAGIES', 'ROAST PORK', 'COFFEE'],
+    theme: { sky: [0x4f9fe8, 0xdff1ff], escapes: 1, tanks: 1, ground: 0xd9d6cc, pal: [0xa8523a, 0xc9b79c, 0x8a9aa8, 0x6d4c41, 0xb9643f, 0xd8d2c4], tall: [14, 90], kerb: [0xc1121f, 0xffffff], tree: 0x4c8c4a, trees: 'Parkway|Spring Garden', flags: 'Parkway', fronts: ['brick', 'brick', 'stone', 'glass'], sun: [136, 47], photoSky: 'day', crowd: 'Parkway|Broad|Kennedy', murals: 9, carts: ['CHEESESTEAKS', 'SOFT PRETZELS', 'WATER ICE', 'HOAGIES', 'ROAST PORK', 'COFFEE'],
       // what people wear to a race here: the town's teams' greens, reds, oranges and blues among the everyday
       wear: [0x004c54, 0xe81828, 0xf74902, 0x006bb6, 0xffffff, 0x1d1d22, 0x8a8f96, 0x2f5d8a, 0xd9d6cc, 0x004c54, 0xe81828, 0xf6c343] },
     // The street at each point of the course, where the router's own account of it was wrong: it called everything from Logan Circle to
@@ -44,7 +44,7 @@ export const CITIES = [
     ] },
   { id: 'san-francisco', name: 'San Francisco', country: 'USA',
     corners: [[37.79660, -122.39470], [37.80105, -122.39885], [37.80665, -122.40560], [37.80835, -122.41010], [37.80805, -122.41570], [37.80395, -122.41495], [37.80055, -122.41020], [37.79790, -122.40640], [37.79555, -122.40335], [37.79325, -122.40290], [37.79375, -122.39690, 'car'], [37.79470, -122.39500, 'car']],
-    theme: { sky: [0x5aa6e6, 0xf3ede2], ground: 0xdcd8cc, pal: [0xf2c6a0, 0xa7d0cd, 0xf7e3a1, 0xe59a8f, 0xffffff, 0xb5c7e3, 0xd9b8d6], tall: [10, 46], kerb: [0xc0362c, 0xffffff], tree: 0x5a9367, trees: 'Embarcadero|Columbus', palms: 'Embarcadero', fronts: ['boards', 'boards', 'stone', 'glass'], sun: [230, 36] },
+    theme: { sky: [0x5aa6e6, 0xf3ede2], escapes: 1, tanks: 1, ground: 0xdcd8cc, pal: [0xf2c6a0, 0xa7d0cd, 0xf7e3a1, 0xe59a8f, 0xffffff, 0xb5c7e3, 0xd9b8d6], tall: [10, 46], kerb: [0xc0362c, 0xffffff], tree: 0x5a9367, trees: 'Embarcadero|Columbus', palms: 'Embarcadero', fronts: ['boards', 'boards', 'stone', 'glass'], sun: [230, 36] },
     water: [{ poly: [[37.7890, -122.3885], [37.7950, -122.3922], [37.8008, -122.3972], [37.8068, -122.4040], [37.8092, -122.4098], [37.8096, -122.4300], [37.8400, -122.4900], [37.8400, -122.3500], [37.7890, -122.3500]] }],
     parks: [[[37.8013, -122.4107], [37.8013, -122.4093], [37.8003, -122.4093], [37.8003, -122.4107]], [[37.8034, -122.4068], [37.8034, -122.4048], [37.8014, -122.4048], [37.8014, -122.4068]]],
     landmarks: [

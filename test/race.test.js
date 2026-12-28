@@ -136,7 +136,7 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   assert.equal(c.real, true, 'circuits.json says Philadelphia has its real buildings'); assert.ok(circuits.filter(x => x.real).every(x => existsSync(new URL(`../src/race/real/${x.id}.json`, import.meta.url))));
   assert.ok(real.buildings.length > 1500, `${real.buildings.length} buildings`); assert.match(real.source, /OpenStreetMap/);
   // a front is a photograph that is there, with whole windows and floors to repeat
-  for (const f of real.fronts) { assert.ok(existsSync(new URL(`../src/race/real/${f.file}`, import.meta.url)), `${f.file} is missing`); assert.ok(f.w > 5 && f.h > 5 && f.bays >= 1 && f.floors >= 1); }
+  for (const f of real.fronts.filter(x => x.file)) { assert.ok(existsSync(new URL(`../src/race/real/${f.file}`, import.meta.url)), `${f.file} is missing`); assert.ok(f.w > 5 && f.h > 5 && f.bays >= 1 && f.floors >= 1); }
   const toRoad = (x, y) => { let best = Infinity; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)); best = Math.min(best, Math.hypot(x - a.x - dx * k, y - a.y - dy * k)); } return best; };
   let tall = 0; for (const b of real.buildings) { assert.ok(b[0] > 25 && b[0] <= 4200 && b[1] >= 0 && b[1] < b[0], 'a height in decimetres, above its base'); assert.ok(real.fronts[b[2]], 'a front that exists'); assert.ok(b.length >= 12 && b.length % 2 === 0, 'an outline of three points or more'); assert.ok(b[5] >= 0 && b[5] < b[0] - b[1], 'a pointed roof is shorter than its building'); if (b[0] > 1500) tall++; }
   assert.equal(real.version, 2); assert.ok(real.buildings.filter(b => b[5] > 0).length >= 40, 'spires and pointed roofs are there');
@@ -459,5 +459,33 @@ test('the broadcast: the race is kept as it is driven, and every camera round th
   // the grid's teams are made up: six of them, no two alike, none a real team or maker
   const L = w.FBCars.LIVERIES; assert.equal(L.length, 6); assert.equal(new Set(L.map(x => x.name)).size, 6); assert.equal(new Set(L.map(x => x.no)).size, 6); assert.equal(L[0].name, 'FUTURE BASICS'); for (const x of L) assert.doesNotMatch(x.name, /ferrari|mercedes|red ?bull|mclaren|alpine|aston|williams|haas|sauber|audi|cadillac|honda|renault|lotus|brunvek|draskel|varg|nordlys|halvesk/i);
   // and the hub hands both new files to the shop, and the player can turn the rain off
-  for (const f of ['storm.js', 'tv.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); } assert.match(src('race/game.js'), /data-sky/); assert.match(src('race/game.js'), /fbrace\.wet', true/); assert.match(src('race/game.js'), /data-watch/);
+  for (const f of ['storm.js', 'tv.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); } assert.match(src('race/game.js'), /data-sky/); assert.match(src('race/game.js'), /data-watch/);
+});
+
+test('every city is built from its real buildings, and nothing of ours stands in the road: no landmark, step or statue', async () => {
+  // the scenery is built here as the game builds it, with three.js and a stand-in for the browser's canvas
+  const T = await import('three'), pen = () => new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 100 }) : /ImageData$/.test(String(k)) && k !== 'putImageData' ? (a, b, w, h) => ({ data: new Uint8ClampedArray((w || a) * (h || b) * 4) }) : /Gradient/.test(String(k)) ? () => ({ addColorStop() {} }) : t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  const doc = { createElement: () => ({ width: 1, height: 1, style: {}, getContext: pen }) }, w = { devicePixelRatio: 1, innerWidth: 400, innerHeight: 800 }, load = T.TextureLoader.prototype.load; T.TextureLoader.prototype.load = () => new T.Texture();
+  try {
+    for (const f of ['race/fronts.js', 'race/city.js', 'race/storm.js']) new Function('window', 'document', 'navigator', src(f))(w, doc, {});
+    for (const c of circuits) {
+      assert.equal(c.real, true, `${c.id} has no real buildings`); const real = JSON.parse(src(`race/real/${c.id}.json`)); assert.match(real.source, /OpenStreetMap/); assert.ok(real.buildings.length > 140, `${c.id}: ${real.buildings.length} buildings`);
+      for (const f of real.fronts) assert.ok(w.FBFronts.KINDS[f.kind], `${c.id}: no front called ${f.kind}`);
+      const scene = new T.Scene(), s = w.FBCity.build(T, scene, G.buildTrack(c), { ...c, theme: w.FBStorm.dress('clear', c.theme) }, { stage: { sunDir: new T.Vector3(0.4, -0.5, 0.7) }, real, base: 'x/' }).stats;
+      assert.deepEqual(s.blocked, [], `${c.id}: these reach into the road`); assert.ok(s.walls > 2000 && s.people > 200, `${c.id}: ${s.walls} walls, ${s.people} people`);
+      let tris = 0, fronts = null; scene.traverse(m => { if (!m.isMesh) return; tris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1); if (m.name === 'fronts') fronts = m; }); assert.ok(tris < 900_000, `${c.id}: ${Math.round(tris / 1000)}k triangles is too many for a phone`);
+      // every wall faces out: seen from outside its building, not from within it
+      const P = fronts.geometry.attributes.position, N = fronts.geometry.attributes.normal; let wrong = 0; for (let i = 0; i < P.count; i += 4) { const ex = P.getX(i + 1) - P.getX(i), ey = P.getY(i + 1) - P.getY(i); if (ey * N.getX(i) - ex * N.getY(i) < 0) wrong++; } assert.equal(wrong, 0);
+    }
+  } finally { T.TextureLoader.prototype.load = load; }
+});
+
+test('the weather is left to chance: mostly dry, never rain twice running or the same twice, and the player can choose it', () => {
+  const w = {}; new Function('window', 'document', src('race/storm.js'))(w, {}); const { WEATHER, pick, dress } = w.FBStorm, wet = k => k === 'rain' || k === 'storm', seen = {}; let last = null, rain = 0, seed = 7; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 6000; i++) { const k = pick(last, r()); assert.ok(WEATHER[k]); assert.notEqual(k, last, 'the same weather twice'); assert.ok(!(wet(k) && wet(last)), 'rain twice running'); seen[k] = (seen[k] || 0) + 1; if (wet(k)) rain++; last = k; }
+  assert.equal(Object.keys(seen).length, 6, 'all six come up'); assert.ok(rain / 6000 > 0.1 && rain / 6000 < 0.28, `it rains in ${Math.round(rain / 60)}% of races`); assert.ok(pick(null, 0) && pick('storm', 0.9999));
+  // each is the city's own look, changed: wet only when it rains, dark only at dusk and at night, and the circuit itself is left alone
+  for (const c of circuits) { const before = JSON.stringify(c.theme); for (const k of Object.keys(WEATHER)) { const t = dress(k, c.theme, 40); assert.equal(Boolean(t.wet), wet(k), `${c.id} ${k}`); assert.equal(Boolean(t.night), k === 'dusk' || k === 'storm', `${c.id} ${k}`); assert.equal(t.kerb, c.theme.kerb); assert.ok(t.air > 0 && t.exposure > 0.5 && t.sun.length === 2); if (t.photoSky) assert.ok(existsSync(new URL(`../src/race/real/sky-${t.photoSky}.jpg`, import.meta.url))); } assert.equal(JSON.stringify(c.theme), before); }
+  const game = src('race/game.js'); assert.match(game, /store\.get\('fbrace\.sky', 'random'\)/); for (const k of Object.keys(WEATHER)) assert.match(game, new RegExp(`${k}: '${WEATHER[k].name}'`), `${k} is not on the home screen`);
+  assert.ok(src('race-routes.js').includes("'/race/fronts.js'")); assert.match(game, /'\/fronts\.js'/);
 });

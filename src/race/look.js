@@ -17,7 +17,7 @@
   // detail, from least to most: the screen's sharpness, the shadow map's size (0: none), and whether glow and blur are drawn
   // A photographed sky (src/race/real, from Poly Haven, CC0), for a city whose theme asks for one (photoSky). `sunU` is how far across the picture
   // its sun is, so the picture can be turned until its sun is where the city's sun is; `haze` is its colour at the horizon, for the distance.
-  const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.592, haze: 0x9da3b2 }, gold: { file: 'sky-gold.jpg', sunU: 0.598, haze: 0xc9cdd0 } }; // gold: a low clear sun (21° up), for the skate run
+  const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.592, haze: 0x9da3b2 }, gold: { file: 'sky-gold.jpg', sunU: 0.598, haze: 0xc9cdd0 }, grey: { file: 'sky-grey.jpg', sunU: 0.47, haze: 0x9a9b9b }, dusk: { file: 'sky-dusk.jpg', sunU: 0.655, haze: 0x6b6784 } }; // gold: a low clear sun (21° up), for the skate run
   // mirror: how sharp the wet road's reflection is (a share of the screen; 0: none)
   const LEVELS = [{ dpr: 0.75, shadow: 0, post: false, mirror: 0 }, { dpr: 1, shadow: 1024, post: false, mirror: 0.3 }, { dpr: 1.25, shadow: 1024, post: true, mirror: 0.4 }, { dpr: 2, shadow: 2048, post: true, mirror: 0.5 }];
 
@@ -84,28 +84,28 @@
     const [az, el] = th.sun || (night ? [140, 48] : [215, 40]), ra = az * Math.PI / 180, re = el * Math.PI / 180, sunDir = new T.Vector3(Math.sin(ra) * Math.cos(re), Math.cos(ra) * Math.cos(re), Math.sin(re));
     const top = new T.Color((th.sky || [0x4f9fe8, 0xdff1ff])[0]), low = new T.Color((th.sky || [0x4f9fe8, 0xdff1ff])[1]), sunCol = new T.Color(th.sunColor ?? (night ? 0xbfd0ff : 0xfff1d6));
     const skyMat = () => new T.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
-      uniforms: { uTop: { value: top }, uLow: { value: low }, uSunCol: { value: sunCol }, uCloud: { value: new T.Color(th.cloud ?? 0xffffff) }, uSun: { value: sunDir }, uNight: { value: night ? 1 : 0 }, uClouds: { value: th.clouds ?? (night ? 0 : 0.55) }, uTime: { value: 0 }, uWet: { value: wet ? 1 : 0 } } });
+      uniforms: { uTop: { value: top }, uLow: { value: low }, uSunCol: { value: sunCol }, uCloud: { value: new T.Color(th.cloud ?? 0xffffff) }, uSun: { value: sunDir }, uNight: { value: night ? 1 : 0 }, uClouds: { value: th.clouds ?? (night ? 0 : 0.55) }, uTime: { value: 0 }, uWet: { value: wet && night ? 1 : 0 } } });
     const sky = new T.Mesh(new T.SphereGeometry(1, 32, 16), skyMat()); sky.scale.setScalar(6000); sky.renderOrder = -100; sky.frustumCulled = false; scene.add(sky);
-    scene.fog = wet ? new T.FogExp2(new T.Color(th.haze ?? 0x0d1219), 0.0052) : new T.Fog(low.clone().lerp(top, 0.25), night ? 300 : 700, night ? 3200 : 6500);
-    const hemi = new T.HemisphereLight(top.clone().lerp(new T.Color(0xffffff), night ? 0.2 : 0.55), new T.Color(th.ground ?? 0x8a8a84), th.fill ?? (night ? 2.1 : 0.95)); hemi.position.set(0, 0, 1); scene.add(hemi);
+    scene.fog = th.air ? new T.FogExp2(new T.Color(th.haze ?? low.getHex()), th.air) : new T.Fog(low.clone().lerp(top, 0.25), night ? 300 : 700, night ? 3200 : 6500);
+    const hemi = new T.HemisphereLight(th.shade != null ? new T.Color(th.shade) : top.clone().lerp(new T.Color(0xffffff), night ? 0.2 : 0.55), new T.Color(th.ground ?? 0x8a8a84), th.fill ?? (night ? 2.1 : 0.95)); hemi.position.set(0, 0, 1); scene.add(hemi);
     const sun = new T.DirectionalLight(sunCol, th.sunPower ?? (night ? 0.5 : 2.9)); sun.castShadow = true; scene.add(sun); scene.add(sun.target);
     sun.shadow.camera.left = -95; sun.shadow.camera.right = 95; sun.shadow.camera.top = 95; sun.shadow.camera.bottom = -95; sun.shadow.camera.near = 20; sun.shadow.camera.far = 700; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.4;
     // what shiny things reflect: the same sky, and at night a few bright signs so the wet road and the paint pick up colour
     const pmrem = new T.PMREMGenerator(renderer), envScene = new T.Scene(), envSky = new T.Mesh(new T.SphereGeometry(900, 32, 16), skyMat()); envScene.add(envSky);
     // On a wet night the paint shows the street: two rows of lamps running away each side, lit fronts below them, black road underneath.
-    if (wet) { const r = rng(33), card = (w, h, x, y, z, c, k) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(x, y, z); m.lookAt(0, 0, 0); envScene.add(m); }, lit = th.lit || 0xffc88a, neon = th.neon || [0xff3a4a, 0x35d0ff, 0x4dff9a];
+    if (wet && night) { const r = rng(33), card = (w, h, x, y, z, c, k) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(x, y, z); m.lookAt(0, 0, 0); envScene.add(m); }, lit = th.lit || 0xffc88a, neon = th.neon || [0xff3a4a, 0x35d0ff, 0x4dff9a];
       for (let i = -7; i <= 7; i++) for (const s of [-1, 1]) { card(13, 5, i * 34 + 8, s * 34, 46, lit, 26); if (r() < 0.75) card(18 + r() * 14, 7 + r() * 8, i * 34, s * 78, 7 + r() * 5, r() < 0.7 ? 0xffd9a8 : neon[Math.floor(r() * neon.length)], 1.6 + r() * 2.6); }
       card(260, 5, 0, 0, 300, 0x9fb4dc, 1.2); const under = new T.Mesh(new T.CircleGeometry(880, 32), new T.MeshBasicMaterial({ color: 0x020203 })); under.position.z = -30; envScene.add(under); }
     else if (night) { const r = rng(21), cols = th.neon || [0xff2d95, 0x00e5ff, 0xffd23f]; for (let i = 0; i < 18; i++) { const a = r() * Math.PI * 2, m = new T.Mesh(new T.PlaneGeometry(40 + r() * 90, 14 + r() * 50), new T.MeshBasicMaterial({ color: new T.Color(cols[i % cols.length]).multiplyScalar(2.4), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(Math.cos(a) * 320, Math.sin(a) * 320, 16 + r() * 90); m.lookAt(0, 0, 20); envScene.add(m); } }
     scene.environment = pmrem.fromScene(envScene, 0.035).texture; scene.environmentIntensity = th.reflect ?? (night ? 0.9 : 0.45); pmrem.dispose();
     // A real sky, where the city has one: it is what is seen, what the paint and glass reflect, and it tints the shade. It is turned so its sun
     // stands where the city's sun does (the scene is z-up, the picture y-up). If it does not arrive in a few seconds the drawn sky stays.
-    const ps = !night && th.photoSky && SKIES[th.photoSky] && o.assets ? SKIES[th.photoSky] : null;
+    const ps = th.photoSky && SKIES[th.photoSky] && o.assets ? SKIES[th.photoSky] : null;
     if (ps) { const pic = await new Promise(done => { const t = setTimeout(() => done(null), 6000); new T.TextureLoader().load(o.assets + '/real/' + ps.file, x => { clearTimeout(t); done(x); }, undefined, () => { clearTimeout(t); done(null); }); });
       if (pic) { pic.mapping = T.EquirectangularReflectionMapping; pic.colorSpace = T.SRGBColorSpace; const turn = -(az - 90 - (ps.sunU - 0.5) * 360) * Math.PI / 180;
         scene.background = pic; scene.backgroundRotation.set(Math.PI / 2, turn, 0); scene.backgroundIntensity = th.skyPower ?? 1.25; sky.visible = false; /* measured: a quarter turn stands the picture up, then it spins about its own upright */
         const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(pic).texture; pm.dispose(); scene.environmentRotation.set(Math.PI / 2, turn, 0); scene.environmentIntensity = th.reflect ?? 0.7;
-        scene.fog.color.setHex(ps.haze); } }
+        scene.fog.color.setHex(th.haze ?? ps.haze); } }
 
     // ---------- glow and speed blur, when the device can afford them ----------
     let composer = null, bloom = null, final = null, shutter = null, W = 2, H = 2; const vp = new T.Matrix4(), was = new T.Matrix4(); let hadWas = false, storm = null, odd = false;
@@ -127,7 +127,7 @@
     const fx = { smoke(x, y, dusty) { emit(x, y, 0.3, { life: 0.9, vz: 1.4, s0: 0.9, s1: 3.6, a: night ? 0.3 : 0.42, color: dusty ? 0xcbb894 : (night ? 0x9aa0b4 : 0xe6e6e6) }); },
       sparks(x, y, dx, dy) { for (let i = 0; i < 7; i++) emit(x, y, 0.3 + Math.random() * 0.4, { life: 0.32 + Math.random() * 0.2, vx: dx * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vy: dy * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vz: 2 + Math.random() * 4, g: 14, s0: 0.34, s1: 0.08, a: 1, color: 0xffb347, add: true }); },
       update(dt) { for (const b of bits) { if (b.life <= 0) continue; b.life -= dt; if (b.life <= 0) { b.sp.visible = false; continue; } const t = 1 - b.life / b.span, k = b.s0 + (b.s1 - b.s0) * t; b.vz -= b.g * dt; b.sp.position.x += b.vx * dt; b.sp.position.y += b.vy * dt; b.sp.position.z = Math.max(0.1, b.sp.position.z + b.vz * dt); b.sp.scale.set(k, k, 1); b.sp.material.opacity = b.a * (1 - t) * (t < 0.1 ? t * 10 : 1); } } };
-    const stage = { scene, renderer, sun, night, wet, theme: th, fx, steady, set storm(x) { storm = x; }, get storm() { return storm; }, cut() { hadWas = false; }, assets: o.assets || '', get level() { return level; },
+    const stage = { scene, renderer, sun, night, wet, theme: th, fx, steady, sunDir, dull: Boolean(th.dull), set storm(x) { storm = x; }, get storm() { return storm; }, cut() { hadWas = false; }, assets: o.assets || '', get level() { return level; },
       resize(w, h) { W = Math.max(2, w); H = Math.max(2, h); apply(); },
       // the sun's shadows are drawn only round the car, so the light is carried along with it
       follow(x, y) { sun.target.position.set(x, y, 0); sun.position.set(x + sunDir.x * 320, y + sunDir.y * 320, sunDir.z * 320); },
@@ -160,8 +160,8 @@
 
     // tarmac: fine grain, a few patches and seams. At night it is wet, so it mirrors the lamps and the signs.
     const tarmac = tex(256, 256, (g, w, h) => { g.fillStyle = '#8a8a8c'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const v = 105 + Math.floor(r() * 80); g.fillStyle = `rgb(${v},${v},${v + 2})`; g.fillRect(r() * w, r() * h, 1.4, 1.4); } for (let i = 0; i < 7; i++) { g.fillStyle = `rgba(60,60,64,${0.1 + r() * 0.14})`; g.fillRect(r() * w, r() * h, 20 + r() * 80, 8 + r() * 40); } g.strokeStyle = 'rgba(40,40,44,.5)'; g.lineWidth = 1; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(r() * w, 0); g.lineTo(r() * w, h); g.stroke(); } }, [2, 1]);
-    const tar = new T.Color(th.night ? 0x70727e : 0x5d5e64), tints = Object.entries(th.tint || {}).map(([k, v]) => [new RegExp(k, 'i'), new T.Color(v).multiplyScalar(2.1)]), tarAt = i => { const hit = tints.find(t => t[0].test(track.street(i))); return hit ? hit[1] : tar; };
-    const tarMat = ground({ map: tarmac, vertexColors: true, roughness: night ? 0.34 : 0.88, metalness: night ? 0.12 : 0, envMapIntensity: night ? 1.5 : 0.5 });
+    const tar = new T.Color(th.night ? 0x70727e : 0x86837d), tints = Object.entries(th.tint || {}).map(([k, v]) => [new RegExp(k, 'i'), new T.Color(v).multiplyScalar(2.1)]), tarAt = i => { const hit = tints.find(t => t[0].test(track.street(i))); return hit ? hit[1] : tar; };
+    const tarMat = ground({ map: tarmac, vertexColors: true, roughness: night ? 0.34 : 0.88, metalness: night ? 0.12 : 0, envMapIntensity: night ? 1.5 : 0.22 });
     strip(-HALF, HALF, 0.02, tarMat, { color: tarAt, per: 12 }); stage.wetOnes = [[tarMat, 1]];
     // Photographed surfaces (src/race/real, from Poly Haven, CC0) take the place of the drawn ones when they arrive: race-track asphalt with
     // the relief of its stones, so the sun glints off it, and concrete pavers each side. A picture covers a few metres and repeats.
@@ -175,14 +175,14 @@
     strip(HALF, HALF + WALL, 0.01, pave, { per: 5 }); strip(-HALF - WALL, -HALF, 0.01, pave, { per: 5 });
     photo('road-pave', [2, 2], pave, night ? 0.75 : 1.45, 0.8); stage.wetOnes.push([pave, 0.55]);
     // lines: a solid one inside each kerb, and two broken ones marking three lanes
-    const paint = new T.MeshBasicMaterial({ color: stage.wet ? 0x6d7078 : night ? 0xb9bcc6 : 0xe9e9e4, depthWrite: false, side: T.DoubleSide });
+    const paint = new T.MeshBasicMaterial({ color: stage.wet && night ? 0x6d7078 : night ? 0xb9bcc6 : 0xe9e9e4, depthWrite: false, side: T.DoubleSide });
     for (const s of [-1, 1]) { strip(s * (HALF - 1.35), s * (HALF - 1.15), 0.04, paint, { receive: false }); strip(s * 2.6, s * 2.78, 0.04, paint, { keep: i => i % 3 === 0, receive: false }); }
     // where a real street crosses the course: the wide white bars of a city crosswalk, one set each side of the junction, a little worn
     if (real && real.cross && real.cross.length) { const pos = [], idx = []; let k = 0;
       const bars = i => { const a = P[((i % n) + n) % n], lx = a.tx * 3.1, ly = a.ty * 3.1; for (let u = -HALF + 1.7; u < HALF - 2.3; u += 1.45) { const x0 = a.x - a.ty * u, y0 = a.y + a.tx * u, x1 = a.x - a.ty * (u + 0.7), y1 = a.y + a.tx * (u + 0.7); pos.push(x0, y0, 0.045, x1, y1, 0.045, x0 + lx, y0 + ly, 0.045, x1 + lx, y1 + ly, 0.045); idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); k += 4; } };
       for (const c of real.cross) { bars(c[0] - 2); bars(c[0] + 1); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: stage.wet ? 0x5e6168 : night ? 0xa9acb6 : 0xdcdcd6, transparent: true, opacity: 0.82, depthWrite: false, side: T.DoubleSide })); m.renderOrder = 4; scene.add(m); }
+      const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: stage.wet && night ? 0x5e6168 : night ? 0xa9acb6 : 0xdcdcd6, transparent: true, opacity: 0.82, depthWrite: false, side: T.DoubleSide })); m.renderOrder = 4; scene.add(m); }
     // kerbs in the city's two colours
     const kA = new T.Color(o.open ? 0xb9b6ae : (th.kerb || [0xc1121f, 0xffffff])[0]), kB = new T.Color(o.open ? 0xaeaba3 : (th.kerb || [0xc1121f, 0xffffff])[1]), kerbMat = ground({ vertexColors: true, roughness: 0.6 });
     for (const s of [-1, 1]) strip(s * (HALF - 0.9), s * HALF, 0.05, kerbMat, { color: i => (Math.floor(i / 2) % 2 ? kA : kB) });
@@ -200,7 +200,7 @@
     const posts = []; for (let i = 0; i < n; i += 2) for (const s of [-1, 1]) { const p = P[i]; posts.push([p.x - p.ty * s * (HALF + WALL + 0.1), p.y + p.tx * s * (HALF + WALL + 0.1)]); }
     const pm = new T.InstancedMesh(new T.BoxGeometry(0.12, 0.12, 2.3), new T.MeshStandardMaterial({ color: 0x70757c, roughness: 0.5, metalness: 0.6 }), posts.length), d = new T.Object3D(); posts.forEach(([x, y], i) => { d.position.set(x, y, 2.3); d.updateMatrix(); pm.setMatrixAt(i, d.matrix); }); scene.add(pm);
     const mesh = tex(64, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(200,205,212,.9)'; g.lineWidth = 1.2; for (let i = -64; i < 128; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 64, 64); g.stroke(); g.beginPath(); g.moveTo(i + 64, 0); g.lineTo(i, 64); g.stroke(); } }, [1, 1]);
-    const fence = new T.MeshBasicMaterial({ map: mesh, transparent: true, opacity: night ? 0.22 : 0.3, depthWrite: false, side: T.DoubleSide });
+    const fence = new T.MeshBasicMaterial({ map: mesh, transparent: true, opacity: night ? 0.16 : 0.17, depthWrite: false, side: T.DoubleSide });
     for (const s of [-1, 1]) strip(s * (HALF + WALL + 0.1), s * (HALF + WALL + 0.1), 1.15, fence, { z2: 3.4, per: 2.2, order: 12, receive: false });
 
     // the start: a chequered line, a gantry over it with the city's name, and a stand of people beside it
