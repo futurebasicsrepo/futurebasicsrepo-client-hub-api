@@ -151,14 +151,14 @@
         if ((f.type === 'rail' || f.type === 'ledge') && me.vz < 0 && dx < (f.type === 'ledge' ? 0.95 : 0.7) && me.s >= f.s0 && me.s <= f.s1 - 0.6 && me.z <= f.h + 0.1 && me.z >= f.h - 0.4) {
           if (me.flip || me.grab) { bail('rail'); return done(); }
           if (me.air.gap) add(me.air.gap, 350);
-          me.mode = 'grind'; me.z = f.h; me.vz = 0; me.off = f.off; me.grind = { f, at: me.s, name: grindFor(x, trick, y) }; me.air = null; me.bal = 0; me.balV = (run.rand() - 0.5) * 0.8; say('grind', { name: me.grind.name }); break; } }
+          me.mode = 'grind'; me.z = f.h; me.vz = 0; me.grind = { f, on: f.type === 'ledge' ? f.off + (me.off < f.off ? -1 : 1) * (f.w / 2 - 0.03) : f.off, at: me.s, name: grindFor(x, trick, y) }; me.air = null; me.bal = 0; me.balV = (run.rand() - 0.5) * 0.8; say('grind', { name: me.grind.name }); break; } }
       if (me.mode === 'air' && me.z <= 0 && me.vz < 0) {
         if (me.flip || me.grab) { bail('landing'); return done(); }
         const a = me.air; me.z = 0; me.vz = 0; me.mode = 'ride'; me.air = null; me.landT = 0.3;
         if (a.gap) add(a.gap, 350); else if (!a.flips && a.from === 'kicker') add('Air', 200, true); else if (!a.flips && a.from === 'ollie') add('Ollie', 100, true);
         say('land'); }
     } else if (me.mode === 'grind') {
-      const g = me.grind, f = g.f; me.z = f.h; me.off = f.off;
+      const g = me.grind, f = g.f; me.z = f.h; me.off += (g.on - me.off) * Math.min(1, dt * 16); // a rail is ridden along its top, a ledge along the steel of its nearer edge
       if (!balance(1.5, 2.6 + (me.s - g.at) * 0.08)) { bail('grind'); return done(); }
       if (jump) me.charge = Math.min(1, me.charge + dt / 0.45);
       else if (me.jumpWas) { endGrind(); pop(4.2 + 2.4 * me.charge); me.air.from = 'grind'; }
@@ -189,28 +189,17 @@
     const group = new T.Group(), night = Boolean(o.night), M = (color, x) => new T.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0, ...(x || {}) });
     const BOX = new T.BoxGeometry(1, 1, 1), put = (geo, mat, list) => { if (!list.length) return null; const m = new T.InstancedMesh(geo, mat, list.length), d = new T.Object3D(); list.forEach(([x, y, z, rz, sx, sy, sz, rx], i) => { d.position.set(x, y, z); d.rotation.set(rx || 0, 0, rz || 0); d.scale.set(sx ?? 1, sy ?? 1, sz ?? 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); }); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; group.add(m); return m; };
     const spot = (s, off) => { const p = at(course, s); return { x: p.x - p.ty * off, y: p.y + p.tx * off, a: Math.atan2(p.ty, p.tx) }; };
-    // rails, ledges, and the rest, each kind drawn as one mesh
-    const bars = [], posts = [], stones = [], edges = [], hydrants = [], caps = [], cones = [], seats = [], legs = [], crates = [], cues = { grind: [], hop: [], launch: [] };
+    // what there is to skate (park.js): rails, ledges, kickers, crates and cones. Hydrants and benches are plain shapes until their scans are in.
+    const hydrants = [], caps = [], seats = [], legs = [], scans = { hydrant: [], bench: [] }, cues = { grind: [], hop: [], launch: [] };
     for (const f of course.feats) {
       const cue = f.type === 'block' ? cues.hop : f.type === 'kicker' ? cues.launch : cues.grind; for (const back of [9, 5]) { const q = spot(Math.max(0, f.s0 - back), f.off); cue.push([q.x, q.y, 0.075, q.a]); }
-      if (f.type === 'rail' || f.type === 'ledge') { const n = Math.max(1, Math.round((f.s1 - f.s0) / 2)), seg = (f.s1 - f.s0) / n;
-        for (let i = 0; i < n; i++) { const q = spot(f.s0 + (i + 0.5) * seg, f.off);
-          if (f.type === 'rail') { bars.push([q.x, q.y, f.h, q.a, seg + 0.02, 0.07, 0.07]); if (i % 2 === 0) { const e = spot(f.s0 + i * seg + 0.1, f.off); posts.push([e.x, e.y, f.h / 2, 0, 0.06, 0.06, f.h]); } }
-          else { stones.push([q.x, q.y, f.h / 2, q.a, seg + 0.02, f.w, f.h]); for (const sd of [-1, 1]) { const e = spot(f.s0 + (i + 0.5) * seg, f.off + sd * (f.w / 2 - 0.02)); edges.push([e.x, e.y, f.h + 0.005, q.a, seg + 0.02, 0.07, 0.05]); } } }
-        if (f.type === 'rail') { const e = spot(f.s1 - 0.1, f.off); posts.push([e.x, e.y, f.h / 2, 0, 0.06, 0.06, f.h]); }
-      } else if (f.type === 'kicker') { const q = spot(f.s0, f.off), len = f.s1 - f.s0, w = f.w / 2, v = [0, -w, 0, len, -w, 0, len, -w, f.h, 0, w, 0, len, w, 0, len, w, f.h], geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(v, 3)); geo.setIndex([0, 1, 2, 3, 5, 4, 0, 2, 5, 0, 5, 3, 1, 4, 5, 1, 5, 2, 0, 3, 4, 0, 4, 1]); const flat = geo.toNonIndexed(); flat.computeVertexNormals();
-        const m = new T.Mesh(flat, M(0xc7a06a, { roughness: 0.7 })); m.position.set(q.x, q.y, 0.02); m.rotation.z = q.a; m.castShadow = true; m.receiveShadow = true; group.add(m);
-        const lip = spot(f.s1 - 0.04, f.off); bars.push([lip.x, lip.y, f.h + 0.01, lip.a + Math.PI / 2, f.w, 0.06, 0.06]);
-      } else { const q = spot((f.s0 + f.s1) / 2, f.off);
-        if (f.what === 'hydrant') { hydrants.push([q.x, q.y, 0.28, 0, 1, 1, 1]); caps.push([q.x, q.y, 0.58, 0, 1, 1, 1]); }
-        else if (f.what === 'cones') for (const k of [-1, 0, 1]) { const e = spot((f.s0 + f.s1) / 2, f.off + k * 0.95); cones.push([e.x, e.y, 0.25, 0, 1, 1, 1]); }
-        else if (f.what === 'bench') { seats.push([q.x, q.y, 0.46, q.a + Math.PI / 2, 1.8, 0.42, 0.06]); seats.push([q.x + Math.cos(q.a) * 0.2, q.y + Math.sin(q.a) * 0.2, 0.68, q.a + Math.PI / 2, 1.8, 0.05, 0.3]); for (const k of [-0.8, 0.8]) { const e = spot((f.s0 + f.s1) / 2, f.off + k); legs.push([e.x, e.y, 0.22, q.a, 0.4, 0.06, 0.44]); } }
-        else crates.push([q.x, q.y, 0.35, q.a + 0.2, 0.95, 0.95, 0.7]); }
+      if (f.type !== 'block') continue; const q = spot((f.s0 + f.s1) / 2, f.off);
+      if (f.what === 'hydrant') { hydrants.push([q.x, q.y, 0.28, 0, 1, 1, 1]); caps.push([q.x, q.y, 0.58, 0, 1, 1, 1]); scans.hydrant.push([q.x, q.y, 0.02, q.a - Math.PI / 2, 0.9]); }
+      else if (f.what === 'bench') { scans.bench.push([q.x, q.y, 0.02, q.a - Math.PI / 2, 0.85]); seats.push([q.x, q.y, 0.46, q.a + Math.PI / 2, 1.8, 0.42, 0.06]); seats.push([q.x + Math.cos(q.a) * 0.2, q.y + Math.sin(q.a) * 0.2, 0.68, q.a + Math.PI / 2, 1.8, 0.05, 0.3]); for (const k of [-0.8, 0.8]) { const e = spot((f.s0 + f.s1) / 2, f.off + k); legs.push([e.x, e.y, 0.22, q.a, 0.4, 0.06, 0.44]); } }
     }
-    const steel = M(0xb9bec4, { roughness: 0.32, metalness: 0.85 });
-    put(BOX, steel, bars); put(BOX, M(0x2c3136, { metalness: 0.5, roughness: 0.5 }), posts); put(BOX, M(0xb7b2a6, { roughness: 0.9 }), stones); put(BOX, M(0x3a3f46, { roughness: 0.35, metalness: 0.8 }), edges);
-    put(new T.CylinderGeometry(0.13, 0.17, 0.56, 12).rotateX(Math.PI / 2), M(0xb3261e, { roughness: 0.5 }), hydrants); put(new T.SphereGeometry(0.15, 12, 8), M(0xb3261e, { roughness: 0.5 }), caps);
-    put(new T.ConeGeometry(0.17, 0.5, 12).rotateX(Math.PI / 2), M(0xff6a1f, { roughness: 0.6 }), cones); put(BOX, M(0x8a6a48, { roughness: 0.8 }), seats); put(BOX, M(0x23272b, { metalness: 0.5, roughness: 0.5 }), legs); put(BOX, M(0xa98558, { roughness: 0.85 }), crates);
+    const park = window.FBPark ? window.FBPark.build(T, group, scene, { feats: course.feats, spot, night, base: o.base }) : null;
+    const plain = [put(new T.CylinderGeometry(0.13, 0.17, 0.56, 12).rotateX(Math.PI / 2), M(0xb3261e, { roughness: 0.5 }), hydrants), put(new T.SphereGeometry(0.15, 12, 8), M(0xb3261e, { roughness: 0.5 }), caps), put(BOX, M(0x8a6a48, { roughness: 0.8 }), seats), put(BOX, M(0x23272b, { metalness: 0.5, roughness: 0.5 }), legs)];
+    if (window.FBStreet && o.base) window.FBStreet.props(T, scene, { assets: o.base.replace(/\/real\/$/, ''), base: o.base, list: scans, night }).then(ok => { if (ok) for (const m of plain) if (m) m.visible = false; });
     // marks painted on the road before each thing, in its lane: blue to grind, yellow to hop, green to launch
     const arrow = new T.BufferGeometry(); arrow.setAttribute('position', new T.Float32BufferAttribute([-0.7, -0.5, 0, -0.25, -0.5, 0, 0.45, 0, 0, -0.25, 0.5, 0, -0.7, 0.5, 0, 0, 0, 0], 3)); arrow.setIndex([0, 1, 5, 1, 2, 5, 5, 2, 3, 5, 3, 4]);
     for (const [key, color] of [['grind', 0x35b6ff], ['hop', 0xffc83d], ['launch', 0x4be37a]]) { const m = put(arrow, new T.MeshBasicMaterial({ color, transparent: true, opacity: night ? 0.7 : 0.85, depthWrite: false, side: T.DoubleSide }), cues[key]); if (m) { m.castShadow = false; m.receiveShadow = false; m.renderOrder = 6; } }
@@ -250,7 +239,7 @@
         f.t += dt; moved = true; const done = f.t > 2.8; f.birds.forEach((b, j) => { const t = f.t, k = Math.min(1, t * 2.5); setBird(f.i0 + j, b, b.x + Math.cos(b.away) * b.sp * t * k, b.y + Math.sin(b.away) * b.sp * t * k, 0.09 + b.up * t * k + Math.sin(t * 6 + b.ph) * 0.12, b.away, Math.sin(t * 30 + b.ph) * 1.05, !done); }); if (done) f.gone = true; }
       if (moved) { bodies.instanceMatrix.needsUpdate = true; wings.instanceMatrix.needsUpdate = true; } return moved; };
     scene.add(group);
-    return { group, skater: skater(T, scene, o), tick, dressed: { planters: tubs.length, flowers: blooms.length, hedges: hedges.length, umbrellas: shades.length, flocks: flocks.length } };
+    return { group, skater: skater(T, scene, o), tick, dressed: { planters: tubs.length, flowers: blooms.length, hedges: hedges.length, umbrellas: shades.length, flocks: flocks.length, ...(park ? { park: park.tris } : {}) } };
   }
 
   // The skater: a figure of jointed limbs on a board. Nothing is drawn by hand frame by frame: each moment asks for where the hips, the

@@ -453,10 +453,38 @@ test('the road cars: six different bodies with wheels in their arches, and the n
   // the logo: the same outline as the hub's own file, and nothing in the game types the name in a font instead
   const own = src('icons/wordmark-white.svg').match(/ d="([^"]+)"/)[1], flat = d => d.replace(/\s+/g, ' ').trim(); assert.equal(flat(w.FBWord.OUTLINE), flat(own), 'src/race/wordmark.js is not the logo in src/icons/wordmark-white.svg');
   for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'city.js', 'fronts.js', 'tv.js', 'storm.js']) assert.doesNotMatch(src(`race/${f}`), /fillText\([^)]*future basics/i, `${f} types the name in a font`);
-  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
+  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'park.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
   for (const f of ['wordmark.js', 'roadcars.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); }
   // the cars are ours: none carries a maker's name
   assert.doesNotMatch(src('race/roadcars.js') + JSON.stringify(G.CARS), /mustang|lamborghini|ferrari|nissan|skyline|gt-?r\b|renault|toyota|ae86|mazda|porsche|austin|cooper/i);
+});
+
+test('a slow device: a rival is always drawn where it is, however long a frame takes, so none is left on the grid and nothing unseen holds the player up', () => {
+  for (const c of circuits) for (const dt of [1 / 60, 1 / 30, 0.05]) { const track = G.buildTrack(c), me = G.CARS.formula, { cars, rival } = G.makeGrid(track, me, 0, 'formula'), run = { c, track, cars, rival, clock: 0, mine: track.profile(me), aid: { steer: true } }, prof = track.profile(rival);
+    for (let t = 0; t < 60; t += dt) { run.clock += dt * 1000; G.step(run, dt, { x: 0, g: 1, b: 0 }, prof); for (const k of cars) if (!k.me) { let d = k.s - track.P[k.idx].s; if (d < 0) d += track.len; assert.ok(d < 14, `${c.id}, ${Math.round(1 / dt)} frames a second: a rival is drawn ${Math.round(d)} m from where it is`); } }
+    for (const k of cars) assert.ok(k.prog > 20, `${c.id}, ${Math.round(1 / dt)} frames a second: a car did not leave the grid`); }
+});
+
+test('the picture: the grandstand is never in the road, and the race waits for a picture the browser took away', () => {
+  const w = {}; new Function('window', 'document', src('race/look.js'))(w, {});
+  for (const c of circuits) { const track = G.buildTrack(c), s = w.FBLook.standSpot(track, JSON.parse(src(`race/real/${c.id}.json`))); assert.ok(s, `${c.id} has no grandstand`); const cs = Math.cos(s.a), sn = Math.sin(s.a);
+    for (let u = -s.len / 2; u <= s.len / 2; u += 1) for (const v of [-0.75, 4, 8, 11.2]) { const x = s.x + cs * u - sn * v, y = s.y + sn * u + cs * v, near = Math.min(...track.P.map(q => { const t = Math.max(0, Math.min(q.d, (x - q.x) * q.tx + (y - q.y) * q.ty)); return Math.hypot(x - q.x - q.tx * t, y - q.y - q.ty * t); })); assert.ok(near > 10, `${c.id}: the grandstand is ${near.toFixed(1)} m from the middle of the road`); } }
+  const look = src('race/look.js'), game = src('race/game.js'); assert.match(look, /webglcontextlost/); assert.match(look, /webglcontextrestored/); assert.equal((game.match(/if \(noPicture\(look/g) || []).length, 2, 'the race and the skate run both wait');
+  // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
+  assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
+  // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
+  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+});
+
+test('what the skate run is skated on: every piece is the size the rules give it, and always the same piece in the same place', async () => {
+  const T = await import('three'), pen = () => new Proxy({}, { get: (t, k) => /Gradient/.test(String(k)) ? () => ({ addColorStop() {} }) : t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } }), w = {};
+  new Function('window', 'document', src('race/park.js'))(w, { createElement: () => ({ width: 1, height: 1, getContext: pen }) }); const K = w.FBPark, seen = new Set();
+  for (const f of S.plan(G.buildTrack(phl), phl.skate, 7).feats) { const is = K.kind(f); seen.add(is); assert.equal(is, K.kind({ ...f })); if (is === 'hydrant' || is === 'bench') continue;
+    const g = new T.Group(); K.build(T, g, null, { feats: [f], spot: (s, off) => ({ x: s, y: off, a: 0 }), night: false }); const box = new T.Box3(); g.traverse(m => { if (m.isMesh && !/contact|art/.test(m.name)) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); } });
+    const over = is === 'crate' ? 0.16 : is === 'cones' ? 0.2 : 0.09; assert.ok(Math.abs(box.max.z - f.h) < 0.06, `${is}: ${box.max.z.toFixed(2)} m high, the rules say ${f.h}`); assert.ok(box.min.x > f.s0 - over - (is === 'crate' || is === 'cones' ? 0.35 : 0) && box.max.x < f.s1 + over + (is === 'crate' || is === 'cones' ? 0.35 : 0), `${is}: from ${box.min.x.toFixed(2)} to ${box.max.x.toFixed(2)}, the rules say ${f.s0.toFixed(2)} to ${f.s1.toFixed(2)}`);
+    assert.ok(box.max.y - box.min.y < Math.max(f.w, 0.24) + (is === 'cones' ? 0 : 0.3), `${is}: ${(box.max.y - box.min.y).toFixed(2)} m wide, the rules say ${f.w}`); }
+  assert.ok(seen.size >= 8, `only ${[...seen]} on the course`); for (const f of ['park.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`)); assert.ok(src('race/game.js').includes(`'/${f}'`)); }
+  for (const f of ['park-ply.jpg', 'park-cement.jpg']) assert.ok(existsSync(new URL(`../src/race/real/${f}`, import.meta.url)));
 });
 
 test('the broadcast: the race is kept as it is driven, and every camera round the course stands over the road or its pavement', () => {

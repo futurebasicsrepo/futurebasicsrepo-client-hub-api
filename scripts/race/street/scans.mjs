@@ -2,6 +2,7 @@
 // Everything comes from Poly Haven and ambientCG, which give their scans to the public domain (CC0). See README.md beside this file.
 //   node scripts/race/street/scans.mjs fetch <work>     download the scans (about 430 MB) into a folder of your own
 //   node scripts/race/street/scans.mjs walls <work>     the wall surfaces and the road's cracks
+//   node scripts/race/street/scans.mjs park <work>      the plywood and concrete of the skate run's ramps and ledges
 //   node scripts/race/street/scans.mjs trees <work>     put the baked views of the trees together (after trees.py)
 import { createRequire } from 'node:module'; import { existsSync, mkdirSync, writeFileSync, statSync } from 'node:fs'; import { dirname } from 'node:path'; import { execFileSync } from 'node:child_process';
 const sharp = createRequire(import.meta.url)('sharp'), [, , step, work] = process.argv, OUT = new URL('../../../src/race/real/', import.meta.url).pathname; if (!work) { console.error('which folder?'); process.exit(1); }
@@ -9,12 +10,14 @@ const MODELS = ['tree_small_02', 'jacaranda_tree', 'fire_hydrant', 'modular_stre
 // the layers of walls.jpg, top to bottom, in the order fronts.js reads them, each with how much of its own colour it keeps: its light and dark
 // are laid over a building's colour, so a strong tint of its own would show through. The sixth is the streaks water leaves (two pictures, red and green).
 const WALLS = [['painted_plaster_wall', 0.35], ['brick_wall_006', 0.75], ['concrete_wall_006', 0.35], ['concrete_wall_008', 0.4], ['granite_tile_03', 0.6]], LEAKS = ['Leaking001', 'Leaking003'];
+// what the ramps and ledges are made of: the scan, its name here, the average colour it is brought to, and how much of its own tint it keeps
+const PARK = [['plywood', 'park-ply', [206, 172, 128], 0.8], ['scuffed_cement', 'park-cement', [176, 172, 163], 0.3]];
 const linear = v => Math.pow(v / 255, 2.2), px = (f, n) => sharp(f).resize(n, n).removeAlpha().toColourspace('srgb').raw().toBuffer();
 
 if (step === 'fetch') {
   const json = async u => (await fetch(u, { headers: { 'user-agent': 'asset-build' } })).json(), save = async (u, f) => { if (existsSync(f) && statSync(f).size) return; mkdirSync(dirname(f), { recursive: true }); const r = await fetch(u, { headers: { 'user-agent': 'asset-build' } }); if (!r.ok) throw new Error(`${u}: ${r.status}`); writeFileSync(f, Buffer.from(await r.arrayBuffer())); console.log(f); };
   for (const m of MODELS) { const g = (await json('https://api.polyhaven.com/files/' + m)).gltf['1k'].gltf; await save(g.url, `${work}/models/${m}/${m}.gltf`); for (const [k, i] of Object.entries(g.include)) await save(i.url, `${work}/models/${m}/${k}`); }
-  for (const t of [...WALLS.map(w => w[0]), 'asphalt_02']) { const d = await json('https://api.polyhaven.com/files/' + t); for (const [as, key] of [['d', 'Diffuse'], ['n', 'nor_gl'], ['r', 'Rough']]) await save((d[key] || d.arm)['1k'].jpg.url, `${work}/tex/${t}-${as}.jpg`); }
+  for (const t of [...WALLS.map(w => w[0]), 'asphalt_02', ...PARK.map(p => p[0])]) { const d = await json('https://api.polyhaven.com/files/' + t); for (const [as, key] of [['d', 'Diffuse'], ['n', 'nor_gl'], ['r', 'Rough']]) await save((d[key] || d.arm)['1k'].jpg.url, `${work}/tex/${t}-${as}.jpg`); }
   for (const a of LEAKS) { await save(`https://ambientcg.com/get?file=${a}_1K-PNG.zip`, `${work}/tex/${a}.zip`); writeFileSync(`${work}/tex/${a}.png`, execFileSync('unzip', ['-p', `${work}/tex/${a}.zip`, `${a}_1K-PNG_Opacity.png`], { maxBuffer: 1 << 26 })); }
 }
 
@@ -39,3 +42,7 @@ if (step === 'trees') for (const [k, name] of [['a', 'tree-street'], ['b', 'tree
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = (y * W + x) * 4, a = d[q + 3], p = ((i >> 2) * H + y) * W * 4 + (i % 4) * W + x; for (let c = 0; c < 3; c++) { const s = soft[q + 3] > 12 ? soft[q + c] / soft[q + 3] * 255 : wide[q + 3] > 2 ? wide[q + c] / wide[q + 3] * 255 : t === 'n' ? 128 : 60, v = a > 200 ? d[q + c] : (d[q + c] * a + s * (255 - a)) / 255; (t === 'c' ? C : D)[p * (t === 'c' ? 4 : 3) + c] = Math.max(0, Math.min(255, v)); } if (t === 'c') C[p * 4 + 3] = a < 8 ? 0 : a; } }
   await sharp(C, { raw: { width: W * 4, height: H * 2, channels: 4 } }).webp({ quality: 74, alphaQuality: 70, exact: true, effort: 5 }).toFile(OUT + name + '.webp'); await sharp(D, { raw: { width: W * 4, height: H * 2, channels: 3 } }).resize(W * 2, H).webp({ quality: 70 }).toFile(OUT + name + '-n.webp');
 }
+
+if (step === 'park') for (const [scan, name, want, keep] of PARK) { const N = 512, d = await px(`${work}/tex/${scan}-d.jpg`, N), mean = [0, 0, 0]; for (let i = 0; i < d.length; i++) mean[i % 3] += d[i] / (N * N);
+  const out = Buffer.alloc(d.length); for (let i = 0; i < N * N; i++) { const c = [0, 1, 2].map(k => d[i * 3 + k] / mean[k]), y = (c[0] + c[1] * 2 + c[2]) / 4; for (let k = 0; k < 3; k++) out[i * 3 + k] = Math.max(0, Math.min(255, want[k] * (y + (c[k] - y) * keep))); }
+  await sharp(out, { raw: { width: N, height: N, channels: 3 } }).jpeg({ quality: 78, mozjpeg: true }).toFile(OUT + name + '.jpg'); }

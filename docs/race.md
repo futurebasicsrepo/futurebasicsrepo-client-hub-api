@@ -120,6 +120,17 @@ waist, how wide it is and where the glass starts. They are ours: none copies a r
 that carries the name draws it with `FBWord.draw`: cars, barriers, bus shelters, the skate deck and finish banner. The skater's tee takes it from
 the same file when it is made. Never type the name in a font there; a test looks for it.
 
+### When the picture is too much for a device
+
+- **Never more than 2.6 million points a frame** (`MOST` in `look.js`), however big the screen: a laptop's full screen at its full sharpness is
+  five million.
+- **Detail steps down** after a second or so of slow frames, faster when they are very slow. The change is made before the next frame is drawn:
+  resizing the canvas wipes it, and a wiped frame is seen as a black blink.
+- **A browser can take the picture away** when the graphics chip is overloaded or short of memory. The page then shows through as white while the
+  race runs on. The game waits (`noPicture` in `game.js`), says so, and carries on at a lower detail when the picture is back. After four seconds
+  it offers to start again on a fresh canvas. That device is given less for a week (`fbrace.easier`).
+- **One bad point** (infinite, or not a number) would be spread over the whole screen by the glow, so the shutter pass leaves such points out.
+
 ### The weather
 
 Every race draws its own weather (`FBStorm.pick`): clear 30, golden hour 22, overcast 14, dusk 14, rain at night 11, rain by day 9, out of
@@ -288,6 +299,10 @@ from its foot by LOVE Park to the Art Museum). It is the last page of the home s
     ones pay more by the metre.
   - **Manuals:** holding Trick on the ground is a manual; with the stick up it is a nose manual. A grind or a manual lasts as long as
     the balance mark is kept in the middle with the stick.
+- **The ledges and the ramps** (`src/race/park.js`): ledges of granite, poured concrete or plywood with steel edges; round, square and
+  yellow rails on bolted feet; plywood kickers with a steel lip, their frames showing at the back; crates and cones. Hydrants and benches
+  are the scans the pavements use. Which one stands where follows from its place, so a run always looks the same. Each is modelled at the size
+  the rules give it (a test measures them), and a grind on a ledge rides the steel of its nearer edge.
 - **Scoring:** tricks done one after another are a combo. Each adds its points and one to the multiplier (to ×12); the same trick again in
   a combo is worth three quarters as much each time. The combo is banked (points × multiplier) after 1.7 s of plain rolling, and a manual
   keeps it going between one thing and the next. A bail (a flip not finished, a block hit, the balance lost) loses the combo.
@@ -349,6 +364,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
 | The cars: the racer, the quad, and what all cars share | `src/race/cars.js` |
 | The six road cars | `src/race/roadcars.js` |
+| What the skate run is skated on: ledges, rails, ramps, crates, cones | `src/race/park.js` |
 | The Future Basics logo, for anything drawn in the game | `src/race/wordmark.js` |
 | Rain at night: light, wet road, rain, spray | `src/race/storm.js` |
 | The grid shots and the replay | `src/race/tv.js` |
@@ -366,7 +382,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `wordmark.js`, `roadcars.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `wordmark.js`, `roadcars.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js` (and for the skate run `skate.js` and `park.js`), `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 
