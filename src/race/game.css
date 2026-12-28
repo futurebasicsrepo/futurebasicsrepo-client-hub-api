@@ -340,3 +340,20 @@
 .fbr-stats i{height:4px;border-radius:4px;background:linear-gradient(90deg,#fff var(--v),rgba(255,255,255,.26) var(--v))}
 .fbr-car:focus-visible{outline:2.5px solid #fff;outline-offset:3px}
 @media (min-width:820px){.fbr-garage{--l:max(44px,env(safe-area-inset-left));--r:max(44px,env(safe-area-inset-right))}}
+/* hopping off the board: the offer as she nears the cage, the match's own dials, what the locals say, and the result */
+.fbr .fbr-hop{position:absolute;left:50%;bottom:calc(max(18px,env(safe-area-inset-bottom)) + clamp(150px,42vw,186px) + 14px);transform:translateX(-50%);display:grid;gap:2px;padding:12px 24px;border:0!important;border-radius:999px;background:#f6c343!important;color:#141416!important;font:inherit;text-align:center;white-space:nowrap;pointer-events:auto;cursor:pointer;z-index:3;box-shadow:0 8px 30px rgba(0,0,0,.35);animation:fbr-pop .4s var(--ease) both}
+.fbr .fbr-hop[hidden],.fbr .fbr-result[hidden]{display:none}
+.fbr-hop b{font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.1}.fbr-hop span{font-size:12px}
+.fbr-match{position:absolute;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;align-items:center;gap:14px;padding:8px 16px;border-radius:999px;background:rgba(20,20,22,.72);backdrop-filter:blur(8px)}
+.fbr-match span{display:flex;align-items:center;gap:8px}.fbr-match b{font-size:26px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}.fbr-match i{width:12px;height:12px;border-radius:50%;border:1.5px solid rgba(255,255,255,.8)}.fbr-match i.us{background:#17171a}.fbr-match i.them{background:#e4572e}
+.fbr-match time{font:600 12px/1 var(--mono);letter-spacing:.08em;opacity:.85;min-width:42px;text-align:center}
+.fbr-hud.soccer .fbr-match{display:flex}.fbr-hud.soccer :is(.fbr-top>div,.fbr-goal,.fbr-tip,.fbr-combo,.fbr-bal,.fbr-where,.fbr-speed,.fbr-lights){display:none}.fbr-hud.soccer .fbr-top{justify-content:flex-end;background:none;backdrop-filter:none;border:0;box-shadow:none}
+.fbr-hud.soccer .fbr-gas::after{content:"";position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(#f6c343 calc(var(--p,0)*360deg),transparent 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px))}
+.fbr-say{position:absolute;left:16px;right:16px;bottom:calc(max(18px,env(safe-area-inset-bottom)) + clamp(150px,42vw,186px) + 16px);max-width:440px;margin:0 auto;padding:14px 18px;border-radius:18px;background:rgba(20,20,22,.84);backdrop-filter:blur(8px);opacity:0;transform:translateY(10px);transition:opacity .25s,transform .35s var(--ease)}
+.fbr-say.on{opacity:1;transform:none}.fbr-say b{display:block;font-size:13px;color:#f6c343;margin-bottom:3px}.fbr-say span{font-size:17px;line-height:1.35}
+.fbr-result{position:absolute;left:16px;right:16px;bottom:max(18px,env(safe-area-inset-bottom));max-width:440px;margin:0 auto;padding:20px;border-radius:22px;background:rgba(20,20,22,.92);pointer-events:auto;z-index:4;animation:fbr-pop .5s var(--ease) both}
+.fbr-result h3{margin:4px 0 6px;font-size:34px;line-height:1.05;letter-spacing:-.03em;font-weight:700}.fbr-result p{margin:0 0 14px;font-size:15px}.fbr-result p b{color:#4be37a}.fbr .fbr-result .fbr-btn{width:100%;background:#fff!important;color:#141416!important}
+.fbr-hud.soccer:has(.fbr-result:not([hidden])) :is(.fbr-stick,.fbr-btns){display:none}
+.fbr-cut{position:absolute;inset:0;background:#0c0d11;opacity:0;pointer-events:none;transition:opacity .24s;z-index:5}.fbr-cut.on{opacity:1}
+@media (max-height:500px) and (orientation:landscape){.fbr .fbr-hop,.fbr-say{bottom:max(14px,env(safe-area-inset-bottom))}.fbr-result{padding:16px 20px}}
+@media (prefers-reduced-motion:reduce){.fbr .fbr-hop,.fbr-result{animation:none}.fbr-say{transition:opacity .25s;transform:none}}
