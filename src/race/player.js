@@ -6,7 +6,7 @@
  * thighs, shins and arms are then turned to reach.
  *
  *   FBPlayer.kit(T, gltf, { shirt, shorts, skin, hair, cap }) → the pictures and colours of one kit (shared by whoever wears it)
- *   FBPlayer.make(T, SkeletonUtils, gltf, kit, size) → { root, update(dt, { x, y, z, h, v, act, t, lean }) }     h: the way they face; v: m/s
+ *   FBPlayer.make(T, SkeletonUtils, gltf, kit, size) → { root, update(dt, { x, y, z, h, v, act, t, lean, up, ball }) }     h: the way they face; v: m/s
  */
 (function () {
   'use strict';
@@ -46,7 +46,8 @@
     // where a foot is, so far (0 to 1) through its stride: on the ground it goes back as fast as the body goes forward; then it is picked up and swung through
     const step = (f, st, L, lift, out) => { if (f < st) { const k = f / st; out.x = lerp(L / 2, -L / 2, k); out.z = 0.075 + Math.max(0, k - 0.72) / 0.28 * 0.07 * (L > 0.6 ? 1 : 0.4); return Math.max(0, k - 0.6) * 1.3 - Math.max(0, 0.16 - k) * 1.6; } const k = (f - st) / (1 - st), e = ease(k); out.x = lerp(-L / 2, L / 2, e) + Math.sin(k * Math.PI) * 0.06; out.z = 0.09 + Math.sin(Math.pow(k, 0.8) * Math.PI) * lift; return lerp(0.95, -0.22, Math.min(1, k * 1.25)) * clamp(lift * 3.2, 0.25, 1); };
 
-    // s.act: 'run' (or standing, when v is nothing), 'kick', 'slide', 'cheer', 'down'; s.t: seconds into it
+    // s.act: 'run' (or standing, when v is nothing), 'kick', 'slide', 'cheer', 'down', and for hoops 'shoot', 'layup', 'dunk', 'block', 'reach'; s.t: seconds
+    // into it. s.up: how far off the ground they are; s.ball: where the ball they have is, from them (forward, left, up), for the hands
     function update(dt, s) {
       sp = lerp(sp, s.v, Math.min(1, dt * 10)); clock += dt; const v = sp, r = clamp(v / 6, 0, 1.1), act = s.act || 'run', t = s.t || 0, moving = clamp(v / 0.5, 0, 1);
       const freq = lerp(0.85, 1.68, clamp(v / 6, 0, 1)), st = lerp(0.62, 0.30, clamp(v / 6, 0, 1)), L = Math.min(1.0, v * st / freq); phase = (phase + dt * freq * moving) % 1;
@@ -61,8 +62,14 @@
       else if (act === 'slide' || act === 'down') { const w = clamp(t / 0.12, 0, 1); want.hip.lerp(goal.set(-0.05, 0, 0.21), w); want.neck.lerp(goal.set(-0.36, 0.1, 0.56), w); want.fR.lerp(goal.set(0.78, -0.02, 0.14), w); want.fL.lerp(goal.set(0.28, 0.2, 0.11), w); want.hL.lerp(goal.set(-0.42, 0.4, 0.1), w); want.hR.lerp(goal.set(0.02, -0.42, 0.62), w); tR = lerp(tR, -0.6, w); tL = lerp(tL, 0.5, w); }
       else if (act === 'cheer') { const w = clamp(t / 0.25, 0, 1), hop = Math.max(0, Math.sin(clock * 7.5)) * 0.14; want.hL.lerp(goal.set(0.08, 0.34, hipZ + 0.98 + hop), w); want.hR.lerp(goal.set(0.08, -0.34, hipZ + 0.98 + hop), w); want.neck.x -= 0.05 * w; if (moving < 0.3) for (const f of [want.hip, want.neck, want.fL, want.fR]) f.z += hop * w; }
       else if (act === 'set') { want.hip.z -= 0.13; want.hip.x -= 0.06; want.neck.z -= 0.15; want.neck.x += 0.16; want.fL.y += 0.08; want.fR.y -= 0.08; want.hL.set(0.3, 0.42, hipZ + 0.02); want.hR.set(0.3, -0.42, hipZ + 0.02); } // someone in goal, waiting for it
-      const k = first ? 1 : Math.min(1, dt * (act === 'kick' ? 34 : 26)); first = false; for (const key of Object.keys(now)) now[key].lerp(want[key], k);
-      root.position.set(s.x, s.y, s.z || 0); root.rotation.set((s.lean || 0) * -0.16, 0, s.h);
+      // hoops: a hand down on a bouncing ball, both hands under a shot and up after it, one arm at the rim, both arms up to stop somebody
+      const up2 = s.up || 0; if (act === 'shoot') { const g = clamp(t / 0.18, 0, 1), o = clamp((t - 0.30) / 0.16, 0, 1), dip = Math.sin(clamp(t / 0.34, 0, 1) * Math.PI) * 0.15; want.hip.z -= dip; want.hip.x -= dip * 0.3; want.neck.z -= dip * 1.05; want.neck.x -= 0.02; want.fL.set(0.03, 0.11, 0.075); want.fR.set(-0.03, -0.11, 0.075); tL = tR = up2 > 0.03 ? 0.75 : dip * 1.5; if (s.ball) { want.hR.set(lerp(want.hR.x, s.ball[0] - 0.05, g), lerp(want.hR.y, s.ball[1] - 0.07, g), lerp(want.hR.z, s.ball[2] - 0.13, g)); want.hL.set(lerp(want.hL.x, s.ball[0] - 0.02, g), lerp(want.hL.y, s.ball[1] + 0.13, g), lerp(want.hL.z, s.ball[2] - 0.04, g)); } else { want.hR.set(0.42, -0.10, 1.92 - 0.1 * o); want.hL.set(0.20, 0.16, 1.80); } twist = 0.12; }
+      else if (act === 'layup' || act === 'dunk') { const o = clamp(t / 0.30, 0, 1), big = act === 'dunk'; want.neck.set(0.10, 0, hipZ + 0.47); want.fL.set(lerp(0.2, -0.16, o), 0.09, lerp(0.075, 0.12, o)); want.fR.set(lerp(-0.2, 0.30, o), -0.10, lerp(0.075, 0.46, o)); tL = 0.7 * o; tR = 0.4 * o; const hang = big ? clamp((t - 0.42) / 0.12, 0, 1) : clamp((t - 0.42) / 0.2, 0, 1); if (s.ball) want.hR.set(s.ball[0] - 0.05, s.ball[1], s.ball[2] - 0.1); else want.hR.set(lerp(0.34, big ? 0.46 : 0.42, hang), -0.12, lerp(2.08, big ? 1.62 : 1.95, hang)); want.hL.set(0.26, 0.32, big ? 1.5 : 1.35); twist = 0.22; }
+      else if (act === 'block') { const o = clamp(t / 0.16, 0, 1); want.hR.lerp(goal.set(0.22, -0.16, 2.0), o); want.hL.lerp(goal.set(0.16, 0.24, 1.86), o); want.neck.x = 0; want.fL.set(0.02, 0.1, 0.075); want.fR.set(-0.08, -0.1, 0.10); tL = tR = up2 > 0.05 ? 0.8 : 0; }
+      else if (act === 'reach') { const o = Math.sin(clamp(t / 0.36, 0, 1) * Math.PI); want.hip.z -= 0.10 * o; want.neck.x += 0.20 * o; want.neck.z -= 0.12 * o; want.hR.lerp(goal.set(0.62, -0.12, 0.82), o); twist = lerp(twist, 0.35, o); }
+      else if (s.ball) { const low = 0.05 + 0.03 * r; want.hip.z -= low; want.neck.z -= low * 1.3; want.neck.x += 0.06; if (s.hold) { want.hR.set(s.ball[0], s.ball[1] - 0.13, s.ball[2]); want.hL.set(s.ball[0], s.ball[1] + 0.13, s.ball[2]); } else { want.hR.set(s.ball[0] - 0.02, s.ball[1] + 0.02, Math.max(0.74, s.ball[2] + 0.13)); want.hL.x = 0.24; want.hL.y = 0.34; want.hL.z = hipZ + 0.1; } }
+      const k = first ? 1 : Math.min(1, dt * (act === 'run' && !s.ball ? 26 : 34)); first = false; for (const key of Object.keys(now)) now[key].lerp(want[key], k);
+      root.position.set(s.x, s.y, (s.z || 0) + up2); root.rotation.set((s.lean || 0) * -0.16, 0, s.h);
       // the skeleton: hips, spine and head, then the arms and legs reaching for where they are wanted
       hipA.copy(now.hip).applyMatrix4(toA); neckA.copy(now.neck).applyMatrix4(toA); sd.subVectors(neckA, hipA).normalize(); Rs.setFromUnitVectors(sd0, sd); look = s.look ? clamp(s.look, -1.1, 1.1) : 0;
       { const b = B.pelvis, pa = par(b); turn(act === 'slide' || act === 'down' ? 0.9 : 0.4, -twist * 0.8); goal.copy(seat).applyQuaternion(part).negate().add(hipA); qq.copy(part).multiply(R.pelvis.q); W.pelvis.q.copy(qq); W.pelvis.p.copy(goal); b.quaternion.copy(pa.q).invert().multiply(qq); b.position.copy(goal).sub(pa.p).applyQuaternion(yawQ.copy(pa.q).invert()); }

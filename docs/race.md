@@ -351,27 +351,49 @@ screen, and the Skate tab goes to them.
   street is long and no longer than since it started, and the score is no more than a run can average. A win is kept in `race_wins` under
   `skate-<city>`, so it sits beside the race wins. The score itself stays on the device.
 
-### Hopping off: pick-up soccer
+### Hopping off
 
-Beside each run there is a cage where locals are playing: on the Parkway between 20th and 21st, and in Huntington Park at the top of Nob
-Hill. A pin and a beam of light mark it. From 48 m before it to 20 m past it a **Hop off** button is offered (E on a keyboard).
-Pressed in the middle of a trick, it waits for the wheels to be down.
+Beside each run there are places where locals are playing, and she can get off the board and join in:
+
+| | Soccer cage | Hoops court |
+|---|---|---|
+| Philadelphia | the Parkway between 20th and 21st | by Logan Circle |
+| San Francisco | Huntington Park, at the top of Nob Hill | California Street, among the banks |
+
+A pin and a beam of light mark each. From 48 m before it to 20 m past it a **Hop off** button is offered (E on a keyboard). Pressed in the
+middle of a trick, it waits for the wheels to be down. The run waits where it was, clock included, and what the game was worth is added to
+the score: at most 8,000, once for each place in a run. Leaving early (the ✕) goes back to the board with nothing.
+
+- **Where they are set:** `skate.spots` in `scripts/race/cities.mjs`: what is played, metres along the run, which side, how far from the
+  middle of the street, who is there and what they say. The city keeps its trees, people, lamps and flags out of them (`FBPitch.holds`). On a
+  hill they are level, on a concrete base.
+- **The people** are the skater's own figure in other clothes (`src/race/player.js`): the outfit's one picture dyed for each side's kit,
+  other skin tones, beanies and heights. Every move is worked out as it happens, like the skating.
+- **Adding a game:** a rules file with no browser in it (`newMatch`, `step`, `worth`), a picture with the same face as `pitch.js` and
+  `court.js` (`build` → `people`, `idle`, `match`; `size`, `name`, `tell`), and a line in `KINDS` in `startSkate` in `game.js`.
+
+**Soccer** (`soccer.js`, `pitch.js`)
 
 - **The match:** three against three, first to three goals. After two and a half minutes the side ahead wins; level, the next goal does.
   The player keeps the skater throughout. The ball comes back off the boards, so there are no throw-ins.
 - **Controls:** the same stick and two buttons. With the ball, hold **Shoot** for power and let go (the stick picks the corner), or
   **Pass** to whoever the stick points at. Without it, **Tackle** slides in, and **Call** asks a teammate for the ball. The stick follows the
   screen: on an upright phone the player attacks up the screen, on a wide one from left to right.
-- **What it is worth:** 1,000 points a goal and 5,000 for winning, added to the run's score (`FBSoccer.worth`). At most 8,000, once a run.
-  The run waits where it was, clock included. Leaving early (the ✕) goes back to the board with nothing.
+- **What it is worth:** 1,000 points a goal and 5,000 for winning.
 - **How hard it is:** the side that is behind tries a little harder. A test plays whole matches: two automatic sides win about half each,
   a player who stands still nearly always loses, and one who runs at goal and shoots for the corners nearly always wins.
-- **Where it is set:** `skate.spots` in `scripts/race/cities.mjs` (metres along the run, which side, how far from the middle of the street,
-  who is there and what they say). The city keeps its trees, people and cars out of it (`FBPitch.holds`). On a hill the pitch is level, on a
-  concrete base.
-- **The people** are the skater's own figure in other clothes (`src/race/player.js`): the outfit's one picture dyed for each side's kit,
-  other skin tones, beanies and heights. Running, kicking, sliding and celebrating are worked out as they happen, like the skating.
-- Another thing to hop off for would be another `kind` of spot: the offer, the wait and the way back are in `startSkate` in `game.js`.
+
+**Hoops** (`hoops.js`, `court.js`)
+
+- **The game:** two against two at one basket, first to five. One point from inside the arc, two from behind it. After the other side's miss
+  or a steal the ball is taken back behind the arc before it counts. Whoever was scored on gets the ball. Fourteen seconds to shoot.
+- **Shooting:** hold **Shoot** to jump and let go at the top, when the dial beside the player's head is in its green part. A shot let go
+  there with nobody close goes in; one let go early or late mostly does not, and a hand in the way makes it harder. Close to the rim it is a
+  layup, with no timing to it, or a dunk with a run at it.
+- **Without the ball:** **Block** jumps (also for a rebound), **Steal** reaches in, and either button asks a teammate for the ball. The
+  camera stands behind the play, so up on the stick is always towards the basket.
+- **What it is worth:** 700 a point and 4,500 for winning.
+- The tests play whole games: even sides win about half each, standing still loses, and shots go in as their timing says.
 
 ### Hills
 
@@ -444,7 +466,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | Trees, lamps, and what stands on the pavements | `src/race/street.js` |
 | The scans behind the trees, walls and street objects, and how they are made | `src/race/real`, `scripts/race/street/` |
 | The skate run: its rules and its picture | `src/race/skate.js` |
-| Pick-up soccer: its rules, its players, and the cage with the match as it is shown | `src/race/soccer.js`, `src/race/player.js`, `src/race/pitch.js` |
+| Hopping off: the people, then each game's rules and its picture | `src/race/player.js`; `src/race/soccer.js`, `src/race/pitch.js`; `src/race/hoops.js`, `src/race/court.js` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
 | Cars parked along an everyday street | `src/race/parked.js` |
