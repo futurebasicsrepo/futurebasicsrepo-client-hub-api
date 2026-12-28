@@ -24,7 +24,8 @@ look are original, and the car names are made up (no car maker's model names, no
    that customer.
 
 A shopper who is not signed in can still race. Their win is kept in their browser as a signed receipt, the finish screen asks them to
-sign in, and the receipt is handed in when they come back signed in.
+sign in, and the receipt is handed in when they come back signed in. Signing in always ends on the shop's page of the game. A browser keeps each
+site's wins apart, so from the hub's page the receipts go along in the address (`signInLink`, `carried` in `game.js`).
 
 ## The home screen
 
@@ -379,7 +380,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | Rules | `src/race.js` |
 | Routes | `src/race-routes.js` |
 | Tables | `race_players`, `race_wins`, `race_runs`, `race_rewards` |
-| The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
+| The shop's section and page template | `docs/race/theme/fb-race.liquid`, `page.race.json`, and `layout-race.liquid` (the theme's `layout/race.liquid`: full screen, no shop header) (copies of what goes in the theme; the race phrase is filled in there only) |
 | Checks | `test/race.test.js`, journey J348 |
 
 The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `wordmark.js`, `roadcars.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js` (and for the skate run `skate.js` and `park.js`), `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.

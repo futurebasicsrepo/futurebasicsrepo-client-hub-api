@@ -8,7 +8,7 @@ import { CITIES, CARS, TIERS, SKATE, skateKey, isSkateKey, checkSkate, seal, uns
 
 const src = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 const { circuits } = JSON.parse(src('race/circuits.json'));
-const win = {}; vm.runInNewContext(src('race/game.js'), { window: win, document: {}, localStorage: { getItem: () => null, setItem() {} }, performance, console });
+const win = {}; vm.runInNewContext(src('race/game.js'), { URL, URLSearchParams, window: win, document: {}, localStorage: { getItem: () => null, setItem() {} }, performance, console });
 const G = win.FBRace;
 vm.runInNewContext(src('race/skate.js'), { window: win, document: {}, console }); // the skate run's rules, with no browser either
 const S = win.FBSkate;
@@ -485,6 +485,13 @@ test('what the skate run is skated on: every piece is the size the rules give it
     assert.ok(box.max.y - box.min.y < Math.max(f.w, 0.24) + (is === 'cones' ? 0 : 0.3), `${is}: ${(box.max.y - box.min.y).toFixed(2)} m wide, the rules say ${f.w}`); }
   assert.ok(seen.size >= 8, `only ${[...seen]} on the course`); for (const f of ['park.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`)); assert.ok(src('race/game.js').includes(`'/${f}'`)); }
   for (const f of ['park-ply.jpg', 'park-cement.jpg']) assert.ok(existsSync(new URL(`../src/race/real/${f}`, import.meta.url)));
+});
+
+test('signing in from the hub takes the wins along: the shop\'s page of the game reads them from the address, and nothing else', () => {
+  const secret = 'x'.repeat(40), r = [1, 2].map(i => ({ city: 'tokyo', receipt: seal(secret, 'receipt', { id: `id-${i}`, city: 'tokyo', timeMs: 90000 + i, position: 1, at: Date.now() }) })), at = 'https://shop.example/account/login?return_url=/pages/race';
+  const link = G.signInLink(at, r, 'https://hub.example'), back = new URL(link).searchParams.get('return_url'); assert.ok(back.startsWith('/pages/race?win=')); const got = G.carried(new URL(back, 'https://shop.example').search); assert.deepEqual([...got], r.map(x => x.receipt)); assert.equal(unseal(secret, 'receipt', got[0]).city, 'tokyo');
+  assert.equal(G.signInLink(at, r, 'https://shop.example'), at, 'on the shop itself they are already there'); assert.equal(G.signInLink(at, [], 'https://hub.example'), at); assert.equal(G.signInLink('', r, 'https://hub.example'), '#');
+  assert.equal(G.carried('?win=<script>~receipt.a').length, 0); assert.equal(G.carried('').length, 0); assert.ok(link.length < 1200);
 });
 
 test('the broadcast: the race is kept as it is driven, and every camera round the course stands over the road or its pavement', () => {

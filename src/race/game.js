@@ -227,11 +227,21 @@
   }
   const placeOf = (cars, who) => [...cars].sort((a, b) => (b.done ? 1e9 - b.done : b.prog) - (a.done ? 1e9 - a.done : a.prog)).indexOf(who) + 1;
 
+  // ---------- signing in ----------
+  // A win made while signed out is a receipt the hub signed, kept in this browser for this site. Signing in ends on the shop's page of the game, so
+  // when the game is being played somewhere else (the hub's page) the receipts go along in the address the shop comes back to, and are read there.
+  function signInLink(url, receipts, here) { if (!url) return '#'; let u; try { u = new URL(url, here); } catch { return url; } if (u.origin === here || !receipts || !receipts.length) return url;
+    const key = u.searchParams.has('return_to') && !u.searchParams.has('return_url') ? 'return_to' : 'return_url', back = u.searchParams.get(key) || '/'; u.searchParams.set(key, back + (back.includes('?') ? '&' : '?') + 'win=' + receipts.slice(-8).map(r => r.receipt).join('~')); return u.href; }
+  const carried = search => (new URLSearchParams(search || '').get('win') || '').split('~').filter(r => /^receipt\.[\w-]+\.[\w-]+$/.test(r)).slice(0, 8);
+
   // ---------- the game ----------
   function mount(root, opts = {}) {
     const api = (opts.api || '').replace(/\/$/, ''), assets = (opts.assets || '').replace(/\/$/, ''), shop = (opts.shopUrl || '').replace(/\/$/, '');
     let T = null, circuits = [], prog = store.get('fbrace.progress', { wins: {}, rewards: [], receipts: [], car: 'formula' }), signedIn = Boolean(opts.customer), sound = store.get('fbrace.sound', true), race = null, raf = 0, audio = null;
     prog.wins ||= {}; prog.rewards ||= []; prog.receipts ||= [];
+    // wins made on another site of ours before signing in (the hub's own page of the game) come along in the address: see signInLink
+    { const got = carried(location.search); if (got.length) { for (const r of got) prog.receipts = [...prog.receipts.filter(x => x.receipt !== r), { city: 'carried-' + r.slice(-8), receipt: r }].slice(-12); store.set('fbrace.progress', prog); try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address stays as it was */ } } }
+    const signIn = () => signInLink(opts.signInUrl, prog.receipts, location.origin);
     const save = () => store.set('fbrace.progress', prog);
     const won = id => Boolean(prog.wins[id]), open = id => { const i = ORDER.indexOf(id); return i <= 0 || won(ORDER[i - 1]); }, owned = id => id === 'formula' || won(id);
     const call = async (path, body) => { if (!api) return null; try { const r = await fetch(api + '/v1/public/race' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, customer: opts.customer || undefined }) }); return r.ok ? await r.json() : { error: (await r.json().catch(() => ({}))).error || 'The reward service did not answer' }; } catch { return { error: 'offline' }; } };
@@ -248,7 +258,7 @@
     let H = null; const home = id => H.open(typeof id === 'string' ? id : undefined);
     // the trees, walls and street objects are pictures that come over the network: the loading screen waits for them, but not for long
     const settled = scene => Promise.race([Promise.all(scene.userData.fbWait || []), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {});
-    const menu = () => window.FBHome.create({ $, root, ui, show, assets, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, wins: () => prog.wins, won, open, signedIn: () => signedIn, signInUrl: opts.signInUrl, google: Boolean(opts.mapsKey), stop: stopRace,
+    const menu = () => window.FBHome.create({ $, root, ui, show, assets, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
       reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); } });
     const shape = c => { const xs = c.points.map(p => p[1]), ys = c.points.map(p => p[0]), k = Math.cos(c.center[0] * Math.PI / 180), w = (Math.max(...xs) - Math.min(...xs)) * k, h = Math.max(...ys) - Math.min(...ys), s = 84 / Math.max(w, h); return c.points.filter((_, i) => i % 3 === 0).map(p => `${(50 + ((p[1] - (Math.max(...xs) + Math.min(...xs)) / 2) * k) * s).toFixed(1)},${(50 - (p[0] - (Math.max(...ys) + Math.min(...ys)) / 2) * s).toFixed(1)}`).join(' '); };
     function reward(r) {
@@ -505,7 +515,7 @@
         <p class="fbr-lede">${win ? `${medal}. ${num(target)} was the score to beat${record ? ', and this is your best run' : ''}.` : `${medal ? medal + '. ' : ''}${num(target)} wins the code. Link your tricks: land on a rail straight out of a flip, and hold Trick to manual from one thing to the next.`}</p>
         <p class="fbr-mono fbr-foot">${run.tricks} tricks · best combo ${num(run.best)} · ${run.bails} bail${run.bails === 1 ? '' : 's'}</p>
         ${got ? `<button class="fbr-reward" data-reward><span class="fbr-mono">You won · ${got.percent}% off</span><b>${got.code}</b><span>Tap to use it</span></button>`
-          : win && !signedIn ? `<a class="fbr-reward" href="${opts.signInUrl || '#'}"><span class="fbr-mono">10% off is waiting</span><b>Sign in to get your code</b><span>Your run is saved on this device</span></a>`
+          : win && !signedIn ? `<a class="fbr-reward" href="${signIn()}"><span class="fbr-mono">10% off is waiting</span><b>Sign in to get your code</b><span>Your run is saved on this device</span></a>`
           : win && out && out.error ? `<p class="fbr-mono fbr-foot">Your run is saved. The code could not be made just now: open the game again later.</p>` : ''}
         <div class="fbr-row"><button class="fbr-btn fbr-go" data-again>Skate again</button><button class="fbr-btn fbr-ghost" data-home>Home</button></div></section>`));
       const b = s => el.querySelector(s); b('[data-again]').onclick = () => startSkate(c); b('[data-home]').onclick = () => home('skate'); if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
@@ -541,7 +551,7 @@
       const el = show($(`<section class="fbr-screen fbr-won ${podium ? '' : 'lost'}"><p class="fbr-mono">${c.name} · ${fmt(ms)}</p><h2 class="fbr-big">P${pos}</h2>
         <p class="fbr-lede">${podium ? (first ? `Podium. You unlocked the <b>${car.name}</b>${nextId ? ` and <b>${circuits.find(x => x.id === nextId).name}</b>` : ''}.` : 'Podium again. Your best time is kept.') : 'Off the podium. Brake where the line turns red, and get on the power early.'}</p>
         ${got ? `<button class="fbr-reward" data-reward><span class="fbr-mono">You won · ${got.percent}% off</span><b>${got.code}</b><span>Tap to use it</span></button>`
-          : podium && !signedIn ? `<a class="fbr-reward" href="${opts.signInUrl || '#'}"><span class="fbr-mono">${all ? '20' : '10'}% off is waiting</span><b>Sign in to get your code</b><span>Your win is saved on this device</span></a>`
+          : podium && !signedIn ? `<a class="fbr-reward" href="${signIn()}"><span class="fbr-mono">${all ? '20' : '10'}% off is waiting</span><b>Sign in to get your code</b><span>Your win is saved on this device</span></a>`
           : podium && out && out.error ? `<p class="fbr-mono fbr-foot">Your win is saved. The code could not be made just now: open the race again later.</p>` : ''}
         <div class="fbr-row">${podium && nextId ? '<button class="fbr-btn fbr-go" data-next>Next city</button>' : '<button class="fbr-btn fbr-go" data-again>Race again</button>'}<button class="fbr-btn fbr-ghost" data-home>Home</button>${run.film ? '<button class="fbr-btn fbr-ghost" data-watch>Watch replay</button>' : ''}</div></section>`));
       // the replay runs behind the result (the panel is glass over it); Watch replay clears the panel away, and a tap brings it back
@@ -615,5 +625,5 @@
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
-  window.FBRace = { mount, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
+  window.FBRace = { mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
 })();
