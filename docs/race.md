@@ -98,9 +98,11 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
 
 **Detail steps down on slow devices.** `look.js` watches the frame time and gives up detail one step at a time: sharpness, then glow
 and blur, then shadows. The race never slows down to keep the picture. `localStorage['fbrace.quality']` (0 to 3) pins a level for
-testing.
+testing. At level 0 the walls and road also leave out their finest wear.
 
-The cars, the weather and most of the buildings are modelled in code, not scanned. The next step up in realism for the cities is
+The loading screen waits up to five seconds for the trees, wall surfaces and street objects, so they do not appear mid-race.
+
+The cars, the weather and the shapes of the buildings are modelled in code; their surfaces, the trees and the street objects are scans. The next step up in realism for the cities is
 Google's photorealistic 3D tiles, which needs a Maps key.
 
 ### The weather
@@ -145,8 +147,8 @@ still set by its grip, so the steering is no harder than before.
 
 ## The fronts
 
-`src/race/fronts.js` draws every wall of a city with one shader, in metres, as one mesh. Nothing is a picture, so a front is as sharp at
-3 m as at 300. In each bay and floor there is a window set back into the wall: its frame, sill and lintel, the shadow the sun throws into
+`src/race/fronts.js` draws every wall of a city with one shader, in metres, as one mesh. Its windows, shops and ornament are drawn, not
+pictures, so a front is as sharp at 3 m as at 300; only the surface of the wall itself is a photograph. In each bay and floor there is a window set back into the wall: its frame, sill and lintel, the shadow the sun throws into
 it, and a room behind the glass that shifts as the car goes by. At street level there are shops with a name over the window (plain words
 for what is sold, no real business). `KINDS` is the list of building types: brick, stone, Haussmann with iron balconies, stucco,
 Victorian boards, tiled blocks with air-conditioners, office piers, ribbon windows, glass, and a slate mansard. Each has its own bay,
@@ -225,9 +227,20 @@ Set in the city's `theme` in `cities.mjs`, drawn by `city.js`:
 
 ### How the street is made to look real
 
-- **Trees** are crowns of leaf cards (one shape, repeated), lit as one soft mass and darker underneath; they cast leaf-shaped shadows.
+- **Trees** (`src/race/street.js`) are photographs of real ones: two scanned trees pictured from eight sides, with their colour and with
+  which way each leaf faces. A tree in the city is one upright card that turns to whoever looks and shows the two nearest pictures, blended;
+  the sun lights it by its leaves' own directions, and it throws a tree's shadow. If the pictures do not arrive, the drawn trees are used.
+- **Wall surfaces** are photographs too (`walls.jpg`): brick, plaster, weathered stone, cast concrete. `fronts.js` lays them in metres over
+  the building's own colour, with their relief, and lays the weathered stone again very large so no repeat shows. Water streaks run down
+  from cornices and sills, windows mirror the street opposite, and shops have shelves, counters and hanging lamps behind the glass. The
+  plain parts of a stone landmark get the same surface (`weather`).
+- **Wear** (`WEAR` in `look.js`) is worked out in the surface's own shader, so it never repeats: wheel tracks, repairs, sealed cracks and
+  photographed ones, dust at the edges, chipped paint and kerbs, scuffs and rain marks on the barriers.
+- **On the pavement**: benches, planters, hydrants, lantern posts (Paris, London, Philadelphia) and bus shelters, all behind the barriers.
+  They are put away when too far off to be made out.
+- **Shade and air** (quality 2 and 3): things darken where they come close to each other, and the air glows a little towards a low sun.
 - **Windows** in a photographed front are found once, when the picture loads (the darkest part of it), and become glass that mirrors the
-  sky; the picture's light and dark become a little relief, so brick and stone catch the sun.
+  sky; the picture's light and dark become a little relief, so brick and stone catch the sun. (Only where `fronts.js` did not load.)
 - **Walls** darken where they meet the pavement, as less of the sky reaches them there.
 - **The ground** photograph is a metre or two to the dot, so a fine grain is laid over it (stronger on grass) to stop it reading as a blur
   at the height of a car.
@@ -323,6 +336,8 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | Rain at night: light, wet road, rain, spray | `src/race/storm.js` |
 | The grid shots and the replay | `src/race/tv.js` |
 | The fronts of the buildings | `src/race/fronts.js` |
+| Trees, lamps, and what stands on the pavements | `src/race/street.js` |
+| The scans behind the trees, walls and street objects, and how they are made | `src/race/real`, `scripts/race/street/` |
 | The skate run: its rules and its picture | `src/race/skate.js` |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
@@ -334,7 +349,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 

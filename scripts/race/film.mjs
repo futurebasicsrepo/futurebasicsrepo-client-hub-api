@@ -20,7 +20,7 @@ const SIDE = [{ cam: [-8.0, 3.4, .75, 18, 2.2, 1.9, 46], cam2: [-6.2, 2.7, .95, 
 // (a front shot needs about 14 points of straight road). In Las Vegas the second shot is from beside the car: at dusk the headlights bleach the
 // road in front of it.
 const BESIDE = { up: { cam: [2.4, -6.2, .7, 1.9, .4, .2, 62], cam2: [.6, -5.6, .8, 1.0, .4, .2, 62] }, side: { cam: [2.6, -6.4, .7, 4.2, .4, .75, 40], cam2: [.6, -5.8, .8, 3.0, .4, .75, 40] } };
-const CITIES = { philadelphia: ['golden', 505, 150], 'san-francisco': ['clear', 462, 490], 'las-vegas': ['dusk', 576, 618, BESIDE], paris: ['golden', 452, 205], tokyo: ['storm', 44, 170], 'hong-kong': ['storm', 204, 286], london: ['rain', 604, 156] };
+const CITIES = { philadelphia: ['golden', 505, 150], 'san-francisco': ['clear', 462, 490], 'las-vegas': ['dusk', 576, 618, BESIDE], paris: ['clear', 196, 60], tokyo: ['storm', 44, 170], 'hong-kong': ['storm', 204, 286], london: ['rain', 604, 156] };
 // the skate run: seconds into a run by the game's own automatic player (which always skates the same run)
 const SKATE = { up: [{ t: 21.2, n: 42, cam: [-3.7, -1.3, .42, 3, .35, .35, 64], cam2: [-3.0, -.9, .5, 3, .3, .4, 62] }, { t: 22.85, n: 48, cam: [4.3, 1.7, .38, -2, -.5, .2, 60], cam2: [3.6, 1.4, .5, -2, -.45, .25, 58] }, { t: 32.66, n: 36, cam: [4.4, 1.6, .35, -2, -.5, .25, 62], cam2: [3.8, 1.4, .45, -2, -.45, .25, 60] }],
   side: [{ t: 21.2, n: 42, cam: [-3.9, 1.4, .42, 4, 1.3, .75, 44], cam2: [-3.2, 1.2, .5, 4, 1.1, .75, 44] }, { t: 22.85, n: 48, cam: [4.4, -1.5, .4, -2, -1.6, .75, 44], cam2: [3.7, -1.3, .5, -2, -1.4, .75, 44] }, { t: 32.66, n: 36, cam: [4.5, -1.5, .35, -2, -1.6, .75, 46], cam2: [3.9, -1.3, .45, -2, -1.4, .75, 46] }] };
