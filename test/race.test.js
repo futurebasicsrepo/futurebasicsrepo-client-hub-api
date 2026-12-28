@@ -480,7 +480,7 @@ test('the road cars: six different bodies with wheels in their arches, and the n
   // the logo: the same outline as the hub's own file, and nothing in the game types the name in a font instead
   const own = src('icons/wordmark-white.svg').match(/ d="([^"]+)"/)[1], flat = d => d.replace(/\s+/g, ' ').trim(); assert.equal(flat(w.FBWord.OUTLINE), flat(own), 'src/race/wordmark.js is not the logo in src/icons/wordmark-white.svg');
   for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'city.js', 'fronts.js', 'tv.js', 'storm.js']) assert.doesNotMatch(src(`race/${f}`), /fillText\([^)]*future basics/i, `${f} types the name in a font`);
-  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'park.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
+  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'park.js', 'pitch.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
   for (const f of ['wordmark.js', 'roadcars.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); }
   // the cars are ours: none carries a maker's name
   assert.doesNotMatch(src('race/roadcars.js') + JSON.stringify(G.CARS), /mustang|lamborghini|ferrari|nissan|skyline|gt-?r\b|renault|toyota|ae86|mazda|porsche|austin|cooper/i);
@@ -500,7 +500,28 @@ test('the picture: the grandstand is never in the road, and the race waits for a
   // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
   assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
   // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
-  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'player.js', 'pitch.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+});
+
+// ---------- hopping off the board: pick-up soccer ----------
+test('pick-up soccer: every match ends, the ball stays in the cage, even sides are even, standing still loses, and playing it well wins', () => {
+  const w = {}; vm.runInNewContext(src('race/soccer.js'), { window: w }); const J = w.FBSoccer, N = 40;
+  const play = (seed, how, auto) => { const m = J.newMatch(seed, { auto }); let t = 0, hold = 0; while (!m.over && t++ < 60 * 600) { J.step(m, 1 / 60, how(m, hold)); hold = m.men[0].hold; const b = m.ball; if (!(Math.abs(b.u) <= J.HL + 0.76 && Math.abs(b.v) <= J.HW && b.z >= 0.1 && b.z <= 3.11) || m.men.some(p => !(Math.abs(p.u) <= J.HL && Math.abs(p.v) <= J.HW))) assert.fail(`match ${seed}: something left the cage`); m.events.length = 0; } assert.ok(m.over, `match ${seed} never ended`); return m; };
+  const all = (how, auto) => Array.from({ length: N }, (_, i) => play(i + 1, how, auto)), wins = l => l.filter(m => m.won).length;
+  const even = all(() => ({}), true), idle = all(() => ({})), good = all((m, hold) => { const p = m.men[0], b = m.ball; if (m.owner !== 0) { const L = Math.hypot(b.u - p.u, b.v - p.v) || 1; return { x: (b.u - p.u) / L, y: (b.v - p.v) / L }; } const near = Math.hypot(J.HL - p.u, p.v) < 7.5; return { x: 1, y: near ? (p.v > 0 ? -0.6 : 0.6) : -p.v * 0.15, shoot: near && hold < 0.3 }; });
+  assert.ok(wins(even) > N * 0.3 && wins(even) < N * 0.75, `${wins(even)} of ${N} between even sides`); assert.ok(wins(idle) < N * 0.35, `${wins(idle)} won standing still`); assert.ok(wins(good) > N * 0.8, `${wins(good)} won by playing`);
+  for (const m of [...even, ...idle, ...good]) { assert.ok(Math.max(...m.score) <= 3 && m.score[0] !== m.score[1]); assert.ok(J.worth(m) <= 8000 && J.worth(m) >= 0); assert.equal(J.worth(m), m.score[0] * 1000 + (m.won ? 5000 : 0)); }
+  assert.ok(even.reduce((a, m) => a + m.clock, 0) / N < 110, 'a match takes under two minutes'); assert.equal(JSON.stringify(play(3, () => ({}), true).score), JSON.stringify(even[2].score), 'the same seed is the same match');
+});
+test('the cage stands beside both skate runs, level, clear of the road, and nothing is built or planted in it', () => {
+  const w = {}; vm.runInNewContext(src('race/pitch.js'), { window: w }); const game = src('race/game.js');
+  for (const c of [phl, runs[0]]) { const spot = c.skate.spots.find(s => s.kind === 'soccer'), track = G.buildTrack(c), hill = c.hill ? win.FBHills.heights(JSON.parse(src(`race/real/${c.id}-hill.json`))).at : null, course = S.plan(track, c.skate, 7, hill), P = w.FBPitch.place(course, S.at, spot, hill), inside = w.FBPitch.holds(P), cs = Math.cos(P.h), sn = Math.sin(P.h), at = (u, v) => [P.x + u * cs - v * sn, P.y + u * sn + v * cs];
+    assert.ok(spot.at > 60 && spot.at < course.length - 60 && spot.who && spot.line); assert.ok(inside(P.x, P.y) && inside(...at(P.hu, P.hv)) && !inside(...at(0, P.side * -40)));
+    let near = Infinity, own = 0; const real = JSON.parse(src(`race/real/${c.id}.json`)); for (let u = -P.hu; u <= P.hu; u += 1) for (const v of [-P.hv, 0, P.hv]) { const [x, y] = at(u, v); for (const q of track.P) near = Math.min(near, Math.hypot(q.x - x, q.y - y)); if (hill) { assert.ok(hill(x, y) < P.z && hill(x, y) > P.low, 'the ground comes up through the pitch, or falls away from under it'); own++; } }
+    assert.ok(near > 13, `${c.id}: ${near.toFixed(1)} m from the middle of the road`); if (c.hill) assert.ok(own > 0 && P.z - P.low < 4); assert.ok(real.buildings.length > 100); }
+  // the run waits while the match is on, the bonus is given once, and the files are served and asked for
+  assert.match(game, /if \(play\) return matchFrame\(real_dt, now\);\s+S\.step\(run, dt, input\(\)\);/); assert.match(game, /if \(!play \|\| play\.left\) return; play\.left = true;/); assert.match(game, /played = true; mode\(false\)/); assert.match(game, /const mode = on => \{[^\n]*letGo\(\);/, 'a finger held down as she hops off is not still held after');
+  for (const f of ['soccer', 'player', 'pitch']) { assert.ok(src('race-routes.js').includes(`'/race/${f}.js'`), f); assert.ok(game.includes(`'/${f}.js'`), f); }
 });
 
 test('what the skate run is skated on: every piece is the size the rules give it, and always the same piece in the same place', async () => {
