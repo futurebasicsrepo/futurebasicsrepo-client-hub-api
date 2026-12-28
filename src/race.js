@@ -37,6 +37,13 @@ export function customerOf(token, secret, now = Date.now()) {
 export const customerToken = (id, secret, now = Date.now()) => { const ts = Math.floor(now / 1000); return `${id}.${ts}.${mac(secret, `${id}.${ts}`)}`; };
 
 // a race is at least 3 km: one lap of most circuits, two of the shortest (the game's buildTrack counts laps the same way)
+// "bytes=0-1", "bytes=500-", "bytes=-200" against a file of `size` bytes: { from, to }, { bad: true } when it asks past the end, or null when
+// there is no range (or one this does not read), which is answered with the whole file
+export function byteRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim()); if (!m || (!m[1] && !m[2])) return null;
+  const from = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), to = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (from >= size || (!m[1] && !Number(m[2]))) return { bad: true }; return to < from ? null : { from, to };
+}
 export const raceMetres = lengthM => Number(lengthM) * Math.max(1, Math.ceil(3000 / Number(lengthM)));
 // the least time a race of this length can be driven in
 export const leastMs = metres => Math.round(Number(metres) / TOP_SPEED * 1000);
