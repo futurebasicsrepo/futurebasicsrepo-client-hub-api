@@ -27,7 +27,7 @@ const DRIVER = `window.__perfDrive=async(el,pts,{type='pen',multi=null,frames=30
   const t0=performance.now();ev('pointerup',pts.at(-1)[0],pts.at(-1)[1]);if(multi)ev('pointerup',multi.at(-1)[0],multi.at(-1)[1],8,{isPrimary:false});await fr();await fr();const rel=performance.now()-t0;
   return{frames:times.length,avg:times.reduce((s,x)=>s+x,0)/times.length,release:rel}};
 window.__perfSlide=async(sel)=>{const i=document.querySelector(sel);if(!i)return null;const fr=()=>new Promise(r=>requestAnimationFrame(t=>r(t)));const mn=+i.min,mx=+i.max;let last=await fr();const ts=[];
-  for(let f=0;f<20;f++){i.value=String(mn+(mx-mn)*(f%10)/10);i.dispatchEvent(new Event('input',{bubbles:true}));const t=await fr();ts.push(t-last);last=t}i.dispatchEvent(new Event('change',{bubbles:true}));const t0=performance.now();await new Promise(r=>setTimeout(r,400));await fr();
+  for(let f=0;f<40;f++){i.value=String(mn+(mx-mn)*(f%10)/10);i.dispatchEvent(new Event('input',{bubbles:true}));const t=await fr();ts.push(t-last);last=t}i.dispatchEvent(new Event('change',{bubbles:true}));const t0=performance.now();await new Promise(r=>setTimeout(r,400));await fr();
   return{frames:ts.length,avg:ts.reduce((s,x)=>s+x,0)/ts.length,release:performance.now()-t0-400}};
 window.__perfClick=async(sel)=>{const fr=()=>new Promise(r=>requestAnimationFrame(t=>r(t)));await fr();const t0=performance.now();document.querySelector(sel)?.click();await fr();await fr();return{once:performance.now()-t0}};`;
 const line = (x0, y0, x1, y1, n = 40) => Array.from({ length: n }, (_, i) => [x0 + (x1 - x0) * i / (n - 1), y0 + (y1 - y0) * i / (n - 1)]);
@@ -43,6 +43,10 @@ export async function runPerf({ base, token, playwright = null, rate = 4, only =
     const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
     const cdp = await ctx.newCDPSession(p); await cdp.send('Performance.enable');
     const busy = async () => { const m = (await cdp.send('Performance.getMetrics')).metrics; return (m.find(x => x.name === 'TaskDuration')?.value || 0) * 1000; };
+    // the Studio and the machine's clock take turns: while the clock reads, the Studio runs at full speed (a slowed browser spins even with
+    // nothing to do) and its animations stand still, so nothing of the Studio's can make the machine look slow and earn itself a longer limit
+    await cdp.send('Animation.enable'); const play = playbackRate => cdp.send('Animation.setPlaybackRate', { playbackRate });
+    const throttle = async () => { await play(1); await cdp.send('Emulation.setCPUThrottlingRate', { rate }); }, full = () => cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }), rest = async () => { await full(); await play(0); };
     // one measurement: main-thread time over the run divided by its frames
     const measure = async (group, name, fn, frame = p) => {
       if (!(await frame.evaluate(() => typeof window.__perfDrive === 'function'))) await frame.evaluate(DRIVER); // a new graphic is saved to its own address, which loads the page again
@@ -50,9 +54,8 @@ export async function runPerf({ base, token, playwright = null, rate = 4, only =
       const out = { group, name, main: r.frames ? (t1 - t0 - (r.release || 0)) / r.frames : null, frame: r.avg ?? null, release: r.release ?? null, once: r.once ?? null };
       for (const k of ['main', 'frame', 'release', 'once']) if (out[k] != null) out[k] = Math.round(out[k] * 10) / 10;
       results.push(out); await p.waitForTimeout(350);
-      const before = reading; reading = await machine.time(); out.speed = machineSpeed([before, reading], BUDGETS._machine); out.machine = [before, reading];
+      const before = reading; await rest(); reading = await machine.time(); await throttle(); out.speed = machineSpeed([before, reading], BUDGETS._machine); out.machine = [before, reading];
     };
-    const throttle = () => cdp.send('Emulation.setCPUThrottlingRate', { rate }), full = () => cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const drive = (sel, pts, o = {}) => ({ src: ([sel, pts, o]) => window.__perfDrive(document.querySelector(sel), pts, o), arg: [sel, pts, o] });
 
     // ---- the picture: a graphic with layers ----

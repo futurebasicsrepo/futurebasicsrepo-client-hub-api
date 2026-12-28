@@ -27,8 +27,10 @@ export async function openMachine({ playwright, rate = 4, frames = 10 } = {}) {
   await p.setContent(PAGE); const cdp = await p.context().newCDPSession(p); await cdp.send('Performance.enable');
   const busy = async () => ((await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration')?.value || 0) * 1000;
   await p.evaluate(() => window.__machine(20)); // the first frames compile the script and fill the caches: not timed
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate });
-  const time = async () => { const t0 = await busy(), r = await p.evaluate(n => window.__machine(n), frames), t1 = await busy(); return { main: (t1 - t0) / r.frames, frame: r.avg }; };
+  // slowed only while it reads: a slowed browser spins even when it has nothing to do, and between readings that would take one of a
+  // runner's two processors away from the Studio it is there to be fair to
+  const slow = r => cdp.send('Emulation.setCPUThrottlingRate', { rate: r });
+  const time = async () => { await slow(rate); try { const t0 = await busy(), r = await p.evaluate(n => window.__machine(n), frames), t1 = await busy(); return { main: (t1 - t0) / r.frames, frame: r.avg }; } finally { await slow(1); } };
   await time();
   return { time, close: () => b.close() };
 }
