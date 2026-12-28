@@ -60,7 +60,7 @@ export function checkFinish({ ticket, city, timeMs, position, lengthM, now = Dat
   return { ok: { city, timeMs: t, position: p, win: p <= 3 } };
 }
 // ---- the skate run: a second way to play a city, for points (src/race/skate.js). A run that reaches its target is a win. ----
-export const SKATE = ['philadelphia'];                       // the cities with a skate run
+export const SKATE = ['philadelphia', 'san-francisco'];                     // the cities with a skate run
 export const skateKey = city => `skate-${city}`;             // how a skate win is kept beside the race wins
 export const isSkateKey = key => SKATE.some(c => skateKey(c) === key);
 const SKATE_TOP = 24, SKATE_RATE = 6000;                     // m/s no skater in the game reaches, and points a second no run can average

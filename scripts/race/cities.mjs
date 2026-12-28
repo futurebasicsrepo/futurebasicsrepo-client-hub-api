@@ -158,3 +158,27 @@ export const CITIES = [
       { name: 'The Shard', at: [51.5045, -0.0865], kind: 'pyramid', h: 310, w: 60, c: 0xa9c4d6, far: 1 },
     ] },
 ];
+
+// Streets with a course of their own, for the skate run only: a city whose race circuit has no stretch worth skating. `city` is the city it
+// is in (a win is kept under that), and `hill` says it is laid on the real ground heights (scripts/race/build-hill.mjs).
+// California Street, San Francisco: from Grace Cathedral over the top of Nob Hill, down the cable car line through Chinatown and the
+// banks to Market Street, 80 metres down to 4. The loop is closed along Sacramento Street, a block to the north.
+const SF = CITIES.find(c => c.id === 'san-francisco');
+export const RUNS = [
+  { id: 'california-street', city: 'san-francisco', name: 'San Francisco', country: 'USA', hill: true,
+    // lanes: where across the road (metres, + to her left) things may stand: not on the uphill cable car track, where the cars come up to meet her
+    skate: { from: 5, to: 180, target: 30000, name: 'California Street', lanes: [-5, -3.2, -1.4, 5], cars: { first: 330, every: 300, speed: 4.2, off: 1.75 },
+      sun: [172, 27] }, // the street looks east: late in the day the sun stands over Nob Hill behind her and shines the length of it
+    corners: [[37.79149, -122.41355], [37.79360, -122.39706], [37.79456, -122.39730], [37.79243, -122.41367]],
+    // kerbside: an everyday street, with cars parked along it, trees in the pavement and people walking, where a race course has barriers
+    theme: { ...SF.theme, trees: '', palms: '', kerbside: 'California', crowd: 'California' },
+    water: SF.water, parks: [[[37.79240, -122.41225], [37.79250, -122.41130], [37.79195, -122.41118], [37.79184, -122.41213]], [[37.79283, -122.40585], [37.79290, -122.40530], [37.79215, -122.40515], [37.79208, -122.40570]]],
+    known: { 'Grace Cathedral': 'Grace Cathedral', 'Fairmont San Francisco': 'Fairmont Hotel', 'Fairmont Hotel': 'Fairmont Hotel', 'InterContinental Mark Hopkins': 'Mark Hopkins', 'Mark Hopkins Hotel': 'Mark Hopkins', 'Pacific-Union Club': 'Pacific-Union Club', 'Old Saint Mary\'s Cathedral': 'Old St Mary\'s', 'Old St. Mary\'s Cathedral': 'Old St Mary\'s', '555 California Street': '555 California', 'Merchants Exchange Building': 'Merchants Exchange', 'Bank of California Building': 'Bank of California' },
+    landmarks: [
+      { name: 'Transamerica Pyramid', at: [37.7952, -122.4028], kind: 'pyramid', h: 260, w: 53, c: 0xf2f0ea, call: 0 },
+      { name: 'Bay Bridge', at: [37.7880, -122.3880], to: [37.8100, -122.3640], kind: 'bridge', h: 150, c: 0xc3c9cf, far: 1 },
+      { name: 'Ferry Building', at: [37.7955, -122.3934], kind: 'ferrybuilding', w: 200, d: 36, h: 17, tower: 75, c: 0xe9e4d8, c2: 0x7d8a8f, rot: 233, far: 1 },
+      { name: 'Coit Tower', at: [37.8024, -122.4058], kind: 'tower', h: 64, w: 12, sides: 20, taper: 0.9, cap: 'crown', c: 0xf5f3ee, hill: 70, far: 1 },
+      { name: 'Salesforce Tower', at: [37.7897, -122.3969], kind: 'skyscraper', h: 326, w: 50, d: 50, c: 0xa9c4d6, cap: 'round', far: 1 },
+    ] },
+];

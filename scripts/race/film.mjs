@@ -25,6 +25,10 @@ const CITIES = { philadelphia: ['golden', 505, 150], 'san-francisco': ['clear', 
 const SKATE = { up: [{ t: 21.2, n: 42, cam: [-3.7, -1.3, .42, 3, .35, .35, 64], cam2: [-3.0, -.9, .5, 3, .3, .4, 62] }, { t: 22.85, n: 48, cam: [4.3, 1.7, .38, -2, -.5, .2, 60], cam2: [3.6, 1.4, .5, -2, -.45, .25, 58] }, { t: 32.66, n: 36, cam: [4.4, 1.6, .35, -2, -.5, .25, 62], cam2: [3.8, 1.4, .45, -2, -.45, .25, 60] }],
   side: [{ t: 21.2, n: 42, cam: [-3.9, 1.4, .42, 4, 1.3, .75, 44], cam2: [-3.2, 1.2, .5, 4, 1.1, .75, 44] }, { t: 22.85, n: 48, cam: [4.4, -1.5, .4, -2, -1.6, .75, 44], cam2: [3.7, -1.3, .5, -2, -1.4, .75, 44] }, { t: 32.66, n: 36, cam: [4.5, -1.5, .35, -2, -1.6, .75, 46], cam2: [3.9, -1.3, .45, -2, -1.4, .75, 46] }] };
 
+// San Francisco: a cable car climbing past, a rail on the way down the steep block, and a kickflip off a ramp with the hill falling away. Heights are above the street under the camera.
+const HILL = { up: [{ t: 19.4, n: 46, cam: [-4.6, -1.5, 1.5, 7, .5, .9, 66], cam2: [-3.8, -1.3, 1.5, 7, .7, 1.0, 64] }, { t: 28.95, n: 44, cam: [-4.4, -1.6, 1.25, 7, 0, .5, 66], cam2: [-3.6, -1.9, 1.15, 7, .1, .5, 64] }, { t: 38.7, n: 36, cam: [-4.2, -1.8, .55, 5, .2, 1.1, 66], cam2: [-3.8, -1.6, .6, 5, .2, 1.2, 66] }],
+  side: [{ t: 19.4, n: 46, cam: [-4.8, -2.0, 1.4, 8, 1.8, 1.2, 48], cam2: [-4.0, -1.8, 1.4, 8, 1.9, 1.2, 48] }, { t: 28.95, n: 44, cam: [-4.6, -2.6, 1.2, 7, 1.4, .8, 50], cam2: [-3.8, -2.8, 1.1, 7, 1.4, .8, 50] }, { t: 38.7, n: 36, cam: [-4.6, -2.0, .55, 6, 1.6, 1.3, 50], cam2: [-4.0, -1.8, .6, 6, 1.6, 1.4, 50] }] };
+
 // the garage: each car in its own city, on a straight, three quarters from the front
 const GARAGE = { formula: ['philadelphia', 'golden', 430], philadelphia: ['philadelphia', 'clear', 150], 'san-francisco': ['san-francisco', 'golden', 475], 'las-vegas': ['las-vegas', 'dusk', 612], paris: ['paris', 'golden', 205], tokyo: ['tokyo', 'storm', 172], 'hong-kong': ['hong-kong', 'storm', 288], london: ['london', 'overcast', 158] };
 const CAR = [7.4, -4.1, 1.1, -.6, .75, .3, 45], AHEAD = [[1.6, -2.6], [2.8, 2.6], [4.4, -1.6], [6, 2.4], [8, -2]], BEHIND = [[-3, -3], [-5, 3], [-8, -2], [-11, 2], [-14, 0]];
@@ -36,8 +40,8 @@ async function shoot(name, city, sky, cut, shots, car = '') {
     await p.addInitScript(([sky, cities, quality, car]) => { const S = (k, v) => localStorage.setItem('fbrace.' + k, JSON.stringify(v)); S('quality', quality); S('steer', 'assist'); S('sound', false); S('sky', sky); S('progress', { wins: Object.fromEntries(cities.map(c => [c, { bestMs: 99999, pos: 1 }])), rewards: [], receipts: [], car });
       // the page's clock: held, then stepped by hand
       const real = window.requestAnimationFrame.bind(window); let waiting = []; window.__held = false; window.__t = 0; window.requestAnimationFrame = f => window.__held ? waiting.push(f) : real(t => { if (window.__held) waiting.push(f); else f(window.__t = t); }); window.__tick = ms => { window.__t += ms; const l = waiting; waiting = []; for (const f of l) f(window.__t); }; }, [sky, Object.keys(CITIES), quick ? 1 : 3, car || 'formula']);
-    await p.goto(base + '/race'); await p.waitForSelector('.fbr-home.in'); const skate = city === 'skate';
-    if (skate) await p.click('[data-mode=skate]'); else await p.click(`[data-to="${Object.keys(CITIES).indexOf(city)}"]`); await p.waitForSelector(`.fbr-page.on[data-page="${city}"]`); await p.click('[data-play]');
+    await p.goto(base + '/race'); await p.waitForSelector('.fbr-home.in'); const skate = city.startsWith('skate');
+    if (skate) await p.click(`[data-to="${await p.evaluate(id => [...document.querySelectorAll('.fbr-page')].findIndex(x => x.dataset.page === id), city)}"]`); else await p.click(`[data-to="${Object.keys(CITIES).indexOf(city)}"]`); await p.waitForSelector(`.fbr-page.on[data-page="${city}"]`); await p.click('[data-play]');
     await p.waitForSelector('.fbr-hud', { timeout: 180000 }); await p.addStyleTag({ content: '.fbr-hud,.fbr-reel,.fbr-wipe{display:none!important}' }); await p.waitForFunction(s => window.fbr.run && (s ? window.fbr.run.go : window.fbr.run.tape), skate, { timeout: 120000 }); await p.waitForTimeout(900);
     await p.evaluate(skate => { window.__held = true; if (skate) { const S = window.FBSkate, step = S.step; S.step = (r, dt) => step(r, dt, S.auto(r)); } }, skate); await p.waitForTimeout(400);
     // the picture without what is only there to help a driver: the racing line and the landmarks' names
@@ -49,8 +53,8 @@ async function shoot(name, city, sky, cut, shots, car = '') {
         put(me, s.i, 0.4, 62); r.off = r.line = 0.4; r.cam = r.wasH = me.h; r.slip = 0; r.cars.filter(q => !q.me).forEach((q, i) => put(q, s.i + pack[i][0], pack[i][1], 62)); }, [s, skate, car ? BEHIND : AHEAD]);
       for (let f = skate ? -12 : -3; f < s.n; f++) { const jpg = await p.evaluate(([f, s, skate]) => { const r = window.fbr.run, u0 = Math.max(0, f) / Math.max(1, s.n - 1), u = skate ? u0 : u0 * u0 * (3 - 2 * u0); let x, y, h, z = 0;
           if (skate) { r.stepped++; const me = r.me, q = window.FBSkate.at(r.course, me.s); h = Math.atan2(q.ty, q.tx); x = q.x - q.ty * me.off; y = q.y + q.tx * me.off; z = me.z; } else { const me = r.cars[r.cars.length - 1]; ({ x, y, h } = me); }
-          const c = r.look2 ||= { h, z }; let d = h - c.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; c.h += d * 0.13; c.z += (z - c.z) * 0.4;
-          const v = s.cam.map((a, i) => a + (s.cam2[i] - a) * u), cs = Math.cos(c.h), sn = Math.sin(c.h), at = (a, b, up) => [x + cs * a - sn * b, y + sn * a + cs * b, up]; r.eye = [...at(v[0], v[1], v[2] + c.z * 0.45), ...at(v[3], v[4], v[5] + c.z * 1.05), v[6]];
+          const hill = skate ? a => window.FBSkate.at(r.course, r.me.s + a).z || 0 : () => 0, c = r.look2 ||= { h, z }; let d = h - c.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; c.h += d * 0.13; c.z += (z - c.z) * 0.4;
+          const v = s.cam.map((a, i) => a + (s.cam2[i] - a) * u), cs = Math.cos(c.h), sn = Math.sin(c.h), at = (a, b, up) => [x + cs * a - sn * b, y + sn * a + cs * b, up + hill(a)]; r.eye = [...at(v[0], v[1], v[2] + c.z * 0.45), ...at(v[3], v[4], v[5] + c.z * 1.05), v[6]];
           window.__tick(1000 / 30); return f < 0 ? null : document.querySelector('.fbr-gl').toDataURL('image/jpeg', 0.97).split(',')[1]; }, [f, s, skate]);
         if (jpg) writeFileSync(`${dir}/${k}-${String(f).padStart(4, '0')}.jpg`, Buffer.from(jpg, 'base64')); }
     }
@@ -61,6 +65,6 @@ async function shoot(name, city, sky, cut, shots, car = '') {
   if (!quick) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', `${dir}/${first}`, '-q:v', '6', still]); else copyFileSync(`${dir}/${first}`, `${tmpdir()}/${name}.jpg`);
   rmSync(dir, { recursive: true, force: true }); console.log(name, (statSync(to).size / 1e6).toFixed(2) + ' MB', quick ? to : '');
 }
-const jobs = []; for (const cut of ['up', 'side']) { for (const [city, [sky, a, z, other]] of Object.entries(CITIES)) { const S = cut === 'up' ? UP : SIDE; jobs.push([`${city}-${cut}`, city, sky, cut, [{ i: a, n: 78, ...S[0] }, { i: z, n: 48, ...(other ? other[cut] : S[1]) }]]); } jobs.push([`skate-${cut}`, 'skate', 'golden', cut, SKATE[cut]]); }
+const jobs = []; for (const cut of ['up', 'side']) { for (const [city, [sky, a, z, other]] of Object.entries(CITIES)) { const S = cut === 'up' ? UP : SIDE; jobs.push([`${city}-${cut}`, city, sky, cut, [{ i: a, n: 78, ...S[0] }, { i: z, n: 48, ...(other ? other[cut] : S[1]) }]]); } jobs.push([`skate-${cut}`, 'skate', 'golden', cut, SKATE[cut]], [`skate-san-francisco-${cut}`, 'skate-san-francisco', 'golden', cut, HILL[cut]]); }
 for (const [car, [city, sky, i]] of Object.entries(GARAGE)) jobs.push([`car-${car}`, city, sky, 'car', [{ i, n: 1, cam: CAR, cam2: CAR }], car]);
-for (const j of jobs) if (!only || j[0].includes(only)) await shoot(...j);
+for (const j of jobs) if (!only || (only.startsWith('=') ? j[0] === only.slice(1) : j[0].includes(only))) await shoot(...j);
