@@ -68,18 +68,55 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
   The sky, asphalt and pavers are from Poly Haven (CC0), fetched once by `node scripts/race/build-real.mjs <city> --surfaces` into
   `src/race/real/`. Until they arrive, and if they do not, the drawn sky and road are used.
 - **Cars** (`src/race/cars.js`): smooth bodies with glossy paint, dark glass, tyres on rims that turn and steer, brake lights, and a
-  body that leans and dips. An open-wheel racer, a quad, and five road cars told apart by proportion.
+  body that leans and dips. An open-wheel racer, a quad, and five road cars told apart by proportion. The racer has a four-element front
+  wing, sidepods, floor and diffuser, a halo, a driver whose hands turn the wheel, and a livery painted on its flanks (`LIVERIES`: six
+  teams, all made up). When the player drives it, the whole grid is open-wheel cars; in a city's car the rivals are the other cities'
+  cars. A car's parts are fused into one mesh per material, so a car is about 40 draws instead of 150.
 - **Buildings** (`src/race/city.js`): street fronts by city (stone with tall windows, brick with sashes, boarded houses, glass,
   concrete), shopfronts along the pavement, flat or mansard roofs, windows lit at night.
-- **Camera**: before the lights go out it comes down from in front of the car to its place behind it. The HUD shows a rev bar and the
-  gear, and the engine note climbs through seven gears.
+- **Camera**: four views from the Cam button: chase, cockpit (over the driver's head, open-wheel car only), far and hood. The HUD shows a
+  rev bar and the gear, and the engine note climbs through seven gears.
 
 **Detail steps down on slow devices.** `look.js` watches the frame time and gives up detail one step at a time: sharpness, then glow
 and blur, then shadows. The race never slows down to keep the picture. `localStorage['fbrace.quality']` (0 to 3) pins a level for
 testing.
 
-It is not photographic. The cars and buildings are modelled in code, not scanned, so it will not match a console racing game made by a
-studio of artists. The next step up in realism for the cities is Google's photorealistic 3D tiles, which needs a Maps key.
+The cars, the weather and most of the buildings are modelled in code, not scanned. The next step up in realism for the cities is
+Google's photorealistic 3D tiles, which needs a Maps key.
+
+### Rain at night
+
+A race runs on a wet night unless the player sets **Weather** to Clear on the home screen (`localStorage['fbrace.wet']`). It is the same
+city: `FBStorm.night(theme)` changes the sky and the light and keeps the city's colours. `src/race/storm.js` draws it:
+
+- **The city's light.** Every street lamp and lit shopfront is painted once into one picture of the ground. Each surface, raindrop and
+  puff of spray reads the light where it stands from that picture, so 180 lamps cost what one does. Only the followed car's headlights
+  are a real lamp.
+- **The wet road.** The street is drawn a second time from under the road and laid into the tarmac: sharp in the puddles, drawn out into
+  long streaks where the water is a film. Drops ring the puddles near the car.
+- **Rain and spray.** Streaks lean with the camera's speed and catch the lamps. Tyres lift plumes, lit red by the car's rain light.
+- **Lit windows** on the photographed fronts, different in every building.
+
+Rain takes the same share of grip and braking from every car (`inRain`), so a wet race is slower but no less fair.
+
+### The film
+
+`look.js` finishes each frame as a camera would. The **shutter** pass works out where each point was a moment ago from its distance and
+the camera's movement, and smears it that far; the player's car is marked (an alpha of 0) and stays sharp, so anything see-through drawn
+over it must leave the picture's alpha alone. The last pass adds colour, darker corners, grain, and drops on the lens in the cockpit and
+hood views.
+
+### The broadcast
+
+`src/race/tv.js` keeps the last 75 seconds of the race (`tape`) and films it (`director`): two shots along the grid before the lights,
+and after the flag a replay from a kerbside post, alongside, ahead of the nose, behind the wing, above, and from the car. It plays behind
+the result; **Watch replay** clears the panel away and a tap brings it back. Every camera is kept over the road and its pavements.
+
+### Sliding
+
+The car's body turns further than the way it is going (`run.slip`): a little in any hard turn, more under braking and in the rain. It
+swings like a weight on a spring, so throwing the stick over brings the tail across. A big slide costs speed. The path the car takes is
+still set by its grip, so the steering is no harder than before.
 
 ## A city from its real buildings (Philadelphia)
 
@@ -237,6 +274,8 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The game: the race, the HUD (no build step) | `src/race/game.js`, `src/race/game.css` |
 | The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
 | The cars | `src/race/cars.js` |
+| Rain at night: light, wet road, rain, spray | `src/race/storm.js` |
+| The grid shots and the replay | `src/race/tv.js` |
 | The skate run: its rules and its picture | `src/race/skate.js` |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
@@ -248,7 +287,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `cars.js`, `city.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 
