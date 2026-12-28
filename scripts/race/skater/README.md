@@ -30,3 +30,18 @@ npx @gltf-transform/cli dedup skater-raw.glb a.glb && npx @gltf-transform/cli pr
 - The last step packs positions and weights tightly (`KHR_mesh_quantization`, which three.js reads with no extra decoder).
 
 The game needs the bones named in `FBSkate.BONES` (`src/race/skate.js`); a different figure with those names can be dropped in.
+
+## The crew
+
+The eight people of the story (`src/race/story.js`) are made the same way, each with a body, face, skin and hair of their own. They wear the
+skater's clothes, so the game dyes them and lends them the same pictures; what is packed in each file is the shape, the skin, the brows and
+the hair. `HIP` is how high the skater's hips are, which everybody is scaled to, as the moves are worked out for that.
+
+```sh
+for who in nia sal tasha dre mari june wes theo; do blender -b --python crew.py -- <assets> <out> $who x.glb; done        # which skin is seen
+node crew-textures.mjs <assets> <out>                                                                                     # the pictures
+for who in …; do HIP=0.978 blender -b --python crew.py -- <assets> <out> $who <out>/$who-raw.glb; done                    # the people
+# then the same dedup, prune (--keep-attributes true), weld and quantize, to src/race/real/crew-$who.glb
+```
+
+Only what the clothes leave bare is kept of each skin; the rest of the picture is plain colour.

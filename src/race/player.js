@@ -6,7 +6,7 @@
  * thighs, shins and arms are then turned to reach.
  *
  *   FBPlayer.kit(T, gltf, { shirt, shorts, skin, hair, cap }) → the pictures and colours of one kit (shared by whoever wears it)
- *   FBPlayer.make(T, SkeletonUtils, gltf, kit, size) → { root, update(dt, { x, y, z, h, v, act, t, lean }) }     h: the way they face; v: m/s
+ *   FBPlayer.make(T, SkeletonUtils, gltf, kit, size) → { root, update(dt, { x, y, z, h, v, act, t, lean, up, ball }) }     h: the way they face; v: m/s
  */
 (function () {
   'use strict';
@@ -14,20 +14,51 @@
 
   // The outfit is one picture: a black tee with the wordmark, and olive trousers. A team's kit is the same picture with those two dyed.
   function kit(T, gltf, o) {
-    let from = null; gltf.scene.traverse(n => { if (n.isMesh && n.material.name === 'outfit') from = n.material.map; }); if (!from || !from.image) return { ...o, map: null };
-    const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(from.image, 0, 0, S, S); const px = g.getImageData(0, 0, S, S), d = px.data, rgb = h => [h >> 16 & 255, h >> 8 & 255, h & 255], A = rgb(o.shirt), B = rgb(o.shorts);
-    for (let i = 0; i < d.length; i += 4) { const r = d[i], gg = d[i + 1], b = d[i + 2], hi = Math.max(r, gg, b), lo = Math.min(r, gg, b); if (hi < 78 && hi - lo < 16) { const k = 0.72 + hi / 78 * 0.55; for (let j = 0; j < 3; j++) d[i + j] = Math.min(255, A[j] * k); } else if (gg > b + 10 && r > b + 6) { const k = 0.55 + (hi / 110) * 0.6; for (let j = 0; j < 3; j++) d[i + j] = Math.min(255, B[j] * k); } else if (o.mark != null && lo > 150) { const m = rgb(o.mark); for (let j = 0; j < 3; j++) d[i + j] = m[j]; } }
-    g.putImageData(px, 0, 0); const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace; map.flipY = from.flipY; map.wrapS = from.wrapS; map.wrapT = from.wrapT; map.anisotropy = 4; return { ...o, map };
+    let from = null; gltf.scene.traverse(n => { if (n.isMesh && n.material.name === 'outfit') from = n.material.map; }); from = gltf.userData.plain ? gltf.userData.plain.map : from; if (!from || !from.image) return { ...o, map: null };
+    const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(from.image, 0, 0, S, S); const px = g.getImageData(0, 0, S, S), d = px.data, rgb = h => [h >> 16 & 255, h >> 8 & 255, h & 255], A = rgb(o.shirt), B = o.shorts == null ? null : rgb(o.shorts);
+    for (let i = 0; i < d.length; i += 4) { const r = d[i], gg = d[i + 1], b = d[i + 2], hi = Math.max(r, gg, b), lo = Math.min(r, gg, b); if (hi < 78 && hi - lo < 16) { const k = 0.72 + hi / 78 * 0.55; for (let j = 0; j < 3; j++) d[i + j] = Math.min(255, A[j] * k); } else if (B && gg > b + 10 && r > b + 6) { const k = 0.55 + (hi / 110) * 0.6; for (let j = 0; j < 3; j++) d[i + j] = Math.min(255, B[j] * k); } else if (o.mark != null && lo > 150) { const m = rgb(o.mark); for (let j = 0; j < 3; j++) d[i + j] = m[j]; } }
+    g.putImageData(px, 0, 0); const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace; map.flipY = from.flipY; map.wrapS = from.wrapS; map.wrapT = from.wrapT; map.anisotropy = 4; return { ...o, map, knit: knit(T, gltf) };
+  }
+
+  // What the skater has on: { cap: colour, tee: colour }, or their own mustard beanie and black tee. Put on the model itself, so it is the same
+  // on the board and off it.
+  function dress(T, gltf, on = {}) {
+    const m = {}; gltf.scene.traverse(n => { if (n.isMesh) m[n.material.name] = n.material; }); if (!m.outfit || !m.beanie) return; const plain = gltf.userData.plain ||= { map: m.outfit.map, cap: m.beanie.map, tint: m.beanie.color.clone() };
+    if (on.cap != null) { m.beanie.map = knit(T, gltf); m.beanie.color.setHex(on.cap); } else { m.beanie.map = plain.cap; m.beanie.color.copy(plain.tint); } m.outfit.map = on.tee != null ? kit(T, gltf, { shirt: on.tee, shorts: null }).map : plain.map; m.beanie.needsUpdate = m.outfit.needsUpdate = true;
+  }
+
+  // Somebody with a body and a face of their own (real/crew-<who>.glb, made by scripts/race/skater/crew.py). They come with their skin and hair;
+  // the clothes, shoes and eyes are lent the skater's pictures, as they are the same shapes. → a model, or null if it did not come
+  const known = {}; function person(T, base, who, skater) {
+    return known[who] ||= import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => new m.GLTFLoader().loadAsync(`${base}/real/crew-${who}.glb`)).then(g => {
+      const lent = {}; skater.scene.traverse(n => { if (n.isMesh) lent[n.material.name] = n.material; }); const plain = skater.userData.plain;
+      g.scene.traverse(n => { if (!n.isMesh) return; const m = n.material, from = lent[m.name]; if (m.name === 'hair') { m.side = T.DoubleSide; m.alphaTest = 0.4; return; } if (from && !m.map && m.name !== 'beanie') { m.color.setRGB(1, 1, 1); m.map = m.name === 'outfit' && plain ? plain.map : from.map; m.normalMap = from.normalMap; m.normalScale = from.normalScale; m.roughness = from.roughness; } });
+      return g; }).catch(() => { known[who] = null; return null; });
+  }
+
+  // the beanie's knit without its colour, to be dyed any other
+  function knit(T, gltf) {
+    if (gltf.userData.knit) return gltf.userData.knit; let from = gltf.userData.plain && gltf.userData.plain.cap; if (!from) gltf.scene.traverse(n => { if (n.isMesh && n.material.name === 'beanie') from = n.material.map; }); if (!from || !from.image) return null;
+    const w = from.image.width, h = from.image.height, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(from.image, 0, 0); const px = g.getImageData(0, 0, w, h), d = px.data; let top = 1; for (let i = 0; i < d.length; i += 4) top = Math.max(top, d[i]); for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = Math.min(255, d[i] / top * 255); g.putImageData(px, 0, 0);
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.flipY = from.flipY; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return gltf.userData.knit = t;
+  }
+
+  // Hands at rest: the model's are held out flat. Each finger is bent towards the palm, about the line across it, by `k` radians a joint. B: the bones by
+  // name; R: how each was made to lie ({ q, p }, in one space).
+  function curl(T, B, R, k) {
+    const v = () => new T.Vector3(), q = new T.Quaternion(); for (const s of ['l', 'r']) { const at = n => R[n + '_' + s] && R[n + '_' + s].p; if (!at('middle_01') || !at('middle_02') || !at('index_01') || !at('pinky_01') || !at('thumb_03')) continue; const along = v().subVectors(at('middle_02'), at('middle_01')).normalize(), across = v().subVectors(at('index_01'), at('pinky_01')), palm = v().crossVectors(along, across).normalize(); if (palm.dot(v().subVectors(at('thumb_03'), at('middle_01'))) < 0) palm.negate();
+      for (const f of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (const j of ['01', '02', '03']) { const n = `${f}_${j}_${s}`, b = B[n]; if (!b || !R[n] || !b.parent || !R[b.parent.name]) continue; const next = R[`${f}_0${+j + 1}_${s}`], d = next ? v().subVectors(next.p, R[n].p).normalize() : along.clone(), axis = v().crossVectors(d, palm).normalize().applyQuaternion(q.copy(R[b.parent.name].q).invert()); b.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis, f === 'thumb' ? k * 0.4 : k * (f === 'index' ? 0.8 : f === 'pinky' ? 1.15 : 1))); } }
   }
 
   function make(T, SK, gltf, wear, size = 1) {
     const V = (x, y, z) => new T.Vector3(x, y, z), root = new T.Group(), turned = new T.Group(), wrap = new T.Group(), sc = SK.clone(gltf.scene), B = {}; root.userData.hill = 'own'; root.rotation.order = 'ZYX'; root.scale.setScalar(size); root.add(turned); turned.rotation.z = Math.PI / 2; turned.add(wrap); wrap.rotation.x = Math.PI / 2; wrap.add(sc);
     sc.traverse(n => { if (n.isBone) B[n.name] = n; if (!n.isMesh) return; n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; const m = n.material = n.material.clone(); if (m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }
-      if (m.name === 'skin') m.color.setRGB(...(wear.skin || [0.8, 0.66, 0.57])); else if (m.name === 'outfit' && wear.map) m.map = wear.map; else if (m.name === 'beanie') { if (wear.cap != null) { m.map = null; m.color.setHex(wear.cap); m.roughness = 1; } } else if (m.name === 'brows' && wear.hair != null) m.color.setHex(wear.hair); });
+      if (m.name === 'skin') m.color.setRGB(...(wear.skin || [0.8, 0.66, 0.57])); else if (m.name === 'outfit' && wear.map) m.map = wear.map; else if (m.name === 'beanie') { if (wear.cap != null) { m.map = wear.knit || null; m.color.setHex(wear.cap); m.roughness = 1; } } else if (m.name === 'brows' && wear.hair != null) m.color.setHex(wear.hair); });
     const made = gltf.userData.made; if (made) for (const n of Object.keys(B)) if (made[n]) { B[n].position.copy(made[n][0]); B[n].quaternion.copy(made[n][1]); }
     root.updateMatrixWorld(true); let arm = B.pelvis; while (arm.parent && arm.parent.isBone) arm = arm.parent; arm = arm.parent;
     const Q = () => new T.Quaternion(), R = {}, W = {}, off = {}, ONE = Q(), NONE = { q: Q(), p: V(0, 0, 0) }, inv = new T.Matrix4().copy(arm.matrixWorld).invert(), m4 = new T.Matrix4(), unit = V(1, 1, 1);
     for (const n of Object.keys(B)) { R[n] = { q: Q(), p: V(0, 0, 0) }; m4.multiplyMatrices(inv, B[n].matrixWorld).decompose(R[n].p, R[n].q, unit); W[n] = { q: R[n].q.clone(), p: R[n].p.clone() }; }
+    curl(T, B, R, 0.42);
     // from the figure's own space (x the way they face, y their left, z up) to the skeleton's
     const toA = new T.Matrix4().multiplyMatrices(inv, root.matrixWorld), dirA = v => v.clone().transformDirection(toA), upA = dirA(V(0, 0, 1)), fwdA = dirA(V(1, 0, 0)), leftA = dirA(V(0, 1, 0));
     const fx = V(0, 0, 0), fy = V(0, 0, 0), fz = V(0, 0, 0), fm = new T.Matrix4(), frame = (d, n, out) => { fx.copy(d).normalize(); fy.copy(n).addScaledVector(fx, -n.dot(fx)); if (fy.lengthSq() < 1e-9) fy.set(fx.y, fx.z, fx.x).addScaledVector(fx, -(fx.x * fx.y + fx.y * fx.z + fx.z * fx.x)); fy.normalize(); fz.crossVectors(fx, fy); fm.makeBasis(fx, fy, fz); return out.setFromRotationMatrix(fm); };
@@ -46,7 +77,8 @@
     // where a foot is, so far (0 to 1) through its stride: on the ground it goes back as fast as the body goes forward; then it is picked up and swung through
     const step = (f, st, L, lift, out) => { if (f < st) { const k = f / st; out.x = lerp(L / 2, -L / 2, k); out.z = 0.075 + Math.max(0, k - 0.72) / 0.28 * 0.07 * (L > 0.6 ? 1 : 0.4); return Math.max(0, k - 0.6) * 1.3 - Math.max(0, 0.16 - k) * 1.6; } const k = (f - st) / (1 - st), e = ease(k); out.x = lerp(-L / 2, L / 2, e) + Math.sin(k * Math.PI) * 0.06; out.z = 0.09 + Math.sin(Math.pow(k, 0.8) * Math.PI) * lift; return lerp(0.95, -0.22, Math.min(1, k * 1.25)) * clamp(lift * 3.2, 0.25, 1); };
 
-    // s.act: 'run' (or standing, when v is nothing), 'kick', 'slide', 'cheer', 'down'; s.t: seconds into it
+    // s.act: 'run' (or standing, when v is nothing), 'kick', 'slide', 'cheer', 'down', and for hoops 'shoot', 'layup', 'dunk', 'block', 'reach'; s.t: seconds
+    // into it. s.up: how far off the ground they are; s.ball: where the ball they have is, from them (forward, left, up), for the hands
     function update(dt, s) {
       sp = lerp(sp, s.v, Math.min(1, dt * 10)); clock += dt; const v = sp, r = clamp(v / 6, 0, 1.1), act = s.act || 'run', t = s.t || 0, moving = clamp(v / 0.5, 0, 1);
       const freq = lerp(0.85, 1.68, clamp(v / 6, 0, 1)), st = lerp(0.62, 0.30, clamp(v / 6, 0, 1)), L = Math.min(1.0, v * st / freq); phase = (phase + dt * freq * moving) % 1;
@@ -61,8 +93,14 @@
       else if (act === 'slide' || act === 'down') { const w = clamp(t / 0.12, 0, 1); want.hip.lerp(goal.set(-0.05, 0, 0.21), w); want.neck.lerp(goal.set(-0.36, 0.1, 0.56), w); want.fR.lerp(goal.set(0.78, -0.02, 0.14), w); want.fL.lerp(goal.set(0.28, 0.2, 0.11), w); want.hL.lerp(goal.set(-0.42, 0.4, 0.1), w); want.hR.lerp(goal.set(0.02, -0.42, 0.62), w); tR = lerp(tR, -0.6, w); tL = lerp(tL, 0.5, w); }
       else if (act === 'cheer') { const w = clamp(t / 0.25, 0, 1), hop = Math.max(0, Math.sin(clock * 7.5)) * 0.14; want.hL.lerp(goal.set(0.08, 0.34, hipZ + 0.98 + hop), w); want.hR.lerp(goal.set(0.08, -0.34, hipZ + 0.98 + hop), w); want.neck.x -= 0.05 * w; if (moving < 0.3) for (const f of [want.hip, want.neck, want.fL, want.fR]) f.z += hop * w; }
       else if (act === 'set') { want.hip.z -= 0.13; want.hip.x -= 0.06; want.neck.z -= 0.15; want.neck.x += 0.16; want.fL.y += 0.08; want.fR.y -= 0.08; want.hL.set(0.3, 0.42, hipZ + 0.02); want.hR.set(0.3, -0.42, hipZ + 0.02); } // someone in goal, waiting for it
-      const k = first ? 1 : Math.min(1, dt * (act === 'kick' ? 34 : 26)); first = false; for (const key of Object.keys(now)) now[key].lerp(want[key], k);
-      root.position.set(s.x, s.y, s.z || 0); root.rotation.set((s.lean || 0) * -0.16, 0, s.h);
+      // hoops: a hand down on a bouncing ball, both hands under a shot and up after it, one arm at the rim, both arms up to stop somebody
+      const up2 = s.up || 0; if (act === 'shoot') { const g = clamp(t / 0.18, 0, 1), o = clamp((t - 0.30) / 0.16, 0, 1), dip = Math.sin(clamp(t / 0.34, 0, 1) * Math.PI) * 0.15; want.hip.z -= dip; want.hip.x -= dip * 0.3; want.neck.z -= dip * 1.05; want.neck.x -= 0.02; want.fL.set(0.03, 0.11, 0.075); want.fR.set(-0.03, -0.11, 0.075); tL = tR = up2 > 0.03 ? 0.75 : dip * 1.5; if (s.ball) { want.hR.set(lerp(want.hR.x, s.ball[0] - 0.05, g), lerp(want.hR.y, s.ball[1] - 0.07, g), lerp(want.hR.z, s.ball[2] - 0.13, g)); want.hL.set(lerp(want.hL.x, s.ball[0] - 0.02, g), lerp(want.hL.y, s.ball[1] + 0.13, g), lerp(want.hL.z, s.ball[2] - 0.04, g)); } else { want.hR.set(0.42, -0.10, 1.92 - 0.1 * o); want.hL.set(0.20, 0.16, 1.80); } twist = 0.12; }
+      else if (act === 'layup' || act === 'dunk') { const o = clamp(t / 0.30, 0, 1), big = act === 'dunk'; want.neck.set(0.10, 0, hipZ + 0.47); want.fL.set(lerp(0.2, -0.16, o), 0.09, lerp(0.075, 0.12, o)); want.fR.set(lerp(-0.2, 0.30, o), -0.10, lerp(0.075, 0.46, o)); tL = 0.7 * o; tR = 0.4 * o; const hang = big ? clamp((t - 0.42) / 0.12, 0, 1) : clamp((t - 0.42) / 0.2, 0, 1); if (s.ball) want.hR.set(s.ball[0] - 0.05, s.ball[1], s.ball[2] - 0.1); else want.hR.set(lerp(0.34, big ? 0.46 : 0.42, hang), -0.12, lerp(2.08, big ? 1.62 : 1.95, hang)); want.hL.set(0.26, 0.32, big ? 1.5 : 1.35); twist = 0.22; }
+      else if (act === 'block') { const o = clamp(t / 0.16, 0, 1); want.hR.lerp(goal.set(0.22, -0.16, 2.0), o); want.hL.lerp(goal.set(0.16, 0.24, 1.86), o); want.neck.x = 0; want.fL.set(0.02, 0.1, 0.075); want.fR.set(-0.08, -0.1, 0.10); tL = tR = up2 > 0.05 ? 0.8 : 0; }
+      else if (act === 'reach') { const o = Math.sin(clamp(t / 0.36, 0, 1) * Math.PI); want.hip.z -= 0.10 * o; want.neck.x += 0.20 * o; want.neck.z -= 0.12 * o; want.hR.lerp(goal.set(0.62, -0.12, 0.82), o); twist = lerp(twist, 0.35, o); }
+      else if (s.ball) { const low = 0.05 + 0.03 * r; want.hip.z -= low; want.neck.z -= low * 1.3; want.neck.x += 0.06; if (s.hold) { want.hR.set(s.ball[0], s.ball[1] - 0.13, s.ball[2]); want.hL.set(s.ball[0], s.ball[1] + 0.13, s.ball[2]); } else { want.hR.set(s.ball[0] - 0.02, s.ball[1] + 0.02, Math.max(0.74, s.ball[2] + 0.13)); want.hL.x = 0.24; want.hL.y = 0.34; want.hL.z = hipZ + 0.1; } }
+      const k = first ? 1 : Math.min(1, dt * (act === 'run' && !s.ball ? 26 : 34)); first = false; for (const key of Object.keys(now)) now[key].lerp(want[key], k);
+      root.position.set(s.x, s.y, (s.z || 0) + up2); root.rotation.set((s.lean || 0) * -0.16, 0, s.h);
       // the skeleton: hips, spine and head, then the arms and legs reaching for where they are wanted
       hipA.copy(now.hip).applyMatrix4(toA); neckA.copy(now.neck).applyMatrix4(toA); sd.subVectors(neckA, hipA).normalize(); Rs.setFromUnitVectors(sd0, sd); look = s.look ? clamp(s.look, -1.1, 1.1) : 0;
       { const b = B.pelvis, pa = par(b); turn(act === 'slide' || act === 'down' ? 0.9 : 0.4, -twist * 0.8); goal.copy(seat).applyQuaternion(part).negate().add(hipA); qq.copy(part).multiply(R.pelvis.q); W.pelvis.q.copy(qq); W.pelvis.p.copy(goal); b.quaternion.copy(pa.q).invert().multiply(qq); b.position.copy(goal).sub(pa.p).applyQuaternion(yawQ.copy(pa.q).invert()); }
@@ -72,5 +110,5 @@
     }
     return { root, update };
   }
-  window.FBPlayer = { kit, make };
+  window.FBPlayer = { kit, make, dress, person, curl };
 })();

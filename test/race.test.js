@@ -12,6 +12,7 @@ const win = {}; vm.runInNewContext(src('race/game.js'), { URL, URLSearchParams, 
 const G = win.FBRace;
 vm.runInNewContext(src('race/skate.js'), { window: win, document: {}, console }); // the skate run's rules, with no browser either
 const S = win.FBSkate;
+vm.runInNewContext(src('race/roam.js'), { window: win, console }); const M = win.FBRoam; // how the board rides, anywhere in the city
 
 test('a signed note reads back only with the secret and the kind it was sealed with', () => {
   const t = seal('s3', 'run', { id: 'a', city: 'paris', at: 5 });
@@ -265,8 +266,14 @@ test('each city\'s car is a different drive, and rivals are matched to the car t
 // ---------- the skate run ----------
 const phl = circuits.find(c => c.id === 'philadelphia');
 // play a run for so many seconds at sixty steps a second, with `hands` deciding what is held each step; → what happened, by kind
-const skate = (run, secs, hands) => { const seen = []; run.go = true; for (let t = 0; t < secs && !run.over; t += 1 / 60) { S.step(run, 1 / 60, hands(run, t) || {}); seen.push(...run.events.splice(0)); } return seen; };
-const of = (seen, kind) => seen.filter(e => e.kind === kind);
+const skate = (run, secs, hands) => { const seen = []; run.go = true; for (let t = 0; t < secs && !run.over; t += 1 / 60) { M.step(run, 1 / 60, hands(run, t) || {}); seen.push(...run.events.splice(0)); } return seen; };
+const of = (seen, kind) => seen.filter(e => e.kind === kind), names = seen => of(seen, 'trick').map(e => e.name);
+// somewhere empty and flat to skate, facing along x, with whatever `put` adds to it; and a run there, already rolling
+const lot = (put = () => {}, seed = 1, secs = 60) => { const W = M.world(); put(W); const run = M.newRun(W, { seed, secs }); run.me.v = M.CRUISE; return run; };
+const tap = (k, from, to = from + 0.05, also = {}) => (r, t) => (t >= from && t < to ? { [k]: true, ...also } : {}), hold = me => ({ x: Math.max(-1, Math.min(1, -(me.bal * 2.4 + me.balV * 0.9))), y: Math.max(-1, Math.min(1, -(me.bal * 2.4 + me.balV * 0.9))) });
+// a whole city: its street, its real buildings, its steps; and somebody who follows the street
+const town = c => { const h = c.hill ? win.FBHills.heights(JSON.parse(src(`race/real/${c.id}-hill.json`))) : null, track = G.buildTrack(c), course = S.plan(track, c.skate, 7, h && h.at); return { course, track, real: JSON.parse(src(`race/real/${c.id}.json`)), world: (more = {}) => M.city(track, { ...course, ...(more.course || {}) }, { at: S.at, moverAt: S.moverAt, hill: h, ...more }) }; };
+const follow = (r, off = 0) => { const q = r.world.near(r.me.x, r.me.y), k = q.off - off, to = Math.atan2(q.ty * 10 - q.tx * k, q.tx * 10 + q.ty * k) - r.me.dir; return { x: Math.max(-1, Math.min(1, -Math.atan2(Math.sin(to), Math.cos(to)) * 3)) }; };
 
 test('the skate run is laid the same way every time, along the Parkway, with things to skate in every lane and room at both ends', () => {
   assert.deepEqual(SKATE, ['philadelphia', 'san-francisco']); assert.ok(phl.skate && phl.skate.from < phl.skate.to && phl.skate.target >= 10000 && phl.skate.name, 'circuits.json carries the run');
@@ -281,70 +288,72 @@ test('the skate run is laid the same way every time, along the Parkway, with thi
   assert.ok(Math.hypot(end.x - (museum.at[1] - phl.center[1]) * 111320 * k, end.y - (museum.at[0] - phl.center[0]) * 110540) < 420, 'it ends by the Art Museum');
 });
 
-test('skating: an ollie, a flip landed and a flip not, a grind held by balance, a block hit, and a rider who does nothing', () => {
-  const track = G.buildTrack(phl), open = feats => ({ ...S.plan(track, phl.skate, 7), feats }), tap = (from, to) => (run, t) => ({ jump: t >= from && t < to });
-  // a rider who touches nothing rolls to the end at cruising speed: no score, no falls
-  { const run = S.newRun(open([]), 1), seen = skate(run, 200, () => ({})); assert.ok(run.over && run.score === 0 && run.bails === 0 && of(seen, 'finish').length === 1); assert.ok(run.clock / 1000 > run.course.length / S.FAST && Math.abs(run.me.v - S.CRUISE) < 0.01, 'at cruising speed'); }
-  // the stick up pushes harder, down slows, and across carves, but never off the road
-  // The stick to the right carries the board to the right of the way she is going (her left is +off, where the game draws her).
-  { const run = S.newRun(open([]), 1); skate(run, 6, () => ({ y: 1, x: 1 })); assert.ok(Math.abs(run.me.v - S.FAST) < 0.01 && run.me.off < -7 && run.me.off > -8, 'stick right: to the right kerb'); skate(run, 4, () => ({ y: -1, x: -1 })); assert.ok(Math.abs(run.me.v - S.SLOW) < 0.01 && run.me.off > 7 && run.me.off < 8, 'stick left: to the left kerb');
-    const q = S.at(run.course, run.me.s), px = q.x - q.ty * run.me.off, py = q.y + q.tx * run.me.off, right = (px - q.x) * q.ty + (py - q.y) * -q.tx; assert.ok(right < -7, 'and +off is drawn on her left'); assert.match(src('race/game.js'), /px = p\.x - p\.ty \* me\.off, py = p\.y \+ p\.tx \* me\.off/); }
-  // an ollie: held, then let go, the board leaves the road and comes back; held longer, it goes higher
-  { const high = hold => { const run = S.newRun(open([]), 1); let top = 0; skate(run, 7, (r, t) => { top = Math.max(top, r.me.z); return { jump: t >= 4 && t < 4 + hold }; }); return { top, run }; }, quick = high(0.05), long = high(0.5);
-    assert.ok(quick.top > 0.55 && quick.top < 1 && long.top > quick.top + 0.6, `${quick.top.toFixed(2)} m and ${long.top.toFixed(2)} m`); assert.equal(quick.run.score, 100, 'a plain ollie is a hundred points'); assert.equal(quick.run.me.mode, 'ride'); }
-  // a flip started as the board leaves comes round in time and is banked; the stick picks which
-  for (const [stick, name, pts] of [[{}, 'Kickflip', 500], [{ x: -1 }, 'Heelflip', 500], [{ x: 1 }, 'Pop Shove-it', 400], [{ y: -1 }, 'Varial Flip', 700]]) { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: t >= 4 && t < 4.1, ...(t >= 4.13 && t < 4.2 ? { trick: true, ...stick } : {}) }));
-    assert.deepEqual(of(seen, 'trick').map(e => e.name), [name]); assert.equal(run.score, pts, name); assert.equal(run.bails, 0); }
-  // the corners of the stick are the harder flips, and Trick pressed again early in a flip makes it the bigger one
-  for (const [stick, name, pts] of [[{ x: -1, y: 1 }, 'Laser Flip', 1200], [{ x: 1, y: 1 }, '360 Shove-it', 800], [{ x: -1, y: -1 }, 'Varial Heelflip', 750], [{ x: 1, y: -1 }, 'Hardflip', 900]]) { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: t >= 4 && t < 4.5, ...(t >= 4.53 && t < 4.6 ? { trick: true, ...stick } : {}) }));
-    assert.deepEqual(of(seen, 'trick').map(e => e.name), [name]); assert.equal(run.score, pts, name); assert.equal(run.bails, 0); }
-  for (const [stick, name, pts] of [[{}, 'Double Kickflip', 950], [{ x: -1 }, 'Double Heelflip', 950], [{ x: 1 }, '360 Shove-it', 800]]) { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: t >= 4 && t < 4.5, ...((t >= 4.53 && t < 4.6) || (t >= 4.66 && t < 4.72) ? { trick: true, ...stick } : {}) }));
-    assert.deepEqual(of(seen, 'trick').map(e => e.name), [name]); assert.equal(run.score, pts, name); assert.equal(of(seen, 'flip').length, 2); }
-  assert.equal(Object.keys(S.FLIPS).length, 11); assert.equal(Object.keys(S.GRABS).length, 5); assert.equal(Object.keys(S.GRINDS).length, 8);
-  // a grab: Ollie pressed again in the air takes hold of the board; it pays for as long as it is held, and must be let go before the board comes down
-  { const grab = (stick, from, to) => { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: (t >= 4 && t < 4.5) || (t >= from && t < to), ...(t >= from && t < to ? stick : {}) })); return { run, seen }; };
-    for (const [stick, name] of [[{}, 'Indy'], [{ x: -1 }, 'Melon'], [{ x: 1 }, 'Stalefish'], [{ y: 1 }, 'Nosegrab'], [{ y: -1 }, 'Tailgrab']]) { const g = grab(stick, 4.56, 4.86); assert.deepEqual(of(g.seen, 'trick').map(e => e.name), [name]); assert.equal(g.run.bails, 0); assert.ok(g.run.score > 480 && g.run.score < 560, `${name} ${g.run.score}`); }
-    assert.ok(grab({}, 4.56, 5.0).run.score > grab({}, 4.56, 4.86).run.score + 80, 'held longer, it pays more'); assert.equal(grab({}, 4.56, 4.66).run.score, 100, 'let go at once, it is only an ollie');
-    const late = grab({}, 4.56, 6); assert.equal(late.run.bails, 1, 'still holding the board as it lands: a bail'); assert.equal(late.run.score, 0); }
-  // the stick picks the grind as the board lands on the rail, and Trick held puts the board across it; the harder ones pay more
-  assert.deepEqual([[0, false, 0], [1, false, 0], [-1, false, 0], [0, false, 1], [0, false, -1], [0, true, 0], [0, true, 1], [0, true, -1]].map(a => S.grindFor(...a)), ['50-50', 'Nosegrind', '5-0', 'Crooked', 'Smith', 'Boardslide', 'Noseslide', 'Tailslide']);
-  assert.ok(S.GRINDS.Crooked.k > S.GRINDS.Nosegrind.k && S.GRINDS.Nosegrind.k > S.GRINDS['50-50'].k && S.GRINDS.Noseslide.slide && S.GRINDS.Boardslide.slide);
-  // a manual with the stick up is on the nose
-  { const run = S.newRun(open([]), 5), seen = skate(run, 6.2, (r, t) => (t >= 4 && t < 5 ? { trick: true, y: t < 4.3 ? 1 : 0, x: S.auto(r).x } : {})); assert.match(of(seen, 'trick')[0].name, /^Nose Manual \d+ m$/); }
-  // a 360 flip takes longest to come round: started as the board leaves it lands, even off a tap; started a moment late off a tap it does not, but off a long-held ollie it still does
-  { const tre = (hold, late) => { const run = S.newRun(open([]), 1); let up = 0; skate(run, 8, (r, t) => { if (r.me.mode === 'air') up += 1 / 60; return { jump: t >= 4 && t < 4 + hold, ...(r.me.mode === 'air' && up > late && !r.me.flip && !r.me.air.flips ? { trick: true, y: 1 } : {}) }; }); return run; };
-    assert.equal(tre(0.05, 0).score, 1000); assert.equal(tre(0.05, 0.15).bails, 1); assert.equal(tre(0.05, 0.15).score, 0); assert.equal(tre(0.5, 0.15).score, 1000); }
-  // started too late, the board is still turning when it lands: a bail, and the combo is lost
-  { const run = S.newRun(open([]), 1), seen = skate(run, 8, (r, t) => ({ jump: t >= 4 && t < 4.1, trick: t >= 4.5 && t < 4.6 })); assert.equal(of(seen, 'bail').length, 1); assert.equal(run.score, 0); assert.equal(run.me.mode, 'ride', 'and she is back on the board'); }
-  // a rail: landed on, it is ground for as long as the balance is kept, and pays by the metre
-  { const rail = [{ type: 'rail', s0: 60, s1: 76, off: 0, h: 0.55, w: 0.12 }], run = S.newRun(open(rail), 3), seen = skate(run, 14, r => S.auto(r)), got = of(seen, 'trick')[0];
-    assert.equal(of(seen, 'grind').length, 1); assert.match(got.name, /^50-50 1[0-6] m$/); assert.ok(got.pts > 800 && got.pts < 1200, String(got.pts)); assert.equal(run.score, got.pts); assert.equal(run.bails, 0);
-    // hands off the stick, the balance goes and she comes off
-    const lazy = S.newRun(open([{ ...rail[0], s1: 160 }]), 3), fell = skate(lazy, 22, r => r.me.mode === 'grind' ? {} : S.auto(r)); assert.equal(of(fell, 'bail')[0].why, 'grind'); assert.equal(lazy.score, 0); }
-  // a block: ridden into, a bail; ollied over, a gap with its name
-  { const crate = [{ type: 'block', what: 'crate', name: 'Crate gap', s0: 60, s1: 60.5, off: 0, h: 0.7, w: 1 }], hit = S.newRun(open(crate), 1); assert.equal(of(skate(hit, 9, () => ({})), 'bail')[0].why, 'crate');
-    const over = S.newRun(open([{ ...crate[0] }]), 1), seen = skate(over, 12, r => ({ ...S.auto(r), trick: false })); assert.deepEqual(of(seen, 'trick').map(e => e.name), ['Crate gap']); assert.equal(over.score, 350); }
-  // a kicker throws the board up from its lip, higher the faster it is ridden
-  { const kick = [{ type: 'kicker', s0: 60, s1: 62.6, off: 0, h: 0.8, w: 2.2 }], fly = y => { const run = S.newRun(open(kick), 1); let top = 0; skate(run, 9, r => { top = Math.max(top, r.me.z); return { y }; }); return top; }; assert.ok(fly(0) > 2 && fly(1) > fly(0) + 0.8, `${fly(0).toFixed(1)} m and ${fly(1).toFixed(1)} m`); }
+test('skating: she goes where the stick points, and every kind of trick has a button of its own', () => {
+  // hands off: rolling straight on at cruising speed, no score, no falls, until the time is up
+  { const run = lot(), seen = skate(run, 90, () => ({})); assert.ok(run.over && run.score === 0 && run.bails === 0 && of(seen, 'finish').length === 1 && Math.abs(run.clock - 60_000) < 40); assert.ok(run.me.x > 500 && Math.abs(run.me.y) < 0.01, 'nobody steers for her'); }
+  // right is right, half over is about half the turn, all the way round is a circle; up is faster, down stops
+  { const go = x => { const run = lot(); skate(run, 1, () => ({ x })); return run.me.dir; }; assert.ok(go(1) < -1 && go(-1) > 1 && Math.abs(go(0.5) / go(1) - 0.5) < 0.05, `${go(1)} ${go(0.5)}`); const run = lot(); let turned = 0, was = 0; skate(run, 5, r => { const d = r.me.dir - was; turned += Math.atan2(Math.sin(d), Math.cos(d)); was = r.me.dir; return { x: 1 }; }); assert.ok(turned < -2 * Math.PI, 'she can turn right round'); }
+  { const run = lot(); skate(run, 5, () => ({ y: 1 })); assert.ok(Math.abs(run.me.v - M.FAST) < 0.1); skate(run, 4, () => ({ y: -1 })); assert.ok(run.me.v < 0.3, 'and stop'); }
+  // Ollie, held longer, goes higher
+  { const high = secs => { const run = lot(); let top = 0; skate(run, 4, (r, t) => { top = Math.max(top, r.me.z); return tap('ollie', 1, 1 + secs)(r, t); }); assert.equal(run.bails, 0); return top; }; assert.ok(high(0.05) > 0.5 && high(0.45) > high(0.05) + 0.6, `${high(0.05)} ${high(0.45)}`); }
+  // one press of Flip, from the ground, is the whole trick; which one is the stick, or the way the thumb slid off the button
+  for (const [how, name] of [[{}, 'Kickflip'], [{ x: -1 }, 'Heelflip'], [{ x: 1 }, 'Pop Shove-it'], [{ y: -1 }, 'Varial Flip'], [{ x: -1, y: 1 }, 'Laser Flip'], [{ x: 1, y: 1 }, '360 Shove-it'], [{ x: -1, y: -1 }, 'Varial Heelflip'], [{ x: 1, y: -1 }, 'Hardflip']]) for (const by of ['stick', 'thumb']) { const L = Math.hypot(how.x || 0, how.y || 0) || 1, run = lot(), seen = skate(run, 5, tap('flip', 1, 1.05, by === 'stick' ? how : how.x || how.y ? { pick: [(how.x || 0) / L, (how.y || 0) / L] } : {})); assert.deepEqual(names(seen), [name], `${name} by the ${by}`); assert.equal(run.bails, 0); assert.equal(run.score, S.FLIPS[S.flipFor(how.x || 0, how.y || 0)].pts); }
+  { const run = lot(), seen = skate(run, 5, (r, t) => ({ flip: (t > 1 && t < 1.05) || (t > 1.2 && t < 1.25) })); assert.deepEqual(names(seen), ['Double Kickflip'], 'pressed twice it goes round twice'); assert.equal(run.bails, 0); }
+  // so is one press of Grab, held for longer to be worth more, and let go in time by itself
+  for (const [how, name] of [[{}, 'Indy'], [{ x: -1 }, 'Melon'], [{ x: 1 }, 'Stalefish'], [{ y: 1 }, 'Nosegrab'], [{ y: -1 }, 'Tailgrab']]) { const run = lot(), seen = skate(run, 5, (r, t) => (t >= 1 && t < 1.05 ? { grab: true, ...how } : t >= 1.05 && t < 4 ? { grab: true, ...(t < 1.3 ? how : {}) } : {})); assert.equal(names(seen)[0], name); assert.equal(run.bails, 0, `${name}: held down to the ground`); }
+  // a turn in the air: the stick held over, or a shoulder button
+  { const run = lot(), seen = skate(run, 5, (r, t) => (t >= 1 && t < 1.45 ? { ollie: true } : t >= 1.45 && t < 2.2 ? { spin: 1 } : {})); assert.match(names(seen).join(), /^Backside (180|360)°$/); assert.equal(run.bails, 0); }
+  // a manual is balanced with the stick; let go of, it tips over; with the stick up it is on the nose
+  { const run = lot(), seen = skate(run, 6, (r, t) => (t >= 1 && t < 3 ? { manual: true, y: r.me.mode === 'manual' ? hold(r.me).y : 0 } : {})); assert.match(names(seen)[0], /^Manual 1\d m$/); assert.equal(run.bails, 0); const nose = lot(), s2 = skate(nose, 6, (r, t) => (t >= 1 && t < 2 ? { manual: true, y: r.me.mode === 'manual' ? hold(r.me).y : 1 } : {})); assert.match(names(s2)[0], /^Nose Manual/); const lazy = lot(); assert.equal(of(skate(lazy, 12, (r, t) => (t >= 1 ? { manual: true } : {})), 'bail')[0].why, 'manual'); }
 });
 
-test('skating: tricks linked into a combo multiply, a manual links them, and a whole run played well beats the score that wins', () => {
-  const track = G.buildTrack(phl), open = feats => ({ ...S.plan(track, phl.skate, 7), feats });
-  // a kickflip, then straight onto a rail: two tricks in one combo, banked at twice their points
-  { const run = S.newRun(open([{ type: 'rail', s0: 56, s1: 70, off: 0, h: 0.55, w: 0.12 }]), 3), seen = skate(run, 16, (r, t) => t < 5.3 ? { jump: t >= 4.6 && t < 4.7, trick: t >= 4.73 && t < 4.8 } : S.auto(r)), tricks = of(seen, 'trick'), banked = of(seen, 'banked');
-    assert.equal(tricks.length, 2); assert.equal(banked.length, 1, 'one combo'); assert.equal(banked[0].mult, 2); assert.equal(banked[0].total, (tricks[0].pts + tricks[1].pts) * 2); assert.equal(run.score, banked[0].total); }
-  // a manual held between two ollies keeps the combo alive, and pays by the metre; let fall, it is a bail
-  { const run = S.newRun(open([]), 5), seen = skate(run, 9, (r, t) => t >= 4 && t < 6 ? { trick: true, x: Math.max(-1, Math.min(1, -(r.me.bal * 2.4 + r.me.balV * 0.9))) } : {}); assert.match(of(seen, 'trick')[0].name, /^Manual 2\d m$/); assert.ok(run.score > 700);
-    const drop = S.newRun(open([]), 5); assert.equal(of(skate(drop, 12, (r, t) => t >= 4 ? { trick: true } : {}), 'bail')[0].why, 'manual'); }
-  // the same trick again in one combo is worth less each time
-  { const run = S.newRun(open([]), 1), seen = skate(run, 9, (r, t) => { const k = t - 4, n = Math.floor(k / 0.9), u = k - n * 0.9; return k >= 0 && n < 3 ? { jump: u < 0.1, trick: u >= 0.13 && u < 0.2 } : {}; }), pts = of(seen, 'trick').map(e => e.pts); assert.deepEqual(pts, [500, 375, 281]); assert.equal(of(seen, 'banked')[0].total, (500 + 375 + 281) * 3); }
-  // the whole run, played by the automatic player: it wins well, falls little, and takes about two minutes
-  const run = S.newRun(S.plan(track, phl.skate, 7), 11), seen = skate(run, 300, r => S.auto(r));
-  assert.ok(run.over && run.score > phl.skate.target * 2, `the automatic player scored ${run.score}`); assert.ok(run.bails <= 3, `${run.bails} bails`); assert.ok(run.clock > 90_000 && run.clock < 150_000, `${Math.round(run.clock / 1000)} s`);
-  assert.ok(of(seen, 'banked').some(e => e.mult >= 3) && of(seen, 'banked').every(e => e.mult <= 12), 'combos build, and the multiplier has a top');
-  assert.equal(of(seen, 'banked').reduce((a, e) => a + e.total, 0), run.score, 'the score is what was banked');
-  // and the hub would believe it: no run scores faster than the hub allows
-  assert.ok(checkSkate({ ticket: { city: 'philadelphia', mode: 'skate', at: Date.now() - run.clock - 1000 }, city: 'philadelphia', score: run.score, timeMs: run.clock, metres: run.course.length, target: phl.skate.target }).ok.win);
+test('skating: Grind finds the edge, gets her onto it, and off the end; the balance is hers to keep', () => {
+  // a rail a little to one side and not quite in line: one press, from well before it
+  const rail = W => { W.edge([22, 1.6, 0.55], [36, 2.6, 0.55], 'rail', 'rail'); };
+  { const run = lot(rail), seen = skate(run, 8, (r, t) => (t >= 0.9 && t < 0.95 ? { grind: true } : r.me.mode === 'grind' ? { x: hold(r.me).x } : {})); assert.equal(of(seen, 'grind').length, 1); assert.match(names(seen).join(), /50-50 1\d m/); assert.equal(run.bails, 0); assert.ok(run.score > 500); }
+  { const got = new Set(); for (const [x, y] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const run = lot(W => W.edge([14, 0, 0.5], [30, 0, 0.5], 'rail', 'rail')), seen = skate(run, 5, (r, t) => (r.me.mode === 'grind' ? { x: hold(r.me).x } : t >= 0.4 ? { grind: true, pick: [x, y] } : {})), name = of(seen, 'grind')[0].name; assert.equal(name, S.grindFor(x, false, y)); got.add(name); } assert.equal(got.size, 5, [...got].join()); }
+  // hands off, she comes off
+  { const run = lot(W => W.edge([14, 0, 0.5], [214, 0, 0.5], 'rail', 'rail')), seen = skate(run, 20, (r, t) => (t < 0.5 ? { grind: true } : {})); assert.equal(of(seen, 'bail')[0].why, 'grind'); }
+  // nothing near to grind: a small hop, and no harm done. Nobody is steered who did not ask
+  { const run = lot(), seen = skate(run, 4, tap('grind', 1)); assert.equal(of(seen, 'pop').length, 1); assert.equal(run.bails, 0); const past = lot(W => W.edge([14, 1.2, 0.5], [30, 1.2, 0.5], 'rail', 'rail')); assert.equal(of(skate(past, 5, () => ({})), 'grind').length, 0); assert.ok(Math.abs(past.me.y) < 0.01, 'she rolls on by'); }
+  // a bench, a planter's lip, the ledge of a set of steps and its handrail are all edges
+  for (const put of [W => W.box(18, 0.4, 0, 2.05, 0.62, 0.45, { kind: 'bench', lips: 'all' }), W => W.box(18, 1, 0, 3.4, 1.15, 0.6, { kind: 'planter', lips: 'long', ride: false }), W => W.steps(24, 0, 0, { n: 5 })]) { const run = lot(put), seen = skate(run, 6, (r, t) => (r.me.mode === 'grind' ? { x: hold(r.me).x } : { grind: t > 0.3 && Math.floor(t * 4) % 2 === 0 })); assert.ok(of(seen, 'grind').length >= 1 && run.bails === 0, `${of(seen, 'grind').length} grinds, ${run.bails} falls`); }
+});
+
+test('skating: the city is solid: steps to go down, walls to ride or to run into, and things to clear or to hit', () => {
+  // up the bank, over the deck, and down five steps with an ollie; and rolled off the end of, which is no fall
+  { const run = lot(W => W.steps(22, 0, 0, { n: 5 })), seen = skate(run, 6, r => ({ ollie: r.me.x > 23 && r.me.x < 25.4 })); assert.ok(names(seen).includes('5 stair'), names(seen).join()); assert.equal(run.bails, 0); const slow = lot(W => W.steps(22, 0, 0, { n: 5 })); skate(slow, 6, () => ({})); assert.equal(slow.bails, 0); assert.ok(slow.me.x > 40 && slow.me.z === 0); }
+  // and the same on a slow phone, at fifteen frames a second and flat out
+  for (const fps of [15, 24, 30, 60, 120]) { const run = lot(W => W.steps(24, 0, 0, { n: 7 })); run.go = true; for (let t = 0; t < 4; t += 1 / fps) M.step(run, 1 / fps, { y: 1 }); assert.equal(run.bails, 0, `${fps} frames a second`); assert.ok(run.me.x > 45); }
+  // a wall: square on it is a fall, at a slant she slides along it, and with Grind held she rides it
+  const wall = W => W.wall([[20, -30], [20, 30], [60, 30], [60, -30]]), slant = W => W.wall([[-9, 2], [80, 2], [80, 20], [-9, 20]]);
+  { const run = lot(wall); assert.equal(of(skate(run, 4, () => ({})), 'bail')[0].why, 'wall'); assert.ok(run.me.x < 20); const side = lot(slant); side.me.dir = 0.25; skate(side, 5, () => ({})); assert.equal(side.bails, 0); assert.ok(side.me.y < 2 && side.me.x > 25); }
+  { const run = lot(slant), seen = (run.me.dir = 0.35, skate(run, 4, (r, t) => ({ grind: t > 0.2 && r.me.x < 16 }))); assert.equal(of(seen, 'wallride').length, 1); assert.match(names(seen).join(), /Wall/); assert.equal(run.bails, 0); }
+  // a crate: into it is a fall, over it is points; people are gone round, and never a fall
+  { const crate = W => W.box(20, 0, 0, 0.6, 1, 0.7, { kind: 'crate', lips: 'none' }), into = lot(crate); assert.equal(of(skate(into, 4, () => ({})), 'bail')[0].why, 'crate'); const over = lot(crate), seen = skate(over, 5, r => ({ ollie: r.me.x > 14 && r.me.x < 17.6 })); assert.deepEqual(names(seen), ['Crate gap']); assert.equal(over.bails, 0); const crowd = lot(W => { for (let i = 0; i < 9; i++) W.post(15 + i * 2, (i % 3 - 1) * 0.3, 0.26, 1.7, 'person', true); }); skate(crowd, 6, () => ({})); assert.equal(crowd.bails, 0); assert.ok(crowd.me.x > 34); }
+  // a ramp throws her up, further the faster she takes it
+  { const fly = y => { const run = lot(W => W.box(26, 0, 0, 2.6, 2.2, 0.8, { kind: 'kicker', slope: true })); let top = 0; skate(run, 6, r => { top = Math.max(top, r.me.z); return { y }; }); assert.equal(run.bails, 0); return top; }; assert.ok(fly(0) > 1.3 && fly(1) > fly(0) + 0.15, `${fly(0).toFixed(1)} m and ${fly(1).toFixed(1)} m`); }
+});
+
+test('skating: tricks linked into a combo multiply, a fall keeps the plain points, and a run played well beats the score that wins', () => {
+  // the same trick again in one combo is worth less each time, and all of them are multiplied when it is banked
+  { const run = lot(), seen = skate(run, 9, (r, t) => ({ flip: t >= 1 && t < 4 && (t - 1) % 1 < 0.05 })), pts = of(seen, 'trick').map(e => e.pts); assert.deepEqual(pts, [500, 375, 281]); assert.equal(of(seen, 'banked')[0].total, (500 + 375 + 281) * 3); assert.equal(run.score, (500 + 375 + 281) * 3); }
+  { const run = lot(W => W.wall([[34, -30], [34, 30], [60, 30], [60, -30]])), seen = skate(run, 5, (r, t) => ({ flip: t >= 1 && t < 3 && (t - 1) % 1 < 0.05 })), b = of(seen, 'bail')[0]; assert.equal(b.why, 'wall'); assert.equal(run.score, b.kept); assert.ok(b.kept === 875 && b.lost === 875, `${b.kept} kept, ${b.lost} lost`); }
+  // a whole run in the real city, by the automatic player: it wins, falls little, takes the two minutes, and the hub would believe it
+  for (const c of [phl, runs[0]]) { const k = town(c), run = M.newRun(k.world({ real: k.real }), { seed: 3 }), seen = skate(run, 200, r => M.auto(r)), kept = of(seen, 'bail').reduce((a, e) => a + e.kept, 0); assert.ok(run.over && run.score > c.skate.target * 1.3 && run.bails <= 6, `${c.id}: ${run.score}, ${run.bails} falls`); assert.ok(run.clock >= 120_000 && run.clock < 129_000); assert.equal(of(seen, 'banked').reduce((a, e) => a + e.total, 0) + kept, run.score, 'the score is what was banked, and what was kept');
+    assert.ok(of(seen, 'banked').some(e => e.mult >= 3) && of(seen, 'banked').every(e => e.mult <= 12)); const now = Date.now(); assert.ok(checkSkate({ ticket: { city: c.city || c.id, mode: 'skate', at: now - run.clock - 1000 }, city: c.city || c.id, score: run.score, timeMs: run.clock, metres: k.course.length, target: c.skate.target, now }).ok.win);
+    const idle = M.newRun(k.world({ real: k.real }), { seed: 3 }); skate(idle, 200, () => ({})); assert.ok(idle.score < c.skate.target / 3, `${idle.score} for doing nothing`); }
+});
+
+test('skating: off the street and anywhere: whatever is pressed, she is never inside a wall, never lost, and never stuck', () => {
+  for (const c of [phl, runs[0]]) { const k = town(c), W = k.world({ real: k.real }); assert.ok(W.walls.length > 3000 && W.flights.length >= 4 && W.edges.length > 60);
+    for (let seed = 1; seed <= 6; seed++) { const run = M.newRun(W, { seed, secs: 90 }), r = (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(seed * 7919); let x = 0, y = 0, key = '', left = 0, far = 0, still = 0, lost = 0; skate(run, 110, q => { const me = q.me; assert.ok([me.x, me.y, me.z, me.v, me.dir].every(Number.isFinite) && me.z >= -0.01 && me.z < 9 && me.v < 24, `${c.id} ${seed}: ${JSON.stringify([me.x, me.y, me.z, me.v, me.dir, me.mode])}`); if (me.mode !== 'wall' && M.solid(W, me.x, me.y, me.z + 0.2, -0.12)) lost++; far = Math.max(far, W.near(me.x, me.y).d); still = me.v < 0.4 && me.mode !== 'bail' ? still + 1 : 0; assert.ok(still < 90, `${c.id} ${seed}: stuck at ${me.x.toFixed(0)}, ${me.y.toFixed(0)}`); if (--left < 0) { left = 8 + r() * 40; x = r() < 0.4 ? 0 : r() * 2 - 1; y = r() < 0.7 ? r() : 0; key = ['', '', 'ollie', 'flip', 'grab', 'grind', 'manual'][Math.floor(r() * 7)]; } return { x, y, ...(key ? { [key]: true } : {}) }; });
+      assert.ok(lost < 6, `${c.id} ${seed}: ${lost} steps inside something`); assert.ok(far > 9 && far <= W.reach + 1, `${far.toFixed(0)} m from the street`); } }
+  // straight at the courts from every side, which is where the corners are: she is let out again
+  { const w = {}; for (const f of ['pitch', 'court']) vm.runInNewContext(src(`race/${f}.js`), { window: w }); for (const c of [phl, runs[0]]) { const k = town(c), h = c.hill ? win.FBHills.heights(JSON.parse(src(`race/real/${c.id}-hill.json`))).at : null, spots = c.skate.spots.map(d => ({ sort: d.kind, at: w.FBPitch.place(k.course, S.at, d, h, d.kind === 'soccer' ? w.FBPitch.size : w.FBCourt.size) })), W = k.world({ real: k.real, spots });
+    for (const q of spots) for (let a = 0; a < 24; a++) { const th = a * Math.PI / 12, x = q.at.x + Math.cos(th) * 30, y = q.at.y + Math.sin(th) * 30; if (M.solid(W, x, y, 0, 0.4)) continue; const run = M.newRun(W, { secs: 30 }); Object.assign(run.me, { x, y, dir: th + Math.PI, v: 9 }); let still = 0; skate(run, 20, r => { still = r.me.v < 0.5 && r.me.mode !== 'bail' ? still + 1 : 0; assert.ok(still < 90, `${c.id}: stuck by the ${q.sort} court`); return {}; }); } } }
+  // the steps stand clear of buildings, of the road and of the courts
+  for (const c of [phl, runs[0]]) { const k = town(c), W = k.world({ real: k.real, course: { steps: [], feats: [] } }); for (const f of c.skate.steps) { const p = S.at(k.course, f.at), h = Math.atan2(p.ty, p.tx); for (let u = -14; u <= 16; u += 2) for (const v of [-3.5, 0, 3.5]) { const x = p.x - p.ty * f.off + u * Math.cos(h) - v * Math.sin(h), y = p.y + p.tx * f.off + u * Math.sin(h) + v * Math.cos(h); assert.ok(!M.solid(W, x, y, 0.2, 0.5) && W.near(x, y).d > 10, `${c.id}: the steps at ${f.at} m`); } for (const q of c.skate.spots) assert.ok(Math.abs(q.at - f.at) > 40 || Math.sign(q.off * q.side) !== Math.sign(f.off), `${c.id}: steps in the ${q.kind} court`); } }
 });
 
 // ---------- a street on its hill ----------
@@ -357,14 +366,10 @@ test('San Francisco is skated down California Street, on its real hill, with the
   assert.ok(a.length > 1200 && a.length < 1700 && at(0).z > 80 && at(a.length).z < 8, `${at(0).z} m down to ${at(a.length).z} m`); let steep = 0; for (let s = 0; s < a.length; s += 5) { const g = grade(s); steep = Math.max(steep, g); assert.ok(g > -0.05 && g < 0.25, `${Math.round(g * 100)}% at ${s} m`); const p = at(s), l = hill.at(p.x - p.ty * 7, p.y + p.tx * 7), r = hill.at(p.x + p.ty * 7, p.y - p.tx * 7); assert.ok(Math.abs(l - r) < 0.35, `the road tips ${(l - r).toFixed(2)} m at ${s} m`); } assert.ok(steep > 0.17, 'as steep as San Francisco');
   // nothing to skate stands where the cable cars come up, and each car is met on the way down
   const on = c.skate.cars.off; assert.ok(a.movers.length >= 4 && a.feats.every(f => Math.abs(f.off - on) > f.w / 2 + 1.2), 'the track is clear'); assert.ok(a.feats.length >= 40);
-  const fresh = () => ({ ...a, feats: [] }), hold = off => r => ({ x: Math.max(-1, Math.min(1, (r.me.off - off) * 1.5)) });
-  { const run = S.newRun(fresh(), 1), hit = of(skate(run, 200, hold(on)), 'bail'); assert.ok(hit.length >= 3 && hit.every(e => e.why === 'cable car'), `${hit.length} met`); const clear = S.newRun(fresh(), 1); assert.equal(of(skate(clear, 200, hold(-3)), 'bail').length, 0, 'and none by keeping right'); }
+  const k = town(c), down = () => M.newRun(k.world({ course: { feats: [], steps: [] } }), { secs: 200 }), off = (o, y = 0) => r => ({ ...follow(r, o), y });
+  { const run = down(), hit = of(skate(run, 200, off(on)), 'bail'); assert.ok(hit.length >= 3 && hit.every(e => e.why === 'cable car'), `${hit.length} met`); const clear = down(); assert.equal(of(skate(clear, 140, off(-3)), 'bail').length, 0, 'and none by keeping right'); }
   // the hill is faster than the flat, the stick still brakes, and no run is quicker than the hub believes
-  { const run = S.newRun(fresh(), 1); let top = 0; skate(run, 200, r => { top = Math.max(top, r.me.v); return { y: 1, x: hold(-3)(r).x }; }); assert.ok(top > S.FAST + 4 && top < 24, `${top.toFixed(1)} m/s`); assert.ok(run.clock > a.length / 24 * 1000); const slow = S.newRun(fresh(), 1); let most = 0; skate(slow, 130, r => { if (r.me.s > 420 && r.me.s < 500) most = Math.max(most, r.me.v); return { y: -1, x: hold(-3)(r).x }; }); assert.ok(most > 0 && most < S.CRUISE, `braking on the steep block: ${most.toFixed(1)} m/s`); }
-  // it can be won, and is not won by rolling
-  const run = S.newRun(a, 11); skate(run, 300, r => S.auto(r)); assert.ok(run.over && run.score > c.skate.target * 2 && run.bails <= 4, `${run.score}, ${run.bails} falls`); const now = Date.now();
-  assert.equal(checkSkate({ ticket: { city: c.city, mode: 'skate', at: now - run.clock - 1000 }, city: c.city, score: run.score, timeMs: run.clock, metres: a.length, target: c.skate.target, now }).ok.city, 'skate-san-francisco');
-  a.feats.forEach(f => { delete f.done; delete f.passed; }); const idle = S.newRun(a, 1); skate(idle, 300, () => ({})); assert.ok(idle.score < c.skate.target);
+  { const run = down(); let top = 0; skate(run, 90, r => { top = Math.max(top, r.me.v); return off(-3, 1)(r); }); assert.ok(top > M.FAST + 3 && top < 24, `${top.toFixed(1)} m/s`); const slow = down(); let most = 0; skate(slow, 130, r => { const steep = r.me.s > 380 && r.me.s < 520; if (r.me.s > 420 && r.me.s < 500) most = Math.max(most, r.me.v); return off(-3, steep ? -0.4 : 0)(r); }); assert.ok(most > 0 && most < M.TOP); const stop = down(); skate(stop, 40, r => off(-3, r.me.s > 420 ? -1 : 0)(r)); assert.ok(stop.me.v < 0.5 && stop.me.s < 460, `braking on the steep block: ${stop.me.v.toFixed(1)} m/s at ${stop.me.s.toFixed(0)} m`); }
   // a level street is level still
   assert.ok(S.plan(G.buildTrack(phl), phl.skate, 7).pts.every(p => p.z === 0));
   // the game asks for the files the hub serves
@@ -432,15 +437,15 @@ test('no real building stands in the road, and the camera is never inside one', 
 test('a button cannot stay held when the phone never says the finger lifted', () => {
   const g = src('race/game.js'), css = src('race/game.css');
   // the HUD holds every touch itself, and its read-outs never take one
-  assert.match(g, /const hold = \(hud, e\) => \{ try \{ hud\.setPointerCapture\(e\.pointerId\)/); assert.equal(g.match(/e\.preventDefault\(\); hold\(hud, e\);/g).length, 2, 'the race and the skate run');
+  const pads = src('race/pads.js'); assert.match(g, /const hold = \(hud, e\) => \{ try \{ hud\.setPointerCapture\(e\.pointerId\)/); assert.equal(g.match(/e\.preventDefault\(\); hold\(hud, e\);/g).length, 1, 'the race'); assert.match(pads, /const down = e => \{ X\.hold\(hud, e\);/, 'and the skate run');
   assert.match(css, /\.fbr-hud \*\{pointer-events:none\}/); assert.match(css, /\.fbr-hud button\{pointer-events:auto\}/); assert.match(css, /-webkit-touch-callout:none/);
   // whenever a finger lifts, what is held is checked against the fingers really on the screen; none left, everything is let go
   assert.match(g, /if \(!on\.length\) \{ at\.clear\(\); return letGo\(\); \}/); assert.match(g, /window\.addEventListener\('touchend', lifted, true\); window\.addEventListener\('touchcancel', lifted, true\)/);
   // a first finger landing clears what an earlier touch left behind; so does putting the page away
   assert.match(g, /e\.isPrimary && e\.pointerType === 'touch' && held\(\)\.length\) letGo\(\)/); assert.match(g, /if \(document\.hidden\) letGo\(\)/);
-  assert.equal(g.match(/off = hands\(hud, up, letGo, \(\) => \[\.\.\.presses\.keys\(\)/g).length, 2); assert.equal(g.match(/window\.removeEventListener\('keyup', key\); off\(\);/g).length, 2, 'and the listeners go when the run does');
+  assert.match(g, /off = hands\(hud, up, letGo, \(\) => \[\.\.\.presses\.keys\(\)/); assert.match(pads, /off = X\.hands\(hud, up, letGo, \(\) => \[\.\.\.presses\.keys\(\)/); assert.match(g, /window\.removeEventListener\('keyup', key\); off\(\);/); assert.match(g, /window\.removeEventListener\('keyup', key\); pads\.off\(\);/, 'and the listeners go when the run does');
   // and Ollie lets go by itself after a few seconds
-  assert.match(g, /held\.j && performance\.now\(\) - held\.since > 3500/);
+  assert.match(pads, /if \(t - p\.at > 5000\) p\.k === 'ollie' && presses\.clear\(\)/);
 });
 
 test("a Maps key brings the fly-in over Google's city, and nothing else", () => {
@@ -480,7 +485,7 @@ test('the road cars: six different bodies with wheels in their arches, and the n
   // the logo: the same outline as the hub's own file, and nothing in the game types the name in a font instead
   const own = src('icons/wordmark-white.svg').match(/ d="([^"]+)"/)[1], flat = d => d.replace(/\s+/g, ' ').trim(); assert.equal(flat(w.FBWord.OUTLINE), flat(own), 'src/race/wordmark.js is not the logo in src/icons/wordmark-white.svg');
   for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'city.js', 'fronts.js', 'tv.js', 'storm.js']) assert.doesNotMatch(src(`race/${f}`), /fillText\([^)]*future basics/i, `${f} types the name in a font`);
-  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'park.js', 'pitch.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
+  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'park.js', 'pitch.js', 'court.js', 'folk.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
   for (const f of ['wordmark.js', 'roadcars.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); }
   // the cars are ours: none carries a maker's name
   assert.doesNotMatch(src('race/roadcars.js') + JSON.stringify(G.CARS), /mustang|lamborghini|ferrari|nissan|skyline|gt-?r\b|renault|toyota|ae86|mazda|porsche|austin|cooper/i);
@@ -500,7 +505,7 @@ test('the picture: the grandstand is never in the road, and the race waits for a
   // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
   assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
   // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
-  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'player.js', 'pitch.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
 });
 
 // ---------- hopping off the board: pick-up soccer ----------
@@ -513,15 +518,49 @@ test('pick-up soccer: every match ends, the ball stays in the cage, even sides a
   for (const m of [...even, ...idle, ...good]) { assert.ok(Math.max(...m.score) <= 3 && m.score[0] !== m.score[1]); assert.ok(J.worth(m) <= 8000 && J.worth(m) >= 0); assert.equal(J.worth(m), m.score[0] * 1000 + (m.won ? 5000 : 0)); }
   assert.ok(even.reduce((a, m) => a + m.clock, 0) / N < 110, 'a match takes under two minutes'); assert.equal(JSON.stringify(play(3, () => ({}), true).score), JSON.stringify(even[2].score), 'the same seed is the same match');
 });
-test('the cage stands beside both skate runs, level, clear of the road, and nothing is built or planted in it', () => {
-  const w = {}; vm.runInNewContext(src('race/pitch.js'), { window: w }); const game = src('race/game.js');
-  for (const c of [phl, runs[0]]) { const spot = c.skate.spots.find(s => s.kind === 'soccer'), track = G.buildTrack(c), hill = c.hill ? win.FBHills.heights(JSON.parse(src(`race/real/${c.id}-hill.json`))).at : null, course = S.plan(track, c.skate, 7, hill), P = w.FBPitch.place(course, S.at, spot, hill), inside = w.FBPitch.holds(P), cs = Math.cos(P.h), sn = Math.sin(P.h), at = (u, v) => [P.x + u * cs - v * sn, P.y + u * sn + v * cs];
+test('street hoops: every game ends, a shot let go at the top goes in and a badly timed one mostly does not, sides are even, and the ball is taken back', () => {
+  const w = {}; vm.runInNewContext(src('race/hoops.js'), { window: w }); const J = w.FBHoops, N = 40, kinds = new Set();
+  const play = (seed, how, auto) => { const m = J.newMatch(seed, { auto }); let t = 0, before = null; while (!m.over && t++ < 60 * 600) { J.step(m, 1 / 60, how(m)); const b = m.ball; if (!(Math.abs(b.u) <= J.HL + 0.5 && Math.abs(b.v) <= J.HW + 0.5 && b.z >= 0.1 && b.z < 9) || m.men.some(p => !(Math.abs(p.u) <= J.HL && Math.abs(p.v) <= J.HW && p.z >= 0 && p.z < 1))) assert.fail(`game ${seed}: something left the court`); for (const e of m.events.splice(0)) { kinds.add(e.kind); if (e.kind === 'shot') assert.ok(m.cleared, 'a shot before the ball was taken back'); if (e.kind === 'score') { assert.ok(e.pts === 1 || e.pts === 2); before = e.team; } if (e.kind === 'check' && before != null) { assert.equal(e.team, 1 - before, 'whoever was scored on has the ball'); before = null; } if (e.kind === 'steal' || e.kind === 'clock') before = null; } } assert.ok(m.over, `game ${seed} never ended`); return m; };
+  const wins = l => l.filter(m => m.won).length, all = (how, auto) => Array.from({ length: N }, (_, i) => play(i + 1, how, auto)), even = all(() => ({}), true), idle = all(() => ({}));
+  assert.ok(wins(even) > N * 0.3 && wins(even) < N * 0.72, `${wins(even)} of ${N} between even sides`); assert.ok(wins(idle) < N * 0.15, `${wins(idle)} won standing still`); for (const k of ['pass', 'shot', 'swish', 'rim', 'dunk', 'block', 'steal', 'grab', 'clear', 'clock']) assert.ok(kinds.has(k), `never happened: ${k}`);
+  for (const m of [...even, ...idle]) { assert.ok(m.score[0] !== m.score[1] && Math.max(...m.score) <= 6); assert.ok(J.worth(m) >= 0 && J.worth(m) <= 8000); } assert.ok(even.reduce((a, m) => a + m.clock, 0) / N < 120, 'a game takes under two minutes');
+  // the shot itself: open, from the elbow, let go at each moment
+  const shoot = at => { let made = 0; for (let s = 1; s <= 300; s++) { const m = J.newMatch(s); m.phase = 'play'; m.men.forEach((p, i) => { p.u = i ? -6 : 1.5; p.v = i ? i * 1.5 : 0; p.stun = i ? 9 : 0; }); let seen = false; for (let t = 0; t < 240 && !seen; t++) { J.step(m, 1 / 60, { shoot: t / 60 < at }); for (const e of m.events.splice(0)) if (e.kind === 'swish' || e.kind === 'rim') { seen = true; if (e.kind === 'swish') made++; } } } return made / 300; };
+  const top = shoot(J.BEST), soon = shoot(J.BEST - 0.2), late = shoot(J.BEST + 0.2); assert.ok(top > 0.95, `${top} at the top`); assert.ok(soon < 0.5 && late < 0.5, `${soon} too soon, ${late} too late`);
+});
+test('the crew: eight people, three jobs each, every job can be done and is counted once, and what is done is kept', () => {
+  const w = {}; vm.runInNewContext(src('race/story.js'), { window: w }); const { CAST, create } = w.FBStory;
+  assert.deepEqual([...new Set(CAST.map(p => p.city))].sort(), [...SKATE].sort()); assert.equal(CAST.length, 8); assert.equal(new Set(CAST.map(p => p.id)).size, 8);
+  for (const p of CAST) { assert.equal(p.steps.length, 3); assert.ok(p.joins && p.role && p.where && /cap|tee/.test(p.gear.kind)); for (const s of p.steps) { assert.ok(s.ask.length >= 1 && s.task && s.done); assert.equal(s.job.game, p.game, `${p.id}: a game's job is done in that game`); } assert.ok(existsSync(new URL(`../src/race/real/crew-${p.id}.glb`, import.meta.url)) && existsSync(new URL(`../src/race/film/crew-${p.id}.jpg`, import.meta.url)), `${p.id} has no figure or picture`);
+    // met on the street of their own run, clear of the ends and of everybody else
+    const c = p.city === 'philadelphia' ? phl : runs[0]; if (!p.game) { assert.ok(p.at > 60 && p.at < 1300); for (const q of [...CAST.filter(q => q !== p && q.city === p.city && !q.game), ...c.skate.spots]) assert.ok(Math.abs(q.at - p.at) > 65, `${p.id} is offered at the same time as something else`); } }
+  // played through: nobody asks twice, a job is only counted once agreed to, and three of them is a friend
+  const kept = {}; let saves = 0; const t = create(kept, () => saves++), run = { me: { s: 0, mode: 'ride' }, clock: 0 }, P = 'philadelphia'; t.begin(run); assert.ok(t.offer('nia')); assert.equal(t.ride(run, 0.1, [{ kind: 'banked', total: 99999 }], P).length, 0, 'done before it was asked');
+  t.take('nia'); assert.equal(t.offer('nia'), null); assert.equal(t.ride(run, 0.1, [{ kind: 'banked', total: 2999 }], P).length, 0); assert.equal(t.jobs(P)[0].now, 2999); let said = t.ride(run, 0.1, [{ kind: 'banked', total: 3000 }], P); assert.equal(said.map(n => n.kind).join(), 'done');
+  t.take('nia'); const land = name => t.ride(run, 0.1, [{ kind: 'flip', name }, { kind: 'trick', name }], P); land('Kickflip'); land('Kickflip'); assert.equal(t.jobs(P)[0].now, 1); land('Heelflip'); t.ride(run, 0.1, [{ kind: 'flip', name: 'Hardflip' }, { kind: 'bail' }], P); assert.equal(t.state('nia').step, 1, 'a flip that was not landed'); assert.equal(land('Hardflip')[0].kind, 'done');
+  t.take('nia'); for (let i = 0; i < 9; i++) land('Kickflip'); t.ride(run, 0.1, [{ kind: 'bail' }], P); assert.equal(t.jobs(P)[0].now, 0); for (let i = 0; i < 9; i++) land('Kickflip'); said = land('Kickflip'); assert.equal(said.map(n => n.kind).join(), 'done,join'); assert.ok(t.joined('nia') && !t.offer('nia') && t.crew().length === 1 && saves > 5);
+  // a bag: on time, and too late, and back at the cart on the next run
+  t.take('sal'); t.ride(run, 0.1, [], P); run.clock = 50_000; assert.equal(t.ride(run, 0.1, [], P)[0].kind, 'late'); assert.ok(t.offer('sal')); t.take('sal'); t.begin(run); assert.ok(t.offer('sal'), 'not carried from run to run'); t.take('sal'); t.ride(run, 0.1, [], P); run.clock += 30_000; run.me.s = 623; assert.equal(t.ride(run, 0.1, [], P)[0].kind, 'done');
+  // a game's jobs, in one game
+  t.take('dre'); t.playing('soccer'); assert.equal(t.game([{ kind: 'goal', team: 0, by: 1, score: [1, 0] }], P).length, 0, "somebody else's goal"); assert.equal(t.game([{ kind: 'goal', team: 0, by: 0, score: [2, 0] }], P)[0].kind, 'done'); t.take('dre'); assert.equal(t.game([{ kind: 'over', won: false, score: [1, 3] }], P).length, 0); assert.equal(t.game([{ kind: 'over', won: true, score: [3, 1] }], P)[0].kind, 'done');
+  // kept: another visit starts where this one stopped, and all eight is the end of the story
+  const again = create(JSON.parse(JSON.stringify(kept))); assert.ok(again.joined('nia') && again.state('dre').step === 2); const all = Object.fromEntries(CAST.map(p => [p.id, { step: p.id === 'theo' ? 2 : 3, on: p.id === 'theo' }])), last = create(all); last.playing('hoops'); assert.equal(last.game([{ kind: 'over', won: true, score: [5, 2] }], 'san-francisco').map(n => n.kind).join(), 'done,join,full');
+});
+test('every bag can be delivered: pushing gets it there with time to spare, and coasting does not', () => {
+  const w = {}; vm.runInNewContext(src('race/story.js'), { window: w }); for (const c of [phl, runs[0]]) { const W = town(c).world({ course: { feats: [], movers: [], steps: [] } });
+    const time = (from, to, y) => { const run = M.newRun(W, { seed: 3, secs: 400 }); run.go = true; let a = 0, t = 0; while (run.me.s < to && t < 300) { M.step(run, 1 / 60, { ...follow(run), y }); t += 1 / 60; if (!a && run.me.s >= from) a = t; } return t - a; };
+    for (const p of w.FBStory.CAST.filter(p => p.city === (c.city || c.id))) for (const s of p.steps.filter(s => s.job.kind === 'deliver')) { const fast = time(p.at, s.job.to, 1), slow = time(p.at, s.job.to, 0); assert.ok(fast < s.job.secs * 0.92, `${p.id}: ${fast.toFixed(1)} s pushing, ${s.job.secs} s allowed`); assert.ok(slow > s.job.secs, `${p.id}: ${slow.toFixed(1)} s without trying`); } }
+});
+test('the courts stand beside both skate runs, level, clear of the road and of each other, and nothing is built or planted in them', () => {
+  const w = {}; vm.runInNewContext(src('race/pitch.js'), { window: w }); vm.runInNewContext(src('race/court.js'), { window: w }); const game = src('race/game.js'), size = { soccer: w.FBPitch.size, hoops: w.FBCourt.size };
+  for (const c of [phl, runs[0]]) { assert.deepEqual([...c.skate.spots.map(s => s.kind)].sort(), ['hoops', 'soccer']); const at = c.skate.spots.map(s => s.at).sort((a, b) => a - b); assert.ok(at[1] - at[0] > 120, 'one is offered at a time'); }
+  for (const c of [phl, runs[0]]) for (const spot of c.skate.spots) { const track = G.buildTrack(c), hill = c.hill ? win.FBHills.heights(JSON.parse(src(`race/real/${c.id}-hill.json`))).at : null, course = S.plan(track, c.skate, 7, hill), P = w.FBPitch.place(course, S.at, spot, hill, size[spot.kind]), inside = w.FBPitch.holds(P), cs = Math.cos(P.h), sn = Math.sin(P.h), at = (u, v) => [P.x + u * cs - v * sn, P.y + u * sn + v * cs];
     assert.ok(spot.at > 60 && spot.at < course.length - 60 && spot.who && spot.line); assert.ok(inside(P.x, P.y) && inside(...at(P.hu, P.hv)) && !inside(...at(0, P.side * -40)));
     let near = Infinity, own = 0; const real = JSON.parse(src(`race/real/${c.id}.json`)); for (let u = -P.hu; u <= P.hu; u += 1) for (const v of [-P.hv, 0, P.hv]) { const [x, y] = at(u, v); for (const q of track.P) near = Math.min(near, Math.hypot(q.x - x, q.y - y)); if (hill) { assert.ok(hill(x, y) < P.z && hill(x, y) > P.low, 'the ground comes up through the pitch, or falls away from under it'); own++; } }
-    assert.ok(near > 13, `${c.id}: ${near.toFixed(1)} m from the middle of the road`); if (c.hill) assert.ok(own > 0 && P.z - P.low < 4); assert.ok(real.buildings.length > 100); }
+    assert.ok(near > 13, `${c.id} ${spot.kind}: ${near.toFixed(1)} m from the middle of the road`); if (c.hill) assert.ok(own > 0 && P.z - P.low < 4); assert.ok(real.buildings.length > 100); }
   // the run waits while the match is on, the bonus is given once, and the files are served and asked for
-  assert.match(game, /if \(play\) return matchFrame\(real_dt, now\);\s+S\.step\(run, dt, input\(\)\);/); assert.match(game, /if \(!play \|\| play\.left\) return; play\.left = true;/); assert.match(game, /played = true; mode\(false\)/); assert.match(game, /const mode = on => \{[^\n]*letGo\(\);/, 'a finger held down as she hops off is not still held after');
-  for (const f of ['soccer', 'player', 'pitch']) { assert.ok(src('race-routes.js').includes(`'/race/${f}.js'`), f); assert.ok(game.includes(`'/${f}.js'`), f); }
+  assert.match(game, /if \(play\) return play\.talk \? talkFrame\(real_dt, now\) : matchFrame\(real_dt, now\);\s+const inp = pads\.read\(\);/); assert.match(game, /if \(!play \|\| play\.left\) return; play\.left = true;/); assert.match(game, /spot\.done = true;[^\n]*mode\(false\)/); assert.match(game, /const mode = on => \{[^\n]*pads\.mode\(on\)/, 'a finger held down as she hops off is not still held after');
+  for (const f of ['soccer', 'hoops', 'player', 'pitch', 'court', 'story', 'folk', 'roam', 'pads']) { assert.ok(src('race-routes.js').includes(`'/race/${f}.js'`), f); assert.ok(game.includes(`'/${f}.js'`), f); }
 });
 
 test('what the skate run is skated on: every piece is the size the rules give it, and always the same piece in the same place', async () => {

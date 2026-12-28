@@ -36,3 +36,24 @@ test('summary: a review pass on a product that scores weakly here is called out'
   const s = summaryOf([item('A', 92, 90), item('B', 94, 50), item('C', 70, 40)]);
   assert.deepEqual(s.passedButWeak, ['B']); assert.equal(s.reviewPassed, 2); assert.equal(s.agreement, .67);
 });
+
+test('the list of runs: one that finishes while the list is being read is not called lost, and one whose process is gone is', async () => {
+  const { registerLabAssemblyRoutes } = await import('../src/lab-assembly-routes.js');
+  const rows = [], routes = {}, on = method => (path, opts, handler) => { routes[`${method} ${path}`] = handler || opts; };
+  let finish, ended, reading = false; const asked = new Promise(ok => { finish = ok; }), done = new Promise(ok => { ended = ok; });
+  // a database that takes its time: the rows are as they were when the read began, and the run finishes before they arrive
+  const pool = { async query(sql, p = []) {
+    if (/^insert into lab_benchmark_runs/.test(sql)) { const row = { id: 'run-1', status: 'running', error: null }; rows.push(row); return { rows: [row] }; }
+    if (/^update lab_benchmark_runs set status='(\w+)'/.test(sql)) { rows.find(r => r.id === p[0]).status = /status='(\w+)'/.exec(sql)[1]; setImmediate(() => setImmediate(ended)); return { rows: [] }; }
+    if (/from lab_benchmark_runs/.test(sql)) { const seen = rows.map(r => ({ ...r })); if (reading) { finish(); await done; } return { rows: seen }; }
+    return { rows: [] };
+  } };
+  const app = Object.fromEntries(['get', 'post', 'put', 'patch', 'delete'].map(m => [m, on(m)])), reply = { code(n) { this.status = n; return this; }, send(b) { return b; }, header() { return this; } };
+  registerLabAssemblyRoutes(app, { pool, authenticate() {}, adminOnly() {}, env: { ANTHROPIC_API_KEY: 'test' }, log: {}, askImpl: async () => { await asked; throw new Error('no answer'); } });
+  const list = () => routes['get /v1/lab/engineering/benchmark']({}, reply);
+  const started = await routes['post /v1/lab/engineering/benchmark']({ body: { only: ['powerbank'] }, auth: {} }, reply); assert.equal(started.id, 'run-1', JSON.stringify(started));
+  assert.equal((await list()).runs[0].status, 'running');
+  reading = true; const during = (await list()).runs[0]; assert.notEqual(during.error, 'The service restarted during the run'); assert.equal(during.status, 'running');
+  reading = false; assert.notEqual((await list()).runs[0].status, 'running', 'and the next look has how it ended');
+  rows.push({ id: 'run-0', status: 'running', error: null }); assert.equal((await list()).runs[1].error, 'The service restarted during the run', 'nobody is running this one');
+});

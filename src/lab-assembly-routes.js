@@ -259,8 +259,9 @@ export function registerLabAssemblyRoutes(app, d) {
     return reply.code(202).send({ id: run.id, products: (only || ids).length, judges: judges.map(j => j.name) });
   });
   app.get('/v1/lab/engineering/benchmark', { preHandler: pre }, async () => {
+    const live = benchRunning; // noted before the read too: a run that finishes while it is being read is not a lost one
     const runs = (await pool.query('select id, status, judges, items, summary, error, started_at, finished_at from lab_benchmark_runs order by started_at desc limit 10')).rows;
-    for (const r of runs) if (r.status === 'running' && r.id !== benchRunning) Object.assign(r, { status: 'failed', error: 'The service restarted during the run' }); // the run lived in a process that is gone
+    for (const r of runs) if (r.status === 'running' && r.id !== live && r.id !== benchRunning) Object.assign(r, { status: 'failed', error: 'The service restarted during the run' }); // the run lived in a process that is gone
     return { reference: REFERENCE.map(r => ({ id: r.id, name: r.name, category: r.category, description: r.description, size: r.size, must: r.must.map(m => m.label), count: r.count, unit: r.unit, tool: r.tool })), running: benchRunning, runs };
   });
   // ---- costs against factory quotes (src/lab-cost-calibration.js): each quote on a pack whose product was engineered here is kept beside
