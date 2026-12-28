@@ -2,7 +2,7 @@
  *
  * Each car is built here from its description in game.js (CARS): a smooth body lofted through a row of cross-sections, glossy paint that
  * mirrors the sky, dark glass, tyres on rims that turn with the road and steer, lamps that glow at night and brake lights that come on.
- * They are our own shapes: an open-wheel racer, a quad, and five road cars told apart by proportion, not copies of any maker's model.
+ * They are our own shapes: an open-wheel racer, a quad, and six road cars (roadcars.js), not copies of any maker's model.
  *
  * The racer carries a livery (LIVERIES): its team's colours, name and number, painted on its flanks from one picture. The teams are invented.
  *
@@ -33,8 +33,9 @@
       // a flash of the second colour over the nose
       g.fillStyle = css(L.two); g.beginPath(); g.moveTo(X(2.9), Z(0.6)); g.lineTo(X(2.35), Z(0.6)); g.lineTo(X(2.15), Z(0.1)); g.lineTo(X(2.9), Z(0.1)); g.closePath(); g.fill();
       const text = (t, x, z, size, col, max, it) => { g.font = `${it ? 'italic ' : ''}900 ${Math.round(size * k)}px "Arial Black", Arial, Helvetica, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; g.save(); g.translate(X(x), Z(z)); if (left) g.scale(-1, 1); g.fillText(t, 0, 0, max * k); g.restore(); };
+      const named = (x, z, size, col, wide) => { if (L.name !== 'FUTURE BASICS' || !window.FBWord) return text(L.name, x, z, size, col, wide); g.save(); g.translate(X(x), Z(z)); if (left) g.scale(-1, 1); window.FBWord.draw(g, 0, 0, wide * k, col); g.restore(); }; // ours is the wordmark, never type
       const pale = c => ((c >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11) > 130, ink = pale(L.base) ? '#101114' : '#ffffff';
-      text(L.name, -0.05, 0.36, 0.17, ink, 1.12); text(String(L.no), 1.32, 0.40, 0.2, ink, 0.4, 1); text(String(L.no), -0.98, 0.82, 0.24, ink, 0.4, 1); text(L.name, 1.95, 0.33, 0.055, ink, 0.4); };
+      named(-0.05, 0.36, 0.17, ink, 1.12); text(String(L.no), 1.32, 0.40, 0.2, ink, 0.4, 1); text(String(L.no), -0.98, 0.82, 0.24, ink, 0.4, 1); named(1.95, 0.33, 0.055, ink, 0.4); };
     for (const [y, left] of [[H, false], [0, true]]) { g.save(); g.translate(0, y); g.beginPath(); g.rect(0, 0, W, H); g.clip(); side(left); g.restore(); }
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
   }
@@ -42,7 +43,7 @@
   function build(T, spec, o = {}) {
     const night = Boolean(o.night), wet = Boolean(o.wet), race = spec.shape === 'open', skin = race ? (o.livery || { ...LIVERIES[0] }) : null, g = new T.Group(), body = new T.Group(); g.add(body);
     // (the player's car is lacquered: a clear coat over the paint. The others are the same colours in plainer paint, which is half the work to draw.)
-    const Paint = o.plain ? T.MeshStandardMaterial : T.MeshPhysicalMaterial, coat = o.plain ? { roughness: 0.2 } : { clearcoat: 1, clearcoatRoughness: 0.05 };
+    const Paint = o.plain ? T.MeshStandardMaterial : T.MeshPhysicalMaterial, coat = o.plain ? { roughness: 0.2 } : { clearcoat: 1, clearcoatRoughness: 0.1 };
     const paint = new Paint({ color: race ? 0xffffff : spec.color, metalness: race ? 0.15 : 0.45, roughness: 0.32, envMapIntensity: 1.25, side: T.DoubleSide, ...coat });
     const accent = new Paint({ color: race ? skin.two : spec.accent ?? 0xf4f4f0, metalness: 0.2, roughness: 0.36, side: T.DoubleSide, ...coat });
     const second = race ? new Paint({ color: skin.base, metalness: 0.2, roughness: 0.32, side: T.DoubleSide, ...coat }) : paint;
@@ -51,7 +52,7 @@
     const carbon = new T.MeshStandardMaterial({ color: 0x131418, metalness: 0.45, roughness: 0.36, side: T.DoubleSide });
     const glass = new T.MeshPhysicalMaterial({ color: 0x0a0e14, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.8, clearcoat: 1, side: T.DoubleSide });
     const rubber = new T.MeshStandardMaterial({ color: 0x0e0e10, roughness: wet ? 0.38 : 0.92, metalness: 0 });
-    const alloy = new T.MeshStandardMaterial({ color: spec.rim ?? (race ? 0x2a2c31 : 0xc9ccd2), metalness: 0.95, roughness: 0.26 });
+    const alloy = new T.MeshStandardMaterial({ color: spec.rim ?? (race ? 0x2a2c31 : spec.shape === 'quad' ? 0x34373c : 0x9a9ea6), metalness: 0.95, roughness: 0.34 });
     const lamp = (color, power) => new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: power, roughness: 0.3 });
     const head = lamp(0xfff4d6, wet ? 14 : night ? 2.6 : 1.1), rest = wet ? 9 : night ? 1.4 : 0.5, tail = lamp(0xff1a1a, rest); tail.color.setHex(0x3a0406);
     const BOX = new T.BoxGeometry(1, 1, 1);
@@ -83,7 +84,7 @@
     // a wheel: a tyre with rounded shoulders on a spoked rim, on a pivot so it can steer. The axle runs across the car.
     const wheels = [];
     const wheel = (x, y, r, w, steer, stripe) => { const pivot = new T.Group(), spin = new T.Group(); pivot.position.set(x, y, r); pivot.add(spin); g.add(pivot);
-      const lip = race ? 0.115 : 0.13, pr = [[r - lip, -w / 2 + 0.012], [r - lip * 0.6, -w / 2], [r - 0.035, -w / 2 + 0.008], [r - 0.01, -w / 2 + 0.035], [r, -w / 2 + 0.075], ...(wet ? [-0.3, -0.1, 0.1, 0.3].flatMap(u => [[r, u * w * 0.8 - 0.012], [r - 0.012, u * w * 0.8 - 0.008], [r - 0.012, u * w * 0.8 + 0.008], [r, u * w * 0.8 + 0.012]]) : []), [r, w / 2 - 0.075], [r - 0.01, w / 2 - 0.035], [r - 0.035, w / 2 - 0.008], [r - lip * 0.6, w / 2], [r - lip, w / 2 - 0.012]].map(([a, b]) => new T.Vector2(a, b));
+      const lip = race ? 0.115 : 0.165, pr = [[r - lip, -w / 2 + 0.012], [r - lip * 0.6, -w / 2], [r - 0.035, -w / 2 + 0.008], [r - 0.01, -w / 2 + 0.035], [r, -w / 2 + 0.075], ...(wet ? [-0.3, -0.1, 0.1, 0.3].flatMap(u => [[r, u * w * 0.8 - 0.012], [r - 0.012, u * w * 0.8 - 0.008], [r - 0.012, u * w * 0.8 + 0.008], [r, u * w * 0.8 + 0.012]]) : []), [r, w / 2 - 0.075], [r - 0.01, w / 2 - 0.035], [r - 0.035, w / 2 - 0.008], [r - lip * 0.6, w / 2], [r - lip, w / 2 - 0.012]].map(([a, b]) => new T.Vector2(a, b));
       add(spin, new T.Mesh(new T.LatheGeometry(pr, 32), rubber)); const face = y > 0 ? 1 : -1;
       add(spin, new T.Mesh(new T.CylinderGeometry(r - lip + 0.004, r - lip + 0.004, w * 0.8, 24), alloy));
       for (let i = 0; i < (race ? 9 : 5); i++) { const m = new T.Mesh(BOX, race ? carbon : alloy); m.scale.set((r - lip) * 2, 0.024, race ? 0.03 : 0.07); m.rotation.y = i / (race ? 9 : 5) * Math.PI; m.position.y = face * (w * 0.42); spin.add(m); }
@@ -91,7 +92,7 @@
       if (stripe != null) for (const [from, to] of [[0.2, 2.6], [3.34, 5.74]]) { const ring = new T.Mesh(new T.RingGeometry(r - 0.078, r - 0.055, 24, 1, from, to - from), new T.MeshStandardMaterial({ color: stripe, emissive: stripe, emissiveIntensity: 0.12, roughness: 0.6, side: T.DoubleSide })); ring.rotation.x = Math.PI / 2; ring.position.y = face * (w / 2 + 0.004); spin.add(ring); }
       wheels.push({ pivot, spin, r, steer }); return pivot; };
 
-    let brakeLamps = [tail];
+    let road = null;
     if (race) {
       const V = (x, y, z) => new T.Vector3(x, y, z);
       // the tub: a long low nose, the shoulders of the cockpit, and in to a narrow gearbox
@@ -131,33 +132,37 @@
         arm(V(x + 0.3, q * inb, st ? 0.42 : 0.42), V(x + 0.02, out, 0.47)); arm(V(x - 0.32, q * (inb + 0.02), st ? 0.45 : 0.42), V(x - 0.02, out, 0.47)); arm(V(x + 0.26, q * inb, 0.22), V(x + 0.03, out, 0.23)); arm(V(x - 0.34, q * (inb + 0.04), 0.24), V(x - 0.02, out, 0.22)); arm(V(x - 0.02, q * inb, st ? 0.44 : 0.22), V(x, out, st ? 0.22 : 0.45)); ball(body, 0.17, x - 0.02, out - q * 0.02, 0.35, carbon, 1.05, 0.3, 1.05); if (st) foil(body, [[q * 0.62, x + 0.3, 0.6, 0.5, 0.1, 0.05], [q * 0.8, x + 0.32, 0.735, 0.62, 0.02, 0.05]], carbon); }
       g.userData.rack = rack; g.userData.lamps = { x: 2.06, y: 0.16, z: 0.36 };
     } else if (spec.shape === 'quad') {
-      loft(body, [[0.85, 0.2, 0.5, 0.74], [0.4, 0.27, 0.42, 0.86], [-0.2, 0.25, 0.42, 0.8], [-0.85, 0.2, 0.46, 0.7]], paint);
-      box(body, 1.5, 0.5, 0.1, 0, 0, 0.36, carbon); loft(body, [[0.05, 0.2, 0.8, 0.93, 3], [-0.75, 0.22, 0.8, 0.92, 3]], carbon); // the frame and the seat
-      for (const [x, y] of [[0.72, 0.5], [0.72, -0.5], [-0.72, 0.5], [-0.72, -0.5]]) { wheel(x, y, 0.33, 0.3, x > 0 ? 1 : 0); ball(body, 0.4, x, y, 0.56, paint, 1.1, 0.52, 0.42); rod(body, new T.Vector3(x, Math.sign(y) * 0.2, 0.4), new T.Vector3(x, y - Math.sign(y) * 0.16, 0.33), 0.03, carbon); }
-      rod(body, new T.Vector3(0.5, 0, 0.84), new T.Vector3(0.32, 0, 1.2), 0.03, carbon); rod(body, new T.Vector3(0.32, -0.42, 1.2), new T.Vector3(0.32, 0.42, 1.2), 0.025, carbon); box(body, 0.5, 0.56, 0.04, 0.86, 0, 0.82, carbon); box(body, 0.06, 0.28, 0.12, 0.98, 0, 0.66, head);
-      // the rider
-      const suit = new T.MeshStandardMaterial({ color: 0x23252b, roughness: 0.7 }); loft(body, [[0.0, 0.2, 0.92, 1.1, 3], [-0.12, 0.21, 1.1, 1.52, 3], [-0.02, 0.17, 1.52, 1.62, 3]], suit); ball(body, 0.17, 0.06, 0, 1.76, accent); ball(body, 0.172, 0.1, 0, 1.765, glass, 0.88, 0.9, 0.42);
-      for (const s of [-1, 1]) { rod(body, new T.Vector3(-0.04, s * 0.2, 1.5), new T.Vector3(0.3, s * 0.4, 1.22), 0.05, suit); rod(body, new T.Vector3(-0.12, s * 0.16, 0.98), new T.Vector3(0.1, s * 0.3, 0.62), 0.07, suit); }
-      box(body, 0.05, 0.3, 0.08, -0.9, 0, 0.66, tail);
+      // The quad: a plated nose and four wide guards on a tube frame, long-travel springs, knobbly tyres, racks front and back, and a rider sat into it
+      const V = (x, y, z) => new T.Vector3(x, y, z), plain = Boolean(o.plain), seat = new T.MeshStandardMaterial({ color: 0x141518, roughness: 0.85 }), spring = new T.MeshStandardMaterial({ color: 0xc1121f, metalness: 0.3, roughness: 0.4 });
+      flow(body, [[0.98, 0.10, 0.62, 0.74, 3], [0.80, 0.19, 0.55, 0.86, 3.4], [0.45, 0.24, 0.50, 0.93, 3.4], [0.10, 0.20, 0.50, 0.90, 3], [-0.20, 0.17, 0.50, 0.82, 3]], paint, plain ? 18 : 30, plain ? 3 : 5); // nose and tank
+      flow(body, [[0.02, 0.13, 0.80, 0.90, 3], [-0.25, 0.19, 0.76, 0.905, 3.2], [-0.70, 0.20, 0.76, 0.93, 3.2], [-0.92, 0.15, 0.80, 0.94, 3]], seat, plain ? 14 : 24, 4);
+      flow(body, [[-0.55, 0.15, 0.60, 0.78, 3], [-0.95, 0.17, 0.66, 0.82, 3], [-1.08, 0.12, 0.72, 0.80, 3]], paint, plain ? 14 : 24, 3);
+      loft(body, [[0.50, 0.15, 0.28, 0.52, 4], [0.05, 0.17, 0.26, 0.54, 4], [-0.45, 0.15, 0.28, 0.54, 4]], carbon); for (const s of [-1, 1]) { tube(body, [[0.92, s * 0.16, 0.50], [0.5, s * 0.21, 0.30], [-0.4, s * 0.21, 0.29], [-0.92, s * 0.16, 0.52], [-1.02, s * 0.14, 0.72]], 0.019, carbon, 20); box(body, 0.42, 0.13, 0.02, 0.05, s * 0.30, 0.31, carbon); }
+      // each guard: a plate swept over its wheel, thick at the edge
+      const guard = (x0, y, dir) => { const NA = plain ? 8 : 14, NB = plain ? 5 : 8, pos = [], idx = []; for (let i = 0; i <= NA; i++) for (let k = 0; k <= NB; k++) { const t = i / NA, u = k / NB, a = lerp(0.18, Math.PI - 0.42, t), rr = 0.415 + 0.018 * Math.sin(t * Math.PI), yy = lerp(0.17, 0.655, u) , drop = 0.055 * Math.pow(u, 3); pos.push(x0 + dir * Math.cos(a) * rr * (1.06 - 0.10 * u), Math.sign(y) * yy, 0.40 + Math.sin(a) * rr * 0.98 - drop); }
+        for (let i = 0; i < NA; i++) for (let k = 0; k < NB; k++) { const a = i * (NB + 1) + k, b = a + NB + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); } const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); add(body, new T.Mesh(geo, paint));
+        const edge = []; for (let i = 0; i <= NA; i++) { const q = (i * (NB + 1) + NB) * 3; edge.push([pos[q], pos[q + 1], pos[q + 2]]); } tube(body, edge, 0.013, carbon, NA * 2); };
+      const knob = new T.BoxGeometry(0.052, 0.062, 0.026), knobs = (piv, w) => { const n = plain ? 14 : 22; for (let i = 0; i < n; i++) for (const k of [-0.36, 0, 0.36]) { const m = new T.Mesh(knob, rubber), a = (i + (k ? 0.5 : 0)) / n * Math.PI * 2; m.position.set(Math.sin(a) * 0.336, k * w, Math.cos(a) * 0.336); m.rotation.y = a; piv.children[0].add(m); } };
+      for (const [x, y] of [[0.70, 0.52], [0.70, -0.52], [-0.72, 0.52], [-0.72, -0.52]]) { const s = Math.sign(y), front = x > 0; knobs(wheel(x, y, 0.33, front ? 0.24 : 0.30, front ? 1 : 0), front ? 0.24 : 0.30); guard(x, y, front ? 1 : -1);
+        for (const [dx, z] of [[0.13, 0.40], [-0.13, 0.40]]) rod(body, V(x + dx, s * 0.16, z), V(x + dx * 0.15, s * 0.42, 0.34), 0.016, carbon); rod(body, V(x - 0.02, s * 0.36, 0.36), V(x - (front ? 0.10 : -0.10), s * 0.18, 0.72), 0.030, spring); rod(body, V(x - 0.03, s * 0.33, 0.42), V(x - (front ? 0.08 : -0.08), s * 0.21, 0.66), 0.012, alloy); }
+      // racks, a bumper bar, lamps, handlebar and screen
+      for (const [x0, x1, z, w2] of [[0.52, 0.98, 0.985, 0.30], [-0.66, -1.12, 0.985, 0.32]]) { for (const s of [-1, 1]) { tube(body, [[x0, s * w2, z], [x1, s * w2 * 0.92, z + 0.01]], 0.012, carbon, 6); rod(body, V(lerp(x0, x1, 0.4), s * w2 * 0.9, z), V(lerp(x0, x1, 0.4), s * 0.16, z - 0.17), 0.010, carbon); } for (let i = 0; i <= 4; i++) { const x = lerp(x0, x1, i / 4); rod(body, V(x, -w2, z + 0.004), V(x, w2, z + 0.004), 0.009, carbon); } }
+      tube(body, [[0.92, -0.26, 0.44], [1.10, -0.20, 0.58], [1.12, 0, 0.62], [1.10, 0.20, 0.58], [0.92, 0.26, 0.44]], 0.018, carbon, 18); for (const s of [-1, 1]) { ball(body, 0.062, 0.945, s * 0.115, 0.755, carbon, 0.7, 1.35, 0.9); ball(body, 0.050, 0.972, s * 0.115, 0.755, head, 0.6, 1.4, 0.85); box(body, 0.03, 0.12, 0.05, -1.085, s * 0.075, 0.755, tail); }
+      rod(body, V(0.42, 0, 0.90), V(0.27, 0, 1.13), 0.022, carbon); tube(body, [[0.10, -0.40, 1.16], [0.24, -0.26, 1.19], [0.28, 0, 1.14], [0.24, 0.26, 1.19], [0.10, 0.40, 1.16]], 0.014, carbon, 18); for (const s of [-1, 1]) { rod(body, V(0.16, s * 0.345, 1.178), V(0.08, s * 0.44, 1.152), 0.021, seat); box(body, 0.05, 0.10, 0.085, 0.22, s * 0.36, 1.19, paint); } box(body, 0.05, 0.13, 0.075, 0.33, 0, 1.12, carbon).rotation.y = -0.5;
+      tube(body, [[0.2, -0.20, 0.46], [-0.4, -0.25, 0.50], [-0.85, -0.24, 0.62]], 0.022, alloy, 14); { const m = new T.Mesh(new T.CylinderGeometry(0.048, 0.044, 0.36, 16), alloy); m.rotation.z = Math.PI / 2 + 0.12; m.position.set(-0.92, -0.24, 0.65); add(body, m); }
+      // the wordmark on the tank, each side
+      { const c = document.createElement('canvas'); c.width = 512; c.height = 64; const x = c.getContext('2d'); if (window.FBWord) window.FBWord.draw(x, 256, 32, 490, '#ffffff'); const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; for (const s of [-1, 1]) { const m = new T.Mesh(new T.PlaneGeometry(0.42, 0.0525), new T.MeshStandardMaterial({ map: tx, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 })); m.rotation.set(Math.PI / 2, s > 0 ? Math.PI : 0, 0); m.position.set(0.42, s * 0.246, 0.72); body.add(m); } }
+      // the rider: weight forward, elbows out, knees against the tank, boots on the plates; a suit in the car's colour over black
+      const suit = new T.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.78 }), vest = new T.MeshStandardMaterial({ color: spec.color, roughness: 0.62 }), N1 = plain ? 14 : 22;
+      const limb = (a, b, c, r0, r1, r2, mat) => { const p = [a, b, c].map(q => V(...q)), cv = new T.CatmullRomCurve3(p, false, 'centripetal'), n = plain ? 8 : 14, m = plain ? 7 : 11, fr = cv.computeFrenetFrames(n), pos = [], idx = []; for (let i = 0; i <= n; i++) { const t = i / n, q = cv.getPoint(t), rad = t < 0.5 ? lerp(r0, r1, t * 2) : lerp(r1, r2, t * 2 - 1); for (let k = 0; k < m; k++) { const a2 = k / m * Math.PI * 2, v = fr.normals[i].clone().multiplyScalar(Math.cos(a2) * rad).addScaledVector(fr.binormals[i], Math.sin(a2) * rad).add(q); pos.push(v.x, v.y, v.z); } } for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) { const a2 = i * m + k, b2 = i * m + (k + 1) % m; idx.push(a2, b2, a2 + m, b2, b2 + m, a2 + m); } const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); const me = new T.Mesh(geo, mat); return add(body, me); };
+      { // the trunk leans forward, so it is lofted standing up and tipped over
+        const trunk = new T.Group(); trunk.position.set(-0.40, 0, 0.93); trunk.rotation.y = 0.40; body.add(trunk); const ring = (z, a, b, x = 0) => ({ z, a, b, x }), R = [ring(-0.06, 0.13, 0.17), ring(0.06, 0.135, 0.175), ring(0.20, 0.115, 0.155, 0.01), ring(0.36, 0.135, 0.195, 0.015), ring(0.48, 0.125, 0.215, 0.005), ring(0.555, 0.085, 0.13), ring(0.60, 0.058, 0.060)], pos = [], idx = []; R.forEach(q => { for (let k = 0; k < N1; k++) { const t = k / N1 * Math.PI * 2, c = Math.cos(t), s = Math.sin(t); pos.push(q.x + q.a * Math.sign(c) * Math.pow(Math.abs(c), 0.85), q.b * Math.sign(s) * Math.pow(Math.abs(s), 0.85), q.z); } }); for (let i = 0; i < R.length - 1; i++) for (let k = 0; k < N1; k++) { const a = i * N1 + k, b = i * N1 + (k + 1) % N1; idx.push(a, b, a + N1, b, b + N1, a + N1); } const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); add(trunk, new T.Mesh(geo, vest));
+        // the helmet: shell, chin bar, peak, visor
+        const hd = new T.Group(); hd.position.set(0.055, 0, 0.735); hd.rotation.y = -0.36; trunk.add(hd); ball(hd, 0.142, -0.01, 0, 0.03, accent, 1.08, 0.90, 1.0); ball(hd, 0.075, 0.105, 0, -0.055, accent, 1.05, 1.0, 0.72); ball(hd, 0.140, 0.020, 0, 0.028, glass, 1.02, 0.885, 0.44); { const pk = loft(hd, [[0.235, 0.075, 0.118, 0.126, 3], [0.09, 0.112, 0.130, 0.146, 3], [-0.01, 0.10, 0.150, 0.160, 3]], accent, 14); pk.rotation.y = 0.05; } }
+      for (const s of [-1, 1]) { limb([-0.19, s * 0.205, 1.40], [-0.10, s * 0.42, 1.22], [0.12, s * 0.40, 1.175], 0.066, 0.050, 0.036, vest); ball(body, 0.047, 0.12, s * 0.40, 1.172, suit, 1.2, 1.1, 0.95); limb([-0.42, s * 0.12, 0.96], [0.06, s * 0.285, 0.885], [-0.02, s * 0.30, 0.42], 0.092, 0.072, 0.052, suit); ball(body, 0.060, 0.045, s * 0.285, 0.895, vest, 0.9, 0.9, 1.1); loft(body, [[0.16, 0.040, 0.325, 0.385, 3, s * 0.305], [0.05, 0.050, 0.325, 0.43, 3, s * 0.305], [-0.08, 0.048, 0.325, 0.46, 3, s * 0.305]], seat, 12); }
+      g.userData.lamps = { x: 0.97, y: 0.12, z: 0.75 };
     } else {
-      // Road cars, told apart by proportion. L long, W wide; nose, bonnet, roof and boot heights; where the cabin starts and ends (as a
-      // share of the length from the middle); how far the tail drops; and whether it carries a wing.
-      const S = { coupe: { L: 4.5, W: 0.93, nose: 0.6, hood: 0.78, roof: 1.24, deck: 0.9, c0: 0.2, c1: -0.36, wing: 1, r: 0.34 },
-        super: { L: 4.55, W: 0.99, nose: 0.5, hood: 0.66, roof: 1.1, deck: 0.84, c0: 0.3, c1: -0.26, wing: 1, r: 0.35 },
-        hatch: { L: 3.95, W: 0.88, nose: 0.66, hood: 0.86, roof: 1.42, deck: 1.3, c0: 0.2, c1: -0.47, wing: 0, r: 0.32 },
-        sedan: { L: 4.65, W: 0.91, nose: 0.66, hood: 0.84, roof: 1.4, deck: 0.94, c0: 0.2, c1: -0.3, wing: 0, r: 0.33 },
-        mini: { L: 3.4, W: 0.83, nose: 0.7, hood: 0.9, roof: 1.42, deck: 1.32, c0: 0.22, c1: -0.47, wing: 0, r: 0.3 } }[spec.shape] || { L: 4.4, W: 0.9, nose: 0.62, hood: 0.8, roof: 1.3, deck: 0.92, c0: 0.2, c1: -0.34, wing: 0, r: 0.33 };
-      const { L, W, r } = S, h = L / 2, low = 0.2;
-      loft(body, [[h, W * 0.62, low + 0.14, S.nose, 4], [h - 0.28, W * 0.92, low + 0.02, S.nose + 0.1, 4.6], [h * 0.62, W, low, S.hood, 5], [S.c0 * L, W, low, S.hood + 0.05, 5], [S.c1 * L, W, low, S.deck, 5], [-h + 0.3, W * 0.94, low + 0.02, S.deck - 0.02, 4.6], [-h, W * 0.7, low + 0.16, S.deck - 0.1, 4]], paint);
-      // the cabin: dark glass, with the roof skin laid over the top of it
-      const cabin = [[S.c0 * L + 0.42, W * 0.66, S.hood, S.hood + 0.06, 4], [S.c0 * L - 0.12, W * 0.76, S.hood, S.roof - 0.06, 4.4], [lerp(S.c0, S.c1, 0.45) * L, W * 0.78, S.hood, S.roof, 4.4], [S.c1 * L + 0.2, W * 0.75, S.deck - 0.02, S.roof - 0.05, 4.4], [S.c1 * L - (S.deck > 1.2 ? 0.18 : 0.5), W * 0.66, S.deck - 0.04, S.deck + 0.05, 4]];
-      loft(body, cabin, glass); loft(body, [[cabin[1][0] - 0.06, W * 0.7, S.roof - 0.1, S.roof - 0.03, 5], [cabin[2][0], W * 0.72, S.roof - 0.06, S.roof + 0.012, 5], [cabin[3][0] + 0.04, W * 0.69, S.roof - 0.1, S.roof - 0.035, 5]], paint);
-      for (const s of [-1, 1]) for (const x of [cabin[1][0] - 0.12, cabin[3][0]]) rod(body, new T.Vector3(x + (x > 0 ? 0.5 : -0.25), s * W * 0.72, S.hood + 0.02), new T.Vector3(x, s * W * 0.7, S.roof - 0.07), 0.035, paint); // the pillars
-      box(body, L * 0.9, W * 1.96, 0.06, 0, 0, low - 0.02, carbon); // the sill line and underside
-      for (const s of [-1, 1]) { box(body, 0.06, W * 0.52, 0.11, h - 0.1, s * W * 0.5, S.nose - 0.06, head).rotation.z = -s * 0.5; box(body, 0.05, W * 0.6, 0.09, -h + 0.06, s * W * 0.5, S.deck - 0.16, tail).rotation.z = s * 0.4; rod(body, new T.Vector3(S.c0 * L + 0.2, s * W * 0.9, S.hood + 0.08), new T.Vector3(S.c0 * L + 0.26, s * (W + 0.14), S.hood + 0.12), 0.02, paint); box(body, 0.1, 0.16, 0.1, S.c0 * L + 0.26, s * (W + 0.16), S.hood + 0.13, paint); }
-      box(body, 0.03, W * 0.9, 0.16, h + 0.005, 0, low + 0.22, carbon); box(body, 0.03, W * 1.0, 0.14, -h - 0.005, 0, low + 0.16, carbon); // grille and rear valance
-      if (S.wing) { box(body, 0.34, W * 1.86, 0.035, -h + 0.22, 0, S.deck + 0.26, carbon).rotation.y = -0.12; for (const s of [-1, 1]) box(body, 0.12, 0.04, 0.26, -h + 0.26, s * W * 0.66, S.deck + 0.12, carbon); }
-      for (const [x, y, st] of [[h - 0.82, W - 0.06, 1], [h - 0.82, -W + 0.06, 1], [-h + 0.78, W - 0.06, 0], [-h + 0.78, -W + 0.06, 0]]) wheel(x, y, r, 0.24, st);
+      road = window.FBRoad.build(T, spec, { g, body, wheels, add, box, rod, ball, loft, flow, foil, plate, tube, paint, accent, carbon, glass, rubber, alloy, head, tail, night, wet, plain: Boolean(o.plain) }); // roadcars.js
     }
 
     // at night: pools of light thrown ahead on the road, and a red glow behind
@@ -165,7 +170,7 @@
       const pool = (len, wid, px, color, op) => { const m = new T.Mesh(new T.PlaneGeometry(len, wid), new T.MeshBasicMaterial({ map: t, color, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(px, 0, 0.09); m.renderOrder = 9; g.add(m); };
       pool(26, 9, 14, 0xfff0c8, 0.2); pool(6, 4, -4, 0xff2222, 0.12); }
     const soft = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.filter = 'blur(7px)'; x.fillStyle = '#000'; x.fillRect(16, 14, 96, 36); return new T.CanvasTexture(c); })();
-    const shadow = new T.Mesh(new T.PlaneGeometry(6.4, 2.9), new T.MeshBasicMaterial({ map: soft, color: 0x000000, transparent: true, opacity: wet ? 0.8 : night ? 0.7 : 0.72, depthWrite: false })); shadow.position.z = 0.08; shadow.renderOrder = 8; g.add(shadow);
+    const shadow = new T.Mesh(new T.PlaneGeometry(...(race ? [6.4, 2.9] : road ? [road.long * 1.16, road.wide * 2.75] : [2.9, 2.1])), new T.MeshBasicMaterial({ map: soft, color: 0x000000, transparent: true, opacity: wet ? 0.8 : night ? 0.7 : 0.72, depthWrite: false })); shadow.position.z = 0.08; shadow.renderOrder = 8; g.add(shadow);
 
     // Everything that does not move against its neighbours becomes one mesh to a material: a car of a hundred and fifty parts is drawn in about twenty.
     const fuse = (root, stop) => { const by = new Map(), out = []; root.updateMatrixWorld(true); const inv = new T.Matrix4().copy(root.matrixWorld).invert(), walk = (x) => { for (const k of [...x.children]) { if (stop && stop.has(k)) continue; if (k.isMesh && !k.material.transparent) { const l = by.get(k.material) || []; l.push(k); by.set(k.material, l); out.push(k); } walk(k); } }; walk(root);
@@ -182,7 +187,7 @@
       for (const w of wheels) { w.spin.rotation.y += v / w.r * dt; if (w.steer) w.pivot.rotation.z = turn; }
       body.rotation.x = lean; body.rotation.y = dip;
       if (g.userData.rack) g.userData.rack.rotation.x = -turn * 4;
-      glow = lerp(glow, s.braking ? 1 : 0, Math.min(1, dt * 14)); clock += dt; tail.emissiveIntensity = wet && !s.braking && race ? (clock * 4 % 1 < 0.5 ? rest * 1.5 : rest * 0.35) : rest + glow * (wet ? 14 : night ? 4 : 3.5); }; // in the wet a racer's rain light flashes
+      glow = lerp(glow, s.braking ? 1 : 0, Math.min(1, dt * 14)); clock += dt; tail.emissiveIntensity = wet && !s.braking && race ? (clock * 4 % 1 < 0.5 ? rest * 1.5 : rest * 0.35) : rest + glow * (wet ? 14 : night ? 4 : 3.5); if (road) road.set(Math.min(wet ? 4.2 : 2, head.emissiveIntensity), tail.emissiveIntensity * 0.75); }; // in the wet a racer's rain light flashes
     return g;
   }
 

@@ -2,6 +2,7 @@
 // The outfit's pictures: the stock tee becomes a black tee with our wordmark, the denim becomes olive work trousers,
 // the trainers lose their maker's pattern. Everything is resized for a phone.
 import sharp from 'sharp';
+import { readFileSync } from 'node:fs';
 const MH = process.argv[2], OUT = process.argv[3];
 const raw = async (file, size) => { const { data, info } = await sharp(file).resize(size, size).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { d: data, w: info.width, h: info.height }; };
 const lumOf = (d, i) => (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
@@ -21,8 +22,9 @@ const lumOf = (d, i) => (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) 
     else { const l = lumOf(src.d, i); if (l > 0.78) { out[o] = 84; out[o + 1] = 88; out[o + 2] = 56; } else { const k = Math.pow(l / mean, 0.5); out[o] = Math.min(255, 84 * k); out[o + 1] = Math.min(255, 88 * k); out[o + 2] = Math.min(255, 56 * k); } }
   }
   // our wordmark across the back, where the stock logo was, and small on the chest
-  const word = (cx, cy, size, sp) => `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="${size}" letter-spacing="${sp}" fill="#f2efe6">FUTURE BASICS</text>`;
-  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}">${word(S * 0.535, S * 0.168, 17, 2.2)}<rect x="${S * 0.535 - 80}" y="${S * 0.168 + 8}" width="160" height="3" fill="#d93a2b"/>${word(S * 0.252, S * 0.142, 8.5, 1.1)}</svg>`);
+  const mark = readFileSync(new URL('../../../src/icons/wordmark-white.svg', import.meta.url), 'utf8').match(/ d="([^"]+)"/)[1];      // drawn 8 to 1053 across, 8 to 81 down
+  const word = (cx, cy, wide) => { const k = wide / 1045; return `<path fill="#f2efe6" fill-rule="evenodd" transform="translate(${cx - wide / 2 - 8 * k} ${cy - 36.5 * k - 8 * k}) scale(${k})" d="${mark}"/>`; };
+  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}">${word(S * 0.535, S * 0.164, 150)}${word(S * 0.238, S * 0.139, 62)}</svg>`);
   await sharp(out, { raw: { width: S, height: S, channels: 3 } }).composite([{ input: svg }]).jpeg({ quality: 86, mozjpeg: true }).toFile(`${OUT}/suit.jpg`);
   await sharp(`${MH}/clothes/male_casualsuit06/male_casualsuit06_normal.png`).resize(S, S).removeAlpha().jpeg({ quality: 88, mozjpeg: true }).toFile(`${OUT}/suit-n.jpg`);
 }
@@ -33,7 +35,7 @@ const lumOf = (d, i) => (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) 
   const soft = await sharp(L, { raw: { width: S, height: S, channels: 1 } }).blur(9).extractChannel(0).raw().toBuffer(), wide = await sharp(L, { raw: { width: S, height: S, channels: 1 } }).blur(30).extractChannel(0).raw().toBuffer();
   const out = Buffer.alloc(S * S * 3);
   for (let p = 0; p < S * S; p++) { const s = soft[p] / 255, o = p * 3;
-    if (s > 0.36) { const k = 0.93 + 0.07 * Math.min(1, wide[p] / 200); out[o] = 236 * k; out[o + 1] = 232 * k; out[o + 2] = 222 * k; }      // the upper
+    if (s > 0.36) { const k = 0.93 + 0.07 * Math.min(1, wide[p] / 200); out[o] = 196 * k; out[o + 1] = 192 * k; out[o + 2] = 182 * k; }      // the upper
     else { const k = 0.75 + 0.5 * s; out[o] = 58 * k; out[o + 1] = 52 * k; out[o + 2] = 47 * k; } }                                              // sole, lining, sock
   await sharp(out, { raw: { width: S, height: S, channels: 3 } }).blur(0.6).jpeg({ quality: 84, mozjpeg: true }).toFile(`${OUT}/shoes.jpg`);
 }

@@ -21,7 +21,7 @@
     'san-francisco': { name: 'Hill Climber', kind: 'Muscle coupe', shape: 'coupe', color: 0xe07a1f, top: 74, pull: 15, grip: 23, brake: 27 },
     'las-vegas': { name: 'Neon Strip', kind: 'Supercar', shape: 'super', color: 0x7b2ff7, top: 90, pull: 18, grip: 27, brake: 31 },
     paris: { name: 'Rally Rive', kind: 'Rally hatch', shape: 'hatch', color: 0x1d4ed8, top: 66, pull: 16, grip: 28, brake: 30 },
-    tokyo: { name: 'Bayshore R', kind: 'Twin-turbo coupe', shape: 'coupe', color: 0x8d99ae, top: 86, pull: 19, grip: 28, brake: 32 },
+    tokyo: { name: 'Bayshore R', kind: 'Twin-turbo coupe', shape: 'gt', color: 0x8d99ae, top: 86, pull: 19, grip: 28, brake: 32 },
     'hong-kong': { name: 'Harbour Drift', kind: 'Drift sedan', shape: 'sedan', color: 0xd62828, top: 72, pull: 16, grip: 24, brake: 28 },
     london: { name: 'Mews Sprint', kind: 'City hatch', shape: 'mini', color: 0x0b6e4f, top: 60, pull: 15, grip: 29, brake: 29 },
   };
@@ -265,7 +265,7 @@
     // three.js and the game's other files, fetched the first time a race or a skate run starts
     async function ready(c, kind) {
       const L = H.loading(c, kind); await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js', '/street.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js', '/street.js', '/wordmark.js', '/roadcars.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {

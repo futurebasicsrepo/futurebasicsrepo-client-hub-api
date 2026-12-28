@@ -113,13 +113,13 @@ test('every circuit runs on named streets past real landmarks, and each landmark
 });
 
 test('the picture: the renderer, the cars and the city each load as a script, and detail steps down in order', () => {
-  const w = {}; for (const f of ['race/look.js', 'race/cars.js', 'race/city.js']) new Function('window', 'document', src(f))(w, {});
+  const w = {}; for (const f of ['race/look.js', 'race/wordmark.js', 'race/roadcars.js', 'race/cars.js', 'race/city.js']) new Function('window', 'document', src(f))(w, {});
   assert.equal(typeof w.FBLook.create, 'function'); assert.equal(typeof w.FBLook.road, 'function'); assert.equal(typeof w.FBCars.build, 'function'); assert.equal(typeof w.FBCity.build, 'function');
   // from least detail to most: sharper, then effects, then bigger shadows. The lowest still draws; nothing is ever below it.
   const L = w.FBLook.LEVELS; assert.equal(L.length, 4); for (let i = 1; i < L.length; i++) assert.ok(L[i].dpr >= L[i - 1].dpr && L[i].shadow >= L[i - 1].shadow && Number(L[i].post) >= Number(L[i - 1].post), `level ${i} is not less than level ${i - 1}`);
   assert.equal(L[0].post, false); assert.equal(L[0].shadow, 0);
   // every car the game can give has a body to draw: the open-wheel racer, the quad, or one of the road cars
-  const shapes = src('race/cars.js'); for (const [id, c] of Object.entries(G.CARS)) { const shape = c.shape === 'formula' ? 'open' : c.shape; assert.ok(shape === 'open' || shape === 'quad' || new RegExp(`\\b${shape}: \\{ L:`).test(shapes), `${id}: no body for a ${c.shape}`); }
+  for (const [id, c] of Object.entries(G.CARS)) { const shape = c.shape === 'formula' ? 'open' : c.shape; assert.ok(shape === 'open' || shape === 'quad' || w.FBRoad.SHAPES[shape], `${id}: no body for a ${c.shape}`); }
   // the race is driven with a stick on the left and Gas and Brake on the right, and fits a phone held on its side
   const game = src('race/game.js'), css = src('race/game.css'); assert.match(game, /data-stick/); assert.match(game, /data-g>Gas</); assert.match(game, /data-b>Brake</); assert.doesNotMatch(game, /fbr-pads/);
   assert.match(css, /\.fbr-stick\{[^}]*left:/); assert.match(css, /\.fbr-btns\{[^}]*right:/); assert.match(css, /@media \(max-height:500px\) and \(orientation:landscape\)/); assert.match(css, /min-height:min\(520px,100dvh\)/);
@@ -442,6 +442,21 @@ test('the tyres slide: the tail hangs out in a hard turn, further under braking 
   assert.ok(dry.most > 0.03 && dry.most < 0.2, `dry ${dry.most.toFixed(3)} rad`); assert.ok(braked.most > dry.most * 1.3, `braking into it ${braked.most.toFixed(3)}`); assert.ok(rain.most > dry.most * 1.3, `in the rain ${rain.most.toFixed(3)}`);
   assert.ok(dry.across < 0, 'thrown the other way, the tail comes across'); assert.ok(dry.rest < 0.02, 'and it settles when the car runs straight');
   const wet = G.inRain(G.CARS.formula); assert.ok(wet.grip < G.CARS.formula.grip && wet.brake < G.CARS.formula.brake && G.CARS.formula.wet === undefined, 'rain takes grip from a copy, not from the car itself');
+});
+
+test('the road cars: six different bodies with wheels in their arches, and the name on everything is the logo itself, not a typeface', () => {
+  const w = {}; for (const f of ['race/wordmark.js', 'race/roadcars.js']) new Function('window', 'document', src(f))(w, {});
+  // every city gives a car of its own, no two the same body, and each body holds its own wheels: inside its length, above the road, apart from each other
+  const road = Object.values(G.CARS).map(c => c.shape).filter(s => s !== 'formula' && s !== 'quad'); assert.equal(road.length, 6); assert.equal(new Set(road).size, 6, 'two cities give the same body');
+  for (const s of road) { const S = w.FBRoad.SHAPES[s], F = w.FBRoad.lines(S); assert.ok(S.front + S.r < S.L / 2 + 0.05 && S.rear - S.r > -S.L / 2 - 0.05, `${s}: a wheel stands outside the body`); assert.ok(S.front - S.rear > 2 && S.front - S.rear < 3.1, `${s}: wheelbase ${S.front - S.rear}`); assert.ok(S.low > 0.1 && S.low < S.r, `${s}: the sill is not between the road and the hub`);
+    for (const wx of [S.front, S.rear]) assert.ok(F.top(wx) > S.r * 2, `${s}: the wheel comes through the wing`); }
+  // the logo: the same outline as the hub's own file, and nothing in the game types the name in a font instead
+  const own = src('icons/wordmark-white.svg').match(/ d="([^"]+)"/)[1], flat = d => d.replace(/\s+/g, ' ').trim(); assert.equal(flat(w.FBWord.OUTLINE), flat(own), 'src/race/wordmark.js is not the logo in src/icons/wordmark-white.svg');
+  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'city.js', 'fronts.js', 'tv.js', 'storm.js']) assert.doesNotMatch(src(`race/${f}`), /fillText\([^)]*future basics/i, `${f} types the name in a font`);
+  for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
+  for (const f of ['wordmark.js', 'roadcars.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); }
+  // the cars are ours: none carries a maker's name
+  assert.doesNotMatch(src('race/roadcars.js') + JSON.stringify(G.CARS), /mustang|lamborghini|ferrari|nissan|skyline|gt-?r\b|renault|toyota|ae86|mazda|porsche|austin|cooper/i);
 });
 
 test('the broadcast: the race is kept as it is driven, and every camera round the course stands over the road or its pavement', () => {

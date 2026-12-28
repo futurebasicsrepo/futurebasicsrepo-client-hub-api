@@ -87,7 +87,7 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
   The sky, asphalt and pavers are from Poly Haven (CC0), fetched once by `node scripts/race/build-real.mjs <city> --surfaces` into
   `src/race/real/`. Until they arrive, and if they do not, the drawn sky and road are used.
 - **Cars** (`src/race/cars.js`): smooth bodies with glossy paint, dark glass, tyres on rims that turn and steer, brake lights, and a
-  body that leans and dips. An open-wheel racer, a quad, and five road cars told apart by proportion. The racer has a four-element front
+  body that leans and dips. An open-wheel racer, a quad with its rider, and six road cars (`src/race/roadcars.js`, below). The racer has a four-element front
   wing, sidepods, floor and diffuser, a halo, a driver whose hands turn the wheel, and a livery painted on its flanks (`LIVERIES`: six
   teams, all made up). When the player drives it, the whole grid is open-wheel cars; in a city's car the rivals are the other cities'
   cars. A car's parts are fused into one mesh per material, so a car is about 40 draws instead of 150.
@@ -104,6 +104,21 @@ The loading screen waits up to five seconds for the trees, wall surfaces and str
 
 The cars, the weather and the shapes of the buildings are modelled in code; their surfaces, the trees and the street objects are scans. The next step up in realism for the cities is
 Google's photorealistic 3D tiles, which needs a Maps key.
+
+### The road cars
+
+Each city's car is its own design, built in `src/race/roadcars.js` from a few lines drawn along its length: the roof and bonnet, the
+waist, how wide it is and where the glass starts. They are ours: none copies a real maker's car, lamps or badge, and none should.
+
+- **The body** is one smooth skin stretched over those lines, with the wheel arches cut out of it and lined in black.
+- **The paintwork** is drawn in metres onto five sheets (each side, top, front, back): panel gaps, glass, handles, lamps, grille, number
+  plate, stripes and the logo. A second sheet says what is glass, what is lit and what is bare plastic.
+- **The rest is modelled**: wheels with six kinds of spoke, discs and calipers, mirrors, splitter, skirts, diffuser, exhausts and wings.
+- Your own car is about 36,000 triangles and a rival's about 14,000 (`plain`), from the same lines.
+
+**The logo.** `src/race/wordmark.js` holds the outline of the Future Basics wordmark (`src/icons/wordmark-white.svg`). Anything in the game
+that carries the name draws it with `FBWord.draw`: cars, barriers, bus shelters, the skate deck and finish banner. The skater's tee takes it from
+the same file when it is made. Never type the name in a font there; a test looks for it.
 
 ### The weather
 
@@ -332,7 +347,9 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The game: the race, the HUD (no build step) | `src/race/game.js`, `src/race/game.css` |
 | The home screen, the garage and the settings; its films | `src/race/home.js`; `src/race/film`, made by `scripts/race/film.mjs` |
 | The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
-| The cars | `src/race/cars.js` |
+| The cars: the racer, the quad, and what all cars share | `src/race/cars.js` |
+| The six road cars | `src/race/roadcars.js` |
+| The Future Basics logo, for anything drawn in the game | `src/race/wordmark.js` |
 | Rain at night: light, wet road, rain, spray | `src/race/storm.js` |
 | The grid shots and the replay | `src/race/tv.js` |
 | The fronts of the buildings | `src/race/fronts.js` |
@@ -349,7 +366,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `wordmark.js`, `roadcars.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 
