@@ -26,7 +26,10 @@ const circuit = JSON.parse(readFileSync(new URL('../../src/race/circuits.json', 
 if (!circuit) { console.error(`no circuit called ${ID}`); process.exit(1); }
 const OUT = new URL(`../../src/race/real/${ID}.json`, import.meta.url);
 
-const NEAR = 320, SKYLINE = 1150, CLEAR = 14.6;
+// Philadelphia keeps everything within 320 m. The older, denser cities have several times as many buildings to a street, so there it is what
+// can be seen from the road: the first rows, then only what stands above them.
+const NEAR = ID === 'philadelphia' ? 320 : 120, SKYLINE = 1150, CLEAR = 14.6;
+const PHOTOGRAPHED = ['philadelphia', 'san-francisco', 'las-vegas']; // the aerial photographs are of the United States only
 // What a building's front is: a photograph of a real one, repeated across the wall. The pictures are from ambientCG (ambientcg.com), which
 // gives them to the public domain (CC0). `w` and `h` are how many metres one picture covers, `bays` and `floors` how many windows across and
 // floors up are in it (so a wall always ends on a whole window), `tints` the shades a building may take so a street is not all one colour.
@@ -41,7 +44,18 @@ const FRONTS = [
   { kind: 'darkglass', from: 'Facade023A', lift: 1.6, w: 24, h: 30.4, bays: 16, floors: 8, rough: 0.2, metal: 0.55, tints: [0xffffff, 0xdbe7f4, 0xf0f0f0] },
   // dressed stone with no windows, for museums, churches, courts and libraries (Poly Haven, CC0; fetched by --surfaces)
   { kind: 'limestone', file: true, w: 7, h: 7, bays: 1, floors: 1, rough: 0.85, metal: 0, tints: [0xffffff, 0xf6efe0, 0xece6d8, 0xe3dccb] },
+  // drawn fronts (src/race/fronts.js draws every front; these have no photograph to fall back on)
+  ...['haussmann', 'stucco', 'victorian', 'tile', 'deco'].map(kind => ({ kind, w: 12, h: 13, bays: 4, floors: 4, rough: 0.8, metal: 0, tints: [0xffffff, 0xf4efe6, 0xe9e4dc, 0xfaf6ee] })),
 ], KIND = Object.fromEntries(FRONTS.map((f, i) => [f.kind, i]));
+// What each city builds with, by how tall a building is (under 20 m, 20 to 42, 42 to 95, over 95), for buildings whose tags do not say
+const BUILT = {
+  paris: [[['haussmann', 0.86], ['stone', 0.1], ['panel', 0.04]], [['haussmann', 0.84], ['stone', 0.1], ['band', 0.06]], [['band', 0.5], ['glass', 0.5]], [['darkglass', 1]]],
+  london: [[['brick', 0.34], ['stucco', 0.28], ['stone', 0.28], ['brownbrick', 0.1]], [['stone', 0.46], ['brick', 0.2], ['stucco', 0.12], ['band', 0.12], ['glass', 0.1]], [['glass', 0.4], ['band', 0.25], ['stone', 0.2], ['panel', 0.15]], [['glass', 0.8], ['darkglass', 0.2]]],
+  'san-francisco': [[['victorian', 0.34], ['stucco', 0.2], ['brick', 0.24], ['stone', 0.12], ['panel', 0.1]], [['brick', 0.26], ['stone', 0.26], ['deco', 0.2], ['stucco', 0.14], ['band', 0.14]], [['deco', 0.3], ['office', 0.24], ['stone', 0.16], ['glass', 0.18], ['band', 0.12]], [['office', 0.3], ['glass', 0.36], ['darkglass', 0.2], ['deco', 0.14]]],
+  'las-vegas': [[['stucco', 0.55], ['panel', 0.35], ['glass', 0.1]], [['stucco', 0.35], ['panel', 0.35], ['band', 0.3]], [['band', 0.35], ['glass', 0.4], ['panel', 0.25]], [['glass', 0.6], ['darkglass', 0.2], ['band', 0.2]]],
+  tokyo: [[['tile', 0.52], ['panel', 0.26], ['band', 0.12], ['glass', 0.1]], [['tile', 0.4], ['band', 0.2], ['glass', 0.22], ['office', 0.18]], [['office', 0.34], ['glass', 0.34], ['stone', 0.12], ['band', 0.2]], [['glass', 0.55], ['darkglass', 0.25], ['office', 0.2]]],
+  'hong-kong': [[['tile', 0.5], ['panel', 0.3], ['stucco', 0.2]], [['tile', 0.55], ['band', 0.2], ['panel', 0.15], ['glass', 0.1]], [['tile', 0.42], ['band', 0.2], ['glass', 0.24], ['office', 0.14]], [['glass', 0.48], ['darkglass', 0.18], ['tile', 0.2], ['office', 0.14]]],
+}[ID];
 const pick = (roll, table) => { let acc = 0; for (const [kind, share] of table) { acc += share; if (roll < acc) return KIND[kind]; } return KIND[table[table.length - 1][0]]; };
 const k = Math.cos(circuit.center[0] * Math.PI / 180), XY = (lat, lon) => [(lon - circuit.center[1]) * 111320 * k, (lat - circuit.center[0]) * 110540];
 const P = circuit.points.map(p => XY(p[0], p[1])), n = P.length;
@@ -63,7 +77,7 @@ async function fetchBuildings() {
   if (SAVED) return JSON.parse(readFileSync(SAVED, 'utf8'));
   const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), padLat = 0.0034, padLon = 0.0044, box = [Math.min(...la) - padLat, Math.min(...lo) - padLon, Math.max(...la) + padLat, Math.max(...lo) + padLon].map(v => v.toFixed(5)).join(',');
   const q = `[out:json][timeout:120];(way[building](${box});relation[building](${box});way["building:part"](${box}););out tags geom;`;
-  for (const host of ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter']) {
+  for (const host of ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
     try { const r = await fetch(host, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'city-circuit-build/1.0' }, signal: AbortSignal.timeout(170000) }); if (r.ok) return await r.json(); console.error(`${host}: ${r.status}`); } catch (e) { console.error(`${host}: ${e.message}`); }
   }
   throw new Error('no Overpass server answered');
@@ -90,7 +104,7 @@ for (const b of [...whole, ...parts]) {
   let base = metres(t.min_height) ?? (Number.isFinite(parseFloat(t['building:min_level'])) ? parseFloat(t['building:min_level']) * 3.5 : 0);
   if (!(h > 2.5) || base >= h - 1) continue; h = Math.min(h, 420);
   // what is kept: everything beside the course, and the tall ones further off that make the skyline
-  const keep = road.d < NEAR || (h > 28 && road.d < 560) || (h > 70 && road.d < SKYLINE); if (!keep) continue;
+  const keep = road.d < NEAR || (h > 28 && road.d < (BUILT ? 380 : 560)) || (h > 70 && road.d < SKYLINE); if (!keep) continue;
   if (b.a < 14 || road.d < 5.5) { count.dropped++; continue; }
   let r = simplify(b.r);
   // walls out of the race corridor. The outline is cut into short lengths and what lies inside the corridor is taken away. Each part left
@@ -114,6 +128,7 @@ for (const b of [...whole, ...parts]) {
   // what its front is made of, and its colour: from its tags where they say, otherwise from what it is and how tall
   const mat = (t['building:material'] || t['building:facade:material'] || '').toLowerCase(), kind = t.building || '', roll = q();
   const front = /glass|mirror/.test(mat) ? KIND[roll < 0.6 ? 'glass' : 'darkglass'] : /brick/.test(mat) ? KIND[roll < 0.6 ? 'brick' : 'brownbrick'] : /stone|marble|granite|limestone|sandstone/.test(mat) ? KIND.stone : /concrete|metal|steel|plaster|panel/.test(mat) ? KIND[roll < 0.5 ? 'panel' : 'band']
+    : BUILT ? pick(roll, BUILT[h > 95 ? 3 : h > 42 ? 2 : h > 20 ? 1 : 0])
     : h > 95 ? pick(roll, [['glass', 0.34], ['darkglass', 0.2], ['office', 0.16], ['stone', 0.14], ['band', 0.1], ['panel', 0.06]])
     : h > 42 ? pick(roll, [['office', 0.2], ['stone', 0.18], ['band', 0.16], ['glass', 0.16], ['panel', 0.12], ['darkglass', 0.08], ['brownbrick', 0.1]])
     : h > 20 ? pick(roll, [['brick', 0.32], ['brownbrick', 0.22], ['band', 0.14], ['stone', 0.12], ['panel', 0.12], ['office', 0.08]])
@@ -146,8 +161,8 @@ if (ARGS.includes('--fronts')) { const { execFileSync } = await import('node:chi
 // asphalt and concrete pavers, each with the map of its surface relief. The numbers the game needs about the sky (where its sun is, the
 // colour of its haze) are printed, and kept in src/race/look.js.
 if (ARGS.includes('--surfaces')) { const PH = 'https://dl.polyhaven.org/file/ph-assets/', real = name => new URL(`../../src/race/real/${name}`, import.meta.url), get = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(280000) }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return Buffer.from(await r.arrayBuffer()); };
-  // two skies: the middle of a bright day, and a low clear sun for the skate run's golden hour
-  for (const [name, id] of [['sky-day', 'kloofendal_48d_partly_cloudy_puresky'], ['sky-gold', 'syferfontein_18d_clear_puresky']]) { const sky = await get(PH + `HDRIs/extra/Tonemapped%20JPG/${id}.jpg`);
+  // four skies: the middle of a bright day, a low clear sun, a grey day, and just after sunset
+  for (const [name, id] of [['sky-day', 'kloofendal_48d_partly_cloudy_puresky'], ['sky-gold', 'syferfontein_18d_clear_puresky'], ['sky-grey', 'overcast_soil_puresky'], ['sky-dusk', 'belfast_sunset_puresky']]) { const sky = await get(PH + `HDRIs/extra/Tonemapped%20JPG/${id}.jpg`);
     writeFileSync(real(`${name}.jpg`), await sharp(sky).resize(2048, 1024).jpeg({ quality: 82, mozjpeg: true }).toBuffer());
     const small = await sharp(sky).resize(720, 360).blur(3).greyscale().raw().toBuffer(); let at = 0; for (let i = 0; i < small.length; i++) if (small[i] > small[at]) at = i;
     const band = await sharp(await sharp(sky).resize(1024, 512).extract({ left: 0, top: 236, width: 1024, height: 14 }).toBuffer()).stats();
@@ -198,7 +213,7 @@ for (const e of (roadData && roadData.elements) || []) { const t = e.tags || {},
 const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), PAD = 520, S = Math.min(...la) - PAD / 110540, N = Math.max(...la) + PAD / 110540, W = Math.min(...lo) - PAD / (111320 * k), E = Math.max(...lo) + PAD / (111320 * k);
 const [gx0, gy0] = XY(S, W), [gx1, gy1] = XY(N, E), BIG = 2560, tall = Math.round(BIG * (gy1 - gy0) / (gx1 - gx0)), bigFile = new URL(`../../src/race/real/${ID}-ground.jpg`, import.meta.url), smallFile = new URL(`../../src/race/real/${ID}-ground-small.jpg`, import.meta.url);
 let ground = null;
-if (GROUND) {
+if (GROUND && PHOTOGRAPHED.includes(ID)) {
   const url = `https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox=${W.toFixed(6)},${S.toFixed(6)},${E.toFixed(6)},${N.toFixed(6)}&bboxSR=4326&imageSR=4326&size=${BIG},${tall}&format=jpg&f=image`;
   let photo = null; // the imagery server times out now and then: ask up to four times
   for (let go = 0; go < 4 && !photo; go++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(170000) }); if (r.ok && /image/.test(r.headers.get('content-type') || '')) photo = Buffer.from(await r.arrayBuffer()); else console.error(`ground photo: ${r.status}, asking again`); } catch (e) { console.error(`ground photo: ${e.message}, asking again`); } if (!photo) await new Promise(ok => setTimeout(ok, 4000)); }
@@ -210,7 +225,7 @@ if (GROUND) {
 }
 if (existsSync(bigFile) && existsSync(smallFile)) { const st = await sharp(readFileSync(bigFile)).stats(); ground = { file: `${ID}-ground.jpg`, small: `${ID}-ground-small.jpg`, x0: +gx0.toFixed(1), y0: +gy0.toFixed(1), x1: +gx1.toFixed(1), y1: +gy1.toFixed(1), mean: st.channels.slice(0, 3).map(c => Math.round(c.mean)), source: 'Aerial photograph: USGS National Agriculture Imagery Program (public domain)' }; }
 
-const doc = { id: ID, version: 2, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', cross, roads: laid, named: [...named.values()].sort((a, b) => a.d - b.d).map(x => x.row), fronts: FRONTS.map(f => ({ kind: f.kind, file: `front-${f.kind}.jpg`, w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
+const doc = { id: ID, version: 2, built: new Date().toISOString().slice(0, 10), source: 'Building outlines and heights © OpenStreetMap contributors (ODbL)', cross, roads: laid, named: [...named.values()].sort((a, b) => a.d - b.d).map(x => x.row), fronts: FRONTS.map(f => ({ kind: f.kind, ...(f.from || f.file ? { file: `front-${f.kind}.jpg` } : {}), w: f.w, h: f.h, bays: f.bays, floors: f.floors, rough: f.rough, metal: f.metal })), frontsSource: 'Building fronts: ambientCG.com (CC0)', ...(ground ? { ground } : {}), buildings: out.map(o => o.row) };
 writeFileSync(OUT, JSON.stringify(doc));
 if (ground) console.log(`${ID}: ground photo ${Math.round(gx1 - gx0)} × ${Math.round(gy1 - gy0)} m, ${(readFileSync(bigFile).length / 1024).toFixed(0)} KB and ${(readFileSync(smallFile).length / 1024).toFixed(0)} KB`);
 console.log(`${ID}: ${out.length} buildings (${count.near} beside the course, ${count.skyline} on the skyline), ${count.heights} with a measured height, ${count.roofs} with a pointed roof, ${named.size} known by name, ${cross.length} cross streets, ${laid.length} runs of street laid, ${count.moved} with a wall moved out of the road, ${count.dropped} left out · ${(JSON.stringify(doc).length / 1024).toFixed(0)} KB`);

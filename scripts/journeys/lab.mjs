@@ -1689,6 +1689,16 @@ await journey('J219','Every press answers: a button that starts a request shows 
     await page.click('#fbAsk'); await page.click('#fbGo'); await page.waitForTimeout(400);
     ok((await page.innerText('#fbAsk')).trim() === 'Designing three concepts…' && !(await page.isVisible('#fbLine')), 'a question first, then the work: the button says "Designing three concepts…" and the line below stays hidden', await page.innerText('#fbAsk'));
     await page.waitForFunction(() => /on the board/.test(document.querySelector('#fbLine').textContent)); ok(await page.isVisible('#fbLine') && (await page.innerText('#fbAsk')).trim() === 'Make concepts', 'the answer shows where it always did, and the button has its words back');
+    // a page that writes its answer by setting the line's class again (the flats' "Saving…" then "Saved") still ends the button's work: it used
+    // to go on saying "Saving…", with its animation over the whole screen, for two minutes
+    await page.evaluate(() => { const s = document.createElement('span'); s.id = 'jLine'; s.className = 'saved'; s.setAttribute('role', 'status'); document.body.append(s); window.__autosave = async () => { s.className = 'saved'; s.textContent = 'Saving…'; await new Promise(r => setTimeout(r, 120)); await fetch('/v1/admin/factory-actions', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('fb.admin.token') }, body: JSON.stringify({ on: true }) }); s.className = 'saved ok'; s.textContent = 'Saved'; };
+      for (const [id, words, role] of [['fbAuto', 'Add a pocket', ''], ['fbTab', 'Design', 'tab']]) { const btn = document.createElement('button'); btn.type = 'button'; btn.id = id; btn.textContent = words; if (role) btn.setAttribute('role', role); btn.onclick = () => { setTimeout(window.__autosave, 60); }; document.body.appendChild(btn); } });
+    const savedNow = () => page.waitForFunction(() => document.getElementById('jLine').textContent === 'Saved', null, { timeout: 5000 }).catch(async () => ok(false, 'the stand-in autosave finished', await page.evaluate(() => [document.getElementById('jLine').outerHTML, document.getElementById('fbAuto').outerHTML, document.querySelector('.fbn-stack')?.innerText])));
+    await page.click('#fbAuto'); await page.waitForTimeout(200); const during = await page.getAttribute('#fbAuto', 'class'); await savedNow(); await sleep(120);
+    ok(/fbn-busy/.test(during || '') && !(await page.locator('#fbAuto.fbn-busy').count()) && (await page.innerText('#fbAuto')).trim() === 'Add a pocket' && !(await page.getAttribute('#fbAuto', 'title')) && await page.isVisible('#jLine'), 'a page that sets the line\'s class with its answer still ends the button\'s work, and the answer shows', [during, await page.getAttribute('#fbAuto', 'class')]);
+    // a tab only shows something: an autosave that happens to start as it is opened is not the tab's work
+    await page.evaluate(() => { document.getElementById('jLine').textContent = ''; }); await page.click('#fbTab'); await page.waitForTimeout(450); const tab = await page.evaluate(() => [document.getElementById('fbTab').className, document.getElementById('fbTab').innerText.trim(), document.getElementById('jLine').textContent, document.getElementById('jLine').offsetWidth > 0]); await savedNow(); await sleep(120);
+    ok(!/fbn-(busy|thinking)/.test(tab[0]) && tab[1] === 'Design' && tab[2] === 'Saving…' && tab[3] && !/fbn-(ok|busy)/.test(await page.getAttribute('#fbTab', 'class') || ''), 'and an autosave that starts as a tab is opened stays in its own place: the tab keeps its name', tab);
     await page.evaluate(() => { const btn = document.createElement('button'); btn.id = 'fbThrow'; btn.textContent = 'Broken press'; btn.onclick = () => Promise.reject(new Error('the printer is out of paper')); document.body.appendChild(btn); });
     await page.click('#fbThrow'); await page.waitForFunction(() => /out of paper/.test(document.querySelector('.fbn-stack')?.innerText || ''), null, { timeout: 5000 }).catch(() => {});
     ok(/Broken press: the printer is out of paper/.test(await page.innerText('.fbn-stack')), 'a press whose work fails without saying so is reported too', await page.innerText('.fbn-stack'));
@@ -5471,7 +5481,8 @@ shops.close(); brave.close();
 await journey('J291', 'the Studio stays inside its latency budget: drawing, moving, sizing, turning, liquify, panning, pinching, hovering, the sliders, the tabs, and the flats; and the picture on the graphics chip, the default, inside its own', async () => {
   if (!playwright) { ok(true, 'skipped: no browser here'); return; }
   if (process.env.JOURNEY_PERF === 'off') { ok(true, 'skipped: JOURNEY_PERF=off'); return; }
-  // anything over its budget is measured a second time before it counts: a shared machine adds time, it never takes it away
+  // anything over its budget is measured a second time before it counts: a shared machine adds time, it never takes it away; and the limits
+  // grow with the machine when the machine itself is slow (scripts/perf/machine.mjs), which the log says either way
   const { runPerfTwice: runPerf } = await import('../perf/studio-perf.mjs');
   const r = await runPerf({ base: BASE, token: kyleT, playwright, log: () => {} });
   ok(r.results.filter(x => !x.skipped).length >= 20, 'every interaction was measured', r.results.filter(x => x.skipped).map(x => x.name));
@@ -5481,6 +5492,7 @@ await journey('J291', 'the Studio stays inside its latency budget: drawing, movi
   const g = await runPerf({ base: BASE, token: kyleT, playwright, only: 'picture', gl: true, log: () => {} });
   ok(g.results.filter(x => !x.skipped && x.group === 'picture on the graphics chip').length >= 9 && !g.errors.length, '   and on the graphics chip: every picture interaction measured, no page errors', [g.results.filter(x => x.skipped).map(x => x.name), g.errors.slice(0, 3)]);
   ok(!g.over.length, "   every one inside the chip's budget", g.over.map(x => `${x.group}: ${x.name}: ${x.over.join(', ')}`));
+  for (const [what, x] of [['canvas', r], ['chip', g]]) console.log(`       J291 ${what}: ${x.clock}; limits grown up to ${x.slow.toFixed(2)}x${x.tooSlow ? ' (the machine was too slow at times to time anything)' : ''}`);
 });
 
 await journey('J300', 'Nothing breaks quietly: every staff and designer page opens at a desktop, an iPad and a phone with no error and nothing off the side of the screen; a pattern whose save fails says so in plain words, keeps the work on the page and asks before it is left; a signed-out request leaves no error behind on the server; and a page that breaks in a browser shows in the failure log, without its link\'s token', async () => {

@@ -25,6 +25,7 @@
     'hong-kong': { name: 'Harbour Drift', kind: 'Drift sedan', shape: 'sedan', color: 0xd62828, top: 72, pull: 16, grip: 24, brake: 28 },
     london: { name: 'Mews Sprint', kind: 'City hatch', shape: 'mini', color: 0x0b6e4f, top: 60, pull: 15, grip: 29, brake: 29 },
   };
+  const SKIES = { random: 'Random', clear: 'Clear', golden: 'Golden hour', overcast: 'Overcast', dusk: 'Dusk', rain: 'Rain', storm: 'Rain at night' }; // the weather setting; each is drawn by storm.js
   const HALF = 8, WALL = 5, RIVALS = 5, GRID_GAP = 9;
   const STEER = 8.5, COAST = 1.6; // the stick pushed right over moves the car's line 8.5 m a second; off the gas a car loses 1.6 m/s², and more the faster it is going
   const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild; };
@@ -258,8 +259,8 @@
         <p class="fbr-credit">Streets and buildings © OpenStreetMap contributors · Aerial photo USGS${opts.mapsKey ? ' · Map © Google' : ''}</p></section>`));
       el.querySelector('[data-play]').onclick = cities; el.querySelector('[data-garage]').onclick = garage; if (sk) el.querySelector('[data-skate]').onclick = () => startSkate(sk);
       // how it drives: the stick turns the car (or, assisted, the car follows the road and the stick picks the line); the car may brake itself for corners
-      const sb = el.querySelector('[data-steer]'), bb = el.querySelector('[data-brake]'), kb = el.querySelector('[data-sky]'), paint = () => { const assist = store.get('fbrace.steer', 'manual') === 'assist', aidOn = store.get('fbrace.brake', true) !== false; sb.innerHTML = `Steering <b>${assist ? 'Assisted' : 'Manual'}</b>`; sb.setAttribute('aria-pressed', String(assist)); bb.innerHTML = `Braking aid <b>${aidOn ? 'On' : 'Off'}</b>`; bb.setAttribute('aria-pressed', String(aidOn)); const wetOn = store.get('fbrace.wet', true) !== false; kb.innerHTML = `Weather <b>${wetOn ? 'Rain at night' : 'Clear'}</b>`; kb.setAttribute('aria-pressed', String(wetOn)); };
-      kb.onclick = () => { store.set('fbrace.wet', !(store.get('fbrace.wet', true) !== false)); paint(); };
+      const sb = el.querySelector('[data-steer]'), bb = el.querySelector('[data-brake]'), kb = el.querySelector('[data-sky]'), paint = () => { const assist = store.get('fbrace.steer', 'manual') === 'assist', aidOn = store.get('fbrace.brake', true) !== false; sb.innerHTML = `Steering <b>${assist ? 'Assisted' : 'Manual'}</b>`; sb.setAttribute('aria-pressed', String(assist)); bb.innerHTML = `Braking aid <b>${aidOn ? 'On' : 'Off'}</b>`; bb.setAttribute('aria-pressed', String(aidOn)); kb.innerHTML = `Weather <b>${SKIES[store.get('fbrace.sky', 'random')] || SKIES.random}</b>`; };
+      kb.onclick = () => { const l = Object.keys(SKIES); store.set('fbrace.sky', l[(l.indexOf(store.get('fbrace.sky', 'random')) + 1) % l.length]); paint(); };
       sb.onclick = () => { store.set('fbrace.steer', store.get('fbrace.steer', 'manual') === 'assist' ? 'manual' : 'assist'); paint(); }; bb.onclick = () => { store.set('fbrace.brake', !(store.get('fbrace.brake', true) !== false)); paint(); }; paint();
       const rw = el.querySelector('[data-reward]'); if (rw) rw.onclick = () => reward(best);
     }
@@ -304,13 +305,15 @@
     async function ready(c) {
       if (T) return true;
       show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`));
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js'].map(f => load(assets + f).catch(() => {}))); return true; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js'].map(f => load(assets + f).catch(() => {}))); return true; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
       if (!(await ready(round))) return;
-      // rain at night (a setting, on to begin with) is the same street under the same city's lights, wet (storm.js)
-      const wet = Boolean(window.FBStorm && window.FBLook && !(opts.mapsKey && opts.mapRace) && store.get('fbrace.wet', true) !== false), c = wet ? { ...round, theme: window.FBStorm.night(round.theme || {}) } : round;
+      // the weather: left to chance unless the player has set it, and never the same two races running (storm.js)
+      const drawn = Boolean(window.FBStorm && window.FBLook && !(opts.mapsKey && opts.mapRace)), set = store.get('fbrace.sky', 'random'), sky = !drawn ? null : set !== 'random' && window.FBStorm.WEATHER[set] ? set : window.FBStorm.pick(store.get('fbrace.lastSky', null)); if (sky) store.set('fbrace.lastSky', sky);
+      const p0 = round.points[0], p1 = round.points[Math.min(12, round.points.length - 1)], way = Math.atan2((p1[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180), p1[0] - p0[0]) * 180 / Math.PI;
+      const c = sky ? { ...round, theme: window.FBStorm.dress(sky, round.theme || {}, way) } : round, wet = Boolean(sky && c.theme.wet);
       stopRace(); if (sound && !audio) audio = makeAudio();
       const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = wet ? inRain(CARS[myId]) : CARS[myId];
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
@@ -328,13 +331,13 @@
       const dark = Boolean(look && c.theme && c.theme.night);
       // in the open-wheel car it is an open-wheel grid, each car in its own team's colours; in a city's car the rivals are the other cities' cars
       const teams = window.FBCars ? window.FBCars.LIVERIES : [], openGrid = me.shape === 'formula';
-      cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, plain: !k.me, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
+      cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, lit: Boolean(sky), plain: !k.me, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
       // the rain, and the light of the street on everything (the road and the pavements are made wet first, so they are not taken for dry ground)
-      let storm = null; if (wet && look) { const lit = scene.userData.city || {}; storm = window.FBStorm.create(T, look, track, { lamps: lit.lamps, heads: lit.heads, lit: c.theme.lit, neon: c.theme.neon, small: look.level < 2 }); for (const [m, deep] of look.wetOnes || []) storm.wet(m, deep); storm.dress(scene); look.storm = storm; }
+      let storm = null; if (sky && look && (wet || dark)) { const lit = scene.userData.city || {}; storm = window.FBStorm.create(T, look, track, { day: !dark, dry: !wet, lamps: lit.lamps, heads: dark ? lit.heads : [], lit: c.theme.lit, neon: c.theme.neon, small: look.level < 2 }); if (wet) for (const [m, deep] of look.wetOnes || []) storm.wet(m, deep); storm.dress(scene); look.storm = storm; }
       const player = cars[RIVALS], profile = track.profile(rival); if (look && look.steady) for (const k of cars) look.steady(k.model); // the cars travel with the camera, so the shutter leaves them sharp
       const tv = window.FBTV && look ? window.FBTV.director(track, (x, y, i) => overRoad(track, x, y, i, HALF + 1.5)) : null, film = tv ? window.FBTV.tape(cars) : null;
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause fbr-cam" data-cam aria-label="Change the camera view">Cam</button><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
-        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>Close up, then pull out to pass</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
+        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
         <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
       q('[data-quit]').onclick = cities;

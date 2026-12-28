@@ -101,7 +101,7 @@
     pending.set(b, (pending.get(b) || 0) + 1);
     let st = think.get(b); if (!st) { ready(); st = { on: false, label: labelOf(b) }; think.set(b, st); st.timer = setTimeout(() => thinking(b), THINK_AFTER); }
     b.classList.remove('fbn-ok', 'fbn-err'); b.classList.add('fbn-busy'); b.setAttribute('aria-busy', 'true');
-    if (!b.dataset.fbTitle) { b.dataset.fbTitle = b.getAttribute('title') || ''; b.setAttribute('title', words.working); }
+    if (b.dataset.fbTitle === undefined) { b.dataset.fbTitle = b.getAttribute('title') || ''; b.setAttribute('title', words.working); }
     if (said) say(b, said);
   }
   // put the page's words for the work on the button (and the whole line in its tooltip)
@@ -134,6 +134,8 @@
   }, true);
   document.addEventListener('submit', e => { const b = e.submitter || e.target.querySelector('[type="submit"]'); if (b) pressed(b); }, true);
   const gone = b => { const dlg = b.closest('dialog'); return !b.isConnected || (dlg && !dlg.open); };
+  // a tab only shows something: a save or a "Saving…" line that starts just after it is pressed is the page's own (an autosave), not the tab's
+  const shows = b => b.getAttribute('role') === 'tab';
   const owner = () => { if (!last || Date.now() - last.at >= 1500) return null; return last.prev && last.prev.b.isConnected && gone(last.b) ? { ...last.prev, at: last.at } : last; };
   // a press that asks first (confirm, prompt) starts its work when the question is answered, not when the button was pressed
   for (const k of ['confirm', 'prompt', 'alert']) { const f = window[k]; if (typeof f === 'function') window[k] = function () { const r = f.apply(window, arguments); if (last && Date.now() - last.at < 600000) last.at = Date.now(); return r; }; }
@@ -151,7 +153,7 @@
     // a request that never reached the service fails in the browser's words ("Failed to fetch", "Load failed"): say it in ours, for every
     // caller, so a page that shows the error's message shows something a person can act on. Still a TypeError, with the browser's as its cause.
     const plain = err => { if (err instanceof TypeError && err.name !== 'AbortError' && !err.fbn) { const e2 = new TypeError(`${words.offline.charAt(0).toUpperCase()}${words.offline.slice(1)}${method !== 'GET' ? ' ' + words.kept : ''}`); e2.cause = err; e2.fbn = true; return e2; } return err; };
-    if (!who || (init && init.headers && (init.headers['x-fb'] === 'off'))) return realFetch(input, init).catch(err => { throw plain(err); });
+    if (!who || (method !== 'GET' && shows(who.b)) || (init && init.headers && (init.headers['x-fb'] === 'off'))) return realFetch(input, init).catch(err => { throw plain(err); });
     // A press that failed stays failed until the button is pressed again. For a second and a half after a press, every request the page
     // starts is the press's: a refresh that began just after the failed one had ended used to clear the red mark and put a tick there.
     const press = last; begin(who.b);
@@ -193,13 +195,15 @@
         const n = m.target.nodeType === 1 ? m.target : m.target.parentElement, el = n && n.closest(STATUS);
         if (!el || seen.has(el) || el.closest('.fbn-stack,button,[role="button"]')) continue; seen.add(el);
         const t = (el.textContent || '').trim();
-        if (el.classList.contains('fbn-hush')) {
-          if (progress(t)) { const b = busyOwner(); if (b) say(b, t); continue; }
+        // which line is kept back is remembered here, not read off its class: a page that sets the line's className with its answer would
+        // otherwise leave the button working until the two-minute limit
+        if (hushed.has(el)) {
+          if (progress(t)) { el.classList.add('fbn-hush'); const was = hushed.get(el), b = pending.get(was) ? was : busyOwner(); if (b) say(b, t); continue; }
           // the answer: the line shows again, and work the page ran without a request (begun here) is over
           el.classList.remove('fbn-hush'); const b = hushed.get(el); hushed.delete(el); if (b && b.dataset.fbLocal) { delete b.dataset.fbLocal; end(b, !el.classList.contains('bad')); } continue;
         }
         if (!t || !progress(t)) continue;
-        const b = busyOwner(); if (!b || b.dataset.fb === 'off' || el.contains(b) || b.tagName === 'INPUT') continue;
+        const b = busyOwner(); if (!b || shows(b) || b.dataset.fb === 'off' || el.contains(b) || b.tagName === 'INPUT') continue;
         if (pending.get(b)) say(b, t); else { b.dataset.fbLocal = '1'; begin(b, t); setTimeout(() => { if (b.dataset.fbLocal) { delete b.dataset.fbLocal; end(b, true); } }, 120000); }
         el.classList.add('fbn-hush'); hushed.set(el, b);
       }
