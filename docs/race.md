@@ -395,6 +395,32 @@ the score: at most 8,000, once for each place in a run. Leaving early (the ✕) 
 - **What it is worth:** 700 a point and 4,500 for winning.
 - The tests play whole games: even sides win about half each, standing still loses, and shots go in as their timing says.
 
+### The story: the crew
+
+Future Basics is putting a crew together. Each skate city has four locals; do three things for one and they join, and give the player
+something of theirs to wear (a beanie or a tee, chosen on the Crew screen and worn on the board and off it).
+
+| | Met on the street | Runs a game |
+|---|---|---|
+| Philadelphia | Nia (films everything), Sal (the pretzel cart) | Tasha (hoops), Dre (soccer) |
+| San Francisco | June (photographs the hill), Wes (coffee) | Theo (hoops), Mari (soccer) |
+
+- **Meeting them:** a yellow pin with a speech bubble. Near it, **Talk to …** is offered like Hop off. The run waits while the two stand face
+  to face; a tap for each line, then the job and **I'm in** or **Not now**. The people who run the games ask as she hops off.
+- **The jobs** (`steps` in `story.js`): a combo of a size, different flips, tricks in a row without a bail, metres of grind, a bag taken up
+  the street in time, or something done in one match. The one in hand is shown on the right with how far along it is. What is counted in one
+  run starts again with the next; a bag that is late is asked for again.
+- **What they say** when it is done comes in as a message at the top of the screen.
+- **The Crew screen** is the button beside Skate on the home screen: everybody, how far along things are, and what there is to wear.
+- **What is kept** is with the rest of the progress on the device (`fbrace.progress`, `story` and `gear`). The hub does not know about it, and
+  it earns no code: a win is still a run's score.
+- **The rules** (`FBStory`) have no browser in them and a test plays them through. A test also checks that each bag can be delivered by
+  pushing, with time to spare, and not by coasting.
+- **The people** have bodies, faces, skin and hair of their own: `src/race/real/crew-<who>.glb`, made by `scripts/race/skater/crew.py`, about
+  0.8 MB each; only the four of the city being skated are fetched. If one does not come, the skater's figure stands in. Their pictures on the
+  Crew screen are taken in the game (`film.mjs --only crew-`).
+- **Adding somebody:** a line in `CAST`, their body in `crew.py` and `crew-textures.mjs`, and their picture.
+
 ### Hills
 
 California Street falls 84 metres in 1.4 km, in blocks as steep as 20%. The files that build a city know nothing about hills: they build it flat,
@@ -467,6 +493,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The scans behind the trees, walls and street objects, and how they are made | `src/race/real`, `scripts/race/street/` |
 | The skate run: its rules and its picture | `src/race/skate.js` |
 | Hopping off: the people, then each game's rules and its picture | `src/race/player.js`; `src/race/soccer.js`, `src/race/pitch.js`; `src/race/hoops.js`, `src/race/court.js` |
+| The crew: who they are and what they ask, and the talk on the street | `src/race/story.js`, `src/race/folk.js`; `src/race/real/crew-<who>.glb` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
 | Cars parked along an everyday street | `src/race/parked.js` |

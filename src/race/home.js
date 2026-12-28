@@ -14,6 +14,7 @@
     loud: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v5h3.2l4.3 3.6V5.9L7.7 9.5z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>',
     mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v5h3.2l4.3 3.6V5.9L7.7 9.5z"/><path d="m16 9.8 4.4 4.4m0-4.4L16 14.2"/></svg>',
     set: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9m5 0h2M4 16h2m5 0h9"/><circle cx="15.5" cy="8" r="2.3"/><circle cx="8.500" cy="16" r="2.3"/></svg>',
+    crew: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.500" r="3.200"/><path d="M3 19c.5-3.400 2.900-5.200 6-5.200s5.500 1.800 6 5.200"/><path d="M15.500 5.600a3.200 3.200 0 0 1 0 5.800M17.500 14.200c2 .8 3.200 2.400 3.500 4.800"/></svg>',
     back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.500 5.500-6.500 6.500 6.500 6.500"/></svg>', next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.500 5.500 6.500 6.500-6.500 6.500"/></svg>'
   };
 
@@ -55,7 +56,7 @@
     function panel(p) {
       const w = X.wins()[p.id];
       if (p.kind === 'skate') { const best = X.skateBest(p.c.city || p.c.id); return `<section class="fbr-page" data-page="${p.id}" aria-label="Skate run, ${esc(p.c.name)}"><div class="fbr-words"><p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
-        <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span><span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p></div></section>`; }
+        <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span>${X.story ? (([n, all]) => `<span>${n ? `Crew <b>${n} of ${all}</b>` : `<b>${all}</b> people to meet`}</span>`)([X.story.of(p.c.city || p.c.id).filter(q => X.story.joined(q.id)).length, X.story.of(p.c.city || p.c.id).length]) : ''}<span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p></div></section>`; }
       const laps = Math.max(1, Math.round(3000 / p.c.lengthM)), line = path(X.shape(p.c));
       return `<section class="fbr-page" data-page="${p.id}" aria-label="${esc(p.c.name)}"><div class="fbr-words"><svg class="fbr-line" viewBox="0 0 100 100" aria-hidden="true"><path class="u" d="${line}"/><path class="d" pathLength="1" d="${line}"/><circle r="4.200"><animateMotion dur="7s" repeatCount="indefinite" path="${line}"/></circle></svg>
         <p class="fbr-kick">Round ${p.i + 1} of ${X.ORDER.length} · ${esc(p.c.country)}</p><h1 class="fbr-name">${rise(p.c.name)}</h1>
@@ -89,13 +90,14 @@
         play.classList.toggle('shut', !can); play.classList.remove('in'); void play.offsetWidth; play.classList.add('in'); play.lastElementChild.outerHTML = can ? ICON.go : ICON.lock;
         words.textContent = p.kind === 'skate' ? 'Skate' : can ? (X.won(p.id) ? 'Race again' : 'Race') : `Win ${pages[i - 1].c.name} first`;
         q('[data-prev]').disabled = i === 0; q('[data-forward]').disabled = i === pages.length - 1; roll(i); shot(i + 1); shot(i - 1); lay(i);
+        const shed = q('.fbr-shed'), t = p.kind === 'skate' && X.story; if (shed) { const n = t ? t.crew().length : 1 + X.ORDER.filter(X.won).length; shed.innerHTML = `${t ? ICON.crew : ICON.car}<span>${n}/8</span>`; shed.setAttribute('aria-label', t ? `Crew, ${n} of 8 people` : `Garage, ${n} of 8 cars`); shed.dataset.go = t ? 'crew' : 'garage'; }
       };
       let rest = 0; rail.addEventListener('scroll', () => { const p = rail.scrollLeft / width(); lay(p); clearTimeout(rest); const near = Math.round(p); if (Math.abs(p - near) < 0.02) { if (near !== at) { buzz(8); land(near); } } else rest = setTimeout(() => { const k = Math.round(rail.scrollLeft / width()); if (k !== at) land(k); }, 140); }, { passive: true });
       const fit = () => { if (!el.isConnected) return removeEventListener('resize', fit); el.style.setProperty('--dock', dock.offsetHeight + 'px'); for (const s of shots.values()) s.fresh = false; rail.scrollTo({ left: at * width(), behavior: 'instant' }); shot(at); roll(at); lay(at); };
       at = -1; el.style.setProperty('--dock', dock.offsetHeight + 'px'); rail.scrollTo({ left: start * width(), behavior: 'instant' }); land(start); addEventListener('resize', fit);
       // the presses
       play.onclick = () => { const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
-      q('[data-garage]').onclick = garage; all('[data-to]').forEach(b => { b.onclick = () => to(+b.dataset.to, Math.abs(+b.dataset.to - at) > 1); });
+      q('[data-garage]').onclick = () => (q('.fbr-shed').dataset.go === 'crew' ? crew() : garage()); all('[data-to]').forEach(b => { b.onclick = () => to(+b.dataset.to, Math.abs(+b.dataset.to - at) > 1); });
       q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'skate' ? lastSkate : last, true); });
       const rw = q('[data-reward]'); if (rw) rw.onclick = () => X.openReward();
       const sb = q('[data-sound]'), paint = () => { sb.innerHTML = X.sound() ? ICON.loud : ICON.mute; sb.setAttribute('aria-label', X.sound() ? 'Sound on' : 'Sound off'); sb.setAttribute('aria-pressed', String(X.sound())); }; sb.onclick = () => { X.setSound(!X.sound()); buzz(8); paint(); }; paint();
@@ -111,6 +113,18 @@
           <span class="n"><span><b>${esc(c.name)}</b><small>${esc(c.kind)}</small></span><span class="fbr-stats">${bar('Speed', c.top, 90)}${bar('Pull', c.pull, 21)}${bar('Grip', c.grip, 30)}</span></span></button>`);
         b.onclick = () => { if (!has) { buzz(20); return open(id); } buzz(10); X.setCar(id); list.querySelectorAll('.fbr-car').forEach(x => { const y = x === b; x.classList.toggle('on', y); x.setAttribute('aria-pressed', String(y)); if (!x.classList.contains('locked')) x.querySelector('.tag').textContent = y ? 'Racing this' : 'Race this'; }); }; list.append(b); });
       el.querySelector('[data-back]').onclick = () => open(pages[at] && pages[at].id);
+    }
+
+    // ---------- the crew: everybody there is to meet, how far along things are with them, and what they have given to wear ----------
+    function crew() {
+      const t = X.story; if (!t) return; behind(); const names = { philadelphia: 'Philadelphia', 'san-francisco': 'San Francisco' }, was = pages[at] && pages[at].id, el = show($(`<section class="fbr-screen fbr-garage fbr-crew"><header class="fbr-bar"><button class="fbr-back" data-back aria-label="Back">${ICON.back}</button><h2>Crew</h2><p>${t.crew().length} of ${t.CAST.length}</p></header><div class="fbr-people"></div></section>`)), list = el.querySelector('.fbr-people');
+      const paint = () => { list.innerHTML = ''; const on = X.gear(); if (!t.crew().length) list.append($(`<p class="fbr-lead">Future Basics is putting a crew together. Skate a city, find the yellow pins, and do what people ask. Three jobs each and they’re in.</p>`));
+        for (const city of [...new Set(t.CAST.map(p => p.city))]) { const box = $(`<section><h3>${esc(names[city] || city)}</h3><div class="fbr-cards"></div></section>`), into = box.lastElementChild; list.append(box);
+          t.of(city).forEach((p, i) => { const s = t.state(p.id), inn = t.joined(p.id), step = t.step(p.id), met = s.step > 0 || s.on, wearing = on[p.gear.kind] === p.id, hex = '#' + p.gear.color.toString(16).padStart(6, '0');
+            const card = $(`<article class="fbr-mate ${inn ? 'in' : met ? 'met' : ''}" style="--i:${i}"><img src="${assets}/film/crew-${p.id}.jpg" alt="" loading="lazy" decoding="async"><div><p class="dots" role="img" aria-label="${s.step} of 3 jobs done">${[0, 1, 2].map(k => `<i class="${k < s.step ? 'on' : ''}"></i>`).join('')}</p><h4>${esc(p.name)}</h4><p class="r">${esc(p.role)}</p>
+              ${inn ? `<button class="fbr-wear" aria-pressed="${wearing}" style="--c:${hex}"><i></i><span>${wearing ? 'Wearing' : 'Wear'} ${esc(p.gear.name)}</span></button>` : `<p class="t">${s.on ? `<b>${esc(step.task)}</b>` : met ? 'Has something new for you' : esc(p.where)}</p>`}</div></article>`); into.append(card);
+            const w = card.querySelector('.fbr-wear'); if (w) w.onclick = () => { buzz(10); X.setGear(p.gear.kind, wearing ? null : p.id); const y = el.scrollTop; paint(); el.scrollTop = y; const again = [...list.querySelectorAll('.fbr-mate')].find(c => c.querySelector('h4').textContent === p.name); if (again) again.querySelector('.fbr-wear').focus({ preventScroll: true }); }; }); } };
+      paint(); el.querySelector('[data-back]').onclick = () => open(was);
     }
 
     // ---------- the settings, in a sheet ----------
@@ -138,7 +152,7 @@
     function clear() { reel.classList.add('off'); for (const s of shots.values()) if (s.video) s.video.pause(); }
     // the film, darker, behind a screen of the menu
     const behind = () => { reel.classList.remove('off'); reel.classList.add('deep'); };
-    return { open, garage, loading, clear, wipe, get at() { return pages[at] ? pages[at].id : null; } };
+    return { open, garage, crew, loading, clear, wipe, get at() { return pages[at] ? pages[at].id : null; } };
   }
   window.FBHome = { create };
 })();

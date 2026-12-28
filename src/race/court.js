@@ -49,7 +49,7 @@
     const mark = X0.marker(T, G, [-U + 1, out * (W + 1.6)], face); scene.add(G);
 
     let cast = null, game = null; const crew = new T.Group(); G.add(crew);
-    function people(gltf, SK) { if (cast || !window.FBPlayer || !J) return; const F = window.FBPlayer, home = { shirt: 0x202226, shorts: 0x8b8e90 }, away = { shirt: 0x2a656b, shorts: 0x2a2d33 }, kits = [F.kit(T, gltf, home), F.kit(T, gltf, away)], L = [5, 2, 0, 3].map(i => X0.LOOKS[i]), one = i => { const l = L[i], e = F.make(T, SK, gltf, { ...kits[i < 2 ? 0 : 1], skin: l.skin, hair: l.hair, cap: l.cap }, l.size * 1.03); crew.add(e.root); return e; };
+    function people(gltf, SK, pal = null) { if (cast || !window.FBPlayer || !J) return; const F = window.FBPlayer, home = { shirt: 0x202226, shorts: 0x8b8e90 }, away = { shirt: 0x2a656b, shorts: 0x2a2d33 }, kits = [F.kit(T, gltf, home), F.kit(T, gltf, away)], L = [5, 2, 0, 3].map((k, i) => (i === 1 && pal ? pal.look : X0.LOOKS[k])), one = i => { const l = L[i], e = F.make(T, SK, i === 1 && pal && pal.gltf || gltf, { ...kits[i < 2 ? 0 : 1], skin: l.skin, hair: l.hair, cap: l.cap }, l.size * (i === 1 && pal ? 1 : 1.03)); crew.add(e.root); return e; };
       const men = L.map((_, i) => one(i)), me = F.make(T, SK, gltf, {}, 1); me.root.visible = false; crew.add(me.root); for (const e of [...men, me]) { e.shade = flat(1.0, soft, 0xffffff, 0.55, crew); e.shade.position.z = 0.008; } cast = { men, me }; game = J.newMatch(7, { auto: true, to: 99, secs: 1e9 }); }
     const shades = () => { for (const e of [...cast.men, cast.me]) { e.shade.visible = e.root.visible; e.shade.position.x = e.root.position.x; e.shade.position.y = e.root.position.y; } }, roll = new T.Vector3(), turn = new T.Quaternion(); let bu = 0, bv = 0;
     function draw(m, dt, own) { const b = m.ball;
@@ -79,13 +79,13 @@
         },
         end() { ring.visible = dial.visible = false; cast.me.root.visible = false; } }; return self;
     }
-    return { group: G, people, idle, match, get ready() { return Boolean(cast); }, get cast() { return cast; } };
+    return { group: G, people, idle, match, hush() { mark.show(false); }, get ready() { return Boolean(cast); }, get cast() { return cast; } };
   }
   const HIGHER = J => J.HIGH + 0.42;
-  function tell(kind, e) {
+  function tell(kind, e, pal = '') {
     if (kind === 'bounce') return { hit: ['dribble'] }; if (kind === 'pass') return { hit: ['pass'] }; if (kind === 'shot') return e.by === 0 && !e.perfect && Math.abs(e.late || 0) > 0.09 ? { say: [e.late < 0 ? 'Too soon' : 'Too late', ''] } : null; if (kind === 'perfect') return e.by === 0 ? { buzz: 14, say: ['Perfect', 'bank'] } : null; if (kind === 'rim') return { hit: ['rim'] }; if (kind === 'swish') return { hit: ['swish'] }; if (kind === 'dunk') return { hit: ['rim', 'swish'], buzz: 60 };
     if (kind === 'block') return { hit: ['board'], buzz: e.by === 0 || e.on === 0 ? 40 : 0, say: [e.by < 2 ? 'Blocked it' : 'Blocked', e.by < 2 ? 'hot' : 'bail'] }; if (kind === 'steal') return { hit: ['pass'], buzz: e.by === 0 || e.on === 0 ? 30 : 0, say: [e.by < 2 ? 'Steal' : 'Lost it', e.by < 2 ? 'hot' : 'bail'] }; if (kind === 'grab') return { hit: ['pass'] }; if (kind === 'uncleared') return { say: ['Take it back', '', 'Behind the arc first'] }; if (kind === 'clock') return { hit: ['whistle'], say: ['Shot clock', e.team ? 'bank' : 'bail'] }; if (kind === 'golden') return { say: ['Next basket wins', 'hot'] };
-    if (kind === 'score') return { hit: [e.team ? 'groan' : 'cheer'], buzz: e.team ? 50 : [30, 30, 70], say: [e.dunk ? 'Dunk' : e.pts === 2 ? 'Two' : e.team ? 'They score' : 'Bucket', e.team ? 'bail' : 'bank', e.score[0] + ' – ' + e.score[1]] }; if (kind === 'over') return { hit: e.won ? ['whistle', 'cheer'] : ['whistle'] }; return null;
+    if (kind === 'score') return { hit: [e.team ? 'groan' : 'cheer'], buzz: e.team ? 50 : [30, 30, 70], say: [e.dunk ? 'Dunk' : e.pts === 2 ? 'Two' : e.team ? 'They score' : e.by === 1 && pal ? 'Bucket · ' + pal : 'Bucket', e.team ? 'bail' : 'bank', e.score[0] + ' – ' + e.score[1]] }; if (kind === 'over') return { hit: e.won ? ['whistle', 'cheer'] : ['whistle'] }; return null;
   }
   window.FBCourt = { size: [U, W], needs: 'FBHoops', name: 'Street hoops', them: '#2a656b', tell, build };
 })();

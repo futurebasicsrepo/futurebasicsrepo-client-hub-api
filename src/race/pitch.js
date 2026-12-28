@@ -89,7 +89,7 @@
 
     // ---------- the people ----------
     let cast = null, game = null; const J = window.FBSoccer, crew = new T.Group(); G.add(crew);
-    function people(gltf, SK) { if (cast || !window.FBPlayer || !J) return; const F = window.FBPlayer, home = { shirt: 0x202226, shorts: 0x8b8e90 }, away = { shirt: 0xd9542f, shorts: 0x2a2d33 }, kits = [F.kit(T, gltf, home), F.kit(T, gltf, away)], one = i => { const l = LOOKS[i], e = F.make(T, SK, gltf, { ...kits[i < 3 ? 0 : 1], skin: l.skin, hair: l.hair, cap: l.cap }, l.size); crew.add(e.root); return e; };
+    function people(gltf, SK, pal = null) { if (cast || !window.FBPlayer || !J) return; const F = window.FBPlayer, home = { shirt: 0x202226, shorts: 0x8b8e90 }, away = { shirt: 0xd9542f, shorts: 0x2a2d33 }, kits = [F.kit(T, gltf, home), F.kit(T, gltf, away)], one = i => { const his = i === 1 && pal ? pal : null, l = his ? his.look : LOOKS[i], e = F.make(T, SK, his && his.gltf || gltf, { ...kits[i < 3 ? 0 : 1], skin: l.skin, hair: l.hair, cap: l.cap }, l.size); crew.add(e.root); return e; };
       const men = LOOKS.map((_, i) => one(i)), me = F.make(T, SK, gltf, {}, 1); me.root.visible = false; crew.add(me.root); cast = { men, me }; for (const e of [...men, me]) { const s = flat(1.0, under.material.map, 0xffffff, 0.55); crew.add(s); s.position.z = 0.008; e.shade = s; } game = J.newMatch(5, { auto: true, to: 99, secs: 1e9 }); }
     const roll = new T.Vector3(), turnQ = new T.Quaternion(); let bu = 0, bv = 0;
     function draw(m, dt, own) { // the match as it stands, on the people and the ball
@@ -124,13 +124,13 @@
         end() { ring.visible = arrow.visible = false; cast.me.root.visible = false; for (const k in sides) sides[k].visible = true; }
       }; return self;
     }
-    return { group: G, people, idle, match, get ready() { return Boolean(cast); }, get cast() { return cast; }, sides };
+    return { group: G, people, idle, match, hush() { mark.show(false); }, get ready() { return Boolean(cast); }, get cast() { return cast; }, sides };
   }
   // what each thing that happens sounds like, feels like and is called: { hit: [sounds], buzz, say: [text, colour, under it] }
-  function tell(kind, e) {
+  function tell(kind, e, pal = 'team') {
     if (kind === 'kick') return { hit: ['kick'], buzz: e.by === 0 ? 16 : 0 }; if (kind === 'pass') return { hit: ['pass'] }; if (kind === 'wall') return e.speed > 3 ? { hit: ['board'] } : null; if (kind === 'post') return { hit: ['post'], say: ['Off the post', ''] }; if (kind === 'save') return { hit: ['board'], say: e.by === 5 ? ['Saved', ''] : null }; if (kind === 'whistle') return { hit: ['whistle'] }; if (kind === 'slide') return { hit: ['slide'] };
     if (kind === 'tackle') return { hit: ['pass'], buzz: e.on === 0 ? 40 : e.by === 0 ? 18 : 0, say: e.by === 0 ? ['Won it', 'hot'] : null }; if (kind === 'golden') return { say: ['Next goal wins', 'hot'] };
-    if (kind === 'goal') return { hit: ['net', e.team ? 'groan' : 'cheer'], buzz: e.team ? 80 : [40, 30, 90], say: [e.team ? 'They score' : e.by === 0 ? 'Goal' : 'Goal · team', e.team ? 'bail' : 'bank', e.score[0] + ' – ' + e.score[1]] }; if (kind === 'over') return { hit: e.won ? ['whistle', 'cheer'] : ['whistle'] }; return null;
+    if (kind === 'goal') return { hit: ['net', e.team ? 'groan' : 'cheer'], buzz: e.team ? 80 : [40, 30, 90], say: [e.team ? 'They score' : e.by === 0 ? 'Goal' : 'Goal · ' + (e.by === 1 ? pal : 'team'), e.team ? 'bail' : 'bank', e.score[0] + ' – ' + e.score[1]] }; if (kind === 'over') return { hit: e.won ? ['whistle', 'cheer'] : ['whistle'] }; return null;
   }
   window.FBPitch = { size: [HL + 1 + PAD, HW + PAD], needs: 'FBSoccer', name: 'Pick-up soccer', them: '#e4572e', tell, place, holds, build, tools: { canvas, paint, rng, fuse: fuseInto, marker, ringPicture, ballFace, LOOKS } };
 })();
