@@ -30,7 +30,7 @@ site's wins apart, so from the hub's page the receipts go along in the address (
 ## The home screen
 
 One full-screen page per city, and one for the skate run (`src/race/home.js`). Swipe between them, tap a tick, or use the arrows. The game
-opens at the next city to win.
+opens at the next city to win. The name at the top left goes back to the shop, whose main menu lists the page as **Arcade**.
 
 - **Behind each page is a film shot in the game**: about four seconds, upright or sideways to suit the screen, with its first frame as a
   still underneath. A phone that is saving data or power, and anyone who has asked for less motion, sees the still. The same film stays up

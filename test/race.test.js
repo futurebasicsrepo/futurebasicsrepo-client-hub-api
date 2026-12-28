@@ -423,6 +423,9 @@ test("a Maps key brings the fly-in over Google's city, and nothing else", () => 
   const g = src('race/game.js'), r = src('race-routes.js'), css = src('race/game.css');
   // the race stays in the built city unless the map is asked for by name
   assert.match(g, /if \(opts\.mapsKey && opts\.mapRace\) gmap = await loadMap\(track\)/); assert.match(r, /mapRace: env\.RACE_ON_GOOGLE_MAP === '1'/); assert.match(src('race.html'), /mapRace: Boolean\(cfg\.mapRace\)/);
+  // the shop's page once lost a slash from the hub's address (remove_last takes one from https://) and loaded nothing
+  assert.doesNotMatch(src('../docs/race/theme/fb-race.liquid'), /remove_last: '\/'/); assert.match(src('../docs/race/theme/fb-race.liquid'), /shopUrl: \{\{ shop\.url \| json \}\}/);
+  assert.match(src('../src/race/home.js'), /class="fbr-brand" href="\$\{X\.shop\}\/"/, 'the game has a way back to the shop');
   assert.match(src('../docs/race/theme/fb-race.liquid'), /mapRace: \{\{ section\.settings\.map_race \| json \}\}/); assert.match(src('../docs/race/theme/fb-race.liquid'), /"id": "map_race", "label": "Race on Google's map", "default": false/);
   // the fly-in: a day run with a key, once a visit; the city is put up while the street is built, and flown when the street is ready
   assert.match(g, /const fly = opts\.mapsKey && !flown\[c\.id\] && !\(c\.theme && c\.theme\.night\) \? flyOver\(c, track, course\) : null/); assert.match(g, /importLibrary\('maps3d'\)/); assert.match(g, /new lib\.Map3DElement\(/);

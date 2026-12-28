@@ -6,7 +6,11 @@
   (RACE_CUSTOMER_SECRET) and takes no customer id without that signature. The phrase is never printed on the page, only the signature.
 {%- endcomment -%}
 {%- liquid
-  assign hub = section.settings.hub | default: 'https://hub.thefuturebasics.com' | remove_last: '/'
+  assign hub = section.settings.hub | default: 'https://hub.thefuturebasics.com' | strip
+  assign tail = hub | slice: -1
+  if tail == '/'
+    assign hub = hub | append: '|' | remove: '/|'
+  endif
   assign who = ''
   if customer and section.settings.phrase != blank
     assign stamp = 'now' | date: '%s'
