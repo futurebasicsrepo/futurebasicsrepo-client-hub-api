@@ -255,7 +255,7 @@
 
     // ----- screens -----
     // the home screen: a page per city over its own film (home.js); home(id) opens it at a city, home() at the next one to win
-    let H = null; const home = id => H.open(typeof id === 'string' ? id : undefined);
+    let H = null; const home = id => { if (radio) radio.pause(); if (audio) audio.quiet(); return H.open(typeof id === 'string' ? id : undefined); };
     // the trees, walls and street objects are pictures that come over the network: the loading screen waits for them, but not for long
     const settled = scene => Promise.race([Promise.all(scene.userData.fbWait || []), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {});
     const menu = () => window.FBHome.create({ $, root, ui, show, assets, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
@@ -274,8 +274,9 @@
     // ----- a race -----
     // three.js and the game's other files, fetched the first time a race or a skate run starts
     async function ready(c, kind) {
-      const L = H.loading(c, kind); await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js', '/street.js', '/wordmark.js', '/roadcars.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
+      await L.step(0.08); if (T) return L;
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js', '/street.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
@@ -284,7 +285,7 @@
       const drawn = Boolean(window.FBStorm && window.FBLook && !(opts.mapsKey && opts.mapRace)), set = store.get('fbrace.sky', 'random'), sky = !drawn ? null : set !== 'random' && window.FBStorm.WEATHER[set] ? set : window.FBStorm.pick(store.get('fbrace.lastSky', null)); if (sky) store.set('fbrace.lastSky', sky);
       const p0 = round.points[0], p1 = round.points[Math.min(12, round.points.length - 1)], way = Math.atan2((p1[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180), p1[0] - p0[0]) * 180 / Math.PI;
       const c = sky ? { ...round, theme: window.FBStorm.dress(sky, round.theme || {}, way) } : round, wet = Boolean(sky && c.theme.wet);
-      stopRace(); if (sound && !audio) audio = makeAudio();
+      stopRace();
       const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = wet ? inRain(CARS[myId]) : CARS[myId];
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
@@ -301,16 +302,17 @@
       const dark = Boolean(look && c.theme && c.theme.night);
       // in the open-wheel car it is an open-wheel grid, each car in its own team's colours; in a city's car the rivals are the other cities' cars
       const teams = window.FBCars ? window.FBCars.LIVERIES : [], openGrid = me.shape === 'formula';
-      cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, lit: Boolean(sky), plain: !k.me, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
+      audio = makeAudio(me.shape);
+      cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.sounds = open ? 'formula' : k.spec.shape; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, lit: Boolean(sky), plain: !k.me, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
       // the rain, and the light of the street on everything (the road and the pavements are made wet first, so they are not taken for dry ground)
       let storm = null; if (sky && look && (wet || dark)) { const lit = scene.userData.city || {}; storm = window.FBStorm.create(T, look, track, { day: !dark, dry: !wet, lamps: lit.lamps, heads: dark ? lit.heads : [], lit: c.theme.lit, neon: c.theme.neon, small: look.level < 2 }); if (wet) for (const [m, deep] of look.wetOnes || []) storm.wet(m, deep); storm.dress(scene); look.storm = storm; }
       const player = cars[RIVALS], profile = track.profile(rival); if (look && look.steady) for (const k of cars) look.steady(k.model); // the cars travel with the camera, so the shutter leaves them sharp
       const tv = window.FBTV && look ? window.FBTV.director(track, (x, y, i) => overRoad(track, x, y, i, HALF + 1.5)) : null, film = tv ? window.FBTV.tape(cars) : null;
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause fbr-cam" data-cam aria-label="Change the camera view">Cam</button><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
-        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
+        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span>${RADIO}</p>
         <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
-      H.clear(); q('[data-quit]').onclick = () => home(c.id);
+      H.clear(); radioButton(); q('[data-quit]').onclick = () => home(c.id);
       // three views, as a racing game has: close behind the car (to begin with), further back and higher, and from the nose
       // (and over the driver's head, in the open-wheel car)
       const VIEWS = ['chase', 'cockpit', 'far', 'hood'].filter(v => v !== 'cockpit' || (openGrid && window.FBCars)); let view = VIEWS.includes(store.get('fbrace.view', 'chase')) ? store.get('fbrace.view', 'chase') : 'chase';
@@ -324,14 +326,14 @@
         const len = Math.hypot(dx, dy), k = len > R ? R / len : 1, x = dx / R; held.x = Math.abs(x) < 0.1 ? 0 : (x - Math.sign(x) * 0.1) / 0.9; knob.style.transform = `translate(${(dx * k).toFixed(1)}px,${(dy * k).toFixed(1)}px)`; };
       const overBtn = e => { let best = null, bd = Infinity; for (const k of ['g', 'b']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
       const syncBtns = () => { let g = 0, b = 0; presses.forEach(k => { if (k === 'g') g = 1; else if (k === 'b') b = 1; }); if ((g && !held.g) || (b && !held.b)) buzz(8); held.g = g; held.b = b; btn.g.classList.toggle('on', !!(g || keys.g)); btn.b.classList.toggle('on', !!(b || keys.b)); };
-      const down = e => { if (e.target.closest && e.target.closest('[data-quit],[data-cam]')) return; e.preventDefault(); hold(hud, e); const box = root.getBoundingClientRect(), k = overBtn(e);
+      const down = e => { if (e.target.closest && e.target.closest('[data-quit],[data-cam],[data-radio]')) return; e.preventDefault(); hold(hud, e); const box = root.getBoundingClientRect(), k = overBtn(e);
         if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; const sr = stickEl.getBoundingClientRect(), home = stickEl.classList.contains('on') ? null : sr; if (home) { stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
         else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k); syncBtns(); } };
       const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
       const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
       hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
       const letGo = () => { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); presses.clear(); syncBtns(); }, off = hands(hud, up, letGo, () => [...presses.keys(), ...(stick.id != null ? [stick.id] : [])]);
-      const keys = {}, key = e => { if ((e.key === 'c' || e.key === 'C') && e.type === 'keydown' && !e.repeat) return nextView(); const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'g', w: 'g', W: 'g', ArrowDown: 'b', s: 'b', S: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); if (stick.id == null) knob.style.transform = keys.l === keys.r ? '' : `translate(${keys.l ? -reach() : reach()}px,0)`; };
+      const keys = {}, key = e => { if ((e.key === 'c' || e.key === 'C') && e.type === 'keydown' && !e.repeat) return nextView(); if ((e.key === 'r' || e.key === 'R') && e.type === 'keydown' && !e.repeat && radio) return radio.tune(); const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'g', w: 'g', W: 'g', ArrowDown: 'b', s: 'b', S: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); if (stick.id == null) knob.style.transform = keys.l === keys.r ? '' : `translate(${keys.l ? -reach() : reach()}px,0)`; };
       const input = () => ({ x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), g: held.g || keys.g, b: held.b || keys.b });
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
 
@@ -342,7 +344,7 @@
       if (gmap) gmap.attach(scene, camera, T);
 
       const run = { c: round, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now(), aid: { steer: store.get('fbrace.steer', 'manual') === 'assist', brake: store.get('fbrace.brake', true) !== false } };
-      race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) { audio.rev(0, false); if (audio.weather) audio.weather(0, 0, 0); } } };
+      race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.quiet(); } };
       call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
 
       // the lights: five on, one a second, then all out
@@ -352,7 +354,7 @@
       const frame = now => {
         if (race?.run !== run) return; raf = requestAnimationFrame(frame); if (noPicture(look, () => startRace(c))) { last = now; return; }
         const dt = Math.min(0.05, (now - last) / 1000); last = now;
-        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, ms => { buzz(ms); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
+        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, ms => { buzz(ms); if (audio && ms >= 20) audio.hit('wall'); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
         // smoke off the rear tyres under hard braking, dust off the kerb's edge
         if (look) { const hard = run.go && !run.over && player.v > 22 && (held.b || keys.b || run.assist); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
         // after the flag the race is shown again from the cameras round the course, from the tape
@@ -392,8 +394,11 @@
           // on the grid the gas revs the engine in neutral
           const gas = Boolean(held.g || keys.g); run.idle = lerp(run.idle ?? 0.14, gas ? 0.86 + Math.random() * 0.1 : 0.14, Math.min(1, dt * (gas ? 7 : 4))); const shown = run.go ? rev : run.idle;
           if (gr !== run.gear) { run.gear = gr; q('[data-gear]').textContent = run.go ? gr : 'N'; } q('[data-rev]').style.transform = `scaleX(${shown.toFixed(3)})`; q('[data-rev]').classList.toggle('hot', shown > 0.9);
-          if (audio && audio.weather) audio.weather(wet && !run.over ? 1 : 0, run.go && !run.over ? player.v / 80 : 0, run.go && !run.over ? Math.max(0, Math.abs(run.slip || 0) - 0.07) * 6 : 0);
-          if (audio) audio.rev(run.go ? 0.12 + rev * 0.7 + gr * 0.026 : 0.1 + run.idle * 0.6, run.go ? !run.over : run.idle > 0.2); }
+          if (audio) audio.weather(wet && !run.over ? 1 : 0, run.go && !run.over ? player.v / 80 : 0, run.go && !run.over ? Math.max(0, Math.abs(run.slip || 0) - 0.07) * 6 : 0);
+          if (audio) { audio.engine({ rev: run.go ? rev : run.idle, throttle: gas && !held.b && !keys.b && !run.assist ? 1 : 0, gr: run.go ? gr : 0, v: run.go ? player.v : 0, run: !run.over });
+            // the rival nearest the player, heard on its own side, rising as it closes and falling as it goes
+            let by = null, far = 70; if (run.go && !run.over) for (const k of cars) if (!k.me) { const d = Math.hypot(k.x - player.x, k.y - player.y); if (d < far) { far = d; by = k; } }
+            if (by) { const c = Math.cos(player.h), sn = Math.sin(player.h), across = (by.x - player.x) * sn - (by.y - player.y) * c, was = by.heard && now - by.heardAt < 200 ? by.heard : far, tf = clamp(by.v / by.spec.top, 0, 1), tg = Math.min(7, 1 + Math.floor(Math.pow(tf, 0.9) * 7)), lo = Math.pow((tg - 1) / 7, 1 / 0.9), hi = Math.pow(tg / 7, 1 / 0.9); by.closing = lerp(by.closing || 0, clamp((was - far) / Math.max(dt, 0.004), -90, 90), 0.2); by.heard = far; by.heardAt = now; audio.rival({ kind: by.sounds, far, side: clamp(across / Math.max(far, 2.5), -1, 1), closing: by.closing, rev: clamp(0.3 + 0.7 * (tf - lo) / (hi - lo), 0, 1) }); } else audio.rival(null); } }
         // where the car is: the street, and the landmark it is passing
         if (sights) sights.tick(now / 1000, player.x, player.y);
         const street = track.street(player.idx); if (street !== run.street) { run.street = street; q('[data-street]').textContent = street; }
@@ -409,7 +414,7 @@
       const L = await ready(c, 'skate'); if (!L) return; await L.step(0.3, 'Checking the trucks');
       const S = window.FBSkate, fail = () => show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The skate run could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" data-home>Home</button></section>`)).querySelector('[data-home]').onclick = home;
       if (!S || !window.FBLook || !c.skate) return fail();
-      stopRace(); if (sound && !audio) audio = makeAudio();
+      stopRace(); audio = makeAudio('');
       const figure = S.model ? S.model(assets) : null; // the real skater's model starts coming down while the street is built
       const track = buildTrack(c), course = S.plan(track, c.skate, 7), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
       const fly = opts.mapsKey && !flown[c.id] && !(c.theme && c.theme.night) ? flyOver(c, track, course) : null; // the real city from the air, put up while the street is built
@@ -435,30 +440,30 @@
         <div class="fbr-goal" title="The score that wins"><i data-goal></i><span class="fbr-mono">${num(course.target)} wins</span></div>
         <div class="fbr-lights"><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">Stick to carve · Ollie to pop · Trick in the air to flip (the stick picks which)</span><span class="fbr-keys">Arrows to carve · Space to ollie · X to trick (the arrows pick which)</span><br>Ollie again in the air to grab · land on a rail to grind · hold Trick on the ground to manual</p>
         <div class="fbr-call" data-call></div><div class="fbr-combo" data-combo><b data-cpts></b><i data-cmult></i><u><s data-ctime></s></u></div><div class="fbr-bal" data-bal><i></i></div>
-        <p class="fbr-where"><b data-sight></b><span data-street></span></p>
+        <p class="fbr-where"><b data-sight></b><span data-street></span>${RADIO}</p>
         <div class="fbr-speed"><b data-mph>0</b><span class="fbr-mono">mph</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-t>Trick</i><i class="fbr-gas" data-j>Ollie</i></div></section>`));
-      const q = s => hud.querySelector(s), lights = [...hud.querySelectorAll('.fbr-lights i')]; H.clear(); q('[data-quit]').onclick = () => home('skate');
+      const q = s => hud.querySelector(s), lights = [...hud.querySelectorAll('.fbr-lights i')]; H.clear(); radioButton(); q('[data-quit]').onclick = () => home('skate');
       // The controls: the stick under the left thumb (across to carve, up to push, down to slow), Ollie and Trick under the right.
       const held = { x: 0, y: 0, j: 0, t: 0 }, stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { j: q('[data-j]'), t: q('[data-t]') }, presses = new Map(), stick = { id: null, ox: 0, oy: 0, hx: 0, hy: 0 };
       const reach = () => Math.max(38, stickEl.offsetWidth * 0.38), dead = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
       const moveStick = e => { const R = reach(); let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; const len = Math.hypot(dx, dy); if (len > R) { stick.ox += dx * (1 - R / len); stick.oy += dy * (1 - R / len); dx *= R / len; dy *= R / len; } held.x = dead(dx / R); held.y = dead(-dy / R); knob.style.transform = `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`; };
       const overBtn = e => { let best = null, bd = Infinity; for (const k of ['j', 't']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
       const keys = {}, syncBtns = () => { let j = 0, t = 0; presses.forEach(k => { if (k === 'j') j = 1; else if (k === 't') t = 1; }); if ((j && !held.j) || (t && !held.t)) buzz(8); if (j && !held.j) held.since = performance.now(); held.j = j; held.t = t; btn.j.classList.toggle('on', !!(j || keys.j)); btn.t.classList.toggle('on', !!(t || keys.t)); };
-      const down = e => { if (e.target.closest && e.target.closest('[data-quit]')) return; e.preventDefault(); hold(hud, e); const box = root.getBoundingClientRect(), k = overBtn(e);
+      const down = e => { if (e.target.closest && e.target.closest('[data-quit],[data-radio]')) return; e.preventDefault(); hold(hud, e); const box = root.getBoundingClientRect(), k = overBtn(e);
         if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; if (!stickEl.classList.contains('on')) { const sr = stickEl.getBoundingClientRect(); stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
         else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k || 'j'); syncBtns(); } }; // anywhere on the right that is not Trick is Ollie
       const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
       const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; held.y = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
       hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
       const letGo = () => { stick.id = null; held.x = 0; held.y = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); presses.clear(); syncBtns(); }, off = hands(hud, up, letGo, () => [...presses.keys(), ...(stick.id != null ? [stick.id] : [])]);
-      const key = e => { const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd', ' ': 'j', x: 't', X: 't', Shift: 't', Enter: 't' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); };
+      const key = e => { if ((e.key === 'r' || e.key === 'R') && e.type === 'keydown' && !e.repeat && radio) return radio.tune(); const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'u', w: 'u', W: 'u', ArrowDown: 'd', s: 'd', S: 'd', ' ': 'j', x: 't', X: 't', Shift: 't', Enter: 't' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); };
       // Ollie is let go by itself after 3.5 s: longer than any grab or crouch needs, so a touch the phone never ended cannot hold it for good
       const input = () => { if (held.j && performance.now() - held.since > 3500) { presses.forEach((k, id) => { if (k === 'j') presses.delete(id); }); syncBtns(); }
         return { x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), y: stick.id != null ? held.y : (keys.u ? 1 : 0) - (keys.d ? 1 : 0), jump: Boolean(held.j || keys.j), trick: Boolean(held.t || keys.t) }; };
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
       gl.style.display = 'block'; stage.querySelector('.fbr-map').style.display = 'none'; if (fly) setTimeout(fly.away, 120); // the game is drawing underneath: the city above it fades away
       const size = () => { const w = root.clientWidth, h = root.clientHeight; look.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }; size(); window.addEventListener('resize', size);
-      race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (fly) fly.away(); look.dispose(); } };
+      race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (fly) fly.away(); if (audio) audio.quiet(); look.dispose(); } };
       call('/start', { city: c.id, mode: 'skate' }).then(r => { if (r && r.run) run.token = r.run; });
       // three lights, then go
       let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);
@@ -474,11 +479,12 @@
         for (const e of run.events.splice(0)) {
           if (e.kind === 'trick') { shout(e.name, e.mult > 1 ? 'hot' : '', '+' + num(e.pts) + (e.mult > 1 ? '  ×' + e.mult : '')); buzz(10); if (me.mode === 'air' && (e.pts >= 600 || e.mult >= 4)) slowT = 0.3; if (audio) audio.beep(520 + Math.min(8, e.mult) * 60, 0.07); }
           else if (e.kind === 'banked') { shout('+' + num(e.total) + (e.mult > 1 ? ' · ×' + e.mult : ''), 'bank'); buzz([12, 30, 24]); if (audio) audio.beep(990, 0.22); }
-          else if (e.kind === 'bail') { shout(e.lost ? 'Bail · ' + num(e.lost) + ' lost' : 'Bail', 'bail'); buzz(140); shake = 0.5; if (audio) audio.beep(150, 0.3); }
-          else if (e.kind === 'pop' || e.kind === 'launch') { buzz(6); if (audio) audio.beep(e.kind === 'launch' ? 330 : 260, 0.05); }
-          else if (e.kind === 'land') { buzz(14); look.fx.smoke(px, py, true); if (audio) audio.beep(120, 0.06); }
-          else if (e.kind === 'grind') { buzz(18); slowT = 0.16; if (audio) audio.beep(700, 0.05); }
+          else if (e.kind === 'bail') { shout(e.lost ? 'Bail · ' + num(e.lost) + ' lost' : 'Bail', 'bail'); buzz(140); shake = 0.5; if (audio) audio.hit('bail'); }
+          else if (e.kind === 'pop' || e.kind === 'launch') { buzz(6); if (audio) audio.hit('pop'); }
+          else if (e.kind === 'land') { buzz(14); look.fx.smoke(px, py, true); if (audio) audio.hit('land'); }
+          else if (e.kind === 'grind') { buzz(18); slowT = 0.16; if (audio) audio.hit('lock'); }
           else if (e.kind === 'grab') { buzz(8); if (audio) audio.beep(440, 0.05); } }
+        if (audio) { audio.roll(run.go && !run.over ? clamp(me.v / 14, 0, 1) : 0, me.mode === 'ride' || me.mode === 'manual'); audio.grind(me.mode === 'grind', me.grind && me.grind.f.type === 'ledge'); }
         if (me.mode === 'grind' && Math.random() < 0.6) look.fx.sparks(px, py, -p.tx, -p.ty); look.fx.update(dt);
         set.skater.pose(me, dt, now / 1000, { x: px, y: py, h }); set.tick(me, dt);
         // the camera: close behind and a little to one side, low, lifting with the board in the air and easing round the corners
@@ -507,7 +513,7 @@
     async function finishSkate(run) {
       const c = run.c, score = run.score, target = run.course.target, win = score >= target, ms = Math.round(run.clock), num = v => Math.round(v).toLocaleString('en-US');
       prog.skate ||= {}; const was = prog.skate[c.id], record = !was || score > was.best; prog.skate[c.id] = { best: Math.max(score, was ? was.best : 0), win: win || Boolean(was && was.win) }; save();
-      buzz(win ? [60, 40, 120] : 40); if (audio) audio.beep(win ? 1040 : 300, 0.5);
+      buzz(win ? [60, 40, 120] : 40); if (audio) { audio.quiet(); audio.beep(win ? 1040 : 300, 0.5); }
       const out = win ? await call('/finish', { run: run.token, city: c.id, mode: 'skate', score, timeMs: ms }) : null;
       if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== 'skate-' + c.id), { city: 'skate-' + c.id, receipt: out.receipt }]; save(); } }
       const got = out && out.reward, medal = score >= target * 2.5 ? 'Gold' : win ? 'Silver' : score >= target / 2 ? 'Bronze' : '';
@@ -528,7 +534,7 @@
     function noPicture(look, again) {
       if (!look || !look.lost) { if (veil) { veil.remove(); veil = null; } return false; }
       if (!veil) { veilAt = performance.now(); store.set('fbrace.easier', { level: Math.max(0, Math.min(look.level, easier() ?? 9)), at: Date.now() }); veil = $(`<div class="fbr-veil" role="status"><p>Bringing the picture back</p><button class="fbr-btn fbr-go" data-fresh hidden>Start again</button></div>`); ui.append(veil); veil.querySelector('[data-fresh]').onclick = () => { stopRace(); again(); }; }
-      if (performance.now() - veilAt > 4000) { veil.querySelector('p').textContent = 'Your browser stopped the picture'; veil.querySelector('[data-fresh]').hidden = false; }
+      if (audio) audio.quiet(); if (performance.now() - veilAt > 4000) { veil.querySelector('p').textContent = 'Your browser stopped the picture'; veil.querySelector('[data-fresh]').hidden = false; }
       return true;
     }
     function stopRace() { const gone = race && race.look && race.look.lost; if (veil) { veil.remove(); veil = null; } if (race) { race.stop(); race = null; } if (gone) { const old = stage.querySelector('.fbr-gl'); old.replaceWith(old.cloneNode()); } stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
@@ -543,7 +549,7 @@
     }
 
     async function finish(run, pos, ms) {
-      const c = run.c, podium = pos <= 3, first = !won(c.id), car = CARS[c.id]; buzz(podium ? [60, 40, 120] : 40); if (audio) { audio.rev(0, false); audio.beep(podium ? 1040 : 300, 0.5); }
+      const c = run.c, podium = pos <= 3, first = !won(c.id), car = CARS[c.id]; buzz(podium ? [60, 40, 120] : 40); if (audio) { audio.quiet(); audio.beep(podium ? 1040 : 300, 0.5); }
       if (podium && (!prog.wins[c.id] || ms < prog.wins[c.id].bestMs)) { prog.wins[c.id] = { bestMs: Math.round(ms), pos }; save(); }
       const out = podium ? await call('/finish', { run: run.token, city: c.id, timeMs: Math.round(ms), position: pos }) : null;
       if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== c.id), { city: c.id, receipt: out.receipt }]; save(); } }
@@ -603,22 +609,20 @@
         follow(center, heading, v) { map.moveCamera({ center, heading, tilt: 67.5, zoom: 20 - Math.min(0.9, v / 90) }); overlay.requestRedraw(); } };
     }
 
-    // ----- sound: an engine note that rises with speed, and the start beeps -----
-    function makeAudio() {
-      try { const A = new (window.AudioContext || window.webkitAudioContext)(), out = A.createGain(), g = A.createGain(), f = A.createBiquadFilter(), bend = A.createWaveShaper(), curve = new Float32Array(257); out.gain.value = 1; out.connect(A.destination); for (let i = 0; i < 257; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.6); } bend.curve = curve; f.type = 'lowpass'; f.frequency.value = 900; f.Q.value = 1.4; g.gain.value = 0; bend.connect(f); f.connect(g); g.connect(out);
-        // the engine: a firing note with its octave below and a slightly sharp partial above, pushed until it growls, and opened up as the revs climb
-        const voices = [[1, 'sawtooth', 0.5], [0.5, 'square', 0.3], [1.503, 'sawtooth', 0.22]].map(([k, type, v]) => { const o = A.createOscillator(), e = A.createGain(); o.type = type; e.gain.value = v; o.connect(e); e.connect(bend); o.start(); return [o, k]; });
-        // the weather: one loop of noise, heard as rain on the road, as wind and water under the tyres, and as tyres letting go
-        const buf = A.createBuffer(1, A.sampleRate * 2, A.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const noise = (type, hz, q) => { const n = A.createBufferSource(), e = A.createGain(), b = A.createBiquadFilter(); n.buffer = buf; n.loop = true; b.type = type; b.frequency.value = hz; b.Q.value = q; e.gain.value = 0; n.connect(b); b.connect(e); e.connect(out); n.start(); return [e.gain, b.frequency]; }, rain = noise('highpass', 3200, 0.4), rush = noise('bandpass', 700, 0.5), slide = noise('bandpass', 1150, 7);
-        return { rev(t, on) { const n = A.currentTime, hz = 58 + t * 235; for (const [o, k] of voices) o.frequency.setTargetAtTime(hz * k, n, 0.045); f.frequency.setTargetAtTime(500 + t * 3400, n, 0.06); g.gain.setTargetAtTime(on && sound ? 0.04 + t * 0.012 : 0, n, 0.1); },
-          weather(wet, v, slip) { const n = A.currentTime, k = sound ? 1 : 0; rain[0].setTargetAtTime(wet * 0.010 * k, n, 0.3); rush[0].setTargetAtTime(v * v * (wet ? 0.075 : 0.03) * k, n, 0.15); rush[1].setTargetAtTime(420 + v * 900, n, 0.2); slide[0].setTargetAtTime(Math.min(1, slip) * (wet ? 0.03 : 0.07) * k, n, 0.06); },
-          beep(hz, s) { if (!sound) return; const o = A.createOscillator(), e = A.createGain(); o.frequency.value = hz; e.gain.value = 0.08; e.gain.setTargetAtTime(0, A.currentTime + s * 0.6, 0.05); o.connect(e); e.connect(out); o.start(); o.stop(A.currentTime + s); } }; } catch { return null; }
-    }
+    // ----- sound: the engine and the road are made in sound.js, the radio is radio.js; both play through one mixer, begun by the tap that starts a race -----
+    let mixer = null, radio = null;
+    const wake = () => { if (sound === false) return null; try { mixer = mixer || new (window.AudioContext || window.webkitAudioContext)(); if (mixer.state === 'suspended') mixer.resume(); } catch { mixer = null; } return mixer; };
+    const makeAudio = kind => { if (audio) audio.close(); try { return sound !== false && wake() && window.FBSound ? window.FBSound.create(mixer, { kind, on: () => sound !== false }) : null; } catch { return null; } };
+    // the radio says what it is playing on its button in the race: the station always, the track for a few seconds
+    let told = 0; const radioSays = () => { const b = ui.querySelector('[data-radio]'); if (!b || !radio) return; const at = radio.station, t = radio.track; b.querySelector('b').textContent = at ? at.name : 'Radio off'; b.querySelector('span').textContent = at && t ? `${t[1]} · ${t[2]}` : ''; b.classList.add('full'); clearTimeout(told); told = setTimeout(() => b.classList.remove('full'), 5200); };
+    const radioButton = () => { const b = ui.querySelector('[data-radio]'); if (!b) return; if (!radio || sound === false) return b.remove(); b.onclick = e => { e.stopPropagation(); radio.tune(); buzz(8); b.blur(); }; radioSays(); };
+    const RADIO = '<button class="fbr-radio" data-radio aria-label="Radio: change the station"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><b></b><span></span></button>';
+    document.addEventListener('visibilitychange', () => { if (!mixer) return; if (document.hidden) { mixer.suspend(); if (radio && race) { radio.pause(); } } else { mixer.resume(); if (radio && race) radio.play(); } });
 
     // ----- begin: the circuits, then what the hub knows about this player (and any wins waiting to be claimed) -----
     (async () => {
       show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">City Circuit</p><div class="fbr-spin"></div></section>`));
-      try { const page = window.FBHome ? null : load(assets + '/home.js'); circuits = opts.circuits || (await (await fetch(assets + '/circuits.json')).json()).circuits; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
+      try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {})]); circuits = opts.circuits || (await (await fetch(assets + '/circuits.json')).json()).circuits; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
       home();

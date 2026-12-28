@@ -121,6 +121,23 @@ waist, how wide it is and where the glass starts. They are ours: none copies a r
 that carries the name draws it with `FBWord.draw`: cars, barriers, bus shelters, the skate deck and finish banner. The skater's tee takes it from
 the same file when it is made. Never type the name in a font there; a test looks for it.
 
+### The sound
+
+Nothing in the race is a recording: `src/race/sound.js` works it out in the browser.
+
+- **An engine for every car** (`ENGINES`): one push of pressure for each cylinder that fires, a dozen turns of the engine as a loop, played as fast as
+  it turns and driven into pipes that ring at their own pitch. A V8's cylinders push unevenly, which is its burble; a V12's run together. The
+  gas opens it up, a gear change cuts it and cracks, letting go pops, the rally car's turbo sighs.
+- **The nearest rival** has an engine too, on the side it is on, rising as it closes and falling as it goes.
+- **The road:** wind, rain, tyres letting go, the wall. The skate run has wheels, the pop, the landing, steel on rails and stone.
+
+### The radio
+
+`src/race/radio.js`: four stations (Grand Prix, Roller Disco, Late Drive, Ragtime). It starts with the tap that starts a race, stops on the home screen, and
+goes quiet with the sound button. The note under the street's name changes the station (or R on a keyboard); Settings has them all, and off.
+**Every recording is in the public domain** and listed with its source in `src/race/radio/README.md`. Read the last paragraph there before adding
+one: an old tune in a new recording is not free. Only the track being played is fetched.
+
 ### When the picture is too much for a device
 
 - **Never more than 2.6 million points a frame** (`MOST` in `look.js`), however big the screen: a laptop's full screen at its full sharpness is
@@ -366,6 +383,8 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The cars: the racer, the quad, and what all cars share | `src/race/cars.js` |
 | The six road cars | `src/race/roadcars.js` |
 | What the skate run is skated on: ledges, rails, ramps, crates, cones | `src/race/park.js` |
+| The sounds: engines, road, board | `src/race/sound.js` |
+| The radio, and its recordings with their sources | `src/race/radio.js`, `src/race/radio/` |
 | The Future Basics logo, for anything drawn in the game | `src/race/wordmark.js` |
 | Rain at night: light, wet road, rain, spray | `src/race/storm.js` |
 | The grid shots and the replay | `src/race/tv.js` |
@@ -383,7 +402,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `page.race.json`, and `layout-race.liquid` (the theme's `layout/race.liquid`: full screen, no shop header) (copies of what goes in the theme; the race phrase is filled in there only) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `wordmark.js`, `roadcars.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js` (and for the skate run `skate.js` and `park.js`), `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `wordmark.js`, `roadcars.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `street.js` (and for the skate run `skate.js` and `park.js`), `sound.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 

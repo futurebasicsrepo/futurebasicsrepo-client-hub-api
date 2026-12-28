@@ -494,6 +494,20 @@ test('signing in from the hub takes the wins along: the shop\'s page of the game
   assert.equal(G.carried('?win=<script>~receipt.a').length, 0); assert.equal(G.carried('').length, 0); assert.ok(link.length < 1200);
 });
 
+test('the radio: every recording is accounted for, in the public domain, and served; and every car has an engine of its own', () => {
+  const w = {}; for (const f of ['race/radio.js', 'race/sound.js']) new Function('window', 'document', src(f))(w, {});
+  const files = readdirSync(new URL('../src/race/radio/', import.meta.url)).filter(f => f.endsWith('.m4a')).map(f => f.slice(0, -4)).sort(), tracks = w.FBRadio.STATIONS.flatMap(s => s.tracks), book = src('race/radio/README.md').split('\n').filter(l => /^\| `/.test(l));
+  assert.deepEqual(tracks.map(t => t[0]).sort(), files, 'the stations play exactly the files there are'); assert.ok(w.FBRadio.STATIONS.length >= 4 && w.FBRadio.STATIONS.every(s => s.tracks.length >= 3));
+  for (const [f, title, by] of tracks) { const row = book.find(l => l.startsWith(`| \`${f}\` |`)); assert.ok(row, `${f} has no entry in src/race/radio/README.md`); const [, , , why, from] = row.split('|').map(c => c.trim()); assert.match(why, /^CC0 1\.0|^Recorded before 1926/, `${f}: why is it free?`); assert.ok(from === 'the same' || /archive\.org\/details\//.test(from), `${f}: where is it from?`); assert.ok(title && by); }
+  for (const l of book) { const y = /, (1[89]\d\d)\b/.exec(l); if (y) assert.ok(Number(y[1]) < 1926, `a recording of ${y[1]} is not free`); }
+  // choosing a station: kept, one after the other, off after the last, and nothing is fetched while sound is off
+  const made = [], kept = {}, was = globalThis.Audio; globalThis.Audio = class { constructor() { made.push(this); this.paused = true; } setAttribute() {} addEventListener() {} play() { this.paused = false; } pause() { this.paused = true; } };
+  try { let on = false; const r = w.FBRadio.create({ assets: '/race', store: { get: (k, d) => kept[k] ?? d, set: (k, v) => { kept[k] = v; } }, on: () => on }); r.play(); assert.equal(made.length, 0); on = true; r.play(); assert.ok(r.playing && /^\/race\/radio\/gp-[a-z]+\.m4a$/.test(made[0].src)); const seen = []; for (let i = 0; i < 5; i++) { r.tune(); seen.push(kept['fbrace.radio']); } assert.deepEqual(seen, ['disco', 'late', 'ragtime', 'off', 'grandprix']); r.pause(); kept['fbrace.radio'] = 'late'; r.play(); assert.equal(r.station.id, 'late', 'what the settings say'); assert.equal(made.length, 1); }
+  finally { globalThis.Audio = was; }
+  for (const [id, c] of Object.entries(G.CARS)) { const E = w.FBSound.ENGINES[c.shape]; assert.ok(E, `${id} has no engine`); assert.ok(E.beat.length === E.cyl && E.red > E.idle * 2 && E.pipes.length === 3, id); } assert.equal(new Set(Object.values(w.FBSound.ENGINES).map(e => JSON.stringify(e))).size, 8);
+  for (const f of ['sound.js', 'radio.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`/${f}'`), `${f} is not loaded`); } assert.match(src('race/home.js'), /data-radio/); assert.doesNotMatch(src('race/game.js'), /audio\.rev\(/);
+});
+
 test('the broadcast: the race is kept as it is driven, and every camera round the course stands over the road or its pavement', () => {
   const w = {}; for (const f of ['race/tv.js', 'race/storm.js', 'race/cars.js']) new Function('window', 'document', src(f))(w, {});
   // the tape: thirty frames a second, read back between frames, and only the last 75 seconds are kept
