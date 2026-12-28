@@ -1,0 +1,141 @@
+/* City Circuit: the home screen (docs/race.md, "The home screen").
+ * One full-screen page per city, and one for the skate run. Swipe between them; each plays a short film of its own shot in the game
+ * (src/race/film, made by scripts/race/film.mjs), and the same film stays up while that city is built.
+ *   FBHome.create(ctx) → { open(id), loading(c, words) → { step(share, words) }, clear(), wipe(then) }
+ * The film is a video with a still under it: a phone saving data or power, or a person who asked for less motion, sees the still.
+ */
+(function () {
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches, saving = () => Boolean(navigator.connection && navigator.connection.saveData);
+  const ICON = {
+    go: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12.5 5.5 19 12l-6.5 6.5"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="10.5" width="13" height="9" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>',
+    car: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14.5h2.2m5.6 0h2.4m5.6 0H21v-2.2c0-.9-.6-1.6-1.5-1.8L15 9.6l-2.6-2.2a3 3 0 0 0-1.9-.7H7.6a3 3 0 0 0-2.7 1.7L3 12.4z"/><circle cx="8" cy="15" r="2.4"/><circle cx="16" cy="15" r="2.4"/></svg>',
+    loud: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v5h3.2l4.3 3.6V5.9L7.7 9.5z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>',
+    mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v5h3.2l4.3 3.6V5.9L7.7 9.5z"/><path d="m16 9.8 4.4 4.4m0-4.4L16 14.2"/></svg>',
+    set: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9m5 0h2M4 16h2m5 0h9"/><circle cx="15.5" cy="8" r="2.3"/><circle cx="8.500" cy="16" r="2.3"/></svg>',
+    back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.500 5.500-6.500 6.500 6.500 6.500"/></svg>', next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.500 5.500 6.500 6.500-6.500 6.500"/></svg>'
+  };
+
+  function create(X) {
+    const { $, root, ui, show, assets, store, buzz } = X;
+    // ---------- the films, behind every screen of the menu ----------
+    const reel = $('<div class="fbr-reel" aria-hidden="true"><i class="fbr-shade"></i></div>'); root.insertBefore(reel, ui);
+    const shots = new Map(); let at = -1, pages = [];
+    const cut = () => root.clientWidth < root.clientHeight ? 'up' : 'side';
+    function shot(i) {
+      const p = pages[i]; if (!p) return null; let s = shots.get(p.film);
+      if (!s) { s = { el: $(`<div class="fbr-shot ${p.kind}"><div class="fbr-lens"><img alt="" decoding="async"></div></div>`), video: null, cut: '' }; reel.insertBefore(s.el, reel.lastElementChild); shots.set(p.film, s); }
+      const c = cut(); if (s.cut !== c) { s.cut = c; s.el.querySelector('img').src = `${assets}/film/${p.film}-${c}.jpg`; if (s.video) { s.video.remove(); s.video = null; } }
+      return s;
+    }
+    const roll = i => { // the film of the page being looked at runs; the others hold still
+      for (const [k, s] of shots) if (pages[i]?.film !== k && s.video) s.video.pause();
+      const s = shot(i); if (!s || calm() || saving()) return;
+      if (!s.video) { const v = s.video = document.createElement('video'); v.muted = v.loop = v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = `${assets}/film/${pages[i].film}-${s.cut}.mp4`; v.addEventListener('playing', () => v.classList.add('on'), { once: true }); s.el.firstElementChild.append(v); }
+      const go = s.video.play(); if (go) go.catch(() => { /* saving power: the still stays up */ });
+    };
+    const lay = p => { pages.forEach((q, i) => { const d = i - p, s = Math.abs(d) < 1 ? shot(i) : shots.get(q.film); if (!s) return; const on = Math.abs(d) < 0.999; s.el.style.visibility = on ? 'visible' : 'hidden'; if (!on) return; s.el.style.transform = `translate3d(${d * 100}%,0,0)`; s.el.firstElementChild.style.transform = `translate3d(${-d * 72}%,0,0)`; }); };
+
+    // five bars across the screen: out of the menu and into the race
+    function wipe(then) {
+      if (calm()) return then(); const w = $('<div class="fbr-wipe" aria-hidden="true"><i></i><i></i><i></i><i></i></div>'); root.append(w); let done = false; const mid = () => { if (!done) { done = true; then(); } };
+      setTimeout(mid, 360); setTimeout(() => w.remove(), 1100);
+    }
+
+    // ---------- the pages ----------
+    function build() {
+      const cities = X.circuits(), n = X.ORDER.length;
+      pages = X.ORDER.map((id, i) => { const c = cities.find(x => x.id === id), car = X.CARS[id]; return { id, c, car, i, film: id, kind: 'race' }; });
+      const sk = cities.find(c => c.skate); if (sk) pages.push({ id: 'skate', c: sk, film: 'skate', kind: 'skate', i: n });
+    }
+    const path = pts => 'M' + pts.split(' ').join('L') + 'Z';
+    const rise = words => words.split(' ').map((w, i) => `<span class="fbr-w"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
+    function panel(p) {
+      const w = X.wins()[p.id];
+      if (p.kind === 'skate') { const best = X.skateBest(p.c.id); return `<section class="fbr-page" data-page="skate" aria-label="Skate run"><div class="fbr-words"><p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
+        <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span><span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p></div></section>`; }
+      const laps = Math.max(1, Math.round(3000 / p.c.lengthM)), line = path(X.shape(p.c));
+      return `<section class="fbr-page" data-page="${p.id}" aria-label="${esc(p.c.name)}"><div class="fbr-words"><svg class="fbr-line" viewBox="0 0 100 100" aria-hidden="true"><path class="u" d="${line}"/><path class="d" pathLength="1" d="${line}"/><circle r="4.200"><animateMotion dur="7s" repeatCount="indefinite" path="${line}"/></circle></svg>
+        <p class="fbr-kick">Round ${p.i + 1} of ${X.ORDER.length} · ${esc(p.c.country)}</p><h1 class="fbr-name">${rise(p.c.name)}</h1>
+        <p class="fbr-facts"><span>${(p.c.lengthM / 1000).toFixed(1)} km${laps > 1 ? ` · ${laps} laps` : ''}</span>${w ? `<span>Best <b>${X.fmt(w.bestMs)}</b> · P${w.pos}</span>` : `<span style="--tint:#${p.car.color.toString(16).padStart(6, '0')}"><i></i>Podium unlocks <b>${esc(p.car.name)}</b></span>`}</p></div></section>`;
+    }
+    // what a win is worth, in one line, for where this player is
+    function worth() {
+      const n = X.ORDER.filter(X.won).length, best = X.reward();
+      if (best) return `<button class="fbr-code1" data-reward><b>${best.percent}% off</b><span>${esc(best.code)}</span></button>`;
+      if (n && !X.signedIn()) return `<a class="fbr-claim" data-signin href="${esc(X.signInUrl || '#')}">Sign in to claim your <b>${n === X.ORDER.length ? 20 : 10}% off</b></a>`;
+      return `<p class="fbr-worth">First podium wins <b>10% off</b>. All seven, <b>20%</b>.${X.signedIn() ? '' : ` <a data-signin href="${esc(X.signInUrl || '#')}">Sign in</a>`}</p>`;
+    }
+
+    function open(id) {
+      X.stop(); build(); const next = pages.findIndex(p => p.kind === 'race' && X.open(p.id) && !X.won(p.id)); let start = pages.findIndex(p => p.id === id); if (start < 0) start = Math.max(0, next);
+      reel.classList.remove('off', 'deep');
+      const el = show($(`<section class="fbr-screen fbr-home"><div class="fbr-pages">${pages.map(panel).join('')}</div>
+        <header class="fbr-head"><p class="fbr-brand"><span>Future Basics</span>City Circuit</p>${pages.length > X.ORDER.length ? '<div class="fbr-modes" role="tablist"><button role="tab" data-mode="race">Race</button><button role="tab" data-mode="skate">Skate</button><i></i></div>' : ''}<div class="fbr-tools"><button data-sound></button><button data-settings aria-label="Settings">${ICON.set}</button></div></header>
+        <button class="fbr-nudge l" data-prev aria-label="Previous city">${ICON.back}</button><button class="fbr-nudge r" data-forward aria-label="Next city">${ICON.next}</button>
+        <footer class="fbr-dock"><div class="fbr-acts"><button class="fbr-play" data-play><span data-words></span>${ICON.go}</button><button class="fbr-shed" data-garage aria-label="Garage, ${1 + X.ORDER.filter(X.won).length} of 8 cars">${ICON.car}<span>${1 + X.ORDER.filter(X.won).length}/8</span></button></div>
+          <nav class="fbr-ticks" aria-label="Cities">${pages.map((p, i) => `<button data-to="${i}" class="${p.kind === 'race' && X.won(p.id) ? 'won' : ''} ${p.kind}" aria-label="${esc(p.kind === 'skate' ? 'Skate run' : p.c.name + (X.won(p.id) ? ', won' : X.open(p.id) ? '' : ', locked'))}"><i></i></button>`).join('')}</nav>
+          <div class="fbr-line1">${worth()}</div><p class="fbr-credit">Map data © OpenStreetMap contributors, USGS${X.google ? ', Google' : ''}</p></footer></section>`));
+      const q = s => el.querySelector(s), all = s => [...el.querySelectorAll(s)], rail = q('.fbr-pages'), dock = q('.fbr-dock'), play = q('[data-play]'), words = q('[data-words]');
+      const width = () => rail.clientWidth || 1, to = (i, jump) => rail.scrollTo({ left: clamp(i, 0, pages.length - 1) * width(), behavior: jump || calm() ? 'instant' : 'smooth' });
+      let last = 'race' === pages[start].kind ? start : Math.max(0, next);
+      const land = i => { // a page has come to rest
+        if (i === at && el.dataset.up) return; at = i; el.dataset.up = '1'; const p = pages[i], can = p.kind === 'skate' || X.open(p.id); if (p.kind === 'race') last = i;
+        all('.fbr-page').forEach((x, k) => x.classList.toggle('on', k === i)); all('[data-to]').forEach((x, k) => { x.classList.toggle('on', k === i); if (k === i) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
+        const m = q('.fbr-modes'); if (m) { m.classList.toggle('two', p.kind === 'skate'); m.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === p.kind))); }
+        play.classList.toggle('shut', !can); play.classList.remove('in'); void play.offsetWidth; play.classList.add('in'); play.lastElementChild.outerHTML = can ? ICON.go : ICON.lock;
+        words.textContent = p.kind === 'skate' ? 'Skate' : can ? (X.won(p.id) ? 'Race again' : 'Race') : `Win ${pages[i - 1].c.name} first`;
+        q('[data-prev]').disabled = i === 0; q('[data-forward]').disabled = i === pages.length - 1; roll(i); shot(i + 1); shot(i - 1); lay(i);
+      };
+      let rest = 0; rail.addEventListener('scroll', () => { const p = rail.scrollLeft / width(); lay(p); clearTimeout(rest); const near = Math.round(p); if (Math.abs(p - near) < 0.02) { if (near !== at) { buzz(8); land(near); } } else rest = setTimeout(() => { const k = Math.round(rail.scrollLeft / width()); if (k !== at) land(k); }, 140); }, { passive: true });
+      const fit = () => { if (!el.isConnected) return removeEventListener('resize', fit); el.style.setProperty('--dock', dock.offsetHeight + 'px'); for (const s of shots.values()) s.fresh = false; rail.scrollTo({ left: at * width(), behavior: 'instant' }); shot(at); roll(at); lay(at); };
+      at = -1; el.style.setProperty('--dock', dock.offsetHeight + 'px'); rail.scrollTo({ left: start * width(), behavior: 'instant' }); land(start); addEventListener('resize', fit);
+      // the presses
+      play.onclick = () => { const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
+      q('[data-garage]').onclick = garage; all('[data-to]').forEach(b => { b.onclick = () => to(+b.dataset.to, Math.abs(+b.dataset.to - at) > 1); });
+      q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'skate' ? pages.length - 1 : last, true); });
+      const rw = q('[data-reward]'); if (rw) rw.onclick = () => X.openReward();
+      const sb = q('[data-sound]'), paint = () => { sb.innerHTML = X.sound() ? ICON.loud : ICON.mute; sb.setAttribute('aria-label', X.sound() ? 'Sound on' : 'Sound off'); sb.setAttribute('aria-pressed', String(X.sound())); }; sb.onclick = () => { X.setSound(!X.sound()); buzz(8); paint(); }; paint();
+      q('[data-settings]').onclick = () => settings(el);
+      const key = e => { if (!el.isConnected) return removeEventListener('keydown', key); if (el.querySelector('.fbr-sheet')) return; if (e.key === 'ArrowRight') to(at + 1); else if (e.key === 'ArrowLeft') to(at - 1); else if (e.key === 'Enter' && !(e.target.closest && e.target.closest('button,a'))) play.click(); }; addEventListener('keydown', key);
+    }
+
+    // ---------- the garage: every car, photographed in the game in its own city ----------
+    function garage() {
+      behind(); const n = 1 + X.ORDER.filter(X.won).length, el = show($(`<section class="fbr-screen fbr-garage"><header class="fbr-bar"><button class="fbr-back" data-back aria-label="Back">${ICON.back}</button><h2>Garage</h2><p>${n} of 8 cars</p></header><div class="fbr-cars"></div></section>`)), list = el.querySelector('.fbr-cars');
+      ['formula', ...X.ORDER].forEach((id, i) => { const c = X.CARS[id], has = X.owned(id), on = X.car() === id, bar = (t, v, max) => `<span>${t}<i style="--v:${Math.round(v / max * 100)}%"></i></span>`;
+        const b = $(`<button class="fbr-car ${has ? '' : 'locked'} ${on ? 'on' : ''}" style="--i:${i}" aria-pressed="${on}" data-car="${id}"><img src="${assets}/film/car-${id}.jpg" alt="" loading="${i < 3 ? 'eager' : 'lazy'}" decoding="async"><span class="tag">${on ? 'Racing this' : has ? 'Race this' : ICON.lock + 'Win ' + esc(X.circuits().find(x => x.id === id).name)}</span>
+          <span class="n"><span><b>${esc(c.name)}</b><small>${esc(c.kind)}</small></span><span class="fbr-stats">${bar('Speed', c.top, 90)}${bar('Pull', c.pull, 21)}${bar('Grip', c.grip, 30)}</span></span></button>`);
+        b.onclick = () => { if (!has) { buzz(20); return open(id); } buzz(10); X.setCar(id); list.querySelectorAll('.fbr-car').forEach(x => { const y = x === b; x.classList.toggle('on', y); x.setAttribute('aria-pressed', String(y)); if (!x.classList.contains('locked')) x.querySelector('.tag').textContent = y ? 'Racing this' : 'Race this'; }); }; list.append(b); });
+      el.querySelector('[data-back]').onclick = () => open(pages[at] && pages[at].id);
+    }
+
+    // ---------- the settings, in a sheet ----------
+    function settings(el) {
+      const seg = (name, value, list) => `<div class="fbr-seg" data-seg="${name}">${list.map(([v, t]) => `<button data-v="${v}" aria-pressed="${String(v) === String(value)}">${t}</button>`).join('')}</div>`;
+      const s = $(`<div class="fbr-sheet" role="dialog" aria-modal="true" aria-label="Settings"><button class="fbr-scrim" data-close aria-label="Close"></button><div class="fbr-card"><i class="fbr-grab"></i><h2>Settings</h2>
+        <div class="fbr-set" data-steer><div><b>Steering</b><span>Assisted follows the road for you</span></div>${seg('steer', store.get('fbrace.steer', 'manual'), [['manual', 'Manual'], ['assist', 'Assisted']])}</div>
+        <div class="fbr-set" data-brake><div><b>Braking aid</b><span>Slows the car for corners</span></div>${seg('brake', store.get('fbrace.brake', true) !== false, [[true, 'On'], [false, 'Off']])}</div>
+        <div class="fbr-set wide" data-sky><div><b>Weather</b><span>Random changes it every race</span></div>${seg('sky', store.get('fbrace.sky', 'random'), Object.entries(X.SKIES))}</div>
+        <button class="fbr-done" data-close>Done</button></div></div>`);
+      el.append(s); requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('in'))); const was = document.activeElement;
+      const shut = () => { s.classList.remove('in'); removeEventListener('keydown', esc1); setTimeout(() => s.remove(), 360); if (was && was.focus) was.focus({ preventScroll: true }); }, esc1 = e => { if (e.key === 'Escape') shut(); }; addEventListener('keydown', esc1);
+      s.querySelectorAll('[data-close]').forEach(b => { b.onclick = shut; }); s.querySelector('.fbr-done').focus({ preventScroll: true });
+      s.querySelectorAll('[data-seg]').forEach(g => g.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; const k = g.dataset.seg, v = b.dataset.v; store.set('fbrace.' + k, k === 'brake' ? v === 'true' : v); buzz(8); g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
+    }
+
+    // ---------- while a city is built ----------
+    function loading(c, kind) {
+      const i = pages.findIndex(p => kind === 'skate' ? p.kind === 'skate' : p.kind === 'race' && p.id === c.id); reel.classList.remove('off'); reel.classList.add('deep'); if (i >= 0) { at = i; roll(i); lay(i); }
+      const el = show($(`<section class="fbr-screen fbr-load over" role="status"><p class="fbr-kick">${kind === 'skate' ? 'Skate run' : 'Building the city'}</p><h2 class="fbr-name">${rise(kind === 'skate' ? 'Skate ' + c.skate.name : c.name)}</h2><p class="fbr-bar1"><i></i></p><p class="fbr-step"></p></section>`));
+      const bar = el.querySelector('.fbr-bar1 i'), say = el.querySelector('.fbr-step'); el.classList.add('on'); const api = { step(v, t) { bar.style.transform = `scaleX(${clamp(v, 0, 1)})`; if (t) say.textContent = t; return new Promise(ok => requestAnimationFrame(() => setTimeout(ok, 0))); } }; api.step(0.06, 'Starting the engine'); return api;
+    }
+    // the race has begun: the film fades off it
+    function clear() { reel.classList.add('off'); for (const s of shots.values()) if (s.video) s.video.pause(); }
+    // the film, darker, behind a screen of the menu
+    const behind = () => { reel.classList.remove('off'); reel.classList.add('deep'); };
+    return { open, garage, loading, clear, wipe, get at() { return pages[at] ? pages[at].id : null; } };
+  }
+  window.FBHome = { create };
+})();

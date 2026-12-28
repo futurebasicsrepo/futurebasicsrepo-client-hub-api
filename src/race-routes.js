@@ -14,7 +14,7 @@
 // and the hub emails the code to the address on their Shopify account.
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from './race.js';
+import { byteRange, CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from './race.js';
 
 const file = name => readFileSync(new URL(name, import.meta.url));
 const DISCOUNT_CREATE = `mutation RaceDiscountCreate($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message code } } }`;
@@ -29,15 +29,22 @@ export function registerRaceRoutes(app, d) {
   const limited = (req, reply, what, limit) => throttle(`race-${what}:${req.ip}`, { limit, windowMs: 3600_000 }) || (bad(reply, 'Too many tries from here. Please wait a few minutes.', 429), false);
 
   // ---- the game's files: read once, sent with a fingerprint so a browser asks again only for what changed ----
-  const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/look.js': ['./race/look.js', 'text/javascript; charset=utf-8'], '/race/cars.js': ['./race/cars.js', 'text/javascript; charset=utf-8'], '/race/storm.js': ['./race/storm.js', 'text/javascript; charset=utf-8'], '/race/tv.js': ['./race/tv.js', 'text/javascript; charset=utf-8'], '/race/fronts.js': ['./race/fronts.js', 'text/javascript; charset=utf-8'], '/race/skate.js': ['./race/skate.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
+  const assets = { '/race/game.js': ['./race/game.js', 'text/javascript; charset=utf-8'], '/race/game.css': ['./race/game.css', 'text/css; charset=utf-8'], '/race/city.js': ['./race/city.js', 'text/javascript; charset=utf-8'], '/race/look.js': ['./race/look.js', 'text/javascript; charset=utf-8'], '/race/cars.js': ['./race/cars.js', 'text/javascript; charset=utf-8'], '/race/storm.js': ['./race/storm.js', 'text/javascript; charset=utf-8'], '/race/tv.js': ['./race/tv.js', 'text/javascript; charset=utf-8'], '/race/fronts.js': ['./race/fronts.js', 'text/javascript; charset=utf-8'], '/race/home.js': ['./race/home.js', 'text/javascript; charset=utf-8'], '/race/skate.js': ['./race/skate.js', 'text/javascript; charset=utf-8'], '/race/circuits.json': ['./race/circuits.json', 'application/json; charset=utf-8'] };
   // a city's real buildings and its ground photographed from the air (src/race/real, made by scripts/race/build-real.mjs)
   try { for (const name of readdirSync(new URL('./race/real/', import.meta.url))) { if (/^[a-z-]+\.json$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'application/json; charset=utf-8']; else if (/^[a-z-]+\.jpg$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'image/jpeg']; else if (/^[a-z-]+\.glb$/.test(name)) assets['/race/real/' + name] = ['./race/real/' + name, 'model/gltf-binary']; } } catch { /* no city has them yet */ }
+  // the home screen's films, one per city and one for the skate run, upright and sideways, each with its first frame as a still (scripts/race/film.mjs)
+  try { for (const name of readdirSync(new URL('./race/film/', import.meta.url))) if (/^[a-z-]+\.(mp4|jpg)$/.test(name)) assets['/race/film/' + name] = ['./race/film/' + name, name.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg']; } catch { /* the menu stands on its dark ground without them */ }
   const circuits = JSON.parse(file('./race/circuits.json').toString('utf8')).circuits, lengthOf = Object.fromEntries(circuits.map(c => [c.id, raceMetres(c.lengthM)]));
   // a city's skate run: how long its stretch of the course is, and the score that wins it (from circuits.json, as the game reads them)
   const skateOf = Object.fromEntries(circuits.filter(c => c.skate && SKATE.includes(c.id)).map(c => { const k = Math.cos(c.center[0] * Math.PI / 180); let m = 0; for (let i = c.skate.from; i < c.skate.to; i++) { const a = c.points[i % c.points.length], b = c.points[(i + 1) % c.points.length]; m += Math.hypot((b[1] - a[1]) * 111320 * k, (b[0] - a[0]) * 110540); } return [c.id, { metres: m, target: c.skate.target }]; }));
   for (const [path, [name, type]] of Object.entries(assets)) {
     const body = file(name), etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
-    app.get(path, async (req, reply) => { reply.header('ETag', etag).header('Cache-Control', 'public, max-age=300').header('Access-Control-Allow-Origin', '*'); if (req.headers['if-none-match'] === etag) return reply.code(304).send(); return reply.type(type).send(body); });
+    app.get(path, async (req, reply) => { const film = type === 'video/mp4'; reply.header('ETag', etag).header('Cache-Control', film ? 'public, max-age=86400' : 'public, max-age=300').header('Access-Control-Allow-Origin', '*');
+      if (req.headers['if-none-match'] === etag) return reply.code(304).send(); if (!film) return reply.type(type).send(body);
+      // a film is asked for in pieces: an iPhone will not play one from a server that cannot answer that
+      reply.header('Accept-Ranges', 'bytes'); const want = byteRange(req.headers.range, body.length); if (!want) return reply.type(type).send(body);
+      if (want.bad) return reply.code(416).header('Content-Range', `bytes */${body.length}`).send();
+      return reply.code(206).header('Content-Range', `bytes ${want.from}-${want.to}/${body.length}`).type(type).send(body.subarray(want.from, want.to + 1)); });
   }
   // three.js, the same copy the Lab uses (from node_modules), for the shop's page to load from here. Its add-ons import "three" by name,
   // which only works on a page that maps the name; here the name is written out as this address instead.

@@ -2,7 +2,7 @@
 // own driving (src/race/game.js, run here with no browser).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
 import { CITIES, CARS, TIERS, SKATE, skateKey, isSkateKey, checkSkate, seal, unseal, customerOf, customerToken, leastMs, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from '../src/race.js';
 
@@ -124,7 +124,7 @@ test('the picture: the renderer, the cars and the city each load as a script, an
   const game = src('race/game.js'), css = src('race/game.css'); assert.match(game, /data-stick/); assert.match(game, /data-g>Gas</); assert.match(game, /data-b>Brake</); assert.doesNotMatch(game, /fbr-pads/);
   assert.match(css, /\.fbr-stick\{[^}]*left:/); assert.match(css, /\.fbr-btns\{[^}]*right:/); assert.match(css, /@media \(max-height:500px\) and \(orientation:landscape\)/); assert.match(css, /min-height:min\(520px,100dvh\)/);
   // four views from one button, the two driving settings on the home screen, and the photographed sky and road beside the game's other files
-  assert.match(game, /VIEWS = \['chase', 'cockpit', 'far', 'hood'\]/); assert.match(game, /data-cam/); assert.match(game, /data-steer/); assert.match(game, /data-brake/); assert.match(game, /fbrace\.steer', 'manual'/);
+  assert.match(game, /VIEWS = \['chase', 'cockpit', 'far', 'hood'\]/); assert.match(game, /data-cam/); assert.match(src('race/home.js'), /data-steer/); assert.match(src('race/home.js'), /data-brake/); assert.match(game, /fbrace\.steer', 'manual'/);
   for (const f of ['sky-day.jpg', 'road-asphalt.jpg', 'road-asphalt-n.jpg', 'road-pave.jpg', 'road-pave-n.jpg']) assert.ok(existsSync(new URL(`../src/race/real/${f}`, import.meta.url)), `${f} is missing`);
   assert.match(src('race/look.js'), /SKIES = \{ day: \{ file: 'sky-day\.jpg'/); assert.equal(circuits.find(c => c.id === 'philadelphia').theme.photoSky, 'day');
   // the game asks the hub for three.js, not another site
@@ -174,7 +174,7 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   // trees are leaves, flags fly, walls darken at the pavement and photographed windows mirror the sky
   for (const re of [/alphaTest: 0\.5/, /customDepthMaterial/, /stats0\.flags/, /const grounded = /, /const glaze = /, /metalnessMap = both/]) assert.match(src('race/city.js'), re);
   // the game loads them from the hub, beside its other files, and says where they came from
-  assert.match(src('race/game.js'), /assets \+ '\/real\/' \+ c\.id \+ '\.json'/); assert.match(src('race/game.js'), /buildings © OpenStreetMap contributors/); assert.match(src('race-routes.js'), /race\/real\//);
+  assert.match(src('race/game.js'), /assets \+ '\/real\/' \+ c\.id \+ '\.json'/);  assert.match(src('race-routes.js'), /race\/real\//);
 });
 
 // one race with no drawing: the player's hands are `input(run, player)` each frame. → where they finished and how
@@ -459,7 +459,7 @@ test('the broadcast: the race is kept as it is driven, and every camera round th
   // the grid's teams are made up: six of them, no two alike, none a real team or maker
   const L = w.FBCars.LIVERIES; assert.equal(L.length, 6); assert.equal(new Set(L.map(x => x.name)).size, 6); assert.equal(new Set(L.map(x => x.no)).size, 6); assert.equal(L[0].name, 'FUTURE BASICS'); for (const x of L) assert.doesNotMatch(x.name, /ferrari|mercedes|red ?bull|mclaren|alpine|aston|williams|haas|sauber|audi|cadillac|honda|renault|lotus|brunvek|draskel|varg|nordlys|halvesk/i);
   // and the hub hands both new files to the shop, and the player can turn the rain off
-  for (const f of ['storm.js', 'tv.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); } assert.match(src('race/game.js'), /data-sky/); assert.match(src('race/game.js'), /data-watch/);
+  for (const f of ['storm.js', 'tv.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); } assert.match(src('race/home.js'), /data-sky/); assert.match(src('race/game.js'), /data-watch/);
 });
 
 test('every city is built from its real buildings, and nothing of ours stands in the road: no landmark, step or statue', async () => {
@@ -488,4 +488,21 @@ test('the weather is left to chance: mostly dry, never rain twice running or the
   for (const c of circuits) { const before = JSON.stringify(c.theme); for (const k of Object.keys(WEATHER)) { const t = dress(k, c.theme, 40); assert.equal(Boolean(t.wet), wet(k), `${c.id} ${k}`); assert.equal(Boolean(t.night), k === 'dusk' || k === 'storm', `${c.id} ${k}`); assert.equal(t.kerb, c.theme.kerb); assert.ok(t.air > 0 && t.exposure > 0.5 && t.sun.length === 2); if (t.photoSky) assert.ok(existsSync(new URL(`../src/race/real/sky-${t.photoSky}.jpg`, import.meta.url))); } assert.equal(JSON.stringify(c.theme), before); }
   const game = src('race/game.js'); assert.match(game, /store\.get\('fbrace\.sky', 'random'\)/); for (const k of Object.keys(WEATHER)) assert.match(game, new RegExp(`${k}: '${WEATHER[k].name}'`), `${k} is not on the home screen`);
   assert.ok(src('race-routes.js').includes("'/race/fronts.js'")); assert.match(game, /'\/fronts\.js'/);
+});
+
+test('the home screen has a film and a still for every city and the skate run, both ways up, and a picture of every car', () => {
+  const names = readdirSync(new URL('../src/race/film/', import.meta.url)), cuts = ['up', 'side']; let all = 0;
+  for (const id of [...circuits.map(c => c.id), 'skate']) for (const cut of cuts) for (const kind of ['mp4', 'jpg']) { const name = `${id}-${cut}.${kind}`; assert.ok(names.includes(name), `${name} is missing: node scripts/race/film.mjs --only ${id}-${cut}`); const size = statSync(new URL(`../src/race/film/${name}`, import.meta.url)).size; all += size; assert.ok(size < (kind === 'mp4' ? 1.6e6 : 0.2e6), `${name} is ${(size / 1e6).toFixed(1)} MB: too much for a menu on mobile data`); }
+  for (const id of Object.keys(G.CARS)) assert.ok(names.includes(`car-${id}.jpg`), `car-${id}.jpg is missing`); assert.ok(all < 24e6);
+  // a film is an mp4 a phone can start before it has all of it: its index comes before its pictures
+  for (const n of names.filter(x => x.endsWith('.mp4'))) { const b = readFileSync(new URL(`../src/race/film/${n}`, import.meta.url)), at = t => b.indexOf(Buffer.from(t)); assert.ok(at('moov') > 0 && at('moov') < at('mdat'), `${n} has to be downloaded whole before it plays`); }
+  // no weight of its own on the reset, or it strips the padding off every button that sets one (it did)
+  assert.match(src('race/game.css'), /:where\(\.fbr\) button\{/); assert.doesNotMatch(src('race/game.css'), /^\.fbr button\{/m);
+  assert.match(src('race/home.js'), /OpenStreetMap contributors/);
+});
+
+test('a film is handed over in the pieces a phone asks for', async () => {
+  const { byteRange } = await import('../src/race.js');
+  assert.deepEqual(byteRange('bytes=0-1', 100), { from: 0, to: 1 }); assert.deepEqual(byteRange('bytes=90-', 100), { from: 90, to: 99 }); assert.deepEqual(byteRange('bytes=-10', 100), { from: 90, to: 99 }); assert.deepEqual(byteRange('bytes=0-999', 100), { from: 0, to: 99 });
+  assert.deepEqual(byteRange('bytes=100-', 100), { bad: true }); assert.deepEqual(byteRange('bytes=-0', 100), { bad: true }); for (const h of ['', undefined, 'bytes=-', 'bytes=5-2', 'bytes=0-1,4-5', 'items=0-1']) assert.equal(byteRange(h, 100), null);
 });

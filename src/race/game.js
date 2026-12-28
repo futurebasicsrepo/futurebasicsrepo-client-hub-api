@@ -244,52 +244,11 @@
     const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch { /* not on this device */ } };
 
     // ----- screens -----
-    function home() {
-      stopRace();
-      const best = prog.rewards.find(r => r.percent === 20) || prog.rewards[0], n = ORDER.filter(won).length, sk = circuits.find(c => c.skate), skBest = sk && prog.skate && prog.skate[sk.id];
-      const el = show($(`<section class="fbr-screen fbr-home">
-        <p class="fbr-mono">Future Basics · City Circuit</p>
-        <h1 class="fbr-title">Race the <br>city. <br><em>Win the code.</em></h1>
-        <p class="fbr-lede">Seven street circuits on real roads. Finish on the podium to unlock each city's car. Your first win is <b>10% off</b>. Win all seven for <b>20% off</b>.</p>
-        ${best ? `<button class="fbr-reward" data-reward><span class="fbr-mono">Your code · ${best.percent}% off</span><b>${best.code}</b><span>Tap to use it</span></button>` : ''}
-        <div class="fbr-row"><button class="fbr-btn fbr-go" data-play>${n ? 'Keep racing' : 'Start racing'}</button><button class="fbr-btn fbr-ghost" data-garage>Garage · ${1 + n}/8</button></div>
-        ${sk ? `<button class="fbr-skatebtn" data-skate><span class="fbr-mono">New · Skate run</span><b>Skate ${sk.skate.name}</b><span>${skBest ? 'Best ' + skBest.best.toLocaleString('en-US') + (skBest.win ? ' · won' : '') : 'Land ' + sk.skate.target.toLocaleString('en-US') + ' points for 10% off'}</span></button>` : ''}
-        <div class="fbr-opts"><button class="fbr-opt" data-steer></button><button class="fbr-opt" data-brake></button><button class="fbr-opt" data-sky></button></div>
-        <p class="fbr-mono fbr-foot">${n}/7 cities won${signedIn ? '' : ' · <a data-signin href="' + (opts.signInUrl || '#') + '">sign in</a> to keep your wins and get your code'}</p>
-        <p class="fbr-credit">Streets and buildings © OpenStreetMap contributors · Aerial photo USGS${opts.mapsKey ? ' · Map © Google' : ''}</p></section>`));
-      el.querySelector('[data-play]').onclick = cities; el.querySelector('[data-garage]').onclick = garage; if (sk) el.querySelector('[data-skate]').onclick = () => startSkate(sk);
-      // how it drives: the stick turns the car (or, assisted, the car follows the road and the stick picks the line); the car may brake itself for corners
-      const sb = el.querySelector('[data-steer]'), bb = el.querySelector('[data-brake]'), kb = el.querySelector('[data-sky]'), paint = () => { const assist = store.get('fbrace.steer', 'manual') === 'assist', aidOn = store.get('fbrace.brake', true) !== false; sb.innerHTML = `Steering <b>${assist ? 'Assisted' : 'Manual'}</b>`; sb.setAttribute('aria-pressed', String(assist)); bb.innerHTML = `Braking aid <b>${aidOn ? 'On' : 'Off'}</b>`; bb.setAttribute('aria-pressed', String(aidOn)); kb.innerHTML = `Weather <b>${SKIES[store.get('fbrace.sky', 'random')] || SKIES.random}</b>`; };
-      kb.onclick = () => { const l = Object.keys(SKIES); store.set('fbrace.sky', l[(l.indexOf(store.get('fbrace.sky', 'random')) + 1) % l.length]); paint(); };
-      sb.onclick = () => { store.set('fbrace.steer', store.get('fbrace.steer', 'manual') === 'assist' ? 'manual' : 'assist'); paint(); }; bb.onclick = () => { store.set('fbrace.brake', !(store.get('fbrace.brake', true) !== false)); paint(); }; paint();
-      const rw = el.querySelector('[data-reward]'); if (rw) rw.onclick = () => reward(best);
-    }
-    function cities() {
-      const el = show($(`<section class="fbr-screen fbr-cities"><header class="fbr-bar"><button class="fbr-back" data-back aria-label="Back">←</button><p class="fbr-mono">Choose a city</p><span></span></header><div class="fbr-rail"></div></section>`));
-      const rail = el.querySelector('.fbr-rail');
-      ORDER.forEach((id, i) => {
-        const c = circuits.find(x => x.id === id), car = CARS[id], ok = open(id), w = prog.wins[id], laps = Math.max(1, Math.round(3000 / c.lengthM));
-        const card = $(`<button class="fbr-city ${ok ? '' : 'locked'} ${w ? 'won' : ''}" ${ok ? '' : 'disabled'} style="--tint:#${car.color.toString(16).padStart(6, '0')}">
-          <span class="fbr-mono">Round ${i + 1} · ${c.country}</span><b>${c.name}</b>
-          <svg viewBox="0 0 100 100" class="fbr-shape"><polygon points="${shape(c)}"/></svg>
-          <span class="fbr-meta">${(c.lengthM / 1000).toFixed(1)} km · ${laps} lap${laps > 1 ? 's' : ''}</span>
-          <span class="fbr-unlock"><i></i>${w ? 'Unlocked' : 'Win to unlock'}: <b>${car.name}</b> · ${car.kind}</span>
-          <span class="fbr-state">${!ok ? 'Win ' + circuits.find(x => x.id === ORDER[i - 1]).name + ' first' : w ? 'Best ' + fmt(w.bestMs) + ' · P' + w.pos : 'Race'}</span></button>`);
-        if (ok) card.onclick = () => startRace(c); rail.append(card);
-      });
-      el.querySelector('[data-back]').onclick = home;
-      const next = rail.children[Math.max(0, ORDER.findIndex(id => open(id) && !won(id)))]; if (next) requestAnimationFrame(() => next.scrollIntoView({ inline: 'center', block: 'nearest' }));
-    }
+    // the home screen: a page per city over its own film (home.js); home(id) opens it at a city, home() at the next one to win
+    let H = null; const home = id => H.open(typeof id === 'string' ? id : undefined);
+    const menu = () => window.FBHome.create({ $, root, ui, show, assets, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, wins: () => prog.wins, won, open, signedIn: () => signedIn, signInUrl: opts.signInUrl, google: Boolean(opts.mapsKey), stop: stopRace,
+      reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); } });
     const shape = c => { const xs = c.points.map(p => p[1]), ys = c.points.map(p => p[0]), k = Math.cos(c.center[0] * Math.PI / 180), w = (Math.max(...xs) - Math.min(...xs)) * k, h = Math.max(...ys) - Math.min(...ys), s = 84 / Math.max(w, h); return c.points.filter((_, i) => i % 3 === 0).map(p => `${(50 + ((p[1] - (Math.max(...xs) + Math.min(...xs)) / 2) * k) * s).toFixed(1)},${(50 - (p[0] - (Math.max(...ys) + Math.min(...ys)) / 2) * s).toFixed(1)}`).join(' '); };
-    function garage() {
-      const el = show($(`<section class="fbr-screen fbr-garage"><header class="fbr-bar"><button class="fbr-back" data-back aria-label="Back">←</button><p class="fbr-mono">Garage</p><span></span></header><div class="fbr-cars"></div></section>`));
-      const list = el.querySelector('.fbr-cars');
-      ['formula', ...ORDER].forEach(id => { const c = CARS[id], has = owned(id), bar = (v, max) => `<i style="--v:${Math.round(v / max * 100)}%"></i>`;
-        const b = $(`<button class="fbr-car ${has ? '' : 'locked'} ${prog.car === id ? 'on' : ''}" ${has ? '' : 'disabled'} style="--tint:#${c.color.toString(16).padStart(6, '0')}"><span class="fbr-swatch"></span><span><b>${c.name}</b><span class="fbr-mono">${c.kind}${has ? '' : ' · win ' + circuits.find(x => x.id === id).name}</span></span>
-          <span class="fbr-stats"><em>Speed</em>${bar(c.top, 90)}<em>Pull</em>${bar(c.pull, 21)}<em>Grip</em>${bar(c.grip, 30)}</span></button>`);
-        if (has) b.onclick = () => { prog.car = id; save(); garage(); }; list.append(b); });
-      el.querySelector('[data-back]').onclick = home;
-    }
     function reward(r) {
       const url = `${shop}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`;
       const el = show($(`<section class="fbr-screen fbr-won"><p class="fbr-mono">Your reward</p><h2 class="fbr-big">${r.percent}% off</h2><p class="fbr-lede">One order, on your account. ${r.expires ? 'Good until ' + new Date(r.expires).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '.' : ''}</p>
@@ -302,14 +261,13 @@
 
     // ----- a race -----
     // three.js and the game's other files, fetched the first time a race or a skate run starts
-    async function ready(c) {
-      if (T) return true;
-      show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">Loading ${c.name}</p><div class="fbr-spin"></div></section>`));
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js'].map(f => load(assets + f).catch(() => {}))); return true; }
+    async function ready(c, kind) {
+      const L = H.loading(c, kind); await L.step(0.08); if (T) return L;
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
-      if (!(await ready(round))) return;
+      const L = await ready(round, 'race'); if (!L) return; await L.step(0.3, 'Warming the tyres');
       // the weather: left to chance unless the player has set it, and never the same two races running (storm.js)
       const drawn = Boolean(window.FBStorm && window.FBLook && !(opts.mapsKey && opts.mapRace)), set = store.get('fbrace.sky', 'random'), sky = !drawn ? null : set !== 'random' && window.FBStorm.WEATHER[set] ? set : window.FBStorm.pick(store.get('fbrace.lastSky', null)); if (sky) store.set('fbrace.lastSky', sky);
       const p0 = round.points[0], p1 = round.points[Math.min(12, round.points.length - 1)], way = Math.atan2((p1[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180), p1[0] - p0[0]) * 180 / Math.PI;
@@ -322,9 +280,9 @@
       let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin) }).catch(() => null);
       // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
-      const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
-      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
-      const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
+      await L.step(0.52, 'Laying the road'); const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
+      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } }
+      await L.step(0.92, 'Rolling out the grid'); const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
       const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.2, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
@@ -340,7 +298,7 @@
         <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span></p>
         <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
-      q('[data-quit]').onclick = cities;
+      H.clear(); q('[data-quit]').onclick = () => home(c.id);
       // three views, as a racing game has: close behind the car (to begin with), further back and higher, and from the nose
       // (and over the driver's head, in the open-wheel car)
       const VIEWS = ['chase', 'cockpit', 'far', 'hood'].filter(v => v !== 'cockpit' || (openGrid && window.FBCars)); let view = VIEWS.includes(store.get('fbrace.view', 'chase')) ? store.get('fbrace.view', 'chase') : 'chase';
@@ -436,21 +394,21 @@
     }
     // ----- the skate run: the same city on a board, for points (the rules and the skater are src/race/skate.js) -----
     async function startSkate(c) {
-      if (!(await ready(c))) return;
+      const L = await ready(c, 'skate'); if (!L) return; await L.step(0.3, 'Checking the trucks');
       const S = window.FBSkate, fail = () => show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The skate run could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" data-home>Home</button></section>`)).querySelector('[data-home]').onclick = home;
       if (!S || !window.FBLook || !c.skate) return fail();
       stopRace(); if (sound && !audio) audio = makeAudio();
       const figure = S.model ? S.model(assets) : null; // the real skater's model starts coming down while the street is built
       const track = buildTrack(c), course = S.plan(track, c.skate, 7), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
       const fly = opts.mapsKey && !flown[c.id] && !(c.theme && c.theme.night) ? flyOver(c, track, course) : null; // the real city from the air, put up while the street is built
-      if (fly) show($(`<section class="fbr-flyover"><p class="fbr-mono">${c.name}</p><h2>${c.skate.name ? 'Skate ' + c.skate.name : 'Skate run'}</h2><button class="fbr-btn" data-skip>Skip</button></section>`));
+      if (fly) H.clear(); if (fly) show($(`<section class="fbr-flyover"><p class="fbr-mono">${c.name}</p><h2>${c.skate.name ? 'Skate ' + c.skate.name : 'Skate run'}</h2><button class="fbr-btn" data-skip>Skip</button></section>`));
       // A skate run is skated in the golden hour: a low sun behind and to one side of the way she is going (so the fronts she passes are lit and
       // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
       const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
       const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + 125 + 360) % 360, 21], sunColor: 0xffd9ad, sunPower: 3.1, fill: 1.5, exposure: 0.95, bloom: 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
       const look = await window.FBLook.create(T, { canvas: gl, assets, theme, quality: pin == null ? null : Number(pin) }).catch(() => null); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
-      const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; }
+      await L.step(0.52, 'Laying the street'); const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; }
       const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null;
       const camera = new T.PerspectiveCamera(64, 1, 0.3, 9000); camera.up.set(0, 0, 1);
       const set = S.build(T, scene, course, { night: dark, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);
@@ -467,7 +425,7 @@
         <div class="fbr-call" data-call></div><div class="fbr-combo" data-combo><b data-cpts></b><i data-cmult></i><u><s data-ctime></s></u></div><div class="fbr-bal" data-bal><i></i></div>
         <p class="fbr-where"><b data-sight></b><span data-street></span></p>
         <div class="fbr-speed"><b data-mph>0</b><span class="fbr-mono">mph</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-t>Trick</i><i class="fbr-gas" data-j>Ollie</i></div></section>`));
-      const q = s => hud.querySelector(s), lights = [...hud.querySelectorAll('.fbr-lights i')]; q('[data-quit]').onclick = home;
+      const q = s => hud.querySelector(s), lights = [...hud.querySelectorAll('.fbr-lights i')]; H.clear(); q('[data-quit]').onclick = () => home('skate');
       // The controls: the stick under the left thumb (across to carve, up to push, down to slow), Ollie and Trick under the right.
       const held = { x: 0, y: 0, j: 0, t: 0 }, stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { j: q('[data-j]'), t: q('[data-t]') }, presses = new Map(), stick = { id: null, ox: 0, oy: 0, hx: 0, hy: 0 };
       const reach = () => Math.max(38, stickEl.offsetWidth * 0.38), dead = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
@@ -548,7 +506,7 @@
           : win && !signedIn ? `<a class="fbr-reward" href="${opts.signInUrl || '#'}"><span class="fbr-mono">10% off is waiting</span><b>Sign in to get your code</b><span>Your run is saved on this device</span></a>`
           : win && out && out.error ? `<p class="fbr-mono fbr-foot">Your run is saved. The code could not be made just now: open the game again later.</p>` : ''}
         <div class="fbr-row"><button class="fbr-btn fbr-go" data-again>Skate again</button><button class="fbr-btn fbr-ghost" data-home>Home</button></div></section>`));
-      const b = s => el.querySelector(s); b('[data-again]').onclick = () => startSkate(c); b('[data-home]').onclick = home; if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
+      const b = s => el.querySelector(s); b('[data-again]').onclick = () => startSkate(c); b('[data-home]').onclick = () => home('skate'); if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
     }
     function stopRace() { if (race) { race.stop(); race = null; } stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
 
@@ -575,7 +533,7 @@
         <div class="fbr-row">${podium && nextId ? '<button class="fbr-btn fbr-go" data-next>Next city</button>' : '<button class="fbr-btn fbr-go" data-again>Race again</button>'}<button class="fbr-btn fbr-ghost" data-home>Home</button>${run.film ? '<button class="fbr-btn fbr-ghost" data-watch>Watch replay</button>' : ''}</div></section>`));
       // the replay runs behind the result (the panel is glass over it); Watch replay clears the panel away, and a tap brings it back
       if (run.film) { el.classList.add('fbr-glass'); el.querySelector('[data-watch]').onclick = e => { e.stopPropagation(); el.classList.add('watch'); }; el.addEventListener('click', () => el.classList.remove('watch')); }
-      const b = s => el.querySelector(s); if (b('[data-next]')) b('[data-next]').onclick = cities; if (b('[data-again]')) b('[data-again]').onclick = () => startRace(c); b('[data-home]').onclick = home; if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
+      const b = s => el.querySelector(s); if (b('[data-next]')) b('[data-next]').onclick = () => home(nextId); if (b('[data-again]')) b('[data-again]').onclick = () => startRace(c); b('[data-home]').onclick = home; if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
     }
 
     // ----- Google's script, fetched once (needs opts.mapsKey) -----
@@ -637,7 +595,7 @@
     // ----- begin: the circuits, then what the hub knows about this player (and any wins waiting to be claimed) -----
     (async () => {
       show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">City Circuit</p><div class="fbr-spin"></div></section>`));
-      try { circuits = opts.circuits || (await (await fetch(assets + '/circuits.json')).json()).circuits; } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
+      try { const page = window.FBHome ? null : load(assets + '/home.js'); circuits = opts.circuits || (await (await fetch(assets + '/circuits.json')).json()).circuits; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
       home();

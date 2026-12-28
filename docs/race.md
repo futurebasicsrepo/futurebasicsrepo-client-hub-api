@@ -5,14 +5,14 @@ look are original, and the car names are made up (no car maker's model names, no
 
 ## What a shopper does
 
-1. Opens the page and taps **Race**. The first city is Philadelphia; each city won opens the next:
+1. Opens the page on a film of the city they are up to (see "The home screen") and taps **Race**. The first city is Philadelphia; each city won opens the next:
    Philadelphia, San Francisco, Las Vegas, Paris, Tokyo, Hong Kong, London.
 2. Races five rivals for one lap of a circuit laid on that city's real streets, past its landmarks (see "The cities" below). It is
    driven with two thumbs. The left thumb has a stick that starts wherever the thumb lands on the left half of the screen, and **the stick
    turns the car**: pushed right over, it turns as hard as the tyres hold at that speed, so a corner taken too fast runs wide. The right
    thumb has Gas and Brake, and can roll from one to the other without lifting. Off the gas the car rolls and slows. On a keyboard: arrows
    or WASD, space to brake, C for the camera. It plays upright or with the phone on its side.
-   Two settings on the home screen, kept on the device: **Steering** (Manual to begin with; Assisted makes the car follow the road while
+   Two settings in the home screen's settings sheet, kept on the device: **Steering** (Manual to begin with; Assisted makes the car follow the road while
    the stick picks its line across it) and **Braking aid** (on to begin with: the car slows itself for a corner it would not make).
    Facing back down the road for more than a couple of seconds puts the car back on it, pointing the right way.
    The **Cam** button in a race changes the view: close behind the car (to begin with), further back and higher, or from the nose.
@@ -25,6 +25,25 @@ look are original, and the car names are made up (no car maker's model names, no
 
 A shopper who is not signed in can still race. Their win is kept in their browser as a signed receipt, the finish screen asks them to
 sign in, and the receipt is handed in when they come back signed in.
+
+## The home screen
+
+One full-screen page per city, and one for the skate run (`src/race/home.js`). Swipe between them, tap a tick, or use the arrows. The game
+opens at the next city to win.
+
+- **Behind each page is a film shot in the game**: about four seconds, upright or sideways to suit the screen, with its first frame as a
+  still underneath. A phone that is saving data or power, and anyone who has asked for less motion, sees the still. The same film stays up
+  while that city is built, with a line saying what is being made.
+- **One button** says what happens next: Race, Race again, Skate, or "Win Las Vegas first" for a locked city, which goes to the city to win.
+- **The ticks** are the seven cities (red once won) and the skate run. Under them is one line about the code: what a win is worth, "Sign in
+  to claim your 10% off", or the code itself.
+- **Garage** shows every car, photographed in the game in its own city. A locked car says which city wins it, and goes there.
+- **Settings** is a sheet: steering, braking aid and weather. **Sound** has its own button.
+
+The films and the garage's pictures are in `src/race/film`, made by `node scripts/race/film.mjs --base <a running hub>` (`--only tokyo-up`
+for one, `--only car-` for the cars, `--quick` to look at the shots first). It steps the game's clock a frame at a time at the top level of
+detail, so they look better than a phone draws live. Shoot a city again when its buildings, light or cars change enough to show. The hub
+sends them in byte ranges, which an iPhone needs before it will play a video.
 
 ## The cities
 
@@ -224,7 +243,7 @@ tiles would be streamed along the course, which needs a Google Maps key with the
 ## The skate run
 
 A second way to play a city, beside the race: on a board, down a stretch of its course, for points. Philadelphia has one (the Parkway,
-from its foot by LOVE Park to the Art Museum). The home screen offers it under the race.
+from its foot by LOVE Park to the Art Museum). It is the last page of the home screen, and the Skate tab goes to it.
 
 - **What the player does:** the skater rolls on their own. The stick carves across the road (right goes right; up pushes harder, down
   slows). **Ollie** pops the board (held longer, higher). Kickers throw the board up from their lip, and hydrants, cones, benches and
@@ -298,6 +317,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | Part | File |
 |---|---|
 | The game: the race, the HUD (no build step) | `src/race/game.js`, `src/race/game.css` |
+| The home screen, the garage and the settings; its films | `src/race/home.js`; `src/race/film`, made by `scripts/race/film.mjs` |
 | The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
 | The cars | `src/race/cars.js` |
 | Rain at night: light, wet road, rain, spray | `src/race/storm.js` |
@@ -314,7 +334,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `docs/race/theme/page.race.json` (copies of what goes in the theme) |
 | Checks | `test/race.test.js`, journey J348 |
 
-The shop's page loads `game.js` and `game.css`; the game then loads `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
+The shop's page loads `game.js` and `game.css`; the game then loads `home.js` and a film from `/race/film`, and when a race starts `look.js`, `cars.js`, `city.js`, `storm.js`, `tv.js`, `fronts.js`, `circuits.json` and three.js, all from the hub. A new build of the game needs no theme change.
 
 ## The map
 
