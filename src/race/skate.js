@@ -20,6 +20,7 @@
   const CRUISE = 12, FAST = 16.5, SLOW = 4.5;       // rolling speed, pushed (stick up) and slowed (stick down), m/s
   const ACROSS = 6.2;                               // how fast a full stick carves across the road, m/s
   const COMBO = 1.7;                                // seconds of plain rolling before a combo is banked
+  const DOWN = 34, HILL = 7;                         // what a hill adds: metres a second for each whole of its grade (a fifth is a 20% hill), and the most it can
   const MOST = 12;                                  // the multiplier goes no higher
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
   const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -61,10 +62,11 @@
 
   // ---------- the run laid out: a stretch of the course, and what stands on it ----------
   // spec: { from, to (points of the course), target (the score that wins), name }. The same seed lays the same run.
-  function plan(track, spec = {}, seed = 7) {
+  // ground: the height of the street at (x, y), for a run on a hill (hills.js); without it the run is level.
+  function plan(track, spec = {}, seed = 7, ground = null) {
     const P = track.P, n = track.n, from = spec.from ?? 0, to = spec.to ?? n - 1, pts = []; let s = 0;
-    for (let i = from; i <= to; i++) { const p = P[i % n], q = P[(i + 1) % n]; pts.push({ x: p.x, y: p.y, tx: p.tx, ty: p.ty, s, i: i % n }); s += Math.hypot(q.x - p.x, q.y - p.y); }
-    const length = pts[pts.length - 1].s, r = rng(seed), feats = [], LANES = [-4.8, -1.6, 1.6, 4.8], pick = () => { const v = r() * 10; return v < 3 ? 'rail' : v < 5.4 ? 'ledge' : v < 7.4 ? 'kicker' : 'block'; };
+    for (let i = from; i <= to; i++) { const p = P[i % n], q = P[(i + 1) % n]; pts.push({ x: p.x, y: p.y, tx: p.tx, ty: p.ty, s, i: i % n, z: ground ? ground(p.x, p.y) : 0 }); s += Math.hypot(q.x - p.x, q.y - p.y); }
+    const length = pts[pts.length - 1].s, r = rng(seed), feats = [], LANES = spec.lanes || [-4.8, -1.6, 1.6, 4.8], pick = () => { const v = r() * 10; return v < 3 ? 'rail' : v < 5.4 ? 'ledge' : v < 7.4 ? 'kicker' : 'block'; };
     const lay = (kind, at, lane) => {
       if (kind === 'rail') { const len = 9 + r() * 8; feats.push({ type: 'rail', s0: at, s1: at + len, off: lane, h: 0.55, w: 0.12 }); return len; }
       if (kind === 'ledge') { const len = 10 + r() * 8; feats.push({ type: 'ledge', s0: at, s1: at + len, off: lane, h: 0.45, w: 0.7 }); return len; }
@@ -78,13 +80,18 @@
       const li = Math.floor(r() * 4), used = lay(kind, at, LANES[li]);
       // now and then a second thing beside the first, well across the road: two lines to choose between
       if (r() < 0.4) { const other = LANES[(li + 2) % 4]; lay(kind === 'rail' || kind === 'ledge' ? (r() < 0.5 ? 'block' : 'kicker') : 'rail', at + 1, other); }
-      at += used + 15 + r() * 12;
+      at += used + (15 + r() * 12) * (1 + 3.2 * Math.max(0, gradeAt(pts, at))); // further apart where the hill makes her faster
     }
     feats.sort((a, b) => a.s0 - b.s0);
-    return { from, to, pts, length, feats, target: spec.target || 25000, name: spec.name || '' };
+    // what climbs the other way: cable cars on their own track, each met once on the way down
+    const movers = []; if (spec.cars) for (let i = 0, s = spec.cars.first; s < length + spec.cars.speed * 170; i++, s += spec.cars.every) movers.push({ s0: s, v: -spec.cars.speed, off: spec.cars.off, w: 2.4, len: 8.4 });
+    return { from, to, pts, length, feats, movers, target: spec.target || 25000, name: spec.name || '' };
   }
+  // how steeply the street falls, s metres along it: 0.2 is a fifth, a 20% hill
+  function gradeAt(pts, s) { let i = Math.max(0, Math.min(pts.length - 2, Math.floor(s / (pts[pts.length - 1].s / (pts.length - 1))))); while (i > 0 && pts[i].s > s) i--; while (i < pts.length - 2 && pts[i + 1].s <= s) i++; const g = j => { const a = pts[Math.max(0, j)], b = pts[Math.min(pts.length - 1, Math.max(0, j) + 1)]; return b.s > a.s ? (a.z - b.z) / (b.s - a.s) : 0; }, t = (s - pts[i].s) / Math.max(1e-6, pts[i + 1].s - pts[i].s); return t < 0.5 ? lerp(g(i - 1), g(i), t + 0.5) : lerp(g(i), g(Math.min(pts.length - 2, i + 1)), t - 0.5); }
+  const moverAt = (m, run) => m.s0 + m.v * run.clock / 1000;
   // where the course is, s metres along it
-  const at = (course, s) => { const pts = course.pts; let lo = 0, hi = pts.length - 1; s = clamp(s, 0, course.length); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].s <= s) lo = m; else hi = m; } const a = pts[lo], b = pts[hi], k = b.s > a.s ? (s - a.s) / (b.s - a.s) : 0; return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), tx: a.tx, ty: a.ty, i: a.i }; };
+  const at = (course, s) => { const pts = course.pts; let lo = 0, hi = pts.length - 1; s = clamp(s, 0, course.length); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].s <= s) lo = m; else hi = m; } const a = pts[lo], b = pts[hi], k = b.s > a.s ? (s - a.s) / (b.s - a.s) : 0; return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), tx: a.tx, ty: a.ty, i: a.i }; };
 
   const newRun = (course, seed = 1) => ({ course, clock: 0, go: false, over: false, score: 0, tricks: 0, bails: 0, best: 0, events: [], rand: rng(seed),
     combo: { pts: 0, mult: 0, t: 0, list: [] },
@@ -112,7 +119,9 @@
     if (me.mode === 'bail') { me.bailT -= dt; me.v = Math.max(0, me.v - 12 * dt); me.s = Math.min(c.length, me.s + me.v * dt); me.z = Math.max(0, me.z - 6 * dt); if (me.bailT <= 0) { me.mode = 'ride'; me.v = 3.5; me.z = 0; } return done(); }
 
     // speed, and across the road
-    const want = y > 0.35 ? FAST : y < -0.35 ? SLOW : CRUISE;
+    const fall = gradeAt(c.pts, me.s), want = (y > 0.35 ? FAST : y < -0.35 ? SLOW : CRUISE) + clamp(fall * DOWN, -3, HILL) * (y < -0.35 ? 0.35 : 1);
+    // a cable car coming up the hill is not something to skate through
+    for (const m of c.movers || []) { const ms = moverAt(m, run); if (Math.abs(ms - me.s) < m.len / 2 + 0.4 && Math.abs(me.off - m.off) < m.w / 2 + 0.3 && me.z < 2.6) { me.off = m.off + (me.off >= m.off && m.off + m.w / 2 + 0.6 < HALF - 0.7 ? 1 : -1) * (m.w / 2 + 0.6); bail('cable car'); return done(); } }
     if (me.mode === 'ride' || me.mode === 'manual') { if (me.v < want) me.v = Math.min(want, me.v + (y > 0.35 ? 5 : 3.6) * dt); else me.v = Math.max(want, me.v - (y < -0.35 ? 9 : 1.6) * dt); me.pushing = me.mode === 'ride' && me.v < want - 0.4 && !me.charge; }
     else { me.pushing = false; if (me.mode === 'grind') me.v = Math.max(6.5, me.v - 0.5 * dt); }
     if (me.mode !== 'grind') me.off = clamp(me.off - x * (me.mode === 'air' ? 3 : ACROSS) * dt, -(HALF - 0.7), HALF - 0.7); // off is to her left; the stick to the right goes right
@@ -135,7 +144,7 @@
       if (me.mode !== 'air') { if (jump) me.charge = Math.min(1, me.charge + dt / 0.45); else if (me.jumpWas) pop(4.6 + 2.6 * me.charge); else me.charge = 0; }
       if (me.mode === 'ride' && cb.pts > 0) { cb.t -= dt; if (cb.t <= 0) bank(); }
     } else if (me.mode === 'air') {
-      me.vz -= G * dt; me.z += me.vz * dt;
+      me.vz -= (G - me.v * (gradeAt(c.pts, me.s) - gradeAt(c.pts, was)) / Math.max(dt, 1e-4)) * dt; me.z += me.vz * dt; // over a crest the street drops away under her
       // a flip: started by Trick, and it must come round before the board comes down
       if (trick && !me.trickWas && !me.grab) {
         if (!me.flip) { const key = flipFor(x, y); me.flip = { key, t: 0, ...FLIPS[key] }; say('flip', { name: FLIPS[key].name }); }
@@ -214,7 +223,7 @@
     // street crosses (o.cross: those points of the course). ----------
     const r = rng(23), PAVE = 5, gaps = new Set(); for (const ci of o.cross || []) for (let k = -2; k <= 2; k++) gaps.add(ci + k);
     const tubs = [], soil = [], blooms = [], hues = [], hedges = [], stems = [], shades = [], shadeCol = [], tops = [], FLOWER = [0x6f8fe0, 0x9a7fe0, 0xe58fb8, 0xf2c14e, 0xf4f1ea], CLOTH = [0xc1121f, 0xf1ece0, 0x4f6b3c, 0x1d3f6e];
-    for (let sAt = 12, k = 0; sAt < course.length - 6; sAt += 9, k++) { if (gaps.has(at(course, sAt).i)) continue;
+    if (!o.kerbside) for (let sAt = 12, k = 0; sAt < course.length - 6; sAt += 9, k++) { if (gaps.has(at(course, sAt).i)) continue;
       for (const side of [-1, 1]) { const turn = k + (side > 0 ? 1 : 0);
         if (turn % 5 !== 4) { const q = spot(sAt, side * (HALF + PAVE - 0.7)); hedges.push([q.x, q.y, 0.56, q.a, 9.06, 0.95, 1.12]); }
         if (turn % 2 === 0) { const q = spot(sAt, side * (HALF + 1.5)), hue = FLOWER[Math.floor(r() * 4)]; tubs.push([q.x, q.y, 0.3, q.a, 3.4, 1.15, 0.6]); soil.push([q.x, q.y, 0.63, q.a, 3.25, 1, 0.14]);
@@ -231,8 +240,8 @@
     for (let f = 0; f < COUNT; f++) { const sAt = 90 + (f + 0.5 + (r() - 0.5) * 0.5) * (course.length - 200) / COUNT, off = (r() - 0.5) * 1.6, birds = []; if (course.feats.some(x => Math.abs(x.off - off) < 1.6 && x.s0 < sAt + 6 && x.s1 > sAt - 6)) continue;
       for (let b = 0; b < EACH; b++) { const q = spot(sAt + (r() - 0.5) * 3, off + (r() - 0.5) * 2.4), away = q.a + (r() - 0.5) * 2.6; birds.push({ x: q.x, y: q.y, a: r() * 6.283, away, sp: 5 + r() * 4, up: 2.6 + r() * 2.2, ph: r() * 6 }); } flocks.push({ s: sAt, off, t: -1, gone: false, birds, i0: flocks.length * EACH }); }
     const wingGeo = new T.BufferGeometry(); wingGeo.setAttribute('position', new T.Float32BufferAttribute([0.07, 0, 0, -0.07, 0, 0, -0.02, 0.26, 0], 3)); wingGeo.computeVertexNormals();
-    const bodies = new T.InstancedMesh(new T.SphereGeometry(0.085, 7, 5), M(0x6f747b, { roughness: 0.8 }), Math.max(1, flocks.length * EACH)), wings = new T.InstancedMesh(wingGeo, M(0x8d9299, { roughness: 0.8, side: T.DoubleSide }), Math.max(1, flocks.length * EACH * 2)), bd = new T.Object3D(); bd.rotation.order = 'ZYX'; bodies.frustumCulled = wings.frustumCulled = false; bodies.castShadow = true; group.add(bodies, wings);
-    const setBird = (i, b, x, y, z, yaw, flap, show) => { bd.position.set(x, y, z); bd.rotation.set(0, 0, yaw); bd.scale.set(show ? 1.7 : 0, show ? 1 : 0, show ? 1 : 0); bd.updateMatrix(); bodies.setMatrixAt(i, bd.matrix); for (const sd of [1, -1]) { bd.rotation.set(sd * flap, 0, yaw); bd.scale.set(show ? 1 : 0, show ? sd : 0, show ? 1 : 0); bd.updateMatrix(); wings.setMatrixAt(i * 2 + (sd > 0 ? 0 : 1), bd.matrix); } };
+    const bodies = new T.InstancedMesh(new T.SphereGeometry(0.085, 7, 5), M(0x6f747b, { roughness: 0.8 }), Math.max(1, flocks.length * EACH)), wings = new T.InstancedMesh(wingGeo, M(0x8d9299, { roughness: 0.8, side: T.DoubleSide }), Math.max(1, flocks.length * EACH * 2)), bd = new T.Object3D(); bd.rotation.order = 'ZYX'; bodies.frustumCulled = wings.frustumCulled = false; bodies.userData.hill = wings.userData.hill = 'own'; bodies.castShadow = true; group.add(bodies, wings);
+    const setBird = (i, b, x, y, z, yaw, flap, show) => { bd.position.set(x, y, z + (o.ground ? o.ground(x, y) : 0)); bd.rotation.set(0, 0, yaw); bd.scale.set(show ? 1.7 : 0, show ? 1 : 0, show ? 1 : 0); bd.updateMatrix(); bodies.setMatrixAt(i, bd.matrix); for (const sd of [1, -1]) { bd.rotation.set(sd * flap, 0, yaw); bd.scale.set(show ? 1 : 0, show ? sd : 0, show ? 1 : 0); bd.updateMatrix(); wings.setMatrixAt(i * 2 + (sd > 0 ? 0 : 1), bd.matrix); } };
     for (const f of flocks) f.birds.forEach((b, j) => setBird(f.i0 + j, b, b.x, b.y, 0.09, b.a, -1.35, true)); // wings folded down their sides
     // each frame: a flock the board has reached takes off, flies up and away, and is gone
     const tick = (me, dt) => { let moved = false; for (const f of flocks) { if (f.gone) continue; if (f.t < 0) { if (f.s - me.s < 11 && f.s - me.s > -3 && Math.abs(me.off - f.off) < 5) f.t = 0; else continue; }
@@ -246,7 +255,7 @@
   // hands and the feet should be (crouched to pop, tucked in the air, arms out on a rail), the limbs bend to reach, and the figure eases
   // from one to the next. x is forward, y to her left, z up; she stands side on, left foot forward, facing the right-hand kerb.
   function skater(T, scene, o = {}) {
-    const root = new T.Group(), deck = new T.Group(), body = new T.Group(); root.add(deck, body); scene.add(root); deck.rotation.order = 'ZYX';
+    const root = new T.Group(), deck = new T.Group(), body = new T.Group(); root.add(deck, body); root.rotation.order = 'ZYX'; root.userData.hill = 'own'; scene.add(root); deck.rotation.order = 'ZYX';
     const mat = (color, x) => new T.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, ...(x || {}) }), cast = m => { m.castShadow = true; m.frustumCulled = false; return m; };
     // the board: a deck with a kick at each end, grip on top and the shop's red underneath, two trucks, four wheels
     { const top = mat(0x17181a, { roughness: 0.95 }), wood = mat(0xc9a36b), c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#c1121f'; g.fillRect(0, 0, 512, 128); if (window.FBWord) window.FBWord.draw(g, 256, 64, 430, '#ffffff');
@@ -310,7 +319,7 @@
       fall = lerp(fall, bailed ? 1 : 0, Math.min(1, dt * (bailed ? 7 : 5))); pose.fall = fall;
       if (rig) { body.rotation.set(-lean * 0.2 * (1 - fall), 0, 0); body.position.set(0, 0, pose.lift); } else { body.rotation.set(-lean * 0.2 * (1 - fall), fall * 1.35, 0); body.position.set(fall * 0.5, 0, -fall * 0.25); }
       if (bailed) { deck.position.set(1.2 + (1.25 - me.bailT) * 2.2, -0.5, 0); deck.rotation.set(roll, 0, yaw + (1.25 - me.bailT) * 5); }
-      root.position.set(where.x, where.y, me.z); root.rotation.z = where.h - lean * (air ? 0.05 : 0.16);
+      root.position.set(where.x, where.y, me.z + (where.z || 0)); root.rotation.z = where.h - lean * (air ? 0.05 : 0.16); root.rotation.y = lerp(root.rotation.y, (where.pitch || 0) * (air ? 0.55 : 1), Math.min(1, dt * 9)); // tipped down the hill with the board
     }
     // ---- the real figure (src/race/real/skater.glb, made by scripts/race/skater): a person with a skeleton, worn in place of the jointed one.
     // The same hips, neck, feet and hands are asked for; here the thigh, shin and arm bones are turned to reach them, the spine leans
@@ -380,5 +389,5 @@
   let figure = null;
   const model = base => figure || (figure = import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => new m.GLTFLoader().loadAsync(base + '/real/skater.glb')).catch(() => { figure = null; return null; }));
 
-  window.FBSkate = { FLIPS, GRABS, GRINDS, flipFor, grabFor, grindFor, CRUISE, FAST, SLOW, BONES, plan, at, newRun, step, auto, build, model };
+  window.FBSkate = { gradeAt, moverAt, FLIPS, GRABS, GRINDS, flipFor, grabFor, grindFor, CRUISE, FAST, SLOW, BONES, plan, at, newRun, step, auto, build, model };
 })();

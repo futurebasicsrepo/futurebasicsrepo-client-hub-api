@@ -18,11 +18,11 @@
 // the centre line (a bridge between two blocks) is left out.
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import sharp from 'sharp';
-import { CITIES } from './cities.mjs';
+import { CITIES, RUNS } from './cities.mjs';
 
 const ARGS = process.argv.slice(2), [ID, SAVED, ROADS] = ARGS.filter(a => !a.startsWith('--')), GROUND = !ARGS.includes('--no-ground');
 if (!ID) { console.error('which city? node scripts/race/build-real.mjs philadelphia'); process.exit(1); }
-const circuit = JSON.parse(readFileSync(new URL('../../src/race/circuits.json', import.meta.url), 'utf8')).circuits.find(c => c.id === ID);
+const circuit = [JSON.parse(readFileSync(new URL('../../src/race/circuits.json', import.meta.url), 'utf8'))].flatMap(d => [...d.circuits, ...(d.runs || [])]).find(c => c.id === ID), CITY = (circuit && circuit.city) || ID; // CITY: the city a street of its own is in
 if (!circuit) { console.error(`no circuit called ${ID}`); process.exit(1); }
 const OUT = new URL(`../../src/race/real/${ID}.json`, import.meta.url);
 
@@ -55,7 +55,7 @@ const BUILT = {
   'las-vegas': [[['stucco', 0.55], ['panel', 0.35], ['glass', 0.1]], [['stucco', 0.35], ['panel', 0.35], ['band', 0.3]], [['band', 0.35], ['glass', 0.4], ['panel', 0.25]], [['glass', 0.6], ['darkglass', 0.2], ['band', 0.2]]],
   tokyo: [[['tile', 0.52], ['panel', 0.26], ['band', 0.12], ['glass', 0.1]], [['tile', 0.4], ['band', 0.2], ['glass', 0.22], ['office', 0.18]], [['office', 0.34], ['glass', 0.34], ['stone', 0.12], ['band', 0.2]], [['glass', 0.55], ['darkglass', 0.25], ['office', 0.2]]],
   'hong-kong': [[['tile', 0.5], ['panel', 0.3], ['stucco', 0.2]], [['tile', 0.55], ['band', 0.2], ['panel', 0.15], ['glass', 0.1]], [['tile', 0.42], ['band', 0.2], ['glass', 0.24], ['office', 0.14]], [['glass', 0.48], ['darkglass', 0.18], ['tile', 0.2], ['office', 0.14]]],
-}[ID];
+}[CITY];
 const pick = (roll, table) => { let acc = 0; for (const [kind, share] of table) { acc += share; if (roll < acc) return KIND[kind]; } return KIND[table[table.length - 1][0]]; };
 const k = Math.cos(circuit.center[0] * Math.PI / 180), XY = (lat, lon) => [(lon - circuit.center[1]) * 111320 * k, (lat - circuit.center[0]) * 110540];
 const P = circuit.points.map(p => XY(p[0], p[1])), n = P.length;
@@ -94,7 +94,7 @@ const parts = raw.filter(b => b.part).map(b => ({ ...b, c: centre(b.r) }));
 const whole = raw.filter(b => !b.part && !(b.a > 60 && parts.some(p => inside(p.c[0], p.c[1], b.r))));
 const out = [], named = new Map(), count = { near: 0, skyline: 0, moved: 0, dropped: 0, split: 0, heights: 0, roofs: 0 };
 // what a city is known by is listed by hand in cities.mjs (`known`: the name on the map → the name the game calls out)
-const KNOWN = (CITIES.find(c => c.id === ID) || {}).known || {};
+const KNOWN = ([...CITIES, ...RUNS].find(c => c.id === ID) || {}).known || {};
 const isCivic = t => /^(museum|gallery|attraction)$/.test(t.tourism || '') || /^(place_of_worship|library|courthouse|theatre|townhall|arts_centre)$/.test(t.amenity || '') || /^(cathedral|church|temple|synagogue|civic|public|museum)$/.test(t.building || '') || Boolean(t.historic && t.historic !== 'no');
 for (const b of [...whole, ...parts]) {
   const t = b.t, q = rnd(b.id), c = centre(b.r), road = toRoad(c[0], c[1]);
@@ -213,7 +213,7 @@ for (const e of (roadData && roadData.elements) || []) { const t = e.tags || {},
 const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), PAD = 520, S = Math.min(...la) - PAD / 110540, N = Math.max(...la) + PAD / 110540, W = Math.min(...lo) - PAD / (111320 * k), E = Math.max(...lo) + PAD / (111320 * k);
 const [gx0, gy0] = XY(S, W), [gx1, gy1] = XY(N, E), BIG = 2560, tall = Math.round(BIG * (gy1 - gy0) / (gx1 - gx0)), bigFile = new URL(`../../src/race/real/${ID}-ground.jpg`, import.meta.url), smallFile = new URL(`../../src/race/real/${ID}-ground-small.jpg`, import.meta.url);
 let ground = null;
-if (GROUND && PHOTOGRAPHED.includes(ID)) {
+if (GROUND && PHOTOGRAPHED.includes(CITY)) {
   const url = `https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox=${W.toFixed(6)},${S.toFixed(6)},${E.toFixed(6)},${N.toFixed(6)}&bboxSR=4326&imageSR=4326&size=${BIG},${tall}&format=jpg&f=image`;
   let photo = null; // the imagery server times out now and then: ask up to four times
   for (let go = 0; go < 4 && !photo; go++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(170000) }); if (r.ok && /image/.test(r.headers.get('content-type') || '')) photo = Buffer.from(await r.arrayBuffer()); else console.error(`ground photo: ${r.status}, asking again`); } catch (e) { console.error(`ground photo: ${e.message}, asking again`); } if (!photo) await new Promise(ok => setTimeout(ok, 4000)); }

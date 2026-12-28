@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { CITIES, CARS, TIERS, SKATE, skateKey, isSkateKey, checkSkate, seal, unseal, customerOf, customerToken, leastMs, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from '../src/race.js';
 
 const src = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
-const { circuits } = JSON.parse(src('race/circuits.json'));
+const { circuits, runs } = JSON.parse(src('race/circuits.json'));
 const win = {}; vm.runInNewContext(src('race/game.js'), { URL, URLSearchParams, window: win, document: {}, localStorage: { getItem: () => null, setItem() {} }, performance, console });
 const G = win.FBRace;
 vm.runInNewContext(src('race/skate.js'), { window: win, document: {}, console }); // the skate run's rules, with no browser either
@@ -269,7 +269,7 @@ const skate = (run, secs, hands) => { const seen = []; run.go = true; for (let t
 const of = (seen, kind) => seen.filter(e => e.kind === kind);
 
 test('the skate run is laid the same way every time, along the Parkway, with things to skate in every lane and room at both ends', () => {
-  assert.deepEqual(SKATE, ['philadelphia']); assert.ok(phl.skate && phl.skate.from < phl.skate.to && phl.skate.target >= 10000 && phl.skate.name, 'circuits.json carries the run');
+  assert.deepEqual(SKATE, ['philadelphia', 'san-francisco']); assert.ok(phl.skate && phl.skate.from < phl.skate.to && phl.skate.target >= 10000 && phl.skate.name, 'circuits.json carries the run');
   const track = G.buildTrack(phl), a = S.plan(track, phl.skate, 7), b = S.plan(track, phl.skate, 7);
   assert.equal(JSON.stringify(a.feats), JSON.stringify(b.feats), 'the same seed lays the same run'); assert.equal(a.target, phl.skate.target);
   assert.ok(a.length > 1200 && a.length < 1700, `${Math.round(a.length)} m`); assert.ok(a.feats.length >= 40, `${a.feats.length} things`);
@@ -347,6 +347,30 @@ test('skating: tricks linked into a combo multiply, a manual links them, and a w
   assert.ok(checkSkate({ ticket: { city: 'philadelphia', mode: 'skate', at: Date.now() - run.clock - 1000 }, city: 'philadelphia', score: run.score, timeMs: run.clock, metres: run.course.length, target: phl.skate.target }).ok.win);
 });
 
+// ---------- a street on its hill ----------
+vm.runInNewContext(src('race/hills.js'), { window: win, Buffer, Int16Array, Uint8Array });
+test('San Francisco is skated down California Street, on its real hill, with the cable cars coming up it', () => {
+  const c = runs.find(r => r.city === 'san-francisco'); assert.ok(c && c.hill && c.real && c.skate.name === 'California Street' && c.kerbside === undefined && c.theme.kerbside);
+  assert.ok(!circuits.some(x => x.id === c.id), 'it is not an eighth city of the race'); assert.ok(SKATE.includes(c.city));
+  const hill = win.FBHills.heights(JSON.parse(src(`race/real/${c.id}-hill.json`))), track = G.buildTrack(c), a = S.plan(track, c.skate, 7, hill.at), at = s => S.at(a, s), grade = s => S.gradeAt(a.pts, s);
+  // the street: down from Nob Hill to the flat, never up a slope worth the name, as steep as the real blocks and no steeper, and level from kerb to kerb
+  assert.ok(a.length > 1200 && a.length < 1700 && at(0).z > 80 && at(a.length).z < 8, `${at(0).z} m down to ${at(a.length).z} m`); let steep = 0; for (let s = 0; s < a.length; s += 5) { const g = grade(s); steep = Math.max(steep, g); assert.ok(g > -0.05 && g < 0.25, `${Math.round(g * 100)}% at ${s} m`); const p = at(s), l = hill.at(p.x - p.ty * 7, p.y + p.tx * 7), r = hill.at(p.x + p.ty * 7, p.y - p.tx * 7); assert.ok(Math.abs(l - r) < 0.35, `the road tips ${(l - r).toFixed(2)} m at ${s} m`); } assert.ok(steep > 0.17, 'as steep as San Francisco');
+  // nothing to skate stands where the cable cars come up, and each car is met on the way down
+  const on = c.skate.cars.off; assert.ok(a.movers.length >= 4 && a.feats.every(f => Math.abs(f.off - on) > f.w / 2 + 1.2), 'the track is clear'); assert.ok(a.feats.length >= 40);
+  const fresh = () => ({ ...a, feats: [] }), hold = off => r => ({ x: Math.max(-1, Math.min(1, (r.me.off - off) * 1.5)) });
+  { const run = S.newRun(fresh(), 1), hit = of(skate(run, 200, hold(on)), 'bail'); assert.ok(hit.length >= 3 && hit.every(e => e.why === 'cable car'), `${hit.length} met`); const clear = S.newRun(fresh(), 1); assert.equal(of(skate(clear, 200, hold(-3)), 'bail').length, 0, 'and none by keeping right'); }
+  // the hill is faster than the flat, the stick still brakes, and no run is quicker than the hub believes
+  { const run = S.newRun(fresh(), 1); let top = 0; skate(run, 200, r => { top = Math.max(top, r.me.v); return { y: 1, x: hold(-3)(r).x }; }); assert.ok(top > S.FAST + 4 && top < 24, `${top.toFixed(1)} m/s`); assert.ok(run.clock > a.length / 24 * 1000); const slow = S.newRun(fresh(), 1); let most = 0; skate(slow, 130, r => { if (r.me.s > 420 && r.me.s < 500) most = Math.max(most, r.me.v); return { y: -1, x: hold(-3)(r).x }; }); assert.ok(most > 0 && most < S.CRUISE, `braking on the steep block: ${most.toFixed(1)} m/s`); }
+  // it can be won, and is not won by rolling
+  const run = S.newRun(a, 11); skate(run, 300, r => S.auto(r)); assert.ok(run.over && run.score > c.skate.target * 2 && run.bails <= 4, `${run.score}, ${run.bails} falls`); const now = Date.now();
+  assert.equal(checkSkate({ ticket: { city: c.city, mode: 'skate', at: now - run.clock - 1000 }, city: c.city, score: run.score, timeMs: run.clock, metres: a.length, target: c.skate.target, now }).ok.city, 'skate-san-francisco');
+  a.feats.forEach(f => { delete f.done; delete f.passed; }); const idle = S.newRun(a, 1); skate(idle, 300, () => ({})); assert.ok(idle.score < c.skate.target);
+  // a level street is level still
+  assert.ok(S.plan(G.buildTrack(phl), phl.skate, 7).pts.every(p => p.z === 0));
+  // the game asks for the files the hub serves
+  for (const f of ['hills', 'cable', 'parked']) { assert.ok(src('race-routes.js').includes(`'/race/${f}.js'`), f); assert.ok(src('race/game.js').includes(`'/${f}.js'`), f); }
+});
+
 test('the hub checks a skate run by its own rules, keeps it beside the race wins, and counts it as a first win only', () => {
   const now = Date.UTC(2026, 11, 26), ticket = { id: 'r1', city: 'philadelphia', mode: 'skate', at: now - 130_000 }, base = { ticket, city: 'philadelphia', score: 41_000, timeMs: 120_000, metres: 1420, target: 30_000, now };
   assert.deepEqual(checkSkate(base).ok, { city: 'skate-philadelphia', timeMs: 120_000, position: 1, score: 41_000, win: true });
@@ -363,7 +387,7 @@ test('the hub checks a skate run by its own rules, keeps it beside the race wins
   assert.ok(receiptFresh({ city: 'skate-philadelphia', at: now - 1000 }, now) && !receiptFresh({ city: 'skate-paris', at: now - 1000 }, now));
   // the skate run's own picture: an open street (no race barriers) in a golden hour, dressed with planters, hedges, umbrellas and pigeons
   assert.ok(existsSync(new URL('../src/race/real/sky-gold.jpg', import.meta.url))); assert.match(src('race/look.js'), /gold: \{ file: 'sky-gold\.jpg'/); assert.match(src('race/look.js'), /if \(o\.open\) return \{\};/); assert.match(src('race/look.js'), /uGrade/);
-  assert.match(src('race/game.js'), /photoSky: 'gold'/); assert.match(src('race/game.js'), /\{ open: true \}/); assert.match(src('race/skate.js'), /dressed: \{ planters/); assert.match(src('race/skate.js'), /flocks/);
+  assert.match(src('race/game.js'), /photoSky: 'gold'/); assert.match(src('race/game.js'), /\{ open: true, kerbside: theme\.kerbside \}/); assert.match(src('race/skate.js'), /dressed: \{ planters/); assert.match(src('race/skate.js'), /flocks/);
   // the game and the hub name the same files and rules
   assert.match(src('race-routes.js'), /'\/race\/skate\.js'/); assert.match(src('race/game.js'), /'\/skate\.js'/); assert.match(src('race/game.js'), /mode: 'skate'/); assert.match(src('race-routes.js'), /checkSkate\(/);
 });
@@ -428,7 +452,7 @@ test("a Maps key brings the fly-in over Google's city, and nothing else", () => 
   assert.match(src('../src/race/home.js'), /class="fbr-brand" href="\$\{X\.shop\}\/"/, 'the game has a way back to the shop');
   assert.match(src('../docs/race/theme/fb-race.liquid'), /mapRace: \{\{ section\.settings\.map_race \| json \}\}/); assert.match(src('../docs/race/theme/fb-race.liquid'), /"id": "map_race", "label": "Race on Google's map", "default": false/);
   // the fly-in: a day run with a key, once a visit; the city is put up while the street is built, and flown when the street is ready
-  assert.match(g, /const fly = opts\.mapsKey && !flown\[c\.id\] && !\(c\.theme && c\.theme\.night\) \? flyOver\(c, track, course\) : null/); assert.match(g, /importLibrary\('maps3d'\)/); assert.match(g, /new lib\.Map3DElement\(/);
+  assert.match(g, /const fly = opts\.mapsKey && !ground && !flown\[c\.id\] && !\(c\.theme && c\.theme\.night\) \? flyOver\(c, track, course\) : null/); assert.match(g, /importLibrary\('maps3d'\)/); assert.match(g, /new lib\.Map3DElement\(/);
   assert.match(g, /if \(fly\) await fly\.go\(ui\.querySelector\('\[data-skip\]'\)\)\.catch\(\(\) => false\);\n      run\.t0 = performance\.now\(\);/, 'the lights wait for the flight');
   assert.match(g, /map\.flyCameraTo\(\{ endCamera: low, durationMillis: 6200 \}\)/); assert.match(g, /good >= 6 \|\| now - t0 > 6000/, 'it sets off when the picture runs smoothly'); assert.match(g, /if \(fly\) setTimeout\(fly\.away, 120\)/);
   assert.match(g, /if \(!up \|\| !map \|\| gone\) return false; flown\[c\.id\] = true;/, 'no map in time: the run just starts');
@@ -476,7 +500,7 @@ test('the picture: the grandstand is never in the road, and the race waits for a
   // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
   assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
   // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
-  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
 });
 
 test('what the skate run is skated on: every piece is the size the rules give it, and always the same piece in the same place', async () => {
@@ -568,7 +592,7 @@ test('the weather is left to chance: mostly dry, never rain twice running or the
 
 test('the home screen has a film and a still for every city and the skate run, both ways up, and a picture of every car', () => {
   const names = readdirSync(new URL('../src/race/film/', import.meta.url)), cuts = ['up', 'side']; let all = 0;
-  for (const id of [...circuits.map(c => c.id), 'skate']) for (const cut of cuts) for (const kind of ['mp4', 'jpg']) { const name = `${id}-${cut}.${kind}`; assert.ok(names.includes(name), `${name} is missing: node scripts/race/film.mjs --only ${id}-${cut}`); const size = statSync(new URL(`../src/race/film/${name}`, import.meta.url)).size; all += size; assert.ok(size < (kind === 'mp4' ? 1.6e6 : 0.2e6), `${name} is ${(size / 1e6).toFixed(1)} MB: too much for a menu on mobile data`); }
+  for (const id of [...circuits.map(c => c.id), 'skate', ...runs.map(c => 'skate-' + c.city)]) for (const cut of cuts) for (const kind of ['mp4', 'jpg']) { const name = `${id}-${cut}.${kind}`; assert.ok(names.includes(name), `${name} is missing: node scripts/race/film.mjs --only ${id}-${cut}`); const size = statSync(new URL(`../src/race/film/${name}`, import.meta.url)).size; all += size; assert.ok(size < (kind === 'mp4' ? 1.6e6 : 0.2e6), `${name} is ${(size / 1e6).toFixed(1)} MB: too much for a menu on mobile data`); }
   for (const id of Object.keys(G.CARS)) assert.ok(names.includes(`car-${id}.jpg`), `car-${id}.jpg is missing`); assert.ok(all < 24e6);
   // a film is an mp4 a phone can start before it has all of it: its index comes before its pictures
   for (const n of names.filter(x => x.endsWith('.mp4'))) { const b = readFileSync(new URL(`../src/race/film/${n}`, import.meta.url)), at = t => b.indexOf(Buffer.from(t)); assert.ok(at('moov') > 0 && at('moov') < at('mdat'), `${n} has to be downloaded whole before it plays`); }

@@ -8,13 +8,13 @@
 // The street lines are from OpenStreetMap (© OpenStreetMap contributors, ODbL): the game's credits say so.
 // Run: node scripts/race/build-circuits.mjs   (needs the network; the result is committed, so the game never calls a router)
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { CITIES } from './cities.mjs'; // the corners, and what stands beside each circuit (landmarks, water, parks, colours)
+import { CITIES, RUNS } from './cities.mjs'; // the corners, and what stands beside each circuit (landmarks, water, parks, colours)
 
 // node scripts/race/build-circuits.mjs            asks the router for every circuit again
 // node scripts/race/build-circuits.mjs --scenery  keeps the circuits as they are and only refreshes the scenery from cities.mjs
 // node scripts/race/build-circuits.mjs paris      asks again for the cities named, keeps the rest
 const OUT = new URL('../../src/race/circuits.json', import.meta.url), ARGS = process.argv.slice(2), ONLY = ARGS.filter(a => !a.startsWith('--'));
-const KEPT = (() => { try { return Object.fromEntries(JSON.parse(readFileSync(OUT, 'utf8')).circuits.map(c => [c.id, c])); } catch { return {}; } })();
+const KEPT = (() => { try { return Object.fromEntries([JSON.parse(readFileSync(OUT, 'utf8'))].flatMap(d => [...d.circuits, ...(d.runs || [])]).map(c => [c.id, c])); } catch { return {}; } })();
 
 const R = 6371000, rad = d => d * Math.PI / 180;
 const dist = (a, b) => { const x = rad(b[1] - a[1]) * Math.cos(rad((a[0] + b[0]) / 2)), y = rad(b[0] - a[0]); return Math.hypot(x, y) * R; };
@@ -72,7 +72,7 @@ function simplify(pts, tol) {
 // what stands beside a circuit, as the game wants it
 // `real` says the city has its own buildings to load (src/race/real/<city>.json, made by build-real.mjs)
 const hasReal = id => existsSync(new URL(`../../src/race/real/${id}.json`, import.meta.url));
-const scenery = c => ({ theme: c.theme, water: c.water || [], parks: c.parks || [], landmarks: c.landmarks || [], ...(hasReal(c.id) ? { real: true } : {}), ...(c.streets ? { streets: c.streets } : {}), ...(c.skate ? { skate: c.skate } : {}) }); // a city's own list of streets (cities.mjs) stands in for the router's
+const scenery = c => ({ theme: c.theme, water: c.water || [], parks: c.parks || [], landmarks: c.landmarks || [], ...(hasReal(c.id) ? { real: true } : {}), ...(c.streets ? { streets: c.streets } : {}), ...(c.skate ? { skate: c.skate } : {}), ...(c.city ? { city: c.city } : {}), ...(c.hill ? { hill: true } : {}) }); // a city's own list of streets (cities.mjs) stands in for the router's
 const nearest = (pts, at) => pts.reduce((m, p) => Math.min(m, dist(p, at)), Infinity);
 
 // the radius of the circle through three points, in metres (Infinity on a straight)
@@ -91,7 +91,7 @@ function ease(pts, min = 17, rounds = 80) {
 }
 
 const out = [];
-for (const c of CITIES) {
+for (const c of [...CITIES, ...RUNS]) {
   const kept = KEPT[c.id];
   if (kept && (ARGS.includes('--scenery') || (ONLY.length && !ONLY.includes(c.id)))) { out.push({ ...kept, name: c.name, country: c.country, ...scenery(c) }); console.log(c.id.padEnd(14), 'kept', `${kept.lengthM} m`); continue; }
   let pts = []; const notes = [], named = [];
@@ -117,4 +117,4 @@ for (const c of out) {
   if (far.length) console.log(' ', c.id, 'landmarks further than 260 m from the road:', far.map(e => `${e[0]} ${e[1]} m`).join(' · '));
   console.log(' ', c.id, 'streets:', (c.streets || []).map(s => s[1]).filter((n, i, a) => a.indexOf(n) === i).join(', '));
 }
-writeFileSync(OUT, JSON.stringify({ source: 'Street lines © OpenStreetMap contributors (ODbL), via OSRM', builtAt: new Date().toISOString().slice(0, 10), circuits: out }));
+writeFileSync(OUT, JSON.stringify({ source: 'Street lines © OpenStreetMap contributors (ODbL), via OSRM', builtAt: new Date().toISOString().slice(0, 10), circuits: out.filter(c => !c.city), runs: out.filter(c => c.city) }));

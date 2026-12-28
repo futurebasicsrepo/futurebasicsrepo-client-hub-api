@@ -47,13 +47,14 @@
     function build() {
       const cities = X.circuits(), n = X.ORDER.length;
       pages = X.ORDER.map((id, i) => { const c = cities.find(x => x.id === id), car = X.CARS[id]; return { id, c, car, i, film: id, kind: 'race' }; });
-      const sk = cities.find(c => c.skate); if (sk) pages.push({ id: 'skate', c: sk, film: 'skate', kind: 'skate', i: n });
+      // the skate runs: on a stretch of a race's own course, or on a street of their own (circuits.json, runs)
+      for (const c of [...cities, ...(X.runs ? X.runs() : [])].filter(c => c.skate)) { const id = c.city ? 'skate-' + c.city : 'skate'; pages.push({ id, c, film: id, kind: 'skate', i: pages.length }); }
     }
     const path = pts => 'M' + pts.split(' ').join('L') + 'Z';
     const rise = words => words.split(' ').map((w, i) => `<span class="fbr-w"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
     function panel(p) {
       const w = X.wins()[p.id];
-      if (p.kind === 'skate') { const best = X.skateBest(p.c.id); return `<section class="fbr-page" data-page="skate" aria-label="Skate run"><div class="fbr-words"><p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
+      if (p.kind === 'skate') { const best = X.skateBest(p.c.city || p.c.id); return `<section class="fbr-page" data-page="${p.id}" aria-label="Skate run, ${esc(p.c.name)}"><div class="fbr-words"><p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
         <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span><span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p></div></section>`; }
       const laps = Math.max(1, Math.round(3000 / p.c.lengthM)), line = path(X.shape(p.c));
       return `<section class="fbr-page" data-page="${p.id}" aria-label="${esc(p.c.name)}"><div class="fbr-words"><svg class="fbr-line" viewBox="0 0 100 100" aria-hidden="true"><path class="u" d="${line}"/><path class="d" pathLength="1" d="${line}"/><circle r="4.200"><animateMotion dur="7s" repeatCount="indefinite" path="${line}"/></circle></svg>
@@ -75,13 +76,14 @@
         <header class="fbr-head">${X.shop ? `<a class="fbr-brand" href="${X.shop}/" aria-label="City Circuit. Back to the Future Basics shop"><span><i>‹</i> Future Basics</span>City Circuit</a>` : '<p class="fbr-brand"><span>Future Basics</span>City Circuit</p>'}${pages.length > X.ORDER.length ? '<div class="fbr-modes" role="tablist"><button role="tab" data-mode="race">Race</button><button role="tab" data-mode="skate">Skate</button><i></i></div>' : ''}<div class="fbr-tools"><button data-sound></button><button data-settings aria-label="Settings">${ICON.set}</button></div></header>
         <button class="fbr-nudge l" data-prev aria-label="Previous city">${ICON.back}</button><button class="fbr-nudge r" data-forward aria-label="Next city">${ICON.next}</button>
         <footer class="fbr-dock"><div class="fbr-acts"><button class="fbr-play" data-play><span data-words></span>${ICON.go}</button><button class="fbr-shed" data-garage aria-label="Garage, ${1 + X.ORDER.filter(X.won).length} of 8 cars">${ICON.car}<span>${1 + X.ORDER.filter(X.won).length}/8</span></button></div>
-          <nav class="fbr-ticks" aria-label="Cities">${pages.map((p, i) => `<button data-to="${i}" class="${p.kind === 'race' && X.won(p.id) ? 'won' : ''} ${p.kind}" aria-label="${esc(p.kind === 'skate' ? 'Skate run' : p.c.name + (X.won(p.id) ? ', won' : X.open(p.id) ? '' : ', locked'))}"><i></i></button>`).join('')}</nav>
+          <nav class="fbr-ticks" aria-label="Cities">${pages.map((p, i) => `<button data-to="${i}" class="${p.kind === 'race' && X.won(p.id) ? 'won' : ''} ${p.kind}" aria-label="${esc(p.kind === 'skate' ? 'Skate run, ' + p.c.name : p.c.name + (X.won(p.id) ? ', won' : X.open(p.id) ? '' : ', locked'))}"><i></i></button>`).join('')}</nav>
           <div class="fbr-line1">${worth()}</div><p class="fbr-credit">Map data © OpenStreetMap contributors, USGS${X.google ? ', Google' : ''}</p></footer></section>`));
       const q = s => el.querySelector(s), all = s => [...el.querySelectorAll(s)], rail = q('.fbr-pages'), dock = q('.fbr-dock'), play = q('[data-play]'), words = q('[data-words]');
       const width = () => rail.clientWidth || 1, to = (i, jump) => rail.scrollTo({ left: clamp(i, 0, pages.length - 1) * width(), behavior: jump || calm() ? 'instant' : 'smooth' });
       let last = 'race' === pages[start].kind ? start : Math.max(0, next);
+      let lastSkate = pages[start].kind === 'skate' ? start : pages.findIndex(p => p.kind === 'skate');
       const land = i => { // a page has come to rest
-        if (i === at && el.dataset.up) return; at = i; el.dataset.up = '1'; const p = pages[i], can = p.kind === 'skate' || X.open(p.id); if (p.kind === 'race') last = i;
+        if (i === at && el.dataset.up) return; at = i; el.dataset.up = '1'; const p = pages[i], can = p.kind === 'skate' || X.open(p.id); if (p.kind === 'race') last = i; else lastSkate = i;
         all('.fbr-page').forEach((x, k) => x.classList.toggle('on', k === i)); all('[data-to]').forEach((x, k) => { x.classList.toggle('on', k === i); if (k === i) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
         const m = q('.fbr-modes'); if (m) { m.classList.toggle('two', p.kind === 'skate'); m.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === p.kind))); }
         play.classList.toggle('shut', !can); play.classList.remove('in'); void play.offsetWidth; play.classList.add('in'); play.lastElementChild.outerHTML = can ? ICON.go : ICON.lock;
@@ -94,7 +96,7 @@
       // the presses
       play.onclick = () => { const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
       q('[data-garage]').onclick = garage; all('[data-to]').forEach(b => { b.onclick = () => to(+b.dataset.to, Math.abs(+b.dataset.to - at) > 1); });
-      q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'skate' ? pages.length - 1 : last, true); });
+      q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'skate' ? lastSkate : last, true); });
       const rw = q('[data-reward]'); if (rw) rw.onclick = () => X.openReward();
       const sb = q('[data-sound]'), paint = () => { sb.innerHTML = X.sound() ? ICON.loud : ICON.mute; sb.setAttribute('aria-label', X.sound() ? 'Sound on' : 'Sound off'); sb.setAttribute('aria-pressed', String(X.sound())); }; sb.onclick = () => { X.setSound(!X.sound()); buzz(8); paint(); }; paint();
       q('[data-settings]').onclick = () => settings(el);
@@ -128,7 +130,7 @@
 
     // ---------- while a city is built ----------
     function loading(c, kind) {
-      const i = pages.findIndex(p => kind === 'skate' ? p.kind === 'skate' : p.kind === 'race' && p.id === c.id); reel.classList.remove('off'); reel.classList.add('deep'); if (i >= 0) { at = i; roll(i); lay(i); }
+      const i = pages.findIndex(p => kind === 'skate' ? p.kind === 'skate' && p.c.id === c.id : p.kind === 'race' && p.id === c.id); reel.classList.remove('off'); reel.classList.add('deep'); if (i >= 0) { at = i; roll(i); lay(i); }
       const el = show($(`<section class="fbr-screen fbr-load over" role="status"><p class="fbr-kick">${kind === 'skate' ? 'Skate run' : 'Building the city'}</p><h2 class="fbr-name">${rise(kind === 'skate' ? 'Skate ' + c.skate.name : c.name)}</h2><p class="fbr-bar1"><i></i></p><p class="fbr-step"></p></section>`));
       const bar = el.querySelector('.fbr-bar1 i'), say = el.querySelector('.fbr-step'); el.classList.add('on'); const api = { step(v, t) { bar.style.transform = `scaleX(${clamp(v, 0, 1)})`; if (t) say.textContent = t; return new Promise(ok => requestAnimationFrame(() => setTimeout(ok, 0))); } }; api.step(0.06, 'Starting the engine'); return api;
     }

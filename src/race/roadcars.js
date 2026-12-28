@@ -51,13 +51,13 @@
 
   // ---------- the skin ----------
   function skin(T, S, F, fine) {
-    const h = S.L / 2, NX = fine ? 104 : 52, per = fine ? 4 : 2, pos = [], idx = [], ring = x => { const c = F.section(x), n = c.length, out = [], cr = (a, b, d, e, t) => 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); for (let i = 0; i < n - 1; i++) for (let j = 0; j < per; j++) { const t = j / per, a = c[Math.max(0, i - 1)], b = c[i], d = c[i + 1], e = c[Math.min(n - 1, i + 2)]; out.push([Math.max(0, cr(a[0], b[0], d[0], e[0], t)), cr(a[1], b[1], d[1], e[1], t)]); } out.push(c[n - 1]); return [...out, ...out.slice(1, -1).reverse().map(([y, z]) => [-y, z])]; };
+    const h = S.L / 2, far = fine === 'far', NX = far ? 13 : fine ? 104 : 52, per = far ? 1 : fine ? 4 : 2, /* far: the same car in a thousand triangles, for one parked down the street */ pos = [], idx = [], ring = x => { const c = F.section(x), n = c.length, out = [], cr = (a, b, d, e, t) => 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); for (let i = 0; i < n - 1; i++) for (let j = 0; j < per; j++) { const t = j / per, a = c[Math.max(0, i - 1)], b = c[i], d = c[i + 1], e = c[Math.min(n - 1, i + 2)]; out.push([Math.max(0, cr(a[0], b[0], d[0], e[0], t)), cr(a[1], b[1], d[1], e[1], t)]); } out.push(c[n - 1]); return [...out, ...out.slice(1, -1).reverse().map(([y, z]) => [-y, z])]; };
     // the front and back are not flat: they curve round to the sides, and lean back above the bumper
     const bend = (x, y, z) => { const f = step(h - 0.8, h, x), b = step(h - 0.7, h, -x), u = y / S.W, v = (z - 0.46) / 0.4; return x - f * (S.nose[0] * u * u + S.nose[1] * v * v * (v > 0 ? 1.5 : 0.8)) + b * (S.tail[0] * u * u + S.tail[1] * v * v); };
     // and the arches stand out a little from the doors
     const out = (x, y, z) => { if (Math.abs(y) < S.W * 0.7) return y; let e = 0; for (const w of [S.front, S.rear]) { const d = Math.hypot(x - w, z - S.r) - S.r - 0.05; e = Math.max(e, Math.exp(-((d / 0.085) ** 2))); } return y + Math.sign(y) * S.flare * e; };
     let R = 0; const put = (x, s = 1, push = 0) => { const q = ring(clamp(x, -h, h)), z0 = (q[0][1] + q[(q.length) / 2][1]) / 2; R = q.length; for (const [y, z] of q) { const yy = y * s, zz = z0 + (z - z0) * s; pos.push(bend(x, yy, zz) + push, out(x, yy, zz), zz); } };
-    const caps = [0.02, 0.3, 0.58, 0.8, 0.93, 0.985], rows = []; for (const s of caps) rows.push([-h, s, -0.03 * (1 - s * s) + 0.0]); for (let i = 0; i <= NX; i++) { const t = i / NX * 2 - 1; rows.push([h * (0.62 * t + 0.38 * Math.sin(t * Math.PI / 2)), 1, 0]); } for (const s of [...caps].reverse()) rows.push([h, s, 0.03 * (1 - s * s)]);
+    const caps = far ? [0.05, 0.72] : [0.02, 0.3, 0.58, 0.8, 0.93, 0.985], rows = []; for (const s of caps) rows.push([-h, s, -0.03 * (1 - s * s) + 0.0]); for (let i = 0; i <= NX; i++) { const t = i / NX * 2 - 1; rows.push([h * (0.62 * t + 0.38 * Math.sin(t * Math.PI / 2)), 1, 0]); } for (const s of [...caps].reverse()) rows.push([h, s, 0.03 * (1 - s * s)]);
     for (const r of rows) put(...r); for (let i = 0; i < rows.length - 1; i++) for (let k = 0; k < R; k++) { const a = i * R + k, b = i * R + (k + 1) % R; idx.push(a, b, a + R, b, b + R, a + R); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.userData = { bend, out }; return g; }
 
@@ -78,7 +78,7 @@
     const slats = (p, n, z0, z1) => { poly(p, '#08090a', 0.02); g.save(); trace(g, p); g.clip(); for (let i = 0; i <= n; i++) draw([[-1.2, lerp(z0, z1, i / n)], [1.2, lerp(z0, z1, i / n)]], 0.012, 'rgba(110,114,120,.7)'); g.restore(); };
     const word = (x, y, w, col, mirror) => { if (!window.FBWord) return; g.save(); g.translate(x, y); g.scale(mirror ? -1 : 1, -1); window.FBWord.draw(g, 0, 0, w, col); g.restore(); }, text = (t, x, y, size, col, mirror, font = '800', it = '') => { g.save(); g.translate(x, y); g.scale((mirror ? -1 : 1) * size / 100, -size / 100); g.font = `${it} ${font} 100px "Space Grotesk",Arial,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(t, 0, 0); g.restore(); };
     const plateOf = z => { poly(rect(0, z, 0.50, 0.115), '#e9e7df', 0.012); draw(rect(0, z, 0.50, 0.115), 0.006, '#50535a', true); text(PLATES[name] || 'FB 1985', 0, z - 0.004, 0.085, '#17181b', false, '700'); };
-    const K = { g, S, F, h, BODY, DARK, two, poly, draw, rect, oval, flip, pane, gap, bowl, bulb, red, both, mesh, slats, word, text, plateOf, tag }, A = ART[name] || ART.coupe;
+    const K = { g, S, F, h, BODY, DARK, two, poly, draw, rect, oval, flip, pane, gap, bowl, bulb, red, both, mesh, slats, word, text, plateOf, tag }, own = ART[name] || ART.coupe, A = spec.street ? { front: own.front, back: own.back, window: own.window } : own; // street: somebody's everyday car, with no stripes, names or numbers
 
     // ---------- the sides ----------
     const beltline = (x, up) => F.belt(x) + up, under = 0.05;
@@ -193,9 +193,11 @@
           .replace('#include <roughnessmap_fragment>', 'float dullness = 1.0 - smoothstep(0.012, 0.05, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))); float roughnessFactor = mix(mix(roughness, 0.62, dullness), 0.05, smoothstep(0.2, 0.9, fbM.r) + 0.6 * max(fbM.g, fbM.b));')
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness * (1.0 - dullness), 0.92, smoothstep(0.5, 0.9, fbM.r)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.225, 0.245), smoothstep(0.5, 0.9, fbM.r));')
           .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * fbM.g * uHead + vec3(1.0, 0.045, 0.035) * fbM.b * uTail;'); }; paint.customProgramCacheKey = () => 'roadcar'; paint.userData.own = true;
+    if (spec.street) { paint.userData.tint = true; paint.envMapIntensity = 0.8; }
     const geo = skin(T, S, F, !plain), shell = new T.Mesh(geo, paint); add(body, shell);
     const solid = new Paint({ color: spec.color, metalness: 0.3, roughness: 0.3, envMapIntensity: 1.2, side: T.DoubleSide, ...(plain ? {} : { clearcoat: 1, clearcoatRoughness: 0.1 }) }), pale = new Paint({ color: spec.accent ?? 0xf4f1ea, metalness: 0.1, roughness: 0.35, side: T.DoubleSide }), dark = new T.MeshStandardMaterial({ color: 0x060607, roughness: 0.95, side: T.DoubleSide }), pipe = new T.MeshStandardMaterial({ color: 0xb8bbc0, metalness: 0.95, roughness: 0.22, side: T.DoubleSide }), V = (x, y, z) => new T.Vector3(x, y, z);
 
+    if (spec.street) solid.userData.tint = true;
     // inside each arch: a dark liner; round its edge, a lip that hides the cut
     for (const wx of [S.front, S.rear]) for (const s of [-1, 1]) { const ra = S.r + 0.052, inner = S.W - S.tyre - 0.12, w0 = F.wide(wx); const lin = new T.Mesh(new T.CylinderGeometry(ra + 0.002, ra + 0.002, w0 - inner, 28, 1, true, -1.92, 3.84), dark); lin.position.set(wx, s * (inner + w0) / 2, S.r); add(body, lin); const back = new T.Mesh(new T.CircleGeometry(ra, 28, -0.35, Math.PI + 0.7), dark); back.rotation.x = Math.PI / 2; back.position.set(wx, s * inner, S.r); add(body, back);
       const pts = []; for (let i = 0; i <= 26; i++) { const t = lerp(-0.30, Math.PI + 0.30, i / 26), x = wx + Math.cos(t) * (ra + 0.004), z = S.r + Math.sin(t) * (ra + 0.004); if (z < S.low + 0.02) continue; const q = F.section(x); let y = q[4][0]; for (let k = 1; k < 8; k++) if (z >= q[k][1] && z <= q[k + 1][1]) { y = lerp(q[k][0], q[k + 1][0], (z - q[k][1]) / (q[k + 1][1] - q[k][1] || 1)); break; } pts.push([x, s * (y + S.flare * 0.86), z]); }
@@ -214,11 +216,12 @@
 
     // wings, scoops and the rest, by car
     const deck = F.top(-h + 0.3), stand = (x, y, z0, z1, l = 0.12) => box(body, l, 0.022, z1 - z0, x, y, (z0 + z1) / 2, carbon);
-    if (name === 'coupe') { foil(body, [-0.80, -0.4, 0, 0.4, 0.80].map(y => [y, -h + 0.34, deck + 0.035 + 0.012 * Math.cos(y * 1.6), 0.24, -0.16, 0.12]), solid); loft(body, [[1.62, 0.17, 0.905, 0.955, 4], [1.42, 0.23, 0.90, 1.005, 4], [1.05, 0.21, 0.94, 0.985, 4]], solid, 20); loft(body, [[1.625, 0.15, 0.915, 0.950, 4], [1.60, 0.15, 0.915, 0.953, 4]], dark, 14); }
-    if (name === 'super') { foil(body, [-0.92, -0.5, 0, 0.5, 0.92].map(y => [y, -h + 0.42, deck + 0.24, 0.34, -0.10, 0.09]), carbon); for (const s of [-1, 1]) { stand(-h + 0.30, s * 0.50, deck - 0.03, deck + 0.235, 0.16); box(body, 0.36, 0.014, 0.14, -h + 0.25, s * 0.925, deck + 0.235, carbon); } }
-    if (name === 'gt') { foil(body, [-0.86, -0.4, 0, 0.4, 0.86].map(y => [y, -h + 0.36, deck + 0.21, 0.27, -0.10, 0.11]), solid); for (const s of [-1, 1]) stand(-h + 0.25, s * 0.68, deck - 0.02, deck + 0.205, 0.17); }
-    if (name === 'sedan') { foil(body, [-0.68, -0.3, 0, 0.3, 0.68].map(y => [y, -h + 0.22, deck + 0.055, 0.20, -0.34, 0.12]), carbon); }
-    if (name === 'hatch') { foil(body, [-0.70, -0.3, 0, 0.3, 0.70].map(y => [y, -1.34, F.top(-1.4) + 0.035, 0.44, -0.05, 0.11]), solid); for (const s of [-1, 1]) for (const wx of [S.front, S.rear]) box(body, 0.012, S.tyre + 0.05, 0.20, wx - S.r - 0.10, s * (F.wide(wx) - S.tyre / 2), 0.20, new T.MeshStandardMaterial({ color: 0xc1121f, roughness: 0.8 }));
+    const extra = spec.street ? '' : name;
+    if (extra === 'coupe') { foil(body, [-0.80, -0.4, 0, 0.4, 0.80].map(y => [y, -h + 0.34, deck + 0.035 + 0.012 * Math.cos(y * 1.6), 0.24, -0.16, 0.12]), solid); loft(body, [[1.62, 0.17, 0.905, 0.955, 4], [1.42, 0.23, 0.90, 1.005, 4], [1.05, 0.21, 0.94, 0.985, 4]], solid, 20); loft(body, [[1.625, 0.15, 0.915, 0.950, 4], [1.60, 0.15, 0.915, 0.953, 4]], dark, 14); }
+    if (extra === 'super') { foil(body, [-0.92, -0.5, 0, 0.5, 0.92].map(y => [y, -h + 0.42, deck + 0.24, 0.34, -0.10, 0.09]), carbon); for (const s of [-1, 1]) { stand(-h + 0.30, s * 0.50, deck - 0.03, deck + 0.235, 0.16); box(body, 0.36, 0.014, 0.14, -h + 0.25, s * 0.925, deck + 0.235, carbon); } }
+    if (extra === 'gt') { foil(body, [-0.86, -0.4, 0, 0.4, 0.86].map(y => [y, -h + 0.36, deck + 0.21, 0.27, -0.10, 0.11]), solid); for (const s of [-1, 1]) stand(-h + 0.25, s * 0.68, deck - 0.02, deck + 0.205, 0.17); }
+    if (extra === 'sedan') { foil(body, [-0.68, -0.3, 0, 0.3, 0.68].map(y => [y, -h + 0.22, deck + 0.055, 0.20, -0.34, 0.12]), carbon); }
+    if (extra === 'hatch') { foil(body, [-0.70, -0.3, 0, 0.3, 0.70].map(y => [y, -1.34, F.top(-1.4) + 0.035, 0.44, -0.05, 0.11]), solid); for (const s of [-1, 1]) for (const wx of [S.front, S.rear]) box(body, 0.012, S.tyre + 0.05, 0.20, wx - S.r - 0.10, s * (F.wide(wx) - S.tyre / 2), 0.20, new T.MeshStandardMaterial({ color: 0xc1121f, roughness: 0.8 }));
       for (const y of [-0.42, -0.15, 0.15, 0.42]) { const c = new T.Mesh(new T.CylinderGeometry(0.088, 0.070, 0.07, 22), carbon); c.rotation.z = -Math.PI / 2; c.position.set(h - 0.06, y, 0.845); add(body, c); const l = new T.Mesh(new T.CircleGeometry(0.076, 22), kit.head); l.rotation.y = Math.PI / 2; l.position.set(h - 0.023, y, 0.845); add(body, l); } rod(body, V(h - 0.09, -0.56, 0.76), V(h - 0.09, 0.56, 0.76), 0.014, carbon);
       loft(body, [[0.10, 0.13, 1.45, 1.51, 4], [-0.10, 0.15, 1.45, 1.53, 4], [-0.34, 0.12, 1.45, 1.475, 4]], solid, 16); loft(body, [[0.105, 0.11, 1.462, 1.503, 4], [0.09, 0.11, 1.462, 1.503, 4]], dark, 12); }
     if (name === 'mini') { for (const s of [-1, 1]) { const m = new T.Mesh(new T.CylinderGeometry(0.066, 0.055, 0.05, 20), pipe); m.rotation.z = -Math.PI / 2; m.position.set(h - 0.045, s * 0.26, 0.40); add(body, m); const l = new T.Mesh(new T.CircleGeometry(0.058, 20), kit.head); l.rotation.y = Math.PI / 2; l.position.set(h - 0.017, s * 0.26, 0.40); add(body, l); } foil(body, [-0.60, 0, 0.60].map(y => [y, -1.28, F.top(-1.32) + 0.020, 0.26, -0.04, 0.10]), pale); }
@@ -226,5 +229,5 @@
     kit.g.userData.lamps = { x: h - 0.1, y: S.W * 0.66, z: { super: 0.52 }[name] || 0.62 };
     return { set(head, tail) { U.uHead.value = head; U.uTail.value = tail; }, name, long: S.L, wide: S.W }; }
 
-  window.FBRoad = { build, SHAPES, lines };
+  window.FBRoad = { build, SHAPES, lines, skin };
 })();

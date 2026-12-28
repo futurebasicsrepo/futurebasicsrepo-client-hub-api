@@ -237,7 +237,7 @@
   // ---------- the game ----------
   function mount(root, opts = {}) {
     const api = (opts.api || '').replace(/\/$/, ''), assets = (opts.assets || '').replace(/\/$/, ''), shop = (opts.shopUrl || '').replace(/\/$/, '');
-    let T = null, circuits = [], prog = store.get('fbrace.progress', { wins: {}, rewards: [], receipts: [], car: 'formula' }), signedIn = Boolean(opts.customer), sound = store.get('fbrace.sound', true), race = null, raf = 0, audio = null;
+    let T = null, circuits = [], runs = [], prog = store.get('fbrace.progress', { wins: {}, rewards: [], receipts: [], car: 'formula' }), signedIn = Boolean(opts.customer), sound = store.get('fbrace.sound', true), race = null, raf = 0, audio = null;
     prog.wins ||= {}; prog.rewards ||= []; prog.receipts ||= [];
     // wins made on another site of ours before signing in (the hub's own page of the game) come along in the address: see signInLink
     { const got = carried(location.search); if (got.length) { for (const r of got) prog.receipts = [...prog.receipts.filter(x => x.receipt !== r), { city: 'carried-' + r.slice(-8), receipt: r }].slice(-12); store.set('fbrace.progress', prog); try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address stays as it was */ } } }
@@ -258,7 +258,7 @@
     let H = null; const home = id => { if (radio) radio.pause(); if (audio) audio.quiet(); return H.open(typeof id === 'string' ? id : undefined); };
     // the trees, walls and street objects are pictures that come over the network: the loading screen waits for them, but not for long
     const settled = scene => Promise.race([Promise.all(scene.userData.fbWait || []), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {});
-    const menu = () => window.FBHome.create({ $, root, ui, show, assets, shop, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
+    const menu = () => window.FBHome.create({ $, root, ui, show, assets, shop, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, runs: () => runs, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
       reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); } });
     const shape = c => { const xs = c.points.map(p => p[1]), ys = c.points.map(p => p[0]), k = Math.cos(c.center[0] * Math.PI / 180), w = (Math.max(...xs) - Math.min(...xs)) * k, h = Math.max(...ys) - Math.min(...ys), s = 84 / Math.max(w, h); return c.points.filter((_, i) => i % 3 === 0).map(p => `${(50 + ((p[1] - (Math.max(...xs) + Math.min(...xs)) / 2) * k) * s).toFixed(1)},${(50 - (p[0] - (Math.max(...ys) + Math.min(...ys)) / 2) * s).toFixed(1)}`).join(' '); };
     function reward(r) {
@@ -276,7 +276,7 @@
     async function ready(c, kind) {
       const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
       await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js', '/street.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
@@ -416,19 +416,24 @@
       if (!S || !window.FBLook || !c.skate) return fail();
       stopRace(); audio = makeAudio('');
       const figure = S.model ? S.model(assets) : null; // the real skater's model starts coming down while the street is built
-      const track = buildTrack(c), course = S.plan(track, c.skate, 7), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
-      const fly = opts.mapsKey && !flown[c.id] && !(c.theme && c.theme.night) ? flyOver(c, track, course) : null; // the real city from the air, put up while the street is built
+      // a street on a hill brings the real height of its ground (hills.js); if it does not come there is no run, as the street is nothing without it
+      const place = c.city || c.id, track = buildTrack(c); let ground = null; // place: the city a win here is kept under
+      if (c.hill) { try { const got = await fetch(assets + '/real/' + c.id + '-hill.json'); if (got.ok && window.FBHills) ground = window.FBHills.make(T, await got.json()); } catch { ground = null; } if (!ground) return fail(); }
+      const course = S.plan(track, c.skate, 7, ground && ground.at), gl = stage.querySelector('.fbr-gl'), pin = opts.quality ?? store.get('fbrace.quality', null);
+      const fly = opts.mapsKey && !ground && !flown[c.id] && !(c.theme && c.theme.night) ? flyOver(c, track, course) : null; // the real city from the air, put up while the street is built
       if (fly) H.clear(); if (fly) show($(`<section class="fbr-flyover"><p class="fbr-mono">${c.name}</p><h2>${c.skate.name ? 'Skate ' + c.skate.name : 'Skate run'}</h2><button class="fbr-btn" data-skip>Skip</button></section>`));
       // A skate run is skated in the golden hour: a low sun behind and to one side of the way she is going (so the fronts she passes are lit and
       // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
       const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
-      const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + 125 + 360) % 360, 21], sunColor: 0xffd9ad, sunPower: 3.1, fill: 1.5, exposure: 0.95, bloom: 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
+      const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + (c.skate.sun ? c.skate.sun[0] : 125) + 360) % 360, c.skate.sun ? c.skate.sun[1] : 21], sunColor: 0xffd9ad, sunPower: c.skate.sun ? 2.55 : 3.1, fill: 1.5, exposure: c.skate.sun ? 0.86 : 0.95, bloom: c.skate.sun ? 0.15 : 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
       const look = await window.FBLook.create(T, { canvas: gl, assets, theme, quality: pin == null ? null : Number(pin), most: easier() }).catch(() => null); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
-      await L.step(0.52, 'Laying the street'); const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true }); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } await settled(scene);
+      await L.step(0.52, 'Laying the street'); const scene = look.scene; window.FBLook.road(T, look, track, city, null, real, { open: true, kerbside: theme.kerbside }); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, city, { stage: look, real, base: assets + '/real/', hill: ground }) : null; } catch (e) { scene.userData.city = null; } await settled(scene);
       const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null;
+      const cable = course.movers.length && window.FBCable ? window.FBCable.build(T, scene, track, course, { ground, night: Boolean(c.theme && c.theme.night), at: S.at, moverAt: S.moverAt }) : null; // the cable car line, and what climbs it
+      if (ground) ground.lift(scene);
       const camera = new T.PerspectiveCamera(64, 1, 0.3, 9000); camera.up.set(0, 0, 1);
-      const set = S.build(T, scene, course, { night: dark, base: assets + '/real/', cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);
+      const set = S.build(T, scene, course, { night: dark, base: assets + '/real/', ground: ground && ground.at, kerbside: theme.kerbside, cross: real && real.cross ? real.cross.map(x => x[0]) : [] }), run = S.newRun(course, 11); if (window.fbrScenery) Object.assign(window.fbrScenery, set.dressed);
       // she is worn as soon as she arrives: a few seconds are waited for her before the lights, and a late arrival still steps in
       if (figure) { const worn = g => { if (g && set.skater.wear(g)) { if (window.fbrScenery) window.fbrScenery.skater = 'real'; if (look.steady) look.steady(set.skater.root); } }; if (look.steady) look.steady(set.skater.root); const g = await Promise.race([figure, new Promise(ok => setTimeout(ok, 5000, null))]); if (g) worn(g); else figure.then(worn); }
       run.c = c; run.track = track; run.token = null;
@@ -442,7 +447,7 @@
         <div class="fbr-call" data-call></div><div class="fbr-combo" data-combo><b data-cpts></b><i data-cmult></i><u><s data-ctime></s></u></div><div class="fbr-bal" data-bal><i></i></div>
         <p class="fbr-where"><b data-sight></b><span data-street></span>${RADIO}</p>
         <div class="fbr-speed"><b data-mph>0</b><span class="fbr-mono">mph</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-t>Trick</i><i class="fbr-gas" data-j>Ollie</i></div></section>`));
-      const q = s => hud.querySelector(s), lights = [...hud.querySelectorAll('.fbr-lights i')]; H.clear(); radioButton(); q('[data-quit]').onclick = () => home('skate');
+      const q = s => hud.querySelector(s), lights = [...hud.querySelectorAll('.fbr-lights i')]; H.clear(); radioButton(); q('[data-quit]').onclick = () => home(c.city ? 'skate-' + c.city : 'skate');
       // The controls: the stick under the left thumb (across to carve, up to push, down to slow), Ollie and Trick under the right.
       const held = { x: 0, y: 0, j: 0, t: 0 }, stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { j: q('[data-j]'), t: q('[data-t]') }, presses = new Map(), stick = { id: null, ox: 0, oy: 0, hx: 0, hy: 0 };
       const reach = () => Math.max(38, stickEl.offsetWidth * 0.38), dead = v => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
@@ -464,18 +469,18 @@
       gl.style.display = 'block'; stage.querySelector('.fbr-map').style.display = 'none'; if (fly) setTimeout(fly.away, 120); // the game is drawing underneath: the city above it fades away
       const size = () => { const w = root.clientWidth, h = root.clientHeight; look.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }; size(); window.addEventListener('resize', size);
       race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (fly) fly.away(); if (audio) audio.quiet(); look.dispose(); } };
-      call('/start', { city: c.id, mode: 'skate' }).then(r => { if (r && r.run) run.token = r.run; });
+      call('/start', { city: place, mode: 'skate' }).then(r => { if (r && r.run) run.token = r.run; });
       // three lights, then go
       let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);
       // the call-outs: a trick's name as it lands on the combo, what a combo banked, a bail
       const callEl = q('[data-call]'); let callT = 0; const shout = (text, kind, sub) => { callEl.innerHTML = `<b></b><small></small>`; callEl.firstChild.textContent = text; callEl.lastChild.textContent = sub || ''; callEl.className = 'fbr-call on ' + (kind || ''); callT = performance.now(); };
-      let last = performance.now(), camH = null, shake = 0, shownScore = 0, slowT = 0, drama = 0;
+      let last = performance.now(), camH = null, camUp = null, camSteep = 0, shake = 0, shownScore = 0, slowT = 0, drama = 0;
       const frame = now => {
         if (race?.run !== run) return; raf = requestAnimationFrame(frame); if (noPicture(look, () => startSkate(c))) { last = now; return; }
         // a big trick landing on the combo, or the board locking onto a rail, slows the world for a beat
         const real_dt = Math.min(0.05, (now - last) / 1000), me = run.me, dt = real_dt * (slowT > 0 ? 0.42 : 1); last = now; slowT = Math.max(0, slowT - real_dt);
         S.step(run, dt, input());
-        const p = S.at(course, me.s), px = p.x - p.ty * me.off, py = p.y + p.tx * me.off, h = Math.atan2(p.ty, p.tx);
+        const p = S.at(course, me.s), px = p.x - p.ty * me.off, py = p.y + p.tx * me.off, h = Math.atan2(p.ty, p.tx), up = ground ? ground.at(px, py) : 0, steep = ground ? S.gradeAt(course.pts, me.s) : 0; look.follow(px, py, up);
         for (const e of run.events.splice(0)) {
           if (e.kind === 'trick') { shout(e.name, e.mult > 1 ? 'hot' : '', '+' + num(e.pts) + (e.mult > 1 ? '  ×' + e.mult : '')); buzz(10); if (me.mode === 'air' && (e.pts >= 600 || e.mult >= 4)) slowT = 0.3; if (audio) audio.beep(520 + Math.min(8, e.mult) * 60, 0.07); }
           else if (e.kind === 'banked') { shout('+' + num(e.total) + (e.mult > 1 ? ' · ×' + e.mult : ''), 'bank'); buzz([12, 30, 24]); if (audio) audio.beep(990, 0.22); }
@@ -486,15 +491,17 @@
           else if (e.kind === 'grab') { buzz(8); if (audio) audio.beep(440, 0.05); } }
         if (audio) { audio.roll(run.go && !run.over ? clamp(me.v / 14, 0, 1) : 0, me.mode === 'ride' || me.mode === 'manual'); audio.grind(me.mode === 'grind', me.grind && me.grind.f.type === 'ledge'); }
         if (me.mode === 'grind' && Math.random() < 0.6) look.fx.sparks(px, py, -p.tx, -p.ty); look.fx.update(dt);
-        set.skater.pose(me, dt, now / 1000, { x: px, y: py, h }); set.tick(me, dt);
+        set.skater.pose(me, dt, now / 1000, { x: px, y: py, h, z: up, pitch: Math.atan(steep) }); set.tick(me, dt); if (cable) cable.tick(run, dt);
         // the camera: close behind and a little to one side, low, lifting with the board in the air and easing round the corners
         if (camH == null) camH = h; let dh = h - camH; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; camH += dh * Math.min(1, dt * 4);
         const tall = camera.aspect < 1, fx = Math.cos(camH), fy = Math.sin(camH), e0 = clamp((now - run.t0) / 2600, 0, 1), ease = 1 - Math.pow(1 - e0, 3), back = lerp(9, (tall ? 3.9 : 3.6) + me.v * 0.045 - drama * 0.9, ease), high = lerp(4.5, (tall ? 2.0 : 1.75) + me.z * 0.55 - drama * 0.8, ease), side = lerp(3.5, 0.7 + drama * 2.1, ease);
         drama = lerp(drama, me.mode === 'grind' ? 1 : 0, Math.min(1, real_dt * 3.2)); // on a rail the camera drops and swings out to the side
         shake = Math.max(0, shake - real_dt * 1.6); const jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
-        camera.position.set(px - fx * back + fy * side + jx, py - fy * back - fx * side, high + jz); camera.lookAt(px + fx * (tall ? 4 : 5), py + fy * (tall ? 4 : 5), 0.95 + me.z * 0.6); camera.fov = (tall ? 70 : 58) + me.v * 0.5;
+        // on a hill the camera stands on the slope behind her, a little higher for the steepness, and looks where the street goes
+        const cx = px - fx * back + fy * side + jx, cy = py - fy * back - fx * side, ax = px + fx * (tall ? 4 : 5), ay = py + fy * (tall ? 4 : 5); camUp = ground ? (camUp == null ? ground.at(cx, cy) : lerp(camUp, ground.at(cx, cy), Math.min(1, real_dt * 12))) : 0; camSteep = lerp(camSteep, Math.max(0, steep), Math.min(1, real_dt * 2.5));
+        camera.position.set(cx, cy, camUp + high + jz + camSteep * 2.2); camera.lookAt(ax, ay, (ground ? ground.at(ax, ay) : 0) + 0.95 + me.z * 0.6); camera.fov = (tall ? 70 : 58) + me.v * 0.5;
         run.scene = scene; if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } camera.updateProjectionMatrix();
-        look.follow(px, py); look.render(camera, { dt, speed: clamp((me.v - 9) / 12, 0, 0.75) });
+        look.render(camera, { dt, speed: clamp((me.v - 9) / 12, 0, 0.75) });
         // the dials
         const cb = run.combo, live = cb.pts > 0, onNow = me.mode === 'grind' ? cb.pts + Math.round(250 + (me.s - me.grind.at) * 55) : cb.pts;
         shownScore = lerp(shownScore, run.score, Math.min(1, dt * 9)); q('[data-score]').textContent = num(shownScore); q('[data-togo]').textContent = Math.max(0, (course.length - me.s) / 1000).toFixed(1); q('[data-mph]').textContent = Math.round(me.v * 2.237); if (run.go && !run.over) q('[data-time]').textContent = fmt(run.clock);
@@ -511,11 +518,11 @@
       raf = requestAnimationFrame(frame);
     }
     async function finishSkate(run) {
-      const c = run.c, score = run.score, target = run.course.target, win = score >= target, ms = Math.round(run.clock), num = v => Math.round(v).toLocaleString('en-US');
-      prog.skate ||= {}; const was = prog.skate[c.id], record = !was || score > was.best; prog.skate[c.id] = { best: Math.max(score, was ? was.best : 0), win: win || Boolean(was && was.win) }; save();
+      const c = run.c, place = c.city || c.id, score = run.score, target = run.course.target, win = score >= target, ms = Math.round(run.clock), num = v => Math.round(v).toLocaleString('en-US');
+      prog.skate ||= {}; const was = prog.skate[place], record = !was || score > was.best; prog.skate[place] = { best: Math.max(score, was ? was.best : 0), win: win || Boolean(was && was.win) }; save();
       buzz(win ? [60, 40, 120] : 40); if (audio) { audio.quiet(); audio.beep(win ? 1040 : 300, 0.5); }
-      const out = win ? await call('/finish', { run: run.token, city: c.id, mode: 'skate', score, timeMs: ms }) : null;
-      if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== 'skate-' + c.id), { city: 'skate-' + c.id, receipt: out.receipt }]; save(); } }
+      const out = win ? await call('/finish', { run: run.token, city: place, mode: 'skate', score, timeMs: ms }) : null;
+      if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== 'skate-' + place), { city: 'skate-' + place, receipt: out.receipt }]; save(); } }
       const got = out && out.reward, medal = score >= target * 2.5 ? 'Gold' : win ? 'Silver' : score >= target / 2 ? 'Bronze' : '';
       const el = show($(`<section class="fbr-screen fbr-won ${win ? '' : 'lost'}"><p class="fbr-mono">${c.name} · ${run.course.name} · ${fmt(ms)}</p><h2 class="fbr-big fbr-pts">${num(score)}</h2>
         <p class="fbr-lede">${win ? `${medal}. ${num(target)} was the score to beat${record ? ', and this is your best run' : ''}.` : `${medal ? medal + '. ' : ''}${num(target)} wins the code. Link your tricks: land on a rail straight out of a flip, and hold Trick to manual from one thing to the next.`}</p>
@@ -524,7 +531,7 @@
           : win && !signedIn ? `<a class="fbr-reward" href="${signIn()}"><span class="fbr-mono">10% off is waiting</span><b>Sign in to get your code</b><span>Your run is saved on this device</span></a>`
           : win && out && out.error ? `<p class="fbr-mono fbr-foot">Your run is saved. The code could not be made just now: open the game again later.</p>` : ''}
         <div class="fbr-row"><button class="fbr-btn fbr-go" data-again>Skate again</button><button class="fbr-btn fbr-ghost" data-home>Home</button></div></section>`));
-      const b = s => el.querySelector(s); b('[data-again]').onclick = () => startSkate(c); b('[data-home]').onclick = () => home('skate'); if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
+      const b = s => el.querySelector(s); b('[data-again]').onclick = () => startSkate(c); b('[data-home]').onclick = () => home(c.city ? 'skate-' + c.city : 'skate'); if (b('[data-reward]') && got) b('[data-reward]').onclick = () => reward(got);
     }
     // A browser can take a page's picture away (the graphics chip is overloaded, or short of memory: a laptop with many tabs open). The race waits,
     // says so, and carries on when the picture is back; from then on, and for the next week, the game asks less of that device. If the picture
@@ -622,7 +629,7 @@
     // ----- begin: the circuits, then what the hub knows about this player (and any wins waiting to be claimed) -----
     (async () => {
       show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">City Circuit</p><div class="fbr-spin"></div></section>`));
-      try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {})]); circuits = opts.circuits || (await (await fetch(assets + '/circuits.json')).json()).circuits; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
+      try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
       home();

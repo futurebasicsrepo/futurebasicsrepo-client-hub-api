@@ -92,7 +92,10 @@
       int kd = int(vA.w + 0.5); vec4 k1 = K1[kd], k2 = K2[kd]; float seed = vA.z, bw = vB.x, fh = vB.y, shop = vB.z, L = vA.x, H = vA.y; vec2 fw = fwidth(vM) * 0.75; fbDx = dFdx(vM); fbDy = dFdy(vM); fbBump = vec2(0.0); fbFine = uRich * (1.0 - smoothstep(0.02, 0.07, max(fw.x, fw.y))); vec3 base = vColor.rgb; float aged = 0.35 + 0.65 * h1(seed * 377.0);
       vec3 trim = mix(base * 1.25 + 0.06, vec3(0.80, 0.77, 0.70), k2.z > 4.5 ? 0.85 : 0.35), col; fbRough = k2.w; fbMetal = 0.0; fbEmit = vec3(0.0); fbTilt = vec2(0.0); fbUpEdge = 0.0; float shade = 1.0;
       float grain = vn(vM * vec2(1.3, 0.22) + seed * 3.0);
-      if (vM.y < shop) {
+      if (vM.y < 0.0) { // the plinth of a building on a hill: coursed stone from its ground floor down to the pavement
+        vec2 st = vec2(vM.x / 1.1 + 0.5 * mod(floor(vM.y / 0.45), 2.0), vM.y / 0.45), q = abs(fract(st) - 0.5), w = fwidth(st); float joint = max(smoothstep(0.5 - 0.025 - w.x, 0.5, q.x), smoothstep(0.5 - 0.05 - w.y, 0.5, q.y)) * (1.0 - smoothstep(0.3, 0.8, max(w.x, w.y)));
+        col = mix(base, vec3(0.46, 0.43, 0.39), 0.72) * (0.66 + 0.30 * grain + 0.16 * h2(floor(st) + seed * 7.0)); col *= 1.0 - 0.42 * joint; col *= smoothstep(-0.02, -0.16, vM.y) * 0.18 + 0.82; fbRough = 0.93; }
+      else if (vM.y < shop) {
         // ---------- the shops along the pavement ----------
         float n = max(1.0, floor(L / 5.6 + 0.5)), sw = L / n, id = floor(vM.x / sw), x = vM.x - id * sw, y = vM.y; float s1 = h1(id * 7.3 + seed * 91.0), s2 = h1(id * 3.7 + seed * 53.0 + 4.0); vec2 w = fw; float far = smoothstep(0.15, 0.7, w.x);
         vec3 paint = s1 < 0.18 ? vec3(0.035, 0.05, 0.045) : s1 < 0.34 ? vec3(0.03, 0.045, 0.09) : s1 < 0.48 ? vec3(0.17, 0.022, 0.022) : s1 < 0.60 ? vec3(0.02, 0.075, 0.045) : s1 < 0.76 ? vec3(0.045, 0.04, 0.038) : s1 < 0.88 ? vec3(0.42, 0.36, 0.26) : vec3(0.30, 0.17, 0.05);
@@ -160,7 +163,7 @@
         if (!curtain) shade *= 1.0 - 0.38 * smoothstep(1.3, 0.35, H - vM.y);
         if (shop < 0.5) col *= mix(0.70, 1.0, smoothstep(0.0, 2.2, vM.y));
       }
-      if (!(vM.y < shop)) { // far off, single windows are lost, but a wall is still not one flat tone: rooms lit and dark in clumps, a floor of plant
+      if (!(vM.y < shop) && vM.y >= 0.0) { // far off, single windows are lost, but a wall is still not one flat tone: rooms lit and dark in clumps, a floor of plant
         float gone = smoothstep(0.35, 1.0, max(fw.x, fw.y)); if (gone > 0.0) { vec2 big = vec2(floor(vM.x / (bw * 3.0)), floor((vM.y - shop) / (fh * 2.0))); col *= 1.0 + gone * (0.42 * (h2(big + seed * 19.0) - 0.5) + 0.26 * (step(0.5, fract((vM.y - shop) / (fh * 2.0))) - 0.5)) * (1.0 - smoothstep(2.0, 5.0, fw.y)); if (h1(floor(vM.y / (fh * 14.0)) + seed) > 0.5 && fract(vM.y / (fh * 14.0)) < 0.09) col *= 1.0 - 0.35 * gone; } }
       col = max(col, vec3(0.0)) * shade; diffuseColor.rgb = col; if (!(vM.y < shop)) fbTilt += fbBump * 0.85; }`;
 
@@ -189,7 +192,11 @@
     const tank = (x, y, z, k) => { bits.tanks = bits.tanks || []; bits.tanks.push([x, y, z, k]); };
 
     const kindOf = k => KINDS[k] ? k : 'panel';
-    return { kindOf, wall, colour, ring, inset, cornice, street, tank, get walls() { return walls; },
+    // On a hill (city.js): what has been drawn since `from` goes up by dz, and the foot of a wall that stands on the ground runs on down to it
+    const mark = () => ({ w: pos.length, c: bits.cornice.pos.length, b: bits.boxes.length, t: (bits.tanks || []).length });
+    const raise = (from, dz, ground) => { for (let i = from.w / 3; i < pos.length / 3; i += 4) for (let j = 0; j < 4; j++) { const k = i + j, z = pos[k * 3 + 2]; if (j < 2) { const foot = z < 1 ? Math.min(dz + z, ground(pos[k * 3], pos[k * 3 + 1]) - 0.4) : dz + z - 6; pos[k * 3 + 2] = foot; aM[k * 2 + 1] = foot - dz - z; } else pos[k * 3 + 2] = z + dz; }
+      for (let i = from.c + 2; i < bits.cornice.pos.length; i += 3) bits.cornice.pos[i] += dz; for (let i = from.b; i < bits.boxes.length; i++) bits.boxes[i][2] += dz; for (let i = from.t; i < (bits.tanks || []).length; i++) bits.tanks[i][2] += dz; };
+    return { kindOf, wall, colour, ring, inset, cornice, street, tank, mark, raise, get walls() { return walls; },
       mesh(scene) { const g = new T.BufferGeometry(), F = (n, a, k) => g.setAttribute(n, new T.Float32BufferAttribute(a, k)); F('position', pos, 3); F('normal', nor, 3); F('aM', aM, 2); F('aA', aA, 4); F('aB', aB, 4); F('color', col, 3); g.setIndex(idx);
         const U = { uRich: window.FBRich || { value: 1 }, uSigns: { value: signs(T) }, uSkin: { value: even(T, 255 / 2) }, uSkinN: { value: even(T, 128) }, uSkyC: { value: new T.Color(o.sky ?? 0x9fc0e6).multiplyScalar(o.night ? 0.03 : o.wet || o.dull ? 0.55 : 0.95) }, uStreetC: { value: new T.Color(o.across ?? 0x8a7a68).multiplyScalar(o.night ? 0.03 : 0.42) }, uSunW: { value: o.sun ? o.sun.clone() : new T.Vector3(0.4, -0.5, 0.7) }, uDark: { value: o.night ? 1 : o.wet ? 0.45 : 0 }, uSunOn: { value: o.night || o.wet || o.dull ? 0 : 1 } };
         // the photographed surfaces arrive a moment later; until then every wall is its own plain colour
