@@ -27,7 +27,7 @@
   const isClient = () => { try { return document.documentElement.dataset.labClient === '1' || (!localStorage.getItem('fb.admin.token') && Boolean(localStorage.getItem('fb.client.token'))); } catch { return false; } };
   const CSS = `.labnav{position:sticky;top:72px;z-index:12;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -4px 12px;padding:10px 4px;background:var(--fog,#f5f5f2);align-items:center;font:500 13px/1.3 'Space Grotesk',system-ui,sans-serif}.labnav::-webkit-scrollbar{display:none}.labnav:empty{display:none}
 .labnav a{flex:none;border:1px solid rgba(20,20,22,.14);background:#fff;border-radius:999px;padding:6px 12px;text-decoration:none;color:#141416;font-weight:600;white-space:nowrap}.labnav a:hover{background:#efefeb}.labnav a.on{background:#141416;border-color:#141416;color:#fff}.labnav a:focus-visible{outline:2px solid #141416;outline-offset:2px}
-.labnav a.hub{border-color:transparent;background:none;padding-left:4px}
+.labnav a.new{background:#4bff9a;border-color:#4bff9a}.labnav a.new.here{box-shadow:0 0 0 2px #141416}.labnav a.hub{border-color:transparent;background:none;padding-left:4px}
 .labnav .grp{flex:none;width:1px;height:18px;margin:0 4px;background:rgba(20,20,22,.16);font-size:0;font-style:normal;overflow:hidden}
 .labdock{display:none}.foldmore{display:none}
 @media(max-width:700px){p.fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -59,7 +59,7 @@
     style(); if (!isClient()) { el.innerHTML = ''; el.hidden = true; return; }
     const cur = current(el); el.hidden = false; el.setAttribute('aria-label', 'Design Lab');
     const mine = TABS.filter(t => !t.staff), grp = (mine.find(t => t.id === cur) || {}).group || '';
-    el.innerHTML = `<a class="hub" href="/#lab">← Your hub</a><a class="new" href="/lab?new=1" data-new-design>+ New design</a>` + mine.map((t, i) => `${!i || mine[i - 1].group !== t.group ? `<i class="grp">${esc(t.group)}</i>` : ''}<a href="${t.href}" class="${t.id === cur ? 'on' : ''}${grp && t.group !== grp ? ' away' : ''}"${t.id === cur ? ' aria-current="page"' : ''}>${esc(t.label)}</a>`).join('');
+    el.innerHTML = `<a class="hub" href="/#lab">← Your hub</a><a class="new${cur === 'create' ? ' here' : ''}" href="/lab/create" data-new-design${cur === 'create' ? ' aria-current="page"' : ''}>+ New design</a>` + mine.map((t, i) => `${!i || mine[i - 1].group !== t.group ? `<i class="grp">${esc(t.group)}</i>` : ''}<a href="${t.href}" class="${t.id === cur ? 'on' : ''}${grp && t.group !== grp ? ' away' : ''}"${t.id === cur ? ' aria-current="page"' : ''}>${esc(t.label)}</a>`).join('');
     dock(mine, grp, cur);
   }
   // a client's phone: the groups as a dock along the foot, the way an app has (New design in the middle, the hub at its end); the row above
@@ -70,7 +70,7 @@
     const cur_ = mine.find(t => t.id === cur); if (cur_) { try { sessionStorage.setItem('fb.grp.lab.' + cur_.group, cur_.href); } catch {} }
     const svg = g => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GROUP_ICON[g] || ''}</svg>`;
     const one = g => { const parts = mine.filter(t => t.group === g); let last = ''; try { last = sessionStorage.getItem('fb.grp.lab.' + g) || ''; } catch {} const to = parts.find(t => t.href === last) || parts[0]; return `<a href="${to.href}" class="${g === grp ? 'on' : ''}"${g === grp ? ' aria-current="true"' : ''}>${svg(g)}<span>${esc(g)}</span></a>`; };
-    d.innerHTML = one('Plan') + one('Design') + `<a class="act" href="/lab?new=1" data-new-design aria-label="New design"><span aria-hidden="true">+</span></a>` + one('Library') + `<a href="/#lab">${svg('Hub')}<span>Hub</span></a>`;
+    d.innerHTML = one('Plan') + one('Design') + `<a class="act" href="/lab/create" data-new-design aria-label="New design"><span aria-hidden="true">+</span></a>` + one('Library') + `<a href="/#lab">${svg('Hub')}<span>Hub</span></a>`;
   }
   // the step bar
   // hard goods, toys, home objects and electronics are engineered as 3D parts, not cut from a pattern: the same step, named for what it is
@@ -95,69 +95,9 @@
     requestAnimationFrame(inView);
     return el;
   }
-  // ---- New design: the one way in, for a client and for staff alike. Four starts, each a press away:
-  //   AI concepts from a few words (a piece is added to the room's "Quick concepts" plan and concepts are drawn for it), a sketch from the sketch pack,
-  //   a blank page from scratch, or a whole line plan. Opened by anything marked [data-new-design], and by ?new=1 on any Lab page (the hub links there).
+  // ---- New design: the one way in, for a client and for staff alike, is the Create page (/lab/create, src/lab-create.html): say what to make, or
+  //   pick from the library. Anything marked [data-new-design], and ?new=1 on any Lab page (old links, the app's shortcut), goes there.
   const TOKEN = () => { try { return localStorage.getItem('fb.admin.token') || localStorage.getItem('fb.client.token') || ''; } catch { return ''; } };
-  const call = async (path, body) => { const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + TOKEN(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { status: r.status }); return j; };
-  const NCSS = `#fbNew{border:0;padding:0;width:min(760px,100vw);max-width:100vw;max-height:min(92dvh,900px);border-radius:22px;background:#fff;color:#141416;box-shadow:0 30px 80px rgba(20,20,22,.25);font:400 14px/1.5 'Space Grotesk',system-ui,sans-serif}
-#fbNew::backdrop{background:rgba(20,20,22,.4)}#fbNew[open]{animation:fbNewIn .35s cubic-bezier(.2,.8,.2,1)}@keyframes fbNewIn{from{transform:translateY(16px);opacity:0}}
-#fbNew .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 22px 6px}#fbNew h2{margin:0;font:300 34px/1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.03em}#fbNew .x{width:40px;height:40px;border-radius:50%;border:1px solid rgba(20,20,22,.14);background:#fff;font-size:22px;cursor:pointer;flex:none}
-#fbNew .sub{margin:4px 22px 14px;color:#5b5e66}#fbNew .ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 22px 22px}.ways .way:last-child:nth-child(odd){grid-column:1/-1}
-#fbNew .way{border:1px solid rgba(20,20,22,.14);border-radius:18px;padding:16px;display:grid;gap:8px;align-content:start;text-decoration:none;color:inherit;background:#fff;min-width:0}#fbNew a.way:hover{border-color:#141416}
-#fbNew .way.ai{grid-column:1/-1;background:#f1f1ec;border-color:transparent}#fbNew .way b{font-size:17px;font-weight:500}#fbNew .way small{color:#5b5e66;font-size:13px}#fbNew .way .go{justify-self:start;margin-top:4px}
-#fbNew .k{font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:#5b5e66}
-#fbNew .row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:8px}#fbNew input,#fbNew select,#fbNew textarea{font:inherit;border:1px solid rgba(20,20,22,.18);border-radius:12px;padding:9px 12px;background:#fff;min-width:0;width:100%;box-sizing:border-box}
-#fbNew textarea{min-height:64px;resize:vertical}#fbNew .btn{border:1px solid #141416;border-radius:999px;padding:10px 18px;font:600 14px 'Space Grotesk',sans-serif;cursor:pointer;background:#fff;color:#141416}#fbNew .btn.go{background:#4bff9a;border-color:#4bff9a}#fbNew .btn:disabled{opacity:.6;cursor:default}
-#fbNew .msg{font-size:13px;color:#5b5e66}#fbNew .msg.bad{color:#a02a20}
-@media(max-width:620px){#fbNew .fbh-tog{display:none}#fbNew{width:100vw;max-height:94dvh;margin:auto 0 0;border-radius:20px 20px 0 0}#fbNew .ways{grid-template-columns:1fr}#fbNew .row{grid-template-columns:1fr}#fbNew h2{font-size:28px}}
-@media(prefers-reduced-motion:reduce){#fbNew[open]{animation:none}}
-.labnav a.new{background:#4bff9a;border-color:#4bff9a}`;
-  let CATS = null;
-  async function openNew() {
-    if (!document.getElementById('fbNewCss')) { const st = document.createElement('style'); st.id = 'fbNewCss'; st.textContent = NCSS; document.head.appendChild(st); }
-    let d = document.getElementById('fbNew');
-    if (!d) {
-      d = document.createElement('dialog'); d.id = 'fbNew'; d.setAttribute('aria-labelledby', 'fbNewH');
-      d.innerHTML = `<div class="hd"><h2 id="fbNewH">New design</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
-        <p class="sub">Start a new piece, or carry on with one. Every way in ends in the Studio, then the flats, the pattern and a tech pack the factory makes it from.</p>
-        <div class="ways">
-          <form class="way ai" id="fbNewAi"><span class="k">With AI</span><b>Describe it, and concepts are drawn</b><small>A few words are enough. Three concepts come back, each checked against what inspired it, to open in the Studio.</small>
-            <div class="row"><input name="name" required maxlength="100" placeholder="What is it? e.g. Boxy heavyweight hoodie" aria-label="What is it"><select name="category" aria-label="Category"></select><select name="count" aria-label="How many"><option value="3">3 concepts</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></div>
-            <textarea name="brief" maxlength="400" placeholder="Anything else: the feel, the fabric, a detail, who it is for (optional)" aria-label="Anything else"></textarea>
-            <button class="btn go" type="submit">Draw concepts</button><span class="msg" role="status"></span></form>
-          <a class="way" href="/lab/recipe"><span class="k">By recipe</span><b>Pick a base, add-ons and colours</b><small>A staple tee, hoodie or trouser, the pockets and finishes you want and a colour system. It is drawn as you pick and opens in the Studio.</small></a>
-          <a class="way" href="/lab/sketches"><span class="k">From a sketch</span><b>Start from a flat sketch</b><small>Pick one of our professional flats, choose its cloth and colour, and it opens in the Studio with both in place.</small></a>
-          <a class="way" href="/lab/studio?start=scratch"><span class="k">From scratch</span><b>A blank page</b><small>Draw it yourself with the product's outline as a guide; its flats and pattern pieces follow.</small></a>
-          <a class="way" href="/lab#plans"><span class="k">A whole line</span><b>Plan a line</b><small>Describe a season or a drop; the assistant drafts the pieces, then concepts for each.</small></a>
-          <a class="way" href="/lab#board"><span class="k">Carry on</span><b>Open a concept you have</b><small>Every concept, by status and by plan.</small></a>
-        </div>`;
-      document.body.appendChild(d);
-      d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
-      d.querySelector('#fbNewAi').addEventListener('submit', async e => {
-        e.preventDefault(); const f = e.target, b = f.querySelector('button[type=submit]'), m = f.querySelector('.msg'), name = f.name.value.trim(); if (!name) return;
-        b.disabled = true; b.textContent = 'Drawing concepts…'; m.className = 'msg'; m.textContent = 'This takes a minute or two.';
-        try {
-          const plans = (await call('/v1/lab/plans')).plans || [];
-          let plan = plans.find(p => p.name === 'Quick concepts' && (isClient() || !p.clientId)); // staff see every room's plans: theirs is the one with no room
-          const planId = plan ? plan.id : (await call('/v1/lab/plans', { name: 'Quick concepts', brief: 'Pieces started from New design, one at a time.' })).plan.id;
-          const after = await call(`/v1/lab/plans/${planId}/lines`, { category: f.category.value, name, brief: f.brief.value.trim() });
-          const line = [...(after.lines || [])].reverse().find(l => l.name === name) || (after.lines || []).slice(-1)[0];
-          // the concepts take minutes: the call answers with a job after a short while, and the board is opened only once they are made (and kept)
-          let j = await call(`/v1/lab/plans/${planId}/lines/${line.id}/concepts`, { count: Number(f.count.value) || 3 }); const t0 = Date.now();
-          while (j && j.job && j.status === 'running') {
-            await new Promise(r => setTimeout(r, 3000)); m.textContent = `Still drawing (${Math.round((Date.now() - t0) / 1000) + 20}s). You can leave this page: finished concepts land on the board.`;
-            try { j = { ...(await call('/v1/lab/jobs/' + j.job)), job: j.job }; } catch (x) { if (x.status === 404 || Date.now() - t0 > 900e3) throw x; }
-          }
-          if (j && j.status === 'failed') throw new Error(j.error || 'The concepts could not be made');
-          location.href = `/lab?plan=${planId}#board`;
-        } catch (x) { b.disabled = false; b.textContent = 'Draw concepts'; m.className = 'msg bad'; m.textContent = x.message; }
-      });
-    }
-    d.showModal();
-    if (!CATS) { CATS = await call('/v1/lab/overview').then(o => o.categories || []).catch(() => []); const sel = d.querySelector('select[name=category]'); sel.innerHTML = CATS.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('') || '<option value="other">Other</option>'; }
-    d.querySelector('input[name=name]').focus();
-  }
   // a phone: a page's opening paragraph (and each section's) folds to two lines with More under it, so the work is on the first screen.
   // The button shows only where the words really run past two lines; a wider screen keeps every word.
   const fold = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => { const p = e.target, b = p.nextElementSibling; if (!b || !b.classList.contains('foldmore') || !p.clientHeight) return; if (p.classList.contains('fold')) b.hidden = p.scrollHeight <= p.clientHeight + 2; })) : null;
@@ -166,11 +106,10 @@
       const b = document.createElement('button'); b.type = 'button'; b.className = 'foldmore'; b.hidden = true; b.textContent = 'More'; b.setAttribute('aria-expanded', 'false');
       b.addEventListener('click', () => { const shut = p.classList.toggle('fold'); b.textContent = shut ? 'More' : 'Less'; b.setAttribute('aria-expanded', String(!shut)); });
       p.after(b); fold.observe(p); }); }
-  document.addEventListener('click', e => { const t = e.target.closest('[data-new-design]'); if (!t || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); openNew(); });
+  document.addEventListener('click', e => { const t = e.target.closest('[data-new-design]'); if (!t || t.href || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); location.href = '/lab/create'; }); // a link goes there by itself
   // a toolbar's old "Lab ▾" button (data-lab-menu) is gone: the step bar and the console's tabs lead everywhere it did
   function boot() {
-    // arrived from the hub's New design (or any ?new=1): open it once, and take the flag off the address
-    const q = new URLSearchParams(location.search); if (q.get('new') === '1' && TOKEN()) { q.delete('new'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); setTimeout(openNew, 300); }
+    if (new URLSearchParams(location.search).get('new') === '1' && TOKEN()) { location.replace('/lab/create'); return; }
     document.querySelectorAll('nav.labnav').forEach(render); folds(); document.querySelectorAll('[data-lab-menu]').forEach(b => b.remove()); if (location.pathname === '/lab') window.addEventListener('hashchange', () => document.querySelectorAll('nav.labnav').forEach(render)); }
   // The Lab's pictures (sketches, masks, material photos) and scripts travel on a 12-hour cookie (src/guard.js). A page left open longer
   // still works through its sign-in, but every new picture it asks for (a cloth recoloured, a sketch swapped) would come back refused and
@@ -183,6 +122,6 @@
     door(true); setInterval(() => door(true), 30 * 60e3);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') door(false); });
   }
-  window.FBLabNav = { TABS, STEPS, render, steps, isClient, openNew, door };
+  window.FBLabNav = { TABS, STEPS, render, steps, isClient, door };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

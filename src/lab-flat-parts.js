@@ -198,7 +198,7 @@ export const FLAT_PARTS = [
 {"id":"own-button-frog","kind":"buttons","label":"Knotted frog closure","words":"chinese knot cord loop","file":"own-button-frog.png","aspect":2.709,"width":3,"sew":""},
 {"id":"own-button-covered","kind":"buttons","label":"Fabric-covered button","words":"self cover blazer dress","file":"own-button-covered.png","aspect":1,"width":0.6,"sew":""},
 {"id":"own-snap-ring","kind":"hardware","label":"Ring snap, open","words":"press stud popper prong jersey baby","file":"own-snap-ring.png","aspect":1,"width":0.4,"sew":""},
-{"id":"own-snap-cap","kind":"hardware","label":"Snap, capped","words":"press stud popper spring jacket","file":"own-snap-cap.png","aspect":1,"width":0.6,"sew":""},
+{"id":"own-snap-cap","kind":"hardware","label":"Snap, capped","words":"button press stud popper spring jacket","file":"own-snap-cap.png","aspect":1,"width":0.6,"sew":""},
 {"id":"own-snap-socket","kind":"hardware","label":"Snap, socket side","words":"press stud popper back","file":"own-snap-socket.png","aspect":1,"width":0.6,"sew":""},
 {"id":"own-snap-sew-on","kind":"hardware","label":"Sew-on snap","words":"press stud popper","file":"own-snap-sew-on.png","aspect":1,"width":0.5,"sew":""},
 {"id":"own-snap-magnetic","kind":"hardware","label":"Magnetic snap","words":"bag closure","file":"own-snap-magnetic.png","aspect":1,"width":0.75,"sew":""},

@@ -1497,7 +1497,8 @@ await journey('J225', 'Finding your way round the Lab: the Design Lab is one sec
         ok(womens < await page.locator('#gal [data-tpl]').count(), '   search and the range filter narrow it');
         const firstTpl = await page.getAttribute('#gal [data-tpl]', 'data-tpl'); await page.click('#gal [data-tpl]'); await page.waitForSelector('#sheet[open] #shArt img'); ok(/cargo/i.test(await page.innerText('#shName')) && /men|women|acc/i.test(await page.innerText('#shKind')), '   a sketch opens large in its sheet with its name and range', await page.innerText('#shName'));
         await page.click('#sheet .x');
-        await page.click('.seg [data-sec="parts"]'); await page.waitForSelector('#parts img'); ok((await page.locator('#pkinds [data-pk]').count()) === 5 && (await page.locator('#parts img').count()) > 5, '   the parts shelf: pockets, zips, collars, trims, buttons');
+        await page.click('.seg [data-sec="parts"]'); await page.waitForSelector('#parts img'); ok((await page.locator('#pkinds [data-pk]').count()) === 6 && (await page.locator('#parts img').count()) > 5, '   the parts shelf: pockets, zips, buttons, hardware, collars, trims');
+        await page.fill('#partQ', 'press stud'); await page.waitForFunction(() => { const n = document.querySelectorAll('#parts img').length; return n > 2 && n < 30; }, null, { timeout: 8000 }); ok(/Snap, capped/.test(await page.innerText('#parts')), '   and a part is found by another name for it: a press stud finds the snaps'); await page.fill('#partQ', '');
         await page.click('.seg [data-sec="sketches"]'); await page.click('#gal [data-tpl]'); await page.waitForSelector('#sheet[open]'); await page.click('#sheet .onto summary'); await page.waitForSelector(`#pick [data-cid="${c.id}"]`, { timeout: 15000 }); await page.click(`#pick [data-cid="${c.id}"]`);
         await page.waitForURL(/\/lab\/studio\?concept=/, { timeout: 20000 }); await page.waitForSelector('#app[data-v="front"]', { timeout: 20000 }); await page.waitForFunction(() => !/template=/.test(location.search), null, { timeout: 15000 });
         const ff = page.frameLocator('#flatFrame'); await ff.locator('#app:not(.hidden)').waitFor({ timeout: 20000 });
@@ -1532,7 +1533,7 @@ await journey('J225', 'Finding your way round the Lab: the Design Lab is one sec
         ok((await dock()).join(',') === 'Plan,Design*,New design,Library,Research' && (await seen()).join(',') === 'Concepts,Studio,Recipe menu' && ph.url().endsWith('#board'), '8. Design in the dock opens the concepts, and the row is now Concepts, Studio, Recipe menu', [await dock(), await seen(), ph.url()]);
         await ph.tap('.fbtabs a[data-href="/lab/recipe"]'); await ph.waitForURL(/\/lab\/recipe/, { timeout: 15000 }); await ph.waitForSelector('#fbDock a.on', { state: 'visible' });
         ok(/\/lab\/recipe$/.test(await ph.getAttribute('#fbDock a[data-dock-grp="Design"]', 'href') || ''), '   a group remembers the part you last had open: Design now leads to the recipe menu', await ph.getAttribute('#fbDock a[data-dock-grp="Design"]', 'href'));
-        await ph.tap('#fbDock a.act'); await ph.waitForSelector('#fbNew[open]', { timeout: 10000 }); ok(true, '   the round button in the middle of the dock is New design'); await ph.click('#fbNew [data-close]');
+        await ph.tap('#fbDock a.act'); await ph.waitForURL(/\/lab\/create$/, { timeout: 15000 }); await ph.waitForSelector('.fan button', { timeout: 15000 }); ok(true, '   the round button in the middle of the dock is New design: the Create page');
         await ph.tap('#fbDock a[data-dock-grp="Library"]'); await ph.waitForURL(/\/lab\/sketches/, { timeout: 15000 }); await ph.waitForSelector('#fbDock a.on', { state: 'visible' });
         ok((await seen()).join(',') === 'Sketch pack,Graphics & techniques,Materials' && await ph.evaluate(() => { const p = document.querySelector('nav.labnav ~ p.note'); return p.classList.contains('fold') && !p.nextElementSibling.hidden; }), '9. Library opens the sketch pack with its three parts in the row, its long opening folded', await seen());
         ok(!perrs.length, '   no page errors on the phone', perrs); await pc.close();
@@ -3813,7 +3814,7 @@ await journey('J260', 'The factory gets everything to start work in one download
   await cleanup(brands, plan.plan?.id);
 });
 
-await journey('J261', 'One way in for everyone: staff and a client each find New design at the head of the Lab (the console tab row, the client\'s own row, an empty Concepts page, the hub); it offers AI concepts from a few words, a sketch, a blank page and a whole line; a few words make concepts on the room\'s own Quick concepts plan; From scratch lands on the blank-page form; and a client downloads the production package of their published pack and sends a factory the link themselves', async () => {
+await journey('J261', 'One way in for everyone: staff and a client each find New design at the head of the Lab (the console tab row, the client\'s own row, an empty Concepts page, the hub); it opens Create, where a few words make a CAD of our own flats (free, a PNG with no background), or a concept picture on the room\'s own Quick concepts plan; From scratch lands on the blank-page form; and a client downloads the production package of their published pack and sends a factory the link themselves', async () => {
   const { brands, plan } = await conceptSetup(); const A = (path, o = {}) => call(path, { token: kyleT, ...o });
   const email = `newdesign-${stamp}@selfserve.test`, started = await call('/v1/public/start', { body: { email, name: 'New Design Co', title: 'Field jacket', photos: [jpeg()] } });
   const cid = started.json.client?.id || sql(`select client_id from users where lower(email)='${email}'`), uid = sql(`select id from users where lower(email)='${email}'`).split('\n')[0], slug = sql(`select slug from clients where id='${cid}'`).split('\n')[0];
@@ -3838,27 +3839,37 @@ await journey('J261', 'One way in for everyone: staff and a client each find New
     const sc = await br.newContext({ viewport: { width: 1366, height: 900 } }); await sc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); localStorage.setItem('fb.helper.on', '0'); } catch {} }, kyleT);
     const sp = await sc.newPage(), errs = []; sp.on('pageerror', e => errs.push(String(e)));
     await sp.goto(`${BASE}/lab#board`, { waitUntil: 'networkidle' }); await sp.waitForSelector('.fbtabs [data-tabs="lab"] a.act', { state: 'visible' });
-    await sp.click('.fbtabs [data-tabs="lab"] a.act'); await sp.waitForSelector('#fbNew[open]');
-    const ways = await sp.$$eval('#fbNew .way .k', els => els.map(e => e.textContent.trim()));
-    ok(['With AI', 'From a sketch', 'From scratch', 'A whole line'].every(w => ways.includes(w)), '4. New design offers AI concepts, a sketch, a blank page and a whole line', ways);
-    await sp.waitForFunction(() => document.querySelectorAll('#fbNew select[name=category] option').length > 3);
-    await sp.fill('#fbNew input[name=name]', `Boxy hoodie ${stamp}`); await sp.selectOption('#fbNew select[name=category]', 'tops'); await sp.selectOption('#fbNew select[name=count]', '1');
-    await Promise.all([sp.waitForURL(/\/lab\?plan=.+#board/, { timeout: 60000 }), sp.click('#fbNew button[type=submit]')]);
-    const planId = new URL(sp.url()).searchParams.get('plan'), qp = (await K(`/plans/${planId}`)).json;
-    ok(qp.plan?.name === 'Quick concepts' && !qp.plan.clientId && qp.lines.some(l => l.name === `Boxy hoodie ${stamp}`), '5. a few words become a piece on our own Quick concepts plan', qp.plan);
+    await sp.click('.fbtabs [data-tabs="lab"] a.act'); await sp.waitForURL(/\/lab\/create$/, { timeout: 15000 }); await sp.waitForSelector('.fan button'); await sp.click('#what'); await sp.waitForSelector('#whatDlg[open]');
+    const ways = await sp.$$eval('#whatDlg .kind b, #whatDlg .also a', els => els.map(e => e.textContent.trim()));
+    ok(['CAD', 'Concept picture', 'Graphic', 'On a model', 'Step by step', 'Blank page', 'Plan a line'].every(w => ways.includes(w)), '4. New design opens Create, which makes a CAD, a concept picture, a graphic or a piece on a model, or starts step by step, on a blank page or with a whole line', ways);
+    await sp.click('#whatDlg [data-kind=concept]'); await sp.fill('#words', `Boxy hoodie ${stamp}`); await sp.selectOption('#count', '1');
+    ok(/1 generation/.test(await sp.textContent('#cost')), '   the button says what it costs before it is pressed', await sp.textContent('#cost'));
+    await sp.click('#gen'); await sp.waitForFunction(() => { const r = window.FBCreate.RUNS[0]; return r && (r.error || (r.cards.length && !r.cards[0].wait)); }, null, { timeout: 60000 });
+    const got = await sp.evaluate(() => { const r = window.FBCreate.RUNS[0]; return { error: r.error, ids: r.cards.map(c => c.id), pictures: r.cards.every(c => c.src) }; }), planId = ((await K('/plans')).json.plans || []).find(p => p.name === 'Quick concepts' && !p.clientId)?.id, qp = (await K(`/plans/${planId}`)).json;
+    ok(qp.plan?.name === 'Quick concepts' && !qp.plan.clientId && qp.lines.some(l => l.name === `Boxy hoodie ${stamp}` && l.category === 'tops'), '5. a few words become a piece on our own Quick concepts plan, in the category the words name', qp.plan);
     const made = (await K(`/concepts?plan=${planId}`)).json.concepts || [];
-    ok(made.length >= 1, '   and concepts are drawn for it', made.length);
+    ok(!got.error && got.ids.length === 1 && got.pictures && made.some(c => c.id === got.ids[0]), '   and its concept is drawn and shown on the page', got);
     ok(errs.length === 0, '   no page errors', errs); await sc.close();
     // a client: New design in their own row, from the hub, and From scratch lands on the blank page
     const cc = await br.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await cc.addInitScript(t => { try { localStorage.setItem('fb.client.token', t); localStorage.setItem('fb.lab.welcomed', '1'); localStorage.setItem('fb.helper.on', '0'); } catch {} }, clientT);
     const cp = await cc.newPage(), cerrs = []; cp.on('pageerror', e => cerrs.push(String(e)));
-    await cp.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await cp.waitForSelector('#lab .lab-pills a[href="/lab?new=1"]', { timeout: 15000 });
-    ok(/New design/.test(await cp.innerText('#lab .lab-pills a[href="/lab?new=1"]')), '6. the hub\'s Design Lab leads with New design');
-    await cp.click('#lab .lab-pills a[href="/lab?new=1"]'); await cp.waitForSelector('#fbNew[open]', { timeout: 15000 });
-    ok(!/new=1/.test(cp.url()), '   it opens New design in the Lab (and leaves the address clean)', cp.url());
-    await cp.click('#fbNew [data-close]');
+    await cp.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await cp.waitForSelector('#lab .lab-pills a[href="/lab/create"]', { timeout: 15000 });
+    ok(/New design/.test(await cp.innerText('#lab .lab-pills a[href="/lab/create"]')), '6. the hub\'s Design Lab leads with New design');
+    await cp.click('#lab .lab-pills a[href="/lab/create"]'); await cp.waitForSelector('.fan button', { timeout: 15000 });
+    await cp.goto(`${BASE}/lab?new=1`, { waitUntil: 'load' }); await cp.waitForURL(/\/lab\/create$/, { timeout: 15000 }); await cp.waitForSelector('.fan button', { timeout: 15000 }); ok(true, '   it opens Create, and so does an old New design link');
+    // a CAD on a phone, with no AI: the words are matched to our own flats, a part comes from the library, and the file is a PNG with no background
+    const before = Number(sql(`select coalesce(sum(units),0) from lab_ai_usage where client_id='${cid}'`)), nC = Number(sql(`select count(*) from lab_concepts where client_id='${cid}'`));
+    await cp.tap('#libBtn'); await cp.fill('#libQ', 'side release'); await cp.tap('#lib [data-part="own-buckle-side-release"]'); await cp.tap('.libft [data-shut]');
+    await cp.fill('#words', 'Olive cargo pants with a corduroy collar'); await cp.tap('#gen'); await cp.waitForSelector('.card .art svg', { timeout: 15000 });
+    const cad = await cp.evaluate(() => { const r = window.FBCreate.RUNS[0]; return { cards: r.cards.map(c => ({ base: c.base, parts: c.parts, name: c.name })), note: r.note, cost: document.querySelector('#cost').textContent, drawn: Boolean(document.querySelector('.card .art svg image[href*="own-buckle-side-release"]')), fits: document.documentElement.scrollWidth <= innerWidth + 1 }; });
+    ok(cad.cards.length >= 2 && /cargo/i.test(cad.cards[0].base) && /^Olive/.test(cad.cards[0].name) && cad.cards.every(c => c.parts.includes('own-buckle-side-release')) && cad.drawn && /corduroy collar/.test(cad.note) && cad.cost === 'Free' && cad.fits, '   words become CADs of our own flats, in the colour and with the part picked, and what could not be drawn is said', cad);
+    const [file] = await Promise.all([cp.waitForEvent('download', { timeout: 40000 }), cp.tap('.card [data-act=save]')]), fb = (await import('node:fs')).readFileSync(await file.path());
+    ok(/olive.*-cad-front\.png$/.test(file.suggestedFilename()) && fb.subarray(1, 4).toString() === 'PNG' && Math.max(fb.readUInt32BE(16), fb.readUInt32BE(20)) === 3000 && fb[25] === 6, '   and it downloads as a PNG at print size with no background', [file.suggestedFilename(), fb.length]);
+    ok(Number(sql(`select coalesce(sum(units),0) from lab_ai_usage where client_id='${cid}'`)) === before && Number(sql(`select count(*) from lab_concepts where client_id='${cid}'`)) === nC, '   nothing is charged and nothing is saved until a piece is opened');
+    await cp.tap('.card [data-act=open]'); await cp.waitForURL(/\/lab\/studio\?concept=/, { timeout: 20000 }); ok(Number(sql(`select count(*) from lab_concepts where client_id='${cid}'`)) === nC + 1, '   opening it puts it in the Studio as the room\'s own concept');
+    ok((await call('/v1/lab/recipe/cad', { method: 'POST', body: { base: 'hoodie' } })).status === 401, '   closed like the rest of the Lab');
+    await cp.goto(`${BASE}/lab#plans`, { waitUntil: 'networkidle' }); await cp.waitForSelector('#labDock a.act', { state: 'visible' });
     ok(await cp.locator('#labDock a.act[data-new-design]').isVisible() && (await cp.$$eval('#labDock a', els => els.map(e => e.classList.contains('act') ? 'New design' : e.textContent.trim()))).join(',') === 'Plan,Design,New design,Library,Hub' && await cp.locator('nav.labnav a.new').first().isHidden(), '7. and New design is the round button in the middle of the client\'s own dock (Plan, Design, New design, Library, Hub)');
-    await cp.tap('#labDock a.act'); await cp.waitForSelector('#fbNew[open]', { timeout: 10000 }); await cp.click('#fbNew [data-close]');
     ok(await cp.evaluate(() => { const d = document.getElementById('labDock').getBoundingClientRect(); return d.bottom <= innerHeight && d.top > innerHeight - 90 && document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('nav.labnav a')].filter(a => a.getClientRects().length).map(a => a.textContent.trim()).join(',') === 'Line plans,Assortment'; }), '   the dock sits in the foot of the screen and their row keeps the parts of the group they are in');
     await cp.goto(`${BASE}/lab/studio?start=scratch`, { waitUntil: 'networkidle' }); await cp.waitForSelector('#scratchF');
     await cp.waitForFunction(() => document.activeElement?.id === 'scName', null, { timeout: 5000 }).catch(() => {});

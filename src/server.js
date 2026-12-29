@@ -961,6 +961,8 @@ app.get('/lab/library', (_req, reply) => reply.header('cache-control', PAGE_CC).
 app.get('/lab/share/:token', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('referrer-policy', 'no-referrer').type('text/html').send(readFileSync(new URL('./lab-share.html', import.meta.url), 'utf8')));
 app.get('/lab/poll/:token', (_req, reply) => reply.header('cache-control', 'no-store, max-age=0').header('referrer-policy', 'no-referrer').type('text/html').send(readFileSync(new URL('./lab-poll.html', import.meta.url), 'utf8')));
 app.get('/lab/sketches', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab-sketches.html', import.meta.url), 'utf8')));
+app.get('/lab/create', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab-create.html', import.meta.url), 'utf8')));
+app.get('/lab/lab-words.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-words.js', import.meta.url), 'utf8')));
 app.get('/lab/recipe', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./lab-recipe.html', import.meta.url), 'utf8')));
 app.get('/lab/nav.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-nav.js', import.meta.url), 'utf8')));
 // The Studio's own script: five source files (src/lab-studio-core.js … lab-studio-workspace.js) served joined, in order, as one script, so

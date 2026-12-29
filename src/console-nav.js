@@ -49,7 +49,7 @@
       { label: 'Builds showcase', href: '/builds/admin#builds', badge: '#newCount', module: 'builds', words: 'demos software' },
       { label: 'Automations', href: '/sales#automations', module: 'automations', words: 'emails rules' },
       { label: 'Press', href: '/sales#press', module: 'press', words: 'pitch media releases' }] },
-    { id: 'lab', label: 'Design Lab', key: 'Design Lab', icon: 'brand', also: ['/lab'], action: { label: 'New design', href: '/lab?new=1', data: 'data-new-design' }, items: [
+    { id: 'lab', label: 'Design Lab', key: 'Design Lab', icon: 'brand', also: ['/lab'], action: { label: 'New design', href: '/lab/create', data: 'data-new-design' }, items: [
       { label: 'Line plans', href: '/lab#plans', module: 'lab', group: 'Plan', words: 'season assortment plan' },
       { label: 'Assortment', href: '/lab#assort', module: 'lab', group: 'Plan', words: 'assortment board range' },
       { label: 'Concepts', href: '/lab#board', module: 'lab', group: 'Design', words: 'board approve' },
@@ -121,7 +121,7 @@ body.fbcollapsed .fbside .quick input,body.fbcollapsed .fbjump{display:none}body
 .fbtabs::-webkit-scrollbar{display:none}.fbtabs[hidden],html[data-fbtabs="off"] .fbtabs{display:none}
 .fbtabs>b{flex:none;font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:#727278;margin-right:6px}
 .fbtabs a{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(20,20,22,.14);background:#fff;border-radius:999px;padding:6px 13px;text-decoration:none;color:#141416;font-weight:600;white-space:nowrap}
-.fbtabs a.act{background:#4bff9a;border-color:#4bff9a;color:#141416}.fbtabs a.act:hover{background:#3df08c}.fbtabs a:hover{background:#efefeb}.fbtabs a.on{background:#141416;border-color:#141416;color:#fff}.fbtabs a:focus-visible{outline:2px solid #141416;outline-offset:2px}.fbtabs a[hidden]{display:none}
+.fbtabs a.act{background:#4bff9a;border-color:#4bff9a;color:#141416}.fbtabs a.act:hover{background:#3df08c}.fbtabs a.act.here{box-shadow:0 0 0 2px #141416}.fbtabs a:hover{background:#efefeb}.fbtabs a.on{background:#141416;border-color:#141416;color:#fff}.fbtabs a:focus-visible{outline:2px solid #141416;outline-offset:2px}.fbtabs a[hidden]{display:none}
 .fbdlg{position:fixed;inset:0;z-index:70;background:rgba(20,20,22,.5);display:grid;place-items:center;padding:16px;font:400 14px/1.45 'Space Grotesk',system-ui,sans-serif;color:#141416}
 .fbdlg form{background:#fff;border-radius:22px;padding:22px;width:min(480px,100%);max-height:92vh;overflow:auto;display:grid;gap:12px;box-shadow:0 24px 70px rgba(20,20,22,.35)}
 .fbdlg h2{margin:0;font-size:22px;font-weight:500;letter-spacing:-.02em}.fbdlg p{margin:0;color:#727278;font-size:13px}
@@ -248,6 +248,7 @@ body.fbcollapsed .fbside a .dot{position:absolute;top:6px;right:8px;width:8px;he
       if (dock) { dock.querySelectorAll('[data-dock]').forEach(g => { g.hidden = g !== mine; g.style.display = g.hidden ? 'none' : 'contents'; }); dock.hidden = !mine || tabs.hidden; document.body.classList.toggle('fbdocked', !dock.hidden);
         if (mine) mine.querySelectorAll('a[data-dock-grp]').forEach(a => { const g = a.dataset.dockGrp, parts = [...shown.querySelectorAll('a[data-grp]')].filter(x => x.dataset.grp === g && !x.hidden); let last = ''; try { last = sessionStorage.getItem(`fb.grp.${w.section}.${g}`) || ''; } catch {}
           const to = parts.find(x => x.dataset.href === last) || parts[0]; a.hidden = !to; if (to) { a.href = to.getAttribute('href'); a.dataset.href = to.dataset.href; } const on = g === grp; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }); }
+      document.querySelectorAll('.fbtabs a.act,.fbdock a.act').forEach(a => { const on = a.getAttribute('href') === location.pathname; a.classList.toggle('here', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); // New design is a page of its own (/lab/create)
       tabs.querySelectorAll('a[data-href]').forEach(a => { const on = Boolean(w.item) && a.dataset.href === w.item.href; a.classList.toggle('on', on); if (on) { a.setAttribute('aria-current', 'page'); if (!a.dataset.seen) { a.dataset.seen = '1'; try { a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch {} } } else { a.removeAttribute('aria-current'); delete a.dataset.seen; } });
     }
     return Boolean(w.item);
@@ -313,7 +314,7 @@ const autoCollapse = () => { if (!chosen()) { let touch = false; try { touch = m
 
   // What this person has been given (Team access, /team). The menu only shows what they can open; the service refuses the rest anyway, so if the answer cannot be
   // had the menu shows everything rather than nothing. A page that belongs to one module says so, plainly, when the person has not been given it.
-  const PAGE_MODULE = { '/contracts': 'contracts', '/intel': 'intel', '/prototypes': 'prototypes', '/builds/admin': 'builds', '/factories': 'factories', '/lab': 'lab', '/lab/studio': 'lab', '/lab/library': 'lab', '/lab/flats': 'lab', '/lab/shoe-flats': 'lab', '/lab/materials': 'lab', '/lab/sketches': 'lab', '/lab/recipe': 'lab', '/platform': 'platform', '/platform/map': 'platform', '/platform/pictures': 'platform', '/brand': 'brand' };
+  const PAGE_MODULE = { '/contracts': 'contracts', '/intel': 'intel', '/prototypes': 'prototypes', '/builds/admin': 'builds', '/factories': 'factories', '/lab': 'lab', '/lab/studio': 'lab', '/lab/library': 'lab', '/lab/flats': 'lab', '/lab/shoe-flats': 'lab', '/lab/materials': 'lab', '/lab/sketches': 'lab', '/lab/recipe': 'lab', '/lab/create': 'lab', '/platform': 'platform', '/platform/map': 'platform', '/platform/pictures': 'platform', '/brand': 'brand' };
   const toast = (text, key) => {
     if (!text) return; const id = 'fbNoAccess'; let el = document.getElementById(id);
     if (!el) { el = document.createElement('div'); el.id = id; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;top:84px;left:50%;transform:translateX(-50%);z-index:60;background:#141416;color:#fff;border-radius:14px;padding:12px 18px;font:400 14px/1.4 \'Space Grotesk\',system-ui,sans-serif;max-width:min(92vw,520px);box-shadow:0 12px 40px rgba(20,20,22,.3)'; document.body.appendChild(el); }

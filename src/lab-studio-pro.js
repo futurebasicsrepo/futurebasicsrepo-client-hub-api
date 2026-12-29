@@ -221,7 +221,7 @@
       { label: 'Versions: compare two side by side', kind: 'Piece', run: click('#verBtn') }, { label: 'See it in 3D', kind: 'Piece', run: click('#tryBtn') }, { label: 'Materials of this piece', kind: 'Piece', run: click('#matBtn') },
       { label: 'Spec sheet', kind: 'Piece', run: click('#specBtn') }, { label: 'Decoration sheet', kind: 'Piece', run: click('#decoBtn') }, { label: 'Tech pack: open it, or send what changed', kind: 'Piece', run: click('#packBtn') },
       { label: 'Bring an SVG back from Illustrator', kind: 'File', run: click('#impBtn') },
-      ...(window.FBLabNav?.openNew ? [{ label: 'New design', kind: 'Lab', run: () => window.FBLabNav.openNew() }] : []),
+      { label: 'New design', kind: 'Lab', run: () => { location.href = '/lab/create'; } },
       { label: 'Keyboard shortcuts', keys: '?', kind: 'Help', run: keysSheet },
       ...(window.PRO.extra || []).map(f => f()).flat()
     ].filter(c => c && c.label);

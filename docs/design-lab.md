@@ -103,14 +103,16 @@ So line plan → concept → Studio → pattern → tech pack is one press per s
 
 Journey J328 opens the Studio on a phone and checks each of these.
 
-**New design: one way in.** Staff and clients start a piece the same way: **+ New design** leads the Design Lab's row of tabs (the console's for staff, the Lab's own row for a client), sits on an empty Concepts page and in the Studio's concept picker, and leads the hub's Design Lab pills (`/lab?new=1` opens it on any Lab page). It offers:
-- **With AI:** what it is, a category and a few optional words. The piece is added to the room's own *Quick concepts* plan (made the first time; staff use one with no room) and 1–4 concepts are drawn for it, then the board opens on that plan.
-- **From a sketch:** the sketch pack (below).
-- **From scratch:** the Studio's blank-page form, focused (`/lab/studio?start=scratch`).
-- **A whole line:** Line plans, where the assistant drafts a season's pieces.
-- **Carry on:** every concept.
+**New design: one way in, straight to work.** **+ New design** leads the Design Lab's row of tabs (the console's for staff, the Lab's own row for a client), sits on an empty Concepts page and in the Studio's concept picker, leads the hub's Design Lab pills and is the round **+** on a phone. It opens **Create** (`/lab/create`, `src/lab-create.html`; an old `/lab?new=1` link goes there too): one line to type in, a **Library** and a **Generate** button that says what it costs before it is pressed.
 
-The launcher lives in `src/lab-nav.js` (`FBLabNav.openNew()`); anything marked `data-new-design` opens it.
+- **CAD** (the default, free, no AI). The words are matched to our own flats (`cadFromWords` in `src/lab-words.js`): what the piece is, the add-ons and parts it names, its colour. Up to three CADs come back, front and back. What was asked for and cannot be drawn yet is said in a line above them. Each downloads as a **PNG** at print size with no background (or a vector, chosen in the Make menu) through `POST /v1/lab/recipe/cad`, or opens in the Studio. Nothing is saved until one is opened.
+- **Concept picture** (AI, one generation each). The piece goes on the room's own **Quick concepts** plan and its concepts are drawn and checked as any other. A base, parts or a colour picked first go in its brief.
+- **Graphic** (AI, one each), kept in the graphics library. **On a model** (AI, three): one of your pieces from the front, three-quarter and back.
+- **The Library** is a drawer over the page: every base by shelf, then Pockets, Zips, Buttons, Hardware, Collars and Trims, with one search over all of it. **Your work** is the pieces made lately. The **Make** menu also leads to the recipe menu (step by step), a blank page, a line plan, and the embroidery and print files.
+
+`test/lab-words.test.js` covers the matching; journey J261 the page, on a phone and a wide screen.
+
+The links to it live in `src/lab-nav.js` and `src/console-nav.js`; anything marked `data-new-design` goes there.
 
 **The sketch pack** (`/lab/sketches`): every flat sketch we draw from, searchable and filtered by range (men's, women's, accessories) and style. Its **Catalogue** tab lists the supplier's 1,846 products to start from, with no prices (see "The Catalogue" below). Picking a sketch opens it in a sheet over the gallery (from the side on a wide screen, from the bottom on a phone), so nobody scrolls to find what to do next. In the sheet:
 

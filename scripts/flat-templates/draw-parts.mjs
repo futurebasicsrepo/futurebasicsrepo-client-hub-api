@@ -66,7 +66,7 @@ const P = [
   ['button-covered', 'buttons', 'Fabric-covered button', 'self cover blazer dress', .6, { vb: [200, 200], s: disc(Array.from({ length: 13 }, (_, i) => { const x = 22 + i * 13, h = Math.sqrt(Math.max(0, 82 ** 2 - (x - 100) ** 2)); return p(`M${x} ${f(100 - h)}V${f(100 + h)}`, { fill: 'none', w: 1, stroke: '#9a9a9a' }); }).join('') + c(100, 100, 84, T)) }],
 
   ['snap-ring', 'hardware', 'Ring snap, open', 'press stud popper prong jersey baby', .4, { vb: [200, 200], s: ring(cc(100, 100, 95), cc(100, 100, 52), { w: 4 }) + c(100, 100, 80, T) + c(100, 100, 62, T) }],
-  ['snap-cap', 'hardware', 'Snap, capped', 'press stud popper spring jacket', .6, { vb: [200, 200], s: disc(c(100, 100, 80) + c(100, 100, 70, T) + p('M58 74q14 -26 44 -28', T)) }],
+  ['snap-cap', 'hardware', 'Snap, capped', 'button press stud popper spring jacket', .6, { vb: [200, 200], s: disc(c(100, 100, 80) + c(100, 100, 70, T) + p('M58 74q14 -26 44 -28', T)) }],
   ['snap-socket', 'hardware', 'Snap, socket side', 'press stud popper back', .6, { vb: [200, 200], s: disc(c(100, 100, 62) + c(100, 100, 30, { fill: '#555' }) + p('M74 44v112M126 44v112', T)) }],
   ['snap-sew-on', 'hardware', 'Sew-on snap', 'press stud popper', .5, { vb: [200, 200], s: disc([[100, 28], [172, 100], [100, 172], [28, 100]].map(([x, y]) => c(x, y, 11, { fill: '#555' })).join('') + c(100, 100, 46) + c(100, 100, 20)) }],
   ['snap-magnetic', 'hardware', 'Magnetic snap', 'bag closure', .75, { vb: [200, 200], s: disc(c(100, 100, 70) + c(100, 100, 58, T) + c(100, 100, 22, { fill: '#555' })) }],

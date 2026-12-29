@@ -102,6 +102,17 @@
       next: { tour: 'lab-flats', label: 'Draw and change the flats' }
     },
     {
+      id: 'lab-create', title: 'Start generating',
+      match: () => path() === '/lab/create' && shown('#app'),
+      steps: [
+        { target: '#words', title: 'Say what you are making', do: 'Type the piece, its colour and its details: “olive cargo pants with a side-release buckle”.', why: 'The words are matched to our own flats, so the CAD comes back in a second or two, front and back.' },
+        { target: '#libBtn', title: 'Or pick from the library', do: 'Open the Library: every base, then pockets, zips, buttons, hardware, collars and trims. Tap what you want on the piece.', why: 'What you pick always goes on, whatever the words say.' },
+        { target: '#what', title: 'Choose what to make', do: 'A CAD is free. Switch to a concept picture, a graphic, or one of your pieces on a model.', why: 'Those are AI generations: the button says how many before you press it.' },
+        { target: '#gen', title: 'Generate', do: 'Press Generate. Save a CAD as a PNG, or open it in the Studio.', why: 'Nothing is saved to your room until you open a piece.' }
+      ],
+      next: { tour: 'lab-flats', label: 'Draw and change the flats' }
+    },
+    {
       id: 'lab-recipe', title: 'Design by picking',
       match: () => path() === '/lab/recipe' && shown('#app'),
       steps: [

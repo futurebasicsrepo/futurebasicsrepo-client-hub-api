@@ -43,6 +43,16 @@ The ones to lead with are first.
 
 **How the Lab is laid out on a phone (useful for any screen recording):** it moves like an app. A dock along the foot of the screen has **Plan · Design · + · Library · Hub**, and the round **+** in the middle is New design. Plan holds Line plans and Assortment; Design holds Concepts, the Studio and the Recipe menu; Library holds the Sketch pack, Graphics & techniques and Materials. Each page opens on its work: long introductions fold to two lines with More under them.
 
+### Create (open every video here)
+`/lab/create`. The first screen: "Start generating", a fan of our own CADs, and one line to type in.
+
+- Type "boxy black hoodie with a cargo pocket and a two-way zip" and press Generate: up to three **CADs** appear in a second or two, front and
+  back, in black, with the pocket and the zip on them. CADs are free and use no AI.
+- **PNG** saves the CAD at print size (3,000 px) with no background. **Open in the Studio** carries it on to flats, pattern and tech pack.
+- The **Library** drawer has every base and 275 parts (pockets, zips, buttons, hardware, collars, trims) with one search. Tap to add.
+- The **Make** menu switches to a **concept picture**, a **graphic**, or a piece **on a model** (these are AI generations; the button says how
+  many before it is pressed). On a phone the microphone takes the words down.
+
 ### Recipe menu (lead with this)
 `/lab/recipe`. Design by picking, the way you would order food.
 

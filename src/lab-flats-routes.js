@@ -24,7 +24,7 @@ import { footwearViews, flatsSheet, viewsMarkup } from './lab-footwear-views.js'
 import { plushViews, plushSheet } from './lab-plush-views.js';
 import { partLooks } from './lab-looks.js';
 import { logoWords } from './lab-logos.js';
-import { cadPng } from './lab-cad.js';
+import { cadPng, clearPage, sendDrawing } from './lab-cad.js';
 import sharp from 'sharp';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -49,6 +49,8 @@ import { brandDoc, fact, table, safe, INK, DIM, LINE } from './brand-pdf.js';
 import { imageConfig, openaiEdit } from './check.js';
 import { callJsonSchema, nearestName } from './studio.js';
 import { FLAT_TEMPLATES } from './lab-flat-templates.js';
+import { cookRecipe } from './lab-recipe.js';
+import { hexOf } from './lab-flats.js';
 import { rankTemplates, candidateTemplates, tagMarks, viewsOf, viewLabel, sideOf, wrapStyle, upgradePlacements, techniqueFits, surfaceOf } from './lab-flats.js';
 import { tagFaceSvg } from './lab-tags.js';
 import { washWords, washPrompt, cleanWash, washShrink, washSoft } from './lab-wash.js';
@@ -583,6 +585,16 @@ export function registerLabFlatsRoutes(app, d) {
   // the areas the image model redrew, as data URLs for the same reason
   const editHrefsOf = async params => { const ids = [...new Set([...(params.edits || []).filter(e => e.type === 'ai').map(e => e.art), ...['front', 'back'].map(v => params.drawn?.[v]).filter(Boolean), ...['front', 'back'].map(v => params.markup?.[v]?.art).filter(Boolean)])]; if (!ids.length) return {};
     return Object.fromEntries((await pool.query('select id, png from lab_art where id = any($1::uuid[])', [ids])).rows.map(r => [r.id, `data:image/png;base64,${r.png.toString('base64')}`])); };
+
+  // a CAD flat from picks alone, before anything is saved (the Create page): { base, addons, parts, colour: { name, hex }, view } → a PNG at
+  // print size with no background, or ?as=svg the vector. No AI, so nothing is charged; nothing is kept until the piece is opened
+  app.post('/v1/lab/recipe/cad', { preHandler: pre }, async (req, reply) => {
+    const b = req.body || {}, hex = hexOf(b.colour?.hex), r = cookRecipe({ base: b.base, addons: b.addons, parts: b.parts, system: hex ? { name: 'Colour', colours: [{ name: clip(b.colour?.name, 40) || hex, hex }] } : null }); if (r.error) return bad(reply, r.error);
+    if (r.start) return bad(reply, 'This one opens as its own drawing. Open it in the Studio and download it there.', 409);
+    const view = b.view === 'back' ? 'back' : 'front'; await prepMasks(r.params);
+    const svg = renderSvg(r.params, view, { maskHref, scale: FLAT_SCALE, templateSvg, partHref, showDims: false, plain: true, raster: true });
+    return sendDrawing(reply.header('cache-control', 'no-store'), req.query?.as === 'svg' ? clearPage(svg) : svg, { name: `${dlSlugOf(b.name || r.name)}-cad-${view}`, as: req.query?.as === 'svg' ? '' : 'png', clear: true });
+  });
 
   // ---- an area of the flat redrawn by the image model ----
   const redraws = new Map(), dayOf = () => new Date().toISOString().slice(0, 10), redrawCap = () => Math.max(0, Number(env.LAB_DAILY_FLAT_AI ?? 60) || 0);
