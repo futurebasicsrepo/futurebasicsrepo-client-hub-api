@@ -19,6 +19,10 @@ await journey('J190', 'Team access: owners give each person modules, everyone el
     // only the owners can see or change it
     ok((await call('/v1/staff-access')).status === 401 && (await call('/v1/staff-access', { token: room.token })).status === 403, 'signed out and client sessions cannot read it');
     ok((await P('/v1/staff-access')).status === 403 && /Danielle and Kyle/.test((await P('/v1/staff-access')).json.error) && (await P(`/v1/staff-access/users/${patId}`, { method: 'PUT', body: { modules: MODULE_IDS } })).status === 403, 'a teammate cannot read or change who sees what');
+    // the owners' trading floor (src/trading-routes.js): where it lives is told to an owner and to nobody else
+    { const own = await call('/v1/trading/config', { token: kyleT }), pat = await P('/v1/trading/config');
+      ok(own.status === 200 && ['floor', 'wall', 'family'].every(k => /^https:\/\//.test(own.json[k])) && own.json.views.length === 6, 'an owner is told where the trading floor is', own.json);
+      ok((await call('/v1/trading/config')).status === 401 && (await call('/v1/trading/config', { token: room.token })).status === 403 && pat.status === 403 && codeOf(pat) === 'OWNER_ONLY' && !/https?:/.test(JSON.stringify(pat.json)), 'signed out, a client and a teammate are not', pat.json); }
     const list = await O(''); ok(list.status === 200 && list.json.modules.length === MODULE_IDS.length && list.json.presets.length >= 3 && list.json.team.some(p => p.email === PAT) && list.json.team.filter(p => p.owner).length >= 2, 'the owners see the modules, the presets and the whole team', list.json.error);
 
     // the owners say what new people start with: nothing
@@ -102,6 +106,17 @@ await journey('J191', 'Team access in a browser: the owners open the page and gi
     ok(/Contracts/.test(await page.innerText('#log')) && /by kyle@/.test(await page.innerText('#log')), 'the change shows under Recent changes');
     await page.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || process.env.JOURNEY_TMP || '/tmp'}/team-access.png`, fullPage: false }).catch(() => {});
 
+    // the owners' own section: Trading floor is in an owner's menu, and its page opens on the tab in the address and fills the window.
+    // The floor itself is another service: nothing outside this server is loaded here, so the frame stays empty.
+    { const tabs = await page.$$eval('.fbtabs [data-tabs="trading"] a[data-nav]', as => as.map(a => a.textContent.trim() + (a.dataset.owner === '1' ? '' : ' (not owner only)')));
+      ok(await page.locator('.fbside a[data-section="trading"]:not([hidden])').count() === 1 && tabs.join('|') === 'Floor|Digest|Desks|Record|Signals|Accounts|Chart wall|Family', 'an owner has Trading floor in the menu, and every part of it is for owners only', tabs);
+      const tp = await oc.newPage(); tp.on('pageerror', e => errs.push(String(e))); await tp.route(u => !u.href.startsWith(BASE), r => r.abort());
+      await tp.goto(`${BASE}/trading#record`, { waitUntil: 'domcontentloaded' }); await tp.waitForSelector('#app:not(.hidden) #stage', { timeout: 8000 });
+      await tp.waitForFunction(() => document.querySelector('.fbtabs a[data-href="/trading#record"].on'), null, { timeout: 8000 }).catch(() => {}); await sleep(400);
+      const st = await tp.evaluate(() => ({ on: [...document.querySelectorAll('.fbtabs a.on')].map(a => a.textContent.trim()), scroll: document.documentElement.scrollHeight - innerHeight, bottom: Math.round(document.querySelector('#stageBox').getBoundingClientRect().bottom), vh: innerHeight, pop: document.querySelector('#pop').href, sandbox: document.querySelector('#stage').getAttribute('sandbox') }));
+      ok(st.on.join() === 'Record' && st.scroll <= 0 && Math.abs(st.bottom - st.vh) <= 1 && /^https:\/\/[^/]+\/#record$/.test(st.pop) && !/top-navigation/.test(st.sandbox), 'its page opens on the tab in the address, fills the window under the tab row, and the frame cannot move the console', st);
+      await tp.close(); }
+
     // a person with only Contracts and Brand
     await O(`/users/${patId}`, { method: 'PUT', body: { modules: ['contracts', 'brand'] } });
     const pc = await b.newContext({ viewport: { width: 1280, height: 900 } }); await pc.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); } catch {} }, patT);
@@ -115,6 +130,8 @@ await journey('J191', 'Team access in a browser: the owners open the page and gi
     await pp.goto(`${BASE}/factories`, { waitUntil: 'networkidle' }); await pp.waitForSelector('#fbWall', { timeout: 8000 });
     ok(/not turned on for you/.test(await pp.innerText('#fbWall')) && /Factories/.test(await pp.innerText('#fbWall')) && /Kyle or Danielle/.test(await pp.innerText('#fbWall')), 'a page they were not given says so and who to ask');
     await pp.goto(`${BASE}/team`, { waitUntil: 'networkidle' }); ok(await pp.locator('#fbWall, #needSignin:not(.hidden)').count() >= 1, 'the Team access page is closed to them');
+    await pp.route(u => !u.href.startsWith(BASE), r => r.abort()); await pp.goto(`${BASE}/trading`, { waitUntil: 'networkidle' }); await pp.waitForSelector('#fbWall', { timeout: 8000 });
+    ok(/only for Danielle and Kyle/.test(await pp.innerText('#fbWall')) && await pp.locator('#denied:not(.hidden)').count() === 1 && !(await pp.getAttribute('#stage', 'src')) && await pp.locator('.fbside a[data-section="trading"]:not([hidden])').count() === 0, 'the Trading floor is closed to them: no section in the menu, no page, and no address in the frame');
     await pc.close();
     ok(errs.length === 0, 'no page errors', errs);
   } finally {

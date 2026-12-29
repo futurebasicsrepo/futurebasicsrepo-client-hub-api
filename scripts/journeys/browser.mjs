@@ -752,7 +752,7 @@ await journey('J112', 'the Sales page in a browser: Today, adding a contact, log
   sql(`delete from sales_contacts where email='dana-${tag}@salon.test'`);
 });
 
-await journey('J118', 'the work console menu: eight sections down the left, the section you are in as one row of tabs across the top, the same on every staff page; one part of a page at a time; collapses, becomes a drawer on a phone, and is absent when signed out', async () => {
+await journey('J118', 'the work console menu: its sections down the left (the team\'s eight, and the owners\' Trading floor), the section you are in as one row of tabs across the top, the same on every staff page; one part of a page at a time; collapses, becomes a drawer on a phone, and is absent when signed out', async () => {
   const r = await room('118', { wait: false });
   const admin = await forge({ sub: sql(`select id from users where lower(email)='${r.email}'`), clientId: r.clientId, role: 'admin', email: 'kyle@thefuturebasics.com' });
   const W = 'http://work.localhost:3123';
@@ -760,7 +760,7 @@ await journey('J118', 'the work console menu: eight sections down the left, the 
   const page = await ctx.newPage(); page.errs = []; page.on('pageerror', e => page.errs.push(e.message));
   await page.goto(`${W}/admin`, { waitUntil: 'networkidle' }); await page.waitForSelector('#app:not(.hidden)', { timeout: 15000 }); await page.waitForSelector('.fbside nav', { timeout: 5000 }); await sleep(600);
   const sections = await page.$$eval('.fbside a[data-section]', e => e.map(x => x.querySelector('.lbl').textContent));
-  ok(sections.join('|') === 'My day|Inbox|Clients|Sales|Design Lab|Money|Sites & health|Settings', 'eight sections down the left, in the order the day goes', sections);
+  ok(sections.join('|') === 'My day|Inbox|Clients|Sales|Design Lab|Money|Trading floor|Sites & health|Settings', 'the sections down the left, in the order the day goes: the team\'s eight, and Trading floor for an owner', sections);
   const parts = await page.$$eval('.fbtabs a[data-nav]', e => e.map(x => x.textContent.trim()));
   ok(['My day', 'Messages', 'Chats', 'Contacts', 'Clients', 'Tasks', 'Fair contacts', 'Today', 'Pipeline', 'Opportunities', 'Intelligence', 'Site prototypes', 'Builds showcase', 'Automations', 'Press', 'Projects', 'Waiting on approval', 'Production attention', 'Factories', 'Assistant learning', 'Payment gate', 'Platform health', 'Connections', 'Line plans', 'Studio', 'Research'].every(l => parts.some(p => p.startsWith(l))), 'every place the old menu led to is still one of the parts', parts);
   ok(await page.$eval('header', h => h.getBoundingClientRect().left) <= 1 && await page.$eval('#app', a => a.getBoundingClientRect().left) >= 220, 'the header spans the page and the content sits to the right of the menu');
@@ -2095,9 +2095,9 @@ await journey('J202', 'Client cards newest first and sortable, the menu finds, a
   await page.selectOption('#clientSort', 'newest'); await page.fill('#clientFind', `oldest ${tag}`); ns = await names(); ok(ns.length === 1 && /Aaa Oldest/.test(ns[0]) && /1 of/i.test(await page.innerText('#clientShown')), 'the box narrows the cards and says how many', ns.join('|'));
   await page.fill('#clientFind', '');
 
-  // the menu: eight sections, Jump to, the Design Lab as one section
+  // the menu: its nine sections (Trading floor is drawn for everyone and shown to the owners), Jump to, the Design Lab as one section
   await page.waitForSelector('.fbside nav'); await sleep(900);
-  ok(await page.locator('.fbside a[data-section]').count() === 8 && await page.locator('.fbside a[data-section="lab"]').count() === 1, 'the menu has eight sections and the Design Lab as one of them');
+  ok(await page.locator('.fbside a[data-section]').count() === 9 && await page.locator('.fbside a[data-section="lab"]').count() === 1, 'the menu has its nine sections and the Design Lab as one of them');
   await page.fill('#fbJump', 'pipel'); ok(await page.locator('#fbJumpList a[data-href="/sales#pipeline"]').isVisible() && await page.locator('#fbJumpList a[data-href="/sales#contacts"]').count() === 0, 'Jump to lists only what matches, from any section');
   await page.fill('#fbJump', '');
 
