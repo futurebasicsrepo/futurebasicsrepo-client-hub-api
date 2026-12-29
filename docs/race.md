@@ -380,18 +380,45 @@ screen, and the Skate tab goes to them.
   street is long and no longer than since it started, and the score is no more than a run can average. A win is kept in `race_wins` under
   `skate-<city>`, so it sits beside the race wins. The score itself stays on the device.
 
+### Falling
+
+What was hit, how high it is and how fast decide how she comes off (`src/race/falls.js`, no browser in it): nine ways, each a few poses and when
+they are reached, which `skate.js` eases between while the board goes its own way.
+
+| | When |
+|---|---|
+| Over the top | something low (a car, a bench, a hydrant) with ground beyond it: over it and down on the far side |
+| Splat | a wall, or something low with a wall right behind it |
+| Wrapped a pole | a lamp, a tree, a signal |
+| Rail check, Slipped out, Rolled it out | the balance lost on a grind or a manual; a landing gone wrong at an ordinary speed |
+| Ragdoll | a bad landing at speed |
+| Ran it out | a manual or a landing lost at a slow roll |
+| Splash | a fountain |
+
+- After a moment any trick button gets her straight up; otherwise she takes her time (0.8 to 2.5 s).
+- Each new one is called out ("New crash · 3 of 9") and kept on the device; the run that finds the ninth gets 10,000 points once.
+- The tests ride into each thing, and check that every fall ends on her feet, that no pose jumps, and that nobody lands inside anything.
+
 ### Hopping off
 
 Beside each run there are places where locals are playing, and she can get off the board and join in:
 
-| | Soccer cage | Hoops court |
-|---|---|---|
-| Philadelphia | the Parkway between 20th and 21st | by Logan Circle |
-| San Francisco | Huntington Park, at the top of Nob Hill | California Street, among the banks |
+| | Soccer cage | Hoops court | Taproom |
+|---|---|---|---|
+| Philadelphia | the Parkway between 20th and 21st | by Logan Circle | the Parkway Taproom |
+| San Francisco | Huntington Park, at the top of Nob Hill | California Street, among the banks | Old St Mary’s Taproom |
 
 A pin and a beam of light mark each. Within about 17 m of it a **Hop off** button is offered (E on a keyboard, up on a controller's cross). Pressed in the
 middle of a trick, it waits for the wheels to be down. The run waits where it was, clock included, and what the game was worth is added to
-the score: at most 8,000, once for each place in a run. Leaving early (the ✕) goes back to the board with nothing.
+the score, once for each place in a run: **Play again** on the result is for the fun of it. Leaving early (the ✕) goes back to the board with nothing.
+
+In both games:
+
+- **The third button** (Shift, M or I on a keyboard) is ringed by the wind there is left. It is a sprint; with the ball and somebody close it is
+  a move past them. A move costs wind, and one used over and over is read.
+- **Matches won in a row** make the next side better, in four steps, and a win worth 1,000 more each step. Losing starts it again. It is kept on the device.
+- **A goal, a dunk or the winning basket is shown again**, slower and from close by; a tap skips it. People from the street come over to watch.
+- **The result** has both sides' numbers.
 
 - **Where they are set:** `skate.spots` in `scripts/race/cities.mjs`: what is played, metres along the run, which side, how far from the
   middle of the street, who is there and what they say. The city keeps its trees, people, lamps and flags out of them (`FBPitch.holds`). On a
@@ -407,7 +434,8 @@ the score: at most 8,000, once for each place in a run. Leaving early (the ✕) 
   The player keeps the skater throughout. The ball comes back off the boards, so there are no throw-ins.
 - **Controls:** the same stick and two buttons. With the ball, hold **Shoot** for power and let go (the stick picks the corner), or
   **Pass** to whoever the stick points at. Without it, **Tackle** slides in, and **Call** asks a teammate for the ball. The stick follows the
-  screen: on an upright phone the player attacks up the screen, on a wide one from left to right.
+  screen: on an upright phone the player attacks up the screen, on a wide one from left to right. A ring shows who a pass would go to.
+- **More to do:** **Turn** takes the ball past a man; Shoot held as a pass arrives strikes it first time.
 - **What it is worth:** 1,000 points a goal and 5,000 for winning.
 - **How hard it is:** the side that is behind tries a little harder. A test plays whole matches: two automatic sides win about half each,
   a player who stands still nearly always loses, and one who runs at goal and shoots for the corners nearly always wins.
@@ -419,10 +447,25 @@ the score: at most 8,000, once for each place in a run. Leaving early (the ✕) 
 - **Shooting:** hold **Shoot** to jump and let go at the top, when the dial beside the player's head is in its green part. A shot let go
   there with nobody close goes in; one let go early or late mostly does not, and a hand in the way makes it harder. Close to the rim it is a
   layup, with no timing to it, or a dunk with a run at it.
+- **More to do:** the third button is a crossover, which can leave a defender on the floor; hold Shoot under the rim as a pass comes for an
+  alley-oop; send the ball to a team-mate under the rim for theirs. Three baskets in a row and the player is on fire until a miss.
 - **Without the ball:** **Block** jumps (also for a rebound), **Steal** reaches in, and either button asks a teammate for the ball. The
   camera stands behind the play, so up on the stick is always towards the basket.
 - **What it is worth:** 700 a point and 4,500 for winning.
 - The tests play whole games: even sides win about half each, standing still loses, and shots go in as their timing says.
+
+### The taproom
+
+An open-fronted brick bar on each run (`src/race/bar.js`; `kind: 'bar'` in `skate.spots`). Go in like a match, and order; the run waits.
+
+- **A beer** is poured, slid along the counter and drunk. For 45 s the board wanders a little and balance is harder, more so after the second and third.
+- **A root beer** is all sugar: 15% faster for 45 s. **Water** steadies her again.
+- **Who is served:** the first time, the bartender asks to see ID, and the board on the wall says beer is 21 and over. After three beers in a run it is water.
+  Neither is a real age check: the game does not know how old a player is.
+- **Lou** (Philadelphia) and **Rosa** (San Francisco) speak every line; the words are in `scripts/race/voices/crowd-lines.json` under `bar-lou` and
+  `bar-rosa`. "Anything going on?" gets a tip about the street.
+- What is left of either drink is counted down under the speed.
+- The glass is where the hand is: `player.js` works out where the lips are and brings the glass and the arm to them (`act: 'sip'`).
 
 ### The story: the crew
 
@@ -509,6 +552,11 @@ The line runs down the middle of California Street: two tracks with their slot, 
 skater (`src/race/cable.js`). Where each car is belongs to the rules (`movers` in `skate.js`), so skating into one is a bail like any other.
 Nothing to skate is put on their track. The car is our own drawing: it carries no company's name or number.
 
+### Parked cars
+
+Every car at a kerb, on either run, is one of the game's own road cars with wheels and glass (`src/race/parked.js`). `city.js` decides where they stand,
+and takes out any that would be through a tree or a lamp, in a place kept clear, or in another car.
+
 ### An everyday street
 
 A street with `kerbside` in its theme is dressed as one, in place of planters and hedges: a lane of parked cars and a raised kerb, trees in the
@@ -565,6 +613,8 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The people on the street, and their models | `src/race/crowd.js`; `src/race/real/walk-<who>.glb`, made by `scripts/race/skater/crowd.py` and `crowd-atlas.mjs` |
 | What everybody says | `src/race/voice.js`; `src/race/voices/`, made by `scripts/race/voices/` |
 | Hedges, flowers and café tables | `src/race/green.js` |
+| The ways to fall | `src/race/falls.js` |
+| The taproom | `src/race/bar.js` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
 | Cars parked along an everyday street | `src/race/parked.js` |

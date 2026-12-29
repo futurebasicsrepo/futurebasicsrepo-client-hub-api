@@ -8,7 +8,7 @@
  *
  *   FBChart.create({ $, hud, T, scene, c, track, course, real, at, ground, marks, flights, places, buzz, hold(on), title }) →
  *     { tick(me, now), open(), close(), pick(id), get dest() }
- *   places() → [{ id, face: 'talk' | 'soccer' | 'hoops' | 'bag', name, sub, x, y, s, open }], s: metres along the course; open: it can be gone to now
+ *   places() → [{ id, face: 'talk' | 'soccer' | 'hoops' | 'bar' | 'bag', name, sub, x, y, s, open }], s: metres along the course; open: it can be gone to now
  */
 (function () {
   'use strict';
@@ -20,6 +20,7 @@
     if (kind === 'talk') { g.beginPath(); g.moveTo(-6, -5); g.lineTo(6, -5); g.lineTo(6, 3); g.lineTo(-1, 3); g.lineTo(-4, 6.5); g.lineTo(-4, 3); g.lineTo(-6, 3); g.closePath(); g.fill(); g.fillStyle = on ? GOLD : '#8b9098'; for (const q of [-3, 0, 3]) { g.beginPath(); g.arc(q, -1, 1, 0, TAU); g.fill(); } }
     else if (kind === 'soccer') { g.beginPath(); g.arc(0, 0, 6.6, 0, TAU); g.fillStyle = '#fff'; g.fill(); g.stroke(); g.fillStyle = INK; g.beginPath(); for (let i = 0; i < 5; i++) g.lineTo(2.7 * Math.sin(i * TAU / 5), -2.7 * Math.cos(i * TAU / 5)); g.fill(); for (let i = 0; i < 5; i++) { const a = i * TAU / 5; g.beginPath(); g.moveTo(2.7 * Math.sin(a), -2.7 * Math.cos(a)); g.lineTo(6.2 * Math.sin(a), -6.2 * Math.cos(a)); g.stroke(); } }
     else if (kind === 'hoops') { g.beginPath(); g.arc(0, 0, 6.6, 0, TAU); g.fillStyle = '#e07b39'; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-6.6, 0); g.lineTo(6.6, 0); g.moveTo(0, -6.6); g.lineTo(0, 6.6); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.arc(s * 8.4, 0, 5.6, s > 0 ? 2.25 : -0.9, s > 0 ? 4.03 : 0.9); g.stroke(); } }
+    else if (kind === 'bar') { g.beginPath(); g.moveTo(-5, -5); g.lineTo(3.5, -5); g.lineTo(2.6, 6.5); g.lineTo(-4.1, 6.5); g.closePath(); g.fill(); g.beginPath(); g.arc(4, 0, 2.6, -Math.PI / 2, Math.PI / 2); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(-3, -5, 2, 0, TAU); g.arc(0, -5.6, 2.3, 0, TAU); g.arc(2.6, -5, 1.8, 0, TAU); g.fill(); }
     else { g.fillRect(-5, -2.5, 10, 8.5); g.beginPath(); g.arc(0, -2.5, 3, Math.PI, 0); g.stroke(); }
     g.restore();
   }

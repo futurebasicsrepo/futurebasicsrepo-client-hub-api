@@ -161,7 +161,7 @@
 .fbr-bal.warn i{background:#ff5a4f}
 .fbr-skate .fbr-speed{max-width:none}
 @media (max-height:500px) and (orientation:landscape){
-  .fbr-call{top:20%}.fbr-combo{top:calc(20% + 44px)}
+  .fbr-call{top:20%}.fbr-combo{top:calc(20% + 80px)}
   .fbr-bal{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 96px)}
   .fbr-skatebtn{padding:10px 14px}.fbr-skatebtn b{font-size:18px}
 }
@@ -424,9 +424,22 @@
 .fbr-places span{flex:1;min-width:0}.fbr-places b{display:block;font-size:16px;line-height:1.2}.fbr-places small{display:block;font-size:13px;opacity:.75;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fbr-places i{font:600 12.5px/1 var(--mono);color:#f6c343}
 .fbr :is(.fbr-dial,.fbr-places button,.fbr-chart header button):focus-visible{outline:2.5px solid #fff;outline-offset:3px}
 @media (min-width:820px){.fbr-places{left:auto;right:18px;bottom:18px;width:380px;max-height:62%;border-radius:24px}.fbr .fbr-dial{width:138px;height:138px}.fbr-skate:not(.soccer) .fbr-job{top:calc(max(12px,env(safe-area-inset-top)) + 310px)}}
-@media (max-height:500px) and (orientation:landscape){.fbr-nav{top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:auto;left:50%;transform:translateX(92px);width:auto;display:flex;align-items:center}.fbr .fbr-dial{width:88px;height:88px}.fbr-places{left:auto;right:12px;bottom:12px;top:74px;max-height:none;width:320px;border-radius:20px;align-content:start}.fbr-skate:not(.soccer) .fbr-job{top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:12px}}
+@media (max-height:500px) and (orientation:landscape){.fbr-skate .fbr-goal{right:calc(50% - 80px)}.fbr-nav{top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:auto;left:50%;transform:translateX(92px);width:auto;display:flex;align-items:center}.fbr .fbr-dial{width:88px;height:88px}.fbr-places{left:auto;right:12px;bottom:12px;top:74px;max-height:none;width:320px;border-radius:20px;align-content:start}.fbr-skate:not(.soccer) .fbr-job{top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:12px}}
 @media (prefers-reduced-motion:reduce){.fbr-places{animation:none}}
 
 /* what people on the pavement say, over their heads */
 .fbr-bubbles{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}.fbr-bubbles p{position:absolute;left:0;top:0;margin:0;max-width:220px;width:max-content;padding:7px 12px 8px;border-radius:15px;background:#fff;color:#141416;font-size:15px;font-weight:600;line-height:1.2;text-align:center;opacity:0;transition:opacity .14s;will-change:transform;transform-origin:50% 100%;box-shadow:0 6px 20px rgba(0,0,0,.28)}.fbr-bubbles p.on{opacity:1}.fbr-bubbles p::after{content:"";position:absolute;left:50%;bottom:-5px;width:12px;height:12px;margin-left:-6px;background:inherit;border-radius:0 0 3px 0;transform:rotate(45deg)}
-.fbr-hud:is(.soccer,.talk,.mapped) .fbr-bubbles{display:none}
+.fbr-hud:is(.talk,.mapped,.replay) .fbr-bubbles{display:none}
+/* the speed, under the map */
+.fbr-skate .fbr-nav .fbr-speed{position:static;transform:none;padding:5px 11px;border-radius:999px;gap:5px}.fbr-nav .fbr-speed b{font-size:19px}.fbr-nav .fbr-speed .fbr-mono{font-size:10px}
+@media (orientation:portrait) and (max-width:560px){.fbr-skate .fbr-lights{margin:12px 0 0 -14px}.fbr-skate .fbr-tip{top:calc(max(12px,env(safe-area-inset-top)) + 274px);font-size:13px;line-height:1.4;padding:10px 14px}.fbr-skate:not(.soccer) .fbr-call{left:12px;right:136px;top:max(27%,calc(max(12px,env(safe-area-inset-top)) + 192px));font-size:7.6vw;width:auto;transform-origin:50% 50%}.fbr-skate .fbr-combo{left:calc(50% - 62px);top:calc(max(27%,max(12px,env(safe-area-inset-top)) + 192px) + 84px)}}
+@media (max-height:500px) and (orientation:landscape){.fbr-skate:not(.soccer) .fbr-call{left:172px;right:calc(50% - 84px);top:calc(max(12px,env(safe-area-inset-top)) + 8px);font-size:26px}.fbr-skate .fbr-combo{left:calc(25% + 128px);top:calc(max(12px,env(safe-area-inset-top)) + 100px)}}
+/* the third button in a match: a sprint, or the trick that gets past somebody, ringed by the wind there is left for it */
+.fbr-extra{right:0;top:0;width:38%}.fbr-extra span{font-size:10px;letter-spacing:.08em}.fbr-extra u{position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(#f6c343 calc(var(--w,1)*360deg),rgba(255,255,255,.12) 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))}.fbr-extra.out{opacity:.55}.fbr-extra.on{background:#f6c343;color:#141416}
+/* a goal or a dunk shown again */
+.fbr-again{position:absolute;left:0;right:0;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 26px);margin:0;display:none;flex-direction:column;align-items:center;gap:4px;text-align:center;pointer-events:none}.fbr-again b{font:700 28px/1 var(--sans);letter-spacing:-.02em}.fbr-again span{font-size:14px;opacity:.8}.fbr-hud.replay .fbr-again{display:flex}.fbr-hud.replay :is(.fbr-stick,.fbr-btns,.fbr-call,.fbr-say,.fbr-job){display:none}.fbr-hud.replay::before,.fbr-hud.replay::after{content:"";position:absolute;left:0;right:0;height:9%;background:#000}.fbr-hud.replay::before{top:0}.fbr-hud.replay::after{bottom:0;z-index:-1}.fbr-hud.replay .fbr-match{top:calc(9% + 12px)}
+.fbr-result table{width:100%;border-collapse:collapse;margin:0 0 12px;font-size:15px}.fbr-result th{font:600 12px/1 var(--mono);text-align:right;opacity:.7;padding:0 0 6px}.fbr-result td{padding:7px 0;border-top:1px solid rgba(255,255,255,.14);font-variant-numeric:tabular-nums}.fbr-result td+td{text-align:right;width:64px;font-weight:600}.fbr-result>div{display:grid;gap:8px}.fbr .fbr-result [data-rematch]{background:rgba(255,255,255,.12)!important;color:#fff!important}
+.fbr-hud.soccer .fbr-btns i{font-family:var(--sans);text-transform:none;letter-spacing:0;font-weight:600;font-size:16px;background:rgba(20,20,22,.66);border-color:rgba(255,255,255,.55)!important;text-align:center;line-height:1.05}.fbr-hud.soccer .fbr-btns .fbr-extra span,.fbr-hud.soccer .fbr-btns .fbr-brake{font-size:14px;letter-spacing:0}.fbr-hud.soccer .fbr-btns .on{background:#fff;color:#141416}.fbr-hud.soccer .fbr-btns .fbr-extra.on{background:#f6c343}
+/* at the bar, and what it did */
+.fbr-order{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;align-content:start}.fbr-order:empty{display:none}.fbr .fbr-order .fbr-btn{width:100%;margin:0;min-height:48px;background:rgba(255,255,255,.12);color:#fff;border:0;font-size:15px;padding:10px 12px}.fbr .fbr-order .fbr-btn:first-child{background:#fff;color:#141416}
+.fbr-boost{margin:0;padding:5px 11px;border-radius:999px;background:#c1121f;color:#fff;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.fbr-boost[hidden]{display:none}

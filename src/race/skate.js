@@ -167,6 +167,7 @@
     // what the figure is easing towards, and where it is now
     const now = { hip: V(0, 0, 0.98), neck: V(0, -0.05, 1.42), fF: V(0.26, 0, 0.185), fB: V(-0.28, 0, 0.185), hF: V(0.3, -0.2, 1.0), hB: V(-0.32, -0.12, 1.0) }, want = { hip: V(0, 0, 0), neck: V(0, 0, 0), fF: V(0, 0, 0), fB: V(0, 0, 0), hF: V(0, 0, 0), hB: V(0, 0, 0) };
     const kF = V(0, 0, 0), kB = V(0, 0, 0), eF = V(0, 0, 0), eB = V(0, 0, 0), hpF = V(0, 0, 0), hpB = V(0, 0, 0), sF = V(0, 0, 0), sB = V(0, 0, 0), hintF = V(0.55, -1, 0.05), hintB = V(0.10, -1, 0.05), hintE = V(0, 0.75, -0.8);
+    let fell = null, fYaw = 0, fPitch = 0, fRoll = 0, fSpin = 0, fHigh = 0, boardAt = 0, boardV = 0, boardTurn = 0; const bodyQ = new T.Quaternion(), upQ = new T.Quaternion(), hipW = V(0, 0, 0), padW = V(0, 0, 0), UP = V(0, 0, 1); // a fall as it goes (falls.js)
     let roll = 0, yaw = 0, pitch = 0, fall = 0, phase = 0, swing = 0, tip = 0;
     pose.push = 0; pose.fall = 0; pose.lift = 0; pose.open = 0.45; // how far into a push and a fall she is, and how far she is lifted to stay on top of the road
     // me: the skater in the run (roam.js); where: { x, y, h, z, pitch } on the ground; t: seconds
@@ -197,8 +198,9 @@
       // down: the jointed figure is tipped over as a whole; the real one is laid on the road on its side, a hand out in front
       if (bailed && !rig) { want.hF.set(0.6, -0.3, 0.6); want.hB.set(0.45, 0.35, 0.7); want.fF.set(-0.2, 0.1, 0.3); want.fB.set(-0.6, -0.1, 0.25); }
       if (bailed && rig) { want.hip.set(0.4, 0.04, 0.2); want.neck.set(0.92, -0.04, 0.3); want.hF.set(1.3, -0.28, 0.1); want.hB.set(0.85, 0.3, 0.34); want.fF.set(-0.3, 0.1, 0.16); want.fB.set(-0.5, -0.22, 0.14); }
+      const F = bailed && window.FBFalls && me.fall, fr = F ? window.FBFalls.at(F.kind, F.t, F.low) : null; if (fr) { for (const [j, w] of [['hip', want.hip], ['neck', want.neck], ['hL', want.hF], ['hR', want.hB], ['fL', want.fF], ['fR', want.fB]]) w.set(fr[j][1], -fr[j][0], fr[j][2]); if (fell !== F) { fell = F; boardAt = 0; boardV = F.v * fr.board; boardTurn = 0; } }
       open0 = lerp(open0, slide || bailed ? 0.05 : pushing ? 0.5 : air ? 0.4 : grind ? 0.42 : 0.5, Math.min(1, dt * 8)); pose.open = open0;
-      const k = Math.min(1, dt * (flip || bailed || (air && at < 0.2) ? 20 : pushing ? 16 : 12)); for (const key of Object.keys(now)) now[key].lerp(want[key], k);
+      const k = Math.min(1, dt * (fr ? 24 : flip || bailed || (air && at < 0.2) ? 20 : pushing ? 16 : 12)); for (const key of Object.keys(now)) now[key].lerp(want[key], k);
       // the limbs: the real figure's skeleton when it is worn, the jointed one until then
       if (rig) rig(); else {
       hpF.copy(now.hip).x += 0.1; hpB.copy(now.hip).x -= 0.1; sF.copy(now.neck); sF.x += 0.18; sF.z -= 0.04; sB.copy(now.neck); sB.x -= 0.18; sB.z -= 0.04;
@@ -215,12 +217,16 @@
       roll = flip ? flip.roll * e * TURN : lerp(roll, wantRoll, Math.min(1, dt * 14)); yaw = flip ? flip.yaw * e * TURN : lerp(yaw, wantYaw, Math.min(1, dt * 12)); pitch = lerp(pitch, wantPitch, Math.min(1, dt * (air ? 24 : 12)));
       deck.rotation.set(roll, pitch, yaw); deck.position.set(0, 0, 0);
       // a bail: she goes over the front and down, and the board runs on without her
-      fall = lerp(fall, bailed ? 1 : 0, Math.min(1, dt * (bailed ? 7 : 5))); pose.fall = fall;
+      fall = lerp(fall, bailed ? (F && F.kind === 'run' ? 0.3 : 1) : 0, Math.min(1, dt * (bailed ? 12 : 5))); pose.fall = fall;
       if (rig) { body.rotation.set(-lean * 0.30 * (1 - fall), 0, 0); body.position.set(0, 0, pose.lift); } else { body.rotation.set(-lean * 0.2 * (1 - fall), fall * 1.35, 0); body.position.set(fall * 0.5, 0, -fall * 0.25); }
-      if (bailed) { deck.position.set(1.2 + (1.25 - me.bailT) * 2.2, -0.5, 0); deck.rotation.set(roll, 0, yaw + (1.25 - me.bailT) * 5); }
+      // turned to face the fall, tipped and rolled about the hips, and set down so that whatever of her is lowest is where it should be
+      if (fr) { const q = Math.min(1, dt * 14); fYaw = lerp(fYaw, Math.PI / 2, q); fPitch = fr.pitch; fRoll = fr.roll; fSpin = fr.spin; fHigh = fr.h; } else if (fYaw > 0.003) { const q = Math.min(1, dt * 7); fPitch -= Math.PI * 2 * Math.round(fPitch / (Math.PI * 2)); fSpin -= Math.PI * 2 * Math.round(fSpin / (Math.PI * 2)); fYaw = lerp(fYaw, 0, q); fPitch = lerp(fPitch, 0, q); fRoll = lerp(fRoll, 0, q); fSpin = lerp(fSpin, 0, q); fHigh = 0; } else fYaw = fPitch = fRoll = fSpin = 0;
+      if (fYaw) { body.rotation.set(fRoll, fPitch, fYaw); bodyQ.setFromEuler(body.rotation); upQ.setFromAxisAngle(UP, fYaw); hipW.copy(now.hip).applyQuaternion(upQ); padW.copy(now.hip).applyQuaternion(bodyQ); body.position.copy(hipW).sub(padW); let under = Infinity; for (const [p, r] of pose.pads || [[now.hip, 0.15], [now.neck, 0.2], [now.hF, 0.05], [now.hB, 0.05], [now.fF, 0.07], [now.fB, 0.07]]) under = Math.min(under, padW.copy(p).applyQuaternion(bodyQ).z + body.position.z - r); body.position.z += (fHigh - under) * Math.min(1, fall * 1.6); }
+      // the board goes its own way, and comes back to her feet as she gets up
+      if (F) { const gone = Math.hypot(me.x - F.from[0], me.y - F.from[1]); boardAt += boardV * dt; boardV *= 1 - Math.min(1, dt * 1.4); boardTurn += boardV * dt * 1.1; const back = clamp((F.t - (F.secs - 0.42)) / 0.42, 0, 1), e2 = back * back * (3 - 2 * back); deck.position.set((boardAt - gone) * (1 - e2), -0.42 * Math.min(1, F.t * 4) * (1 - e2), Math.sin(back * Math.PI) * 0.35 + (F.kind === 'slip' ? 0 : 0.13 * Math.min(1, F.t * 3) * (1 - e2) + 0.18 * Math.sin(Math.min(1, F.t * 3) * Math.PI))); deck.rotation.set((F.kind === 'slip' ? 0 : Math.PI * Math.min(1, F.t * 3)) * (1 - e2), 0, boardTurn * (1 - e2)); } else fell = null;
       // across a rail the board and she are turned together, facing the way they are going; braking, the board is swung side on; along a wall she lies out from it
       const turned = slide ? Math.PI / 2 : me.brake ? 1.05 : 0; swing = lerp(swing, turned, Math.min(1, dt * 11)); tip = lerp(tip, wall ? -me.wall.side * 1.12 : 0, Math.min(1, dt * 12)); const wx = wall ? me.wall.w.nx * -0.24 : 0, wy = wall ? me.wall.w.ny * -0.24 : 0;
-      root.position.set(where.x + wx, where.y + wy, me.z + (where.z || 0)); root.rotation.x = tip; root.rotation.z = where.h + (me.spin || 0) + swing - lean * (air ? 0.05 : 0.10); root.rotation.y = lerp(root.rotation.y, (where.pitch || 0) * (air ? 0.55 : 1), Math.min(1, dt * 9)); // tipped down the hill with the board
+      root.position.set(where.x + wx, where.y + wy, me.z + (where.z || 0)); root.rotation.x = tip; root.rotation.z = where.h + (bailed ? 0 : me.spin || 0) + fSpin + swing - lean * (air ? 0.05 : 0.10); root.rotation.y = lerp(root.rotation.y, (where.pitch || 0) * (air ? 0.55 : 1), Math.min(1, dt * 9)); // tipped down the hill with the board
     }
     // ---- the real figure (src/race/real/skater.glb, made by scripts/race/skater): a person with a skeleton, worn in place of the jointed one.
     // The same hips, neck, feet and hands are asked for; here the thigh, shin and arm bones are turned to reach them, the spine leans
@@ -278,7 +284,7 @@
           goal.copy(now.fF); goal.z += rise; goal.y += 0.06; goal.applyMatrix4(toA); limb('thigh_l', 'calf_l', 'foot_l', TH, SH, kn.copy(kneeF).applyAxisAngle(upA, open), flat ? foot.setFromAxisAngle(upA, yF).multiply(R.foot_l.q) : null);
           goal.copy(now.fB); goal.z += rise; goal.y += 0.06 * (1 - push); goal.applyMatrix4(toA); limb('thigh_r', 'calf_r', 'foot_r', TH, SH, kn.copy(kneeB).applyAxisAngle(upA, open), flat ? foot.setFromAxisAngle(upA, yB).multiply(R.foot_r.q) : null);
           // never under the road: whatever of her is lowest (a hand, her head, a hip) rests on it
-          let under = 0; if (down > 0.02) for (const [name, pad] of PADS) { const z = low.copy(W[name].p).applyMatrix4(fromA).z - pad + 0.02; if (z < under) under = z; } pose.lift = -under;
+          let under = 0; if (down > 0.02) for (const [name, pad] of PADS) { const z = low.copy(W[name].p).applyMatrix4(fromA).z - pad + 0.02; if (z < under) under = z; } pose.lift = -under; pose.pads = down > 0.02 ? (pose.kept ||= PADS.map(([n, r]) => [V(0, 0, 0), r])) : null; if (pose.pads) PADS.forEach(([name], i) => pose.pads[i][0].copy(W[name].p).applyMatrix4(fromA));
         };
         return true;
       } catch (e) { rig = null; return false; }
