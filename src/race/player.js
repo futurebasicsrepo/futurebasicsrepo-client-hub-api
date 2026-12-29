@@ -73,6 +73,8 @@
     const turn = (k, yaw) => part.copy(ONE).slerp(Rs, k).multiply(yawQ.setFromAxisAngle(upA, yaw));
     const limb = (up, low, end, a, b, hint, flat) => { carry(up); const p0 = W[up].p; bend(p0, goal, a, b, hint, kA); d1.subVectors(kA, p0); d2.subVectors(goal, kA); nA.crossVectors(d1, d2); if (nA.lengthSq() < 1e-7) nA.crossVectors(hint, d1); set(up, frame(d1, nA, qq).multiply(off[up])); set(low, frame(d2, nA, qq).multiply(off[low])); if (flat) set(end, flat); else carry(end); };
 
+    // how the right hand is held to be round a glass: its fingers along one line, its palm along another
+    const grip0 = R.hand_r && R.middle_02_r && R.index_01_r && R.pinky_01_r && R.thumb_03_r ? (() => { const al = V(0, 0, 0).subVectors(R.middle_02_r.p, R.hand_r.p).normalize(), pm = V(0, 0, 0).subVectors(R.index_01_r.p, R.pinky_01_r.p).cross(al).normalize(); if (pm.dot(V(0, 0, 0).subVectors(R.thumb_03_r.p, R.middle_01_r.p)) < 0) pm.negate(); return frame(al, pm, Q()).invert().multiply(R.hand_r.q); })() : null, cupU = V(0, 0, 0), cupN = V(0, 0, 0), cupP = V(0, 0, 0), lips = V(0, 0, 0), wrist = V(0, 0, 0), elC = dirA(V(0.1, -0.7, -0.75)), toMe = new T.Matrix4().copy(toA).invert();
     const now = { hip: V(0, 0, 0.93), neck: V(0.03, 0, 1.4), fL: V(0, 0.1, 0.075), fR: V(0, -0.1, 0.075), hL: V(0.1, 0.26, 0.95), hR: V(0.1, -0.26, 0.95) }, want = Object.fromEntries(Object.keys(now).map(k => [k, V(0, 0, 0)]));
     let phase = Math.random(), clock = Math.random() * 9, tL = 0, tR = 0, sp = 0, first = true;
     // where a foot is, so far (0 to 1) through its stride: on the ground it goes back as fast as the body goes forward; then it is picked up and swung through
@@ -97,6 +99,9 @@
       else if (act === 'talk') { const a = 0.35 + 0.65 * (s.loud ?? 0.6), w = clamp(t / 0.3, 0, 1), one = Math.sin(clock * 2.3), two = Math.sin(clock * 3.7 + 1.2); want.hR.lerp(goal.set(0.27 + 0.07 * two * a, -0.24 - 0.05 * one * a, hipZ + 0.16 + 0.13 * a + 0.09 * one * a), w); want.hL.lerp(goal.set(0.24 + 0.06 * one * a, 0.25 + 0.04 * two * a, hipZ + 0.10 + 0.07 * a + 0.08 * Math.sin(clock * 2.9 + 2) * a), w); want.neck.x += 0.012 * one * a; want.hip.y += 0.02 * Math.sin(clock * 0.8); want.neck.y += 0.02 * Math.sin(clock * 0.8); twist = 0.05 * two * a; nod = 0.07 * Math.sin(clock * 3.1) * a; }
       else if (act === 'wave') { const w = clamp(t / 0.25, 0, 1); want.hR.lerp(goal.set(0.16, -0.36 + 0.10 * Math.sin(clock * 9), hipZ + 0.80), w); twist = -0.05 * w; }
       else if (act === 'phone') { want.hR.set(0.12, -0.13, hipZ + 0.62); nod = 0.06; }
+      // a glass drunk from (s.cup, below), and both hands busy at something at chest height
+      else if (act === 'sip') { nod = -0.26 * (s.tip || 0); want.neck.x += 0.05 * t - 0.05 * (s.lift || 0); }
+      else if (act === 'shelf') { want.hR.set(0.40, -0.12, hipZ + 0.36 + 0.02 * Math.sin(clock * 2)); want.hL.set(0.38, 0.13, hipZ + 0.20); want.neck.x += 0.05; nod = 0.12; }
       else if (act === 'back') { const w = clamp(t / 0.12, 0, 1), off = clamp((t - 0.7) / 0.4, 0, 1), k = w * (1 - off); want.hL.lerp(goal.set(0.34, 0.26, hipZ + 0.42), k); want.hR.lerp(goal.set(0.34, -0.26, hipZ + 0.40), k); want.neck.x -= 0.13 * k; want.hip.x -= 0.05 * k; want.hip.z -= 0.05 * k; want.fR.x -= 0.22 * k; }
       else if (act === 'set') { want.hip.z -= 0.13; want.hip.x -= 0.06; want.neck.z -= 0.15; want.neck.x += 0.16; want.fL.y += 0.08; want.fR.y -= 0.08; want.hL.set(0.3, 0.42, hipZ + 0.02); want.hR.set(0.3, -0.42, hipZ + 0.02); } // someone in goal, waiting for it
       // hoops: a hand down on a bouncing ball, both hands under a shot and up after it, one arm at the rim, both arms up to stop somebody
@@ -111,10 +116,16 @@
       hipA.copy(now.hip).applyMatrix4(toA); neckA.copy(now.neck).applyMatrix4(toA); sd.subVectors(neckA, hipA).normalize(); Rs.setFromUnitVectors(sd0, sd); look = s.look ? clamp(s.look, -1.1, 1.1) : 0;
       { const b = B.pelvis, pa = par(b); turn(act === 'slide' || act === 'down' ? 0.9 : 0.4, -twist * 0.8); goal.copy(seat).applyQuaternion(part).negate().add(hipA); qq.copy(part).multiply(R.pelvis.q); W.pelvis.q.copy(qq); W.pelvis.p.copy(goal); b.quaternion.copy(pa.q).invert().multiply(qq); b.position.copy(goal).sub(pa.p).applyQuaternion(yawQ.copy(pa.q).invert()); }
       set('spine_01', turn(0.6, twist * 0.1).multiply(R.spine_01.q)); set('spine_02', turn(0.8, twist * 0.6).multiply(R.spine_02.q)); set('spine_03', turn(1, twist).multiply(R.spine_03.q)); set('neck_01', turn(0.6, look * 0.4).multiply(R.neck_01.q)); set('head', turn(0.15, look).multiply(tip.setFromAxisAngle(leftA, nod)).multiply(R.head.q)); if (s.mouth != null) for (const m of mouths) m.morphTargetInfluences[0] = s.mouth; carry('clavicle_l'); carry('clavicle_r');
-      goal.copy(now.hL).applyMatrix4(toA); limb('upperarm_l', 'lowerarm_l', 'hand_l', UA, FA, elL, null); goal.copy(now.hR).applyMatrix4(toA); limb('upperarm_r', 'lowerarm_r', 'hand_r', UA, FA, elR, null);
+      goal.copy(now.hL).applyMatrix4(toA); limb('upperarm_l', 'lowerarm_l', 'hand_l', UA, FA, elL, null); goal.copy(now.hR).applyMatrix4(toA); if (act === 'sip' && grip0) {
+        // the glass comes to the lips, wherever the head has them, and the hand is round the glass: s.cup, where it stands (forward, left, up); s.t, the
+        // hand on its way to it; s.lift, the glass on its way up; s.tip, how far it is tipped
+        const a = (s.tip || 0) * 0.85, up = s.lift || 0; cupU.copy(upA).multiplyScalar(Math.cos(a)).addScaledVector(fwdA, -Math.sin(a)); cupN.copy(fwdA).multiplyScalar(-Math.cos(a)).addScaledVector(upA, -Math.sin(a));
+        lips.copy(fwdA).multiplyScalar(0.118).addScaledVector(upA, 0.002).applyQuaternion(qq.copy(R.head.q).invert().premultiply(W.head.q)).add(W.head.p).addScaledVector(cupN, -0.041).addScaledVector(cupU, -0.148); cupP.set(...s.cup).applyMatrix4(toA).lerp(lips, up).addScaledVector(upA, 0.05 * Math.sin(up * Math.PI));
+        wrist.copy(cupP).addScaledVector(cupU, 0.054).addScaledVector(leftA, -0.082).addScaledVector(cupN, -0.052); goal.lerp(wrist, t); limb('upperarm_r', 'lowerarm_r', 'hand_r', UA, FA, elC, null); set('hand_r', qq.copy(W.hand_r.q).slerp(frame(leftA, cupN, foot).multiply(grip0), t));
+      } else limb('upperarm_r', 'lowerarm_r', 'hand_r', UA, FA, elR, null);
       goal.copy(now.fL); goal.z += rise; goal.applyMatrix4(toA); limb('thigh_l', 'calf_l', 'foot_l', TH, SH, knee, foot.setFromAxisAngle(leftA, tL).multiply(R.foot_l.q)); goal.copy(now.fR); goal.z += rise; goal.applyMatrix4(toA); limb('thigh_r', 'calf_r', 'foot_r', TH, SH, knee, foot.setFromAxisAngle(leftA, tR).multiply(R.foot_r.q));
     }
-    return { root, update };
+    return { root, update, hand: (side, into) => B['hand_' + side].getWorldPosition(into), cup: into => into.copy(cupP).applyMatrix4(toMe).applyMatrix4(root.matrixWorld) };
   }
   window.FBPlayer = { kit, make, dress, person, curl };
 })();

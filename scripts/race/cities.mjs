@@ -27,7 +27,8 @@ export const CITIES = [
       // where she can hop off the board and play: metres along the run, which side (1 is her left), metres from the middle of the street to
       // the middle of the pitch, and who is there (src/race/pitch.js)
       spots: [{ kind: 'hoops', at: 385, side: -1, off: 22.5, name: 'Logan Circle court', who: 'Tasha', line: 'We play to five. Threes are two here. You in?' },
-        { kind: 'soccer', at: 800, side: 1, off: 24, name: 'Parkway cage', who: 'Dre', line: 'You skate? We need one more. First to three.' }] },
+        { kind: 'soccer', at: 800, side: 1, off: 24, name: 'Parkway cage', who: 'Dre', line: 'You skate? We need one more. First to three.' },
+        { kind: 'bar', at: 700, side: -1, off: 18, name: 'Parkway Taproom', who: 'Lou', voice: 'lou', keeper: 'gus', line: 'What can I get you?' }] },
     streets: [[0, 'John F. Kennedy Boulevard'], [7, 'North 16th Street'], [25, 'Benjamin Franklin Parkway'], [80, 'Logan Circle'], [100, 'Benjamin Franklin Parkway'], [203, 'Eakins Oval'], [225, 'Spring Garden Street'],
       [250, 'Pennsylvania Avenue'], [280, 'Hamilton Street'], [310, 'North 20th Street'], [325, 'Spring Garden Street'], [425, 'North Broad Street'], [555, 'John F. Kennedy Boulevard']],
     // the buildings Philadelphia is known by that the course passes, by their name on the map → the name the game calls out
@@ -175,7 +176,8 @@ export const RUNS = [
     // lanes: where across the road (metres, + to her left) things may stand: not on the uphill cable car track, where the cars come up to meet her
     skate: { from: 5, to: 180, target: 60000, name: 'California Street', steps: [{ at: 165, off: 18, n: 4 }, { at: 305, off: -22, n: 5 }, { at: 825, off: -21, n: 5 }, { at: 1335, off: -21, n: 6 }], lanes: [-5, -3.2, -1.4, 5], cars: { first: 330, every: 300, speed: 4.2, off: 1.75 },
       spots: [{ kind: 'soccer', at: 105, side: 1, off: 24, name: 'Huntington Park cage', who: 'Mari', line: 'Leave the board by the gate. We are one short, first to three.' },
-        { kind: 'hoops', at: 970, side: 1, off: 22.5, name: 'California Street court', who: 'Theo', line: 'Lunch run, one short. First to five, take it back past the arc.' }],
+        { kind: 'hoops', at: 970, side: 1, off: 22.5, name: 'California Street court', who: 'Theo', line: 'Lunch run, one short. First to five, take it back past the arc.' },
+        { kind: 'bar', at: 685, side: -1, off: 18, name: 'Old St Mary’s Taproom', who: 'Rosa', voice: 'rosa', keeper: 'ada', line: 'What’ll it be?' }],
       sun: [172, 27] }, // the street looks east: late in the day the sun stands over Nob Hill behind her and shines the length of it
     corners: [[37.79149, -122.41355], [37.79360, -122.39706], [37.79456, -122.39730], [37.79243, -122.41367]],
     // kerbside: an everyday street, with cars parked along it, trees in the pavement and people walking, where a race course has barriers

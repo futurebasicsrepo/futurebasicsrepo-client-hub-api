@@ -5,21 +5,21 @@
  * flips, five grabs, five grinds), and so does the stick. Each button says what it would do just now. A game controller does the same things with
  * its own four buttons, and so does a keyboard.
  *
- *   FBPads.create(hud, { hold, hands, buzz, names }) → { read() → { x, y, ollie, flip, grab, grind, manual, spin, pick, jump, trick }, letGo(), mode(two), show(names), off() }
+ *   FBPads.create(hud, { hold, hands, buzz, names }) → { read() → { x, y, ollie, flip, grab, grind, manual, spin, pick, jump, trick, extra }, letGo(), mode(two), show(names), off() }
  */
 (function () {
   'use strict';
   const FACE = ['ollie', 'flip', 'grab', 'grind', 'manual'], KEYS = { ArrowLeft: 'l', a: 'l', ArrowRight: 'r', d: 'r', ArrowUp: 'u', w: 'u', ArrowDown: 'd', s: 'd', ' ': 'ollie', k: 'ollie', j: 'flip', x: 'flip', l: 'grab', i: 'grind', m: 'manual', Shift: 'manual', z: 'spinl', c: 'spinr', q: 'hi', Enter: 'ollie' };
   const HTML = `<div class="fbr-stick" data-stick><i></i></div>
     <div class="fbr-face"><i data-b="grind"><b>Grind</b><small></small></i><i data-b="flip"><b>Flip</b><small></small></i><i data-b="grab"><b>Grab</b><small></small></i><i data-b="ollie"><b>Ollie</b><small></small></i></div><i class="fbr-man" data-b="manual"><b>Manual</b></i>
-    <div class="fbr-btns"><i class="fbr-brake" data-t>Pass</i><i class="fbr-gas" data-j>Shoot</i></div>`;
+    <div class="fbr-btns"><i class="fbr-brake" data-t>Pass</i><i class="fbr-gas" data-j>Shoot</i><i class="fbr-extra" data-e><u></u><span>Sprint</span></i></div>`;
 
   // `tapped` is what has been pressed since the last frame. Letting go never clears it: a quick tap is pressed and let go between two frames, and
   // the phone says 'no fingers left' at the same moment as 'this one lifted'
   function create(hud, X) {
-    const q = s => hud.querySelector(s), stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { j: q('[data-j]'), t: q('[data-t]') }; for (const k of FACE) btn[k] = q(`[data-b="${k}"]`);
+    const q = s => hud.querySelector(s), stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { j: q('[data-j]'), t: q('[data-t]'), e: q('[data-e]') }; for (const k of FACE) btn[k] = q(`[data-b="${k}"]`);
     const stick = { id: null, ox: 0, oy: 0, hx: 0, hy: 0, x: 0, y: 0 }, presses = new Map(), tapped = {}, keys = {}, say = {}; let two = false, pad = null, padSeen = 0;
-    const live = () => (two ? ['j', 't'] : FACE), dead = v => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88), reach = () => Math.max(38, stickEl.offsetWidth * 0.38);
+    const live = () => (two ? ['j', 't', 'e'] : FACE), dead = v => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88), reach = () => Math.max(38, stickEl.offsetWidth * 0.38);
     const moveStick = e => { const R = reach(); let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; const len = Math.hypot(dx, dy); if (len > R) { stick.ox += dx * (1 - R / len); stick.oy += dy * (1 - R / len); dx *= R / len; dy *= R / len; } stick.x = dead(dx / R); stick.y = dead(-dy / R); knob.style.transform = `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`; };
     const under = e => { let best = null, bd = Infinity; for (const k of live()) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) - r.width / 2; if (d < bd) { bd = d; best = k; } } return bd < 26 ? best : null; };
     const paint = () => { const on = {}; presses.forEach(p => { on[p.k] = true; }); for (const k of Object.keys(btn)) btn[k].classList.toggle('on', Boolean(on[k] || keys[k] || (pad && pad[k]))); };
@@ -39,8 +39,8 @@
       read() { const was = pad; pad = readPad(); if (pad) { if (pad.go && !(was && was.go)) X.go && X.go(); if (pad.pause && !(was && was.pause)) X.pause && X.pause(); if (pad.map && !(was && was.map)) X.map && X.map(); for (const k of FACE) if (pad[k] !== Boolean(was && was[k])) { paint(); break; } }
         const t = performance.now(), on = {}; let pick = null; presses.forEach(p => { if (!p.sent && t - p.at > WAIT) { p.sent = true; tapped.flip = true; } if (p.sent) on[p.k] = true; if (p.pick) pick = p.pick; if (t - p.at > 5000) p.k === 'ollie' && presses.clear(); }); if (!pick && last && t - last.at < 260) pick = last.pick; if (!pick && pad && pad.pick) pick = pad.pick; if (!pick && keys.hi) pick = [(keys.r ? 1 : 0) - (keys.l ? 1 : 0), 1];
         const is = k => Boolean(on[k] || tapped[k] || keys[k] || (pad && pad[k])), x = stick.id != null ? stick.x : pad && pad.x ? pad.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), y = stick.id != null ? stick.y : pad && pad.y ? pad.y : (keys.u ? 1 : 0) - (keys.d ? 1 : 0), out = { x, y, pick, spin: (is('spinl') ? 1 : 0) - (is('spinr') ? 1 : 0) }; for (const k of FACE) out[k] = is(k);
-        out.jump = is('j') || (two && (keys.ollie || (pad && pad.ollie))); out.trick = is('t') || (two && (keys.flip || keys.grab || (pad && (pad.flip || pad.grab)))); out.jump = Boolean(out.jump); out.trick = Boolean(out.trick); for (const k in tapped) delete tapped[k]; return out; },
-      down, key, letGo, mode(v) { two = v; letGo(); for (const k in tapped) delete tapped[k]; last = null; }, label(k, text) { if (btn[k].textContent !== text) btn[k].textContent = text; }, fill(v) { btn.j.style.setProperty('--p', v); },
+        out.jump = is('j') || (two && (keys.ollie || (pad && pad.ollie))); out.trick = is('t') || (two && (keys.flip || keys.grab || (pad && (pad.flip || pad.grab)))); out.extra = Boolean(is('e') || (two && (keys.manual || keys.grind || (pad && (pad.manual || pad.grind))))); out.jump = Boolean(out.jump); out.trick = Boolean(out.trick); for (const k in tapped) delete tapped[k]; return out; },
+      down, key, letGo, mode(v) { two = v; letGo(); for (const k in tapped) delete tapped[k]; last = null; }, label(k, text) { const at = k === 'e' ? btn.e.lastElementChild : btn[k]; if (at.textContent !== text) at.textContent = text; }, wind(v) { btn.e.style.setProperty('--w', v); btn.e.classList.toggle('out', +v < 0.22); }, fill(v) { btn.j.style.setProperty('--p', v); },
       // what each button would do now; `lit`: there is something to grind in reach
       show(names, lit) { for (const k of ['flip', 'grab', 'grind', 'ollie']) { const n = names[k] || ''; if (say[k] !== n) { say[k] = n; btn[k].lastElementChild.textContent = n; } } if (say.lit !== lit) { say.lit = lit; btn.grind.classList.toggle('lit', lit); } },
       rumble(ms, k = 0.5) { const g = pad && pad.raw; if (g && g.vibrationActuator && g.vibrationActuator.playEffect) g.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: k, weakMagnitude: k }).catch(() => {}); },
