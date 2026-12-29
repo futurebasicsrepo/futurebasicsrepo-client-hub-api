@@ -9,6 +9,8 @@ import { automationSettings } from './sales-automations-engine.js';
 import { jobHealth } from './platform.js';
 import { moneyAccessList } from './money.js';
 import { qbConfig } from './quickbooks.js';
+import { createStripe } from './stripe-payments.js';
+import { plansOn, freeDay, planOf } from './lab-plans.js';
 
 const ms = t => Date.now() - t;
 const withTimeout = (p, label, limit = 6000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} did not answer within ${limit / 1000}s`)), limit))]);
@@ -203,6 +205,25 @@ export function labRoomsVerdict(r) {
   if (r.unpaidCents && r.oldestUnpaidDays > 14) return { status: 'warn', summary: `$${(r.unpaidCents / 100).toFixed(2)} of AI usage unpaid, the oldest ${r.oldestUnpaidDays} days` };
   return { status: 'ok', summary: `Open on ${plural(r.open + r.free, 'room')}${r.free ? ` (${r.free} free)` : ''} · ${plural(r.gens7, 'generation')} in the last 7 days` };
 }
+// The Lab's monthly plans: switched on or not, and whether the Stripe key may do what selling them needs.
+// p: { on, perms: { mode, rows } | null, unpaid, freeUsed, freeDay }
+export function labPlansVerdict(p) {
+  const no = (p.perms?.rows || []).filter(r => r.ok === false).map(r => r.name), unsure = (p.perms?.rows || []).filter(r => r.ok == null).map(r => r.name), off = p.on ? 'warn' : 'off', lead = p.on ? '' : 'Off (LAB_PLANS). ';
+  if (!p.perms) return { status: off, summary: `${lead}No Stripe key, so plans cannot be sold` };
+  if (no.length) return { status: off, summary: `${lead}The Stripe key is not allowed: ${no.join(', ')}. Turn ${no.length === 1 ? 'it' : 'them'} on for the key in Stripe` };
+  if (unsure.length) return { status: off, summary: `${lead}Stripe did not say whether the key is allowed: ${unsure.join(', ')}` };
+  if (p.perms.mode !== 'live') return { status: off, summary: `${lead}The Stripe key is a test key: nobody would really be charged` };
+  if (!p.on) return { status: 'off', summary: 'Off (LAB_PLANS). The Stripe key has every permission the plans need' };
+  if (p.freeDay >= 0 && p.freeUsed >= p.freeDay) return { status: 'warn', summary: `Free rooms have used all ${p.freeDay.toLocaleString('en-US')} credits they share a day: their pictures wait until tomorrow` };
+  if (p.unpaid) return { status: 'warn', summary: `${plural(p.unpaid, 'plan')} not paid: the card was refused, and the room is on Free` };
+  return { status: 'ok', summary: 'On, and the Stripe key has every permission the plans need' };
+}
+let planPerms = { at: 0, key: '', v: null }; // asked of Stripe at most every half hour (free, and nothing is made there)
+async function planPermissions(env, fetchImpl, fresh) {
+  const key = `${env.STRIPE_API_BASE || ''}|${String(env.STRIPE_SECRET_KEY || '').length}|${String(env.STRIPE_SECRET_KEY || '').slice(-4)}`;
+  if (!fresh && planPerms.key === key && Date.now() - planPerms.at < 18e5) return planPerms.v;
+  const v = await createStripe({ env, fetchImpl }).planPermissions(); planPerms = { at: v && v.rows.some(r => r.ok == null) ? 0 : Date.now(), key, v }; return v;
+}
 // The engineering: who reviews it, and how the last benchmark against known products went.
 // e: { claude, openai, checker, bench: { status, after, agreement, weakest, at } | null, interrupted, samples }
 export function engineeringVerdict(e) {
@@ -361,6 +382,15 @@ export async function coverageChecks(d) {
         (select count(*)::int from lab_access where status='pending') pending`);
     const v = labRoomsVerdict({ open: r.open, free: r.free, gens7: r.gens7, unpaidCents: r.unpaid_cents, blocked: 0, oldestUnpaidDays: r.oldest_unpaid });
     return { ...v, facts: [['Rooms with the Lab paid for', String(r.open)], ['Rooms with charges off', String(r.free)], ['Checkouts started, not paid', String(r.pending)], ['AI generations, last 7 days', String(r.gens7)], ['AI usage invoiced, unpaid', `$${(r.unpaid_cents / 100).toFixed(2)}`]] };
+  }));
+  listing.push(row('lab-plans', 'Design Lab plans', 'design', async () => {
+    const perms = await planPermissions(env, fetchImpl, d.fresh), live = ['active', 'trialing'];
+    const plans = (await pool.query(`select plan, count(*)::int n from lab_subscriptions where status = any($1) group by plan`, [live])).rows;
+    const r = await one(`select (select count(*)::int from lab_subscriptions where status in ('past_due','unpaid','incomplete')) unpaid,
+        (select coalesce(sum(u.credits-u.topup_credits),0)::int from lab_ai_usage u where u.credits > 0 and u.created_at > now() - interval '24 hours' and not exists(select 1 from lab_subscriptions s where s.client_id=u.client_id and s.status = any($1))) free_used`, [live]);
+    const day = freeDay(env), v = labPlansVerdict({ on: plansOn(env), perms, unpaid: r.unpaid, freeUsed: r.free_used, freeDay: day });
+    return { ...v, facts: [['Stripe key', perms ? (perms.mode === 'live' ? 'Live' : 'Test') : 'Not set'], ...(perms?.rows || []).map(x => [`Stripe: ${x.name}`, x.ok ? 'Allowed' : x.ok === false ? `Not allowed${x.needs ? ` (${x.needs})` : ''}` : `No answer (${x.note})`]),
+      ['Rooms on a paid plan', plans.length ? plans.map(x => `${x.n} ${planOf(x.plan).name}`).join(' · ') : '0'], ['Free credits used in 24 hours', day < 0 ? `${r.free_used} (no limit)` : `${r.free_used.toLocaleString('en-US')} of ${day.toLocaleString('en-US')}`]] };
   }));
   listing.push(row('engineering', 'Design Lab engineering', 'design', async () => {
     const b = await one(`select status, summary, error, started_at, finished_at from lab_benchmark_runs order by started_at desc limit 1`).catch(() => null);

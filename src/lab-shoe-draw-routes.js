@@ -16,6 +16,7 @@ import { FOOTWEAR_TEMPLATES } from './lab-footwear-templates.js';
 import { FOOTWEAR_TEMPLATE_SPECS } from './lab-footwear-template-specs.js';
 import { makeViews } from './lab-views.js';
 import { DRAWN, viewsOf, firstOf, makeShoeDrawings, traceShoe, shoeSvg, cleanDrawing, withArt } from './lab-shoe-draw.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STALE_MIN = 20;
@@ -110,8 +111,7 @@ export function registerLabShoeDrawRoutes(app, d) {
     if (!imageCfg().configured) return bad(reply, `No image model is connected, so the ${DRAWN[c.category].noun} cannot be drawn.`, 503);
     if (running.has(c.id)) return bad(reply, `The ${DRAWN[c.category].noun} is being drawn already`, 409);
     const ids = viewsOf(c.category).map(v => v.id), want = (Array.isArray(req.body?.views) ? req.body.views.filter(v => ids.includes(v)) : ids); if (!want.length) return bad(reply, 'Nothing to draw');
-    const cap = Number(env.LAB_DAILY_SHOE_DRAWINGS ?? 60);
-    if (cap >= 0) { const n = Number((await pool.query(`select count(*)::int n from lab_shoe_drawings where updated_at > now() - interval '24 hours' and status in ('ready','pending')`)).rows[0].n); if (n + want.length > cap) return bad(reply, `The daily limit of ${cap} shoe drawings is reached. Raise LAB_DAILY_SHOE_DRAWINGS.`, 429); }
+    const over = await createLabLimits({ env, lab }).picture(req, 'LAB_DAILY_SHOE_DRAWINGS', async () => (await pool.query(`select count(*)::int n from lab_shoe_drawings x join lab_concepts c on c.id=x.concept_id where x.updated_at > now() - interval '24 hours' and x.status in ('ready','pending') and ${counted('c.client_id', env)}`)).rows[0].n, { n: want.length }); if (over) return bad(reply, over, 429);
     try { await charge(req, { kind: 'flat', units: want.length, conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const n = await start(c, want, { redo: Boolean(req.body?.redo) }); if (!n) await refund(req);
     return reply.code(202).send({ started: n, ...(await shape(c)) });

@@ -18,6 +18,7 @@ import { FLAT_TEMPLATES } from './lab-flat-templates.js';
 import { STYLES as FLAT_STYLES } from './lab-flats.js';
 import { RECIPE_BASES, RECIPE_ADDONS, RECIPE_GROUPS, COLOUR_SYSTEMS, addonsFor, baseOf, cookRecipe, systemOf, RECIPE_SHELVES, shelfBases } from './lab-recipe.js';
 import { cleanColourways } from './lab-materials.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -26,6 +27,7 @@ const dataUrl = b => (b ? `data:image/jpeg;base64,${Buffer.from(b).toString('bas
 export function registerLabConceptRoutes(app, d) {
   const { flatThumb = null, pool, authenticate, adminOnly, getSetting, env = process.env, fetchImpl = fetch, askImpl = realAsk, createProduct, claimClientPack, attachArtwork, flatsCheck, imageCfg = () => imageConfig(env), placeImpl, art: artSvc = null, sendFlats = null, learn = async () => {}, lab = null, log = console } = d;
   const own = req => lab?.scope?.(req) || null, charge = async (req, o) => (lab ? lab.charge(req, o) : null); // a client's room: its own concepts, its AI meter
+  const limits = createLabLimits({ env, lab });
   // the learned taste (src/lab-taste.js), when the team has not switched it off
   const loadTaste = async () => { const t = await getSetting('labTaste').catch(() => null); return t && t.use !== false ? t : null; };
   const relearn = () => Promise.resolve().then(learn).catch(e => log.warn?.({ err: e.message }, 'design lab taste could not be read again'));
@@ -85,7 +87,8 @@ export function registerLabConceptRoutes(app, d) {
       if (!cfg.configured) imageNote = 'No image model is connected, so this concept has no picture yet.';
       else {
         // a graphic with no artwork yet (a new one, or a program motif still being drawn) is drawn now, so the picture can carry it
-        if (artSvc) for (const g of c.spec.graphics || []) { if (g.art || g.svg) continue; try { g.art = await artSvc.drawAndStore(g, { program, planId: plan?.id || null, technique: g.technique }); } catch (e) { log.warn?.({ err: e.message }, 'design lab concept artwork failed'); } }
+        // (in a room on a plan the concept's price is one picture: the graphic is described to it and drawn on the piece, and its artwork is made when asked for)
+        if (artSvc && !limits.onPlan(req)) for (const g of c.spec.graphics || []) { if (g.art || g.svg) continue; try { g.art = await artSvc.drawAndStore(g, { program, planId: plan?.id || null, technique: g.technique }); } catch (e) { log.warn?.({ err: e.message }, 'design lab concept artwork failed'); } }
         try { img = await renderConcept(concept, { cfg, brandNames: names, arts: await artsFor(c.spec) }); } catch (e) { imageNote = `The picture could not be drawn: ${clip(e.message, 160)}`; }
       }
       let ai = null, cents = gen.costCents / gen.concepts.length;
@@ -102,7 +105,7 @@ export function registerLabConceptRoutes(app, d) {
       return one(r.id);
     }
   }
-  const capLeft = async n => { const cap = Number(env.LAB_DAILY_CONCEPTS ?? 30); if (cap < 0) return true; return Number((await pool.query(`select count(*) c from lab_concepts where created_at > now() - interval '24 hours'`)).rows[0].c) + n <= cap ? true : cap; };
+  const madeToday = async () => (await pool.query(`select count(*)::int n from lab_concepts c where c.created_at > now() - interval '24 hours' and ${counted('c.client_id', env)}`)).rows[0].n;
 
   // Making concepts takes minutes (designing, drawing each picture and its artwork, checking each), longer than a phone keeps a request open (a locked
   // screen, a switched app). So a request waits a short while; if the work is not done, it answers 202 with a job to ask after, and the work carries on.
@@ -138,8 +141,8 @@ export function registerLabConceptRoutes(app, d) {
     const plan = (await pool.query('select id,name,season,brief from lab_plans where id=$1', [req.params.id])).rows[0]; if (!plan) return bad(reply, 'Not found', 404);
     const lr = (await pool.query('select * from lab_plan_lines where id=$1 and plan_id=$2', [req.params.lineId, plan.id])).rows[0]; if (!lr) return bad(reply, 'Not found', 404);
     if (lr.status === 'dropped') return bad(reply, 'That piece is dropped from the plan. Restore it first.', 409);
-    const count = Math.min(Math.max(Math.round(Number(req.body?.count)) || 3, 1), 4), left = await capLeft(count);
-    if (left !== true) return bad(reply, `The daily limit of ${left} concepts is reached. Raise LAB_DAILY_CONCEPTS, or review the ones already made.`, 429);
+    const count = Math.min(Math.max(Math.round(Number(req.body?.count)) || 3, 1), 4), over = await limits.picture(req, 'LAB_DAILY_CONCEPTS', madeToday, { n: count, more: 'or review the ones already made' });
+    if (over) return bad(reply, over, 429);
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
     const line = { id: lr.id, name: lr.name, category: lr.category, role: lr.role, brief: lr.brief, twist: lr.twist, rationale: lr.rationale, priceCents: lr.price_cents, costCents: lr.cost_cents, qty: lr.qty };
     return asJob(req, reply, async () => ({ concepts: await make({ plan, line, count, note: req.body?.note, refIds: lr.refs, req }) }));
@@ -338,7 +341,7 @@ export function registerLabConceptRoutes(app, d) {
     if (!needId(req, reply)) return;
     const r = (await pool.query('select c.*, p.name plan_name, p.season, p.brief plan_brief from lab_concepts c left join lab_plans p on p.id=c.plan_id where c.id=$1', [req.params.id])).rows[0]; if (!r) return bad(reply, 'Not found', 404);
     const steer = clip(req.body?.note, 400); if (!steer) return bad(reply, 'Say what to change, for example "less boxy, a longer back"');
-    const left = await capLeft(1); if (left !== true) return bad(reply, `The daily limit of ${left} concepts is reached. Raise LAB_DAILY_CONCEPTS.`, 429);
+    const over = await limits.picture(req, 'LAB_DAILY_CONCEPTS', madeToday); if (over) return bad(reply, over, 429);
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
     const lr = r.line_id ? (await pool.query('select * from lab_plan_lines where id=$1', [r.line_id])).rows[0] : null;
     const line = { id: lr?.id || null, name: lr?.name || r.name, category: r.category, role: r.role, brief: lr?.brief || r.spec?.description || '', twist: lr?.twist || r.twist, rationale: lr?.rationale || '', priceCents: r.price_cents, costCents: r.cost_cents, qty: r.qty };
@@ -346,23 +349,23 @@ export function registerLabConceptRoutes(app, d) {
   });
 
   // draw the picture again from the concept as it is now (after its words, logo or graphics were changed), with the Future Basics marks put back on
-  const redraws = new Map();
+  const redraws = limits.tally('LAB_DAILY_REDRAWS');
   app.post('/v1/lab/concepts/:id/redraw', { preHandler: pre }, async (req, reply) => {
     if (!needId(req, reply)) return;
     const r = (await pool.query('select * from lab_concepts where id=$1', [req.params.id])).rows[0]; if (!r) return bad(reply, 'Not found', 404);
     if (r.status === 'tech_pack') return bad(reply, 'This concept is already a tech pack', 409);
-    const day = new Date().toISOString().slice(0, 10), cap = Number(env.LAB_DAILY_REDRAWS ?? 30); if (cap >= 0 && (redraws.get(day) || 0) >= cap) return bad(reply, `The daily limit of ${cap} redrawn pictures is reached. Raise LAB_DAILY_REDRAWS.`, 429);
+    const over = await redraws.over(req); if (over) return bad(reply, over, 429);
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected, so there is no picture to draw.', 503);
     try { await charge(req, { kind: 'redraw', conceptId: r.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     // graphics made before the artwork was drawn by the image model (simple shapes) get real artwork now, so the redrawn picture carries it
     const spec = ensureBranding(r.spec || {}, r.category);
-    if (artSvc && spec.graphics.some(g => !g.art)) {
+    if (artSvc && !limits.onPlan(req) && spec.graphics.some(g => !g.art)) {
       const program = r.plan_id ? (await pool.query('select program from lab_plans where id=$1', [r.plan_id])).rows[0]?.program || null : null; let changed = false;
       for (const g of spec.graphics) { if (g.art) continue; try { g.art = await artSvc.drawAndStore(g, { program, planId: r.plan_id, conceptId: r.id, technique: g.technique }); changed = true; } catch (e) { log.warn?.({ err: e.message }, 'design lab concept artwork failed'); } }
       if (changed) { await pool.query('update lab_concepts set spec=$2 where id=$1', [r.id, spec]); r.spec = spec; }
     }
     let img; try { img = await renderConcept({ name: r.name, category: r.category, twist: r.twist, spec }, { cfg, brandNames: await brandNames(), arts: await artsFor(spec) }); } catch (e) { return bad(reply, `The picture could not be drawn: ${clip(e.message, 160)}`, 502); }
-    redraws.set(day, (redraws.get(day) || 0) + 1);
+    redraws.add(req);
     await pool.query(`update lab_concepts set image=$2, thumb=$3, raw=$4, image_note='', updated_at=now() where id=$1`, [r.id, img.image, img.thumb, img.raw || null]);
     await pool.query('delete from lab_concept_views where concept_id=$1', [r.id]); // the flats, the on-model views and the walk were drawn from the old picture
     return { concept: await one(r.id) };

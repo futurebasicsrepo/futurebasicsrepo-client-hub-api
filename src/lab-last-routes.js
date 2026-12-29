@@ -11,6 +11,7 @@
 import { meshConfig, startMesh, pollMesh, fetchAsset, photoForMesh } from './mesh.js';
 import { prepareLast, loftLast, stlOf, renderViews, orient, useLast, compareToDraft } from './lab-last3d.js';
 import { lastOf, cleanFootwear } from './lab-footwear.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -95,8 +96,7 @@ export function registerLabLastRoutes(app, d) {
     const cfg = cfgImpl(); if (!cfg.configured) return bad(reply, cfg.note || 'No 3D service is connected: set MESHY_API_KEY on the service.', 503);
     const open = (await pool.query(`select id from lab_lasts where concept_id=$1 and status='running' and created_at > now() - interval '20 minutes' limit 1`, [L.c.id])).rows[0];
     if (open) return bad(reply, 'A last is already being made for this shoe. Give it a few minutes.', 409, { id: open.id });
-    const cap = Number(env.LAB_DAILY_LASTS ?? 6), n = Number((await pool.query(`select count(*)::int n from lab_lasts where source<>'upload' and created_at > now() - interval '24 hours'`)).rows[0].n);
-    if (cap >= 0 && n >= cap) return bad(reply, `The daily limit of ${cap} lasts from the 3D service is reached. It resets tomorrow, or raise LAB_DAILY_LASTS.`, 429);
+    const over = await createLabLimits({ env, lab }).picture(req, 'LAB_DAILY_LASTS', async () => (await pool.query(`select count(*)::int n from lab_lasts x join lab_concepts c on c.id=x.concept_id where x.created_at > now() - interval '24 hours' and x.source<>'upload' and ${counted('c.client_id', env)}`)).rows[0].n); if (over) return bad(reply, over, 429);
     const from = req.body?.from === 'photos' ? 'photos' : 'draft', drafted = cleanFootwear({ ...L.spec, last3d: null }), d = lastOf(drafted);
     let images;
     if (from === 'photos') {

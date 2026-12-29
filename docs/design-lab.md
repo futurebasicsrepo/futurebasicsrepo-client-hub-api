@@ -246,6 +246,7 @@ A job runs every six hours and reads up to three brands that have not been read 
 | `LAB_AUTO` | `off` stops the six-hourly job |
 | `LAB_DAILY_CENTS` | daily AI allowance for reading (default 200, about two dollars); past it pieces are saved without a design read |
 | `LAB_FETCH_DELAY_MS` | pause between requests to one site (default 700) |
+| `LAB_DAILY_FREE_CREDITS` | with the monthly plans on, the credits all Free rooms together can use in 24 hours (default 5000; -1 for no limit). Rooms on a plan are outside the other limits here (`docs/lab-plans.md`) |
 | `LAB_DAILY_CONCEPTS` | how many concepts (each with a picture and a check) can be made in 24 hours (default 30) |
 | `LAB_DAILY_PROGRAMS` | how many graphic programs can be developed in a day (default 12) |
 | `LAB_DAILY_REDRAWS` | how many concept pictures can be redrawn in a day (default 30) |

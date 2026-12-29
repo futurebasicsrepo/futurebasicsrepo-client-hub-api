@@ -11,6 +11,7 @@ import { cleanColourways } from './lab-materials.js';
 import { VIEW_KINDS, KIND_IDS, SPIN_KINDS, isKind, kindsFor, canWalk, makeViews, makeWalk, videoConfig } from './lab-views.js';
 import { callJsonSchema } from './studio.js';
 import sharp from 'sharp';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -32,8 +33,8 @@ export function registerLabViewRoutes(app, d) {
   const enqueue = (key, run) => { if (running.has(key)) return false; running.add(key); queue.push({ key, run }); setImmediate(pump); return true; };
   const idle = () => (working || queue.length ? new Promise(r => idleWaiters.push(r)) : Promise.resolve());
 
-  const dayCount = async (kindsSql) => Number((await pool.query(`select count(*)::int n from lab_concept_views where created_at > now() - interval '24 hours' and ${kindsSql}`)).rows[0].n);
-  const imageCapLeft = async n => { const cap = Number(env.LAB_DAILY_VIEWS ?? 80); if (cap < 0) return true; return (await dayCount(`kind <> 'walk'`)) + n <= cap ? true : cap; };
+  const dayCount = async (kindsSql) => Number((await pool.query(`select count(*)::int n from lab_concept_views v join lab_concepts c on c.id=v.concept_id where v.created_at > now() - interval '24 hours' and v.${kindsSql} and ${counted('c.client_id', env)}`)).rows[0].n);
+  const limits = createLabLimits({ env, lab }), imagesOver = (req, n) => limits.picture(req, 'LAB_DAILY_VIEWS', () => dayCount(`kind <> 'walk'`), { n });
 
   async function summary(id) {
     const rows = (await pool.query(`select kind, status, note, model, (image is not null or video is not null) has, updated_at, (updated_at < now() - make_interval(mins => $2)) stale from lab_concept_views where concept_id=$1`, [id, STALE_MIN])).rows;
@@ -119,7 +120,7 @@ export function registerLabViewRoutes(app, d) {
       flats = flatPictures ? await flatPictures(c.id).catch(e => { log.warn?.({ err: e.message }, 'flats as pictures failed'); return null; }) : null;
       if (!flats?.front) return bad(reply, 'Save the flats first: the turns are drawn from them.', 409);
     }
-    const left = await imageCapLeft(kinds.length); if (left !== true) return bad(reply, `The daily limit of ${left} views is reached. Raise LAB_DAILY_VIEWS.`, 429);
+    const over = await imagesOver(req, kinds.length); if (over) return bad(reply, over, 429);
     try { await charge(req, { kind: 'view', units: kinds.length, conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const n = await startViews(c, kinds, { redo: Boolean(req.body?.redo) || Boolean(flats), flats });
     return reply.code(202).send({ started: n, views: await summary(c.id) });
@@ -157,7 +158,7 @@ export function registerLabViewRoutes(app, d) {
     const useModel = b.blend !== false || Boolean(mask) || Boolean(prompt);
     if (useModel) {
       const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected, so the turn cannot be worked on. Turn off Blend to only set the graphic on.', 503);
-      const left = await imageCapLeft(1); if (left !== true) return bad(reply, `The daily limit of ${left} views is reached. Raise LAB_DAILY_VIEWS.`, 429);
+      const over = await imagesOver(req, 1); if (over) return bad(reply, over, 429);
       try { await charge(req, { kind: 'view', units: 1, conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
       // the model's frame: the turn's own shape at a size it draws; the area it may redraw is the painted area and each graphic's box (padded)
       const [MW, MH] = W >= H ? [1536, 1024] : [1024, 1536], base = await sharp(out).resize(MW, MH, { fit: 'fill' }).png().toBuffer();
@@ -201,7 +202,7 @@ export function registerLabViewRoutes(app, d) {
     const jobs = rows.map(r => ({ r, kinds: kindsFor(r.category).filter(k => !have.has(`${r.id}:${k}`)) })).filter(j => j.kinds.length);
     const total = jobs.reduce((a, j) => a + j.kinds.length, 0);
     if (!total) return { queued: 0, concepts: 0, views: 0 };
-    const left = await imageCapLeft(total); if (left !== true) return bad(reply, `That would make ${total} views and the daily limit is ${left}. Raise LAB_DAILY_VIEWS, or pick fewer concepts.`, 429);
+    const over = await imagesOver(req, total); if (over) return bad(reply, `That would make ${total} views. ${over} Or pick fewer concepts.`, 429);
     try { await charge(req, { kind: 'view', units: total }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     let started = 0; for (const j of jobs) started += await startViews(j.r, j.kinds);
     return reply.code(202).send({ queued: started, concepts: jobs.length, views: total });
@@ -214,7 +215,7 @@ export function registerLabViewRoutes(app, d) {
     const cfg = videoCfg(); if (!cfg.configured) return bad(reply, `No video model is connected: ${cfg.note || 'set one up first'}. The spin of on-model views still works.`, 503);
     const front = (await pool.query(`select image from lab_concept_views where concept_id=$1 and kind='model_front' and status='ready'`, [c.id])).rows[0]?.image;
     if (!front) return bad(reply, 'Make the on-model views first: the walk starts from the front view.', 409);
-    const cap = Number(env.LAB_DAILY_WALKS ?? 6); if (cap >= 0 && (await dayCount(`kind = 'walk'`)) >= cap) return bad(reply, `The daily limit of ${cap} walks is reached. Raise LAB_DAILY_WALKS.`, 429);
+    const over = await limits.picture(req, 'LAB_DAILY_WALKS', () => dayCount(`kind = 'walk'`)); if (over) return bad(reply, over, 429);
     try { await charge(req, { kind: 'walk', conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     await pool.query(`insert into lab_concept_views(concept_id,kind,status,note) values($1,'walk','pending','') on conflict (concept_id,kind) do update set status='pending', note='', created_at=case when lab_concept_views.status='ready' then now() else lab_concept_views.created_at end, updated_at=now()`, [c.id]);
     const ok = enqueue(`${c.id}:walk`, async () => {

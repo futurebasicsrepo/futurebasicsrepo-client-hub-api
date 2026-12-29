@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import './stl-viewer.js';
 import { meshConfig, startMesh, pollMesh, fetchAsset, photoForMesh } from './mesh.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -67,8 +68,7 @@ export function registerLabTryonRoutes(app, d) {
     const cfg = cfgImpl(); if (!cfg.configured) return bad(reply, cfg.note || 'No 3D service is connected: set MESHY_API_KEY on the service.', 503);
     const open = (await pool.query(`select id from lab_concept_models where concept_id=$1 and status='running' and created_at > now() - interval '20 minutes' limit 1`, [c.id])).rows[0];
     if (open) return bad(reply, 'A model is already being made for this concept. Give it a minute.', 409, { id: open.id });
-    const cap = Number(env.LAB_DAILY_TRYON ?? 8), n = Number((await pool.query(`select count(*)::int n from lab_concept_models where created_at > now() - interval '24 hours'`)).rows[0].n);
-    if (cap >= 0 && n >= cap) return bad(reply, `The daily limit of ${cap} 3D try-ons is reached. It resets tomorrow, or raise LAB_DAILY_TRYON.`, 429);
+    const over = await createLabLimits({ env, lab }).picture(req, 'LAB_DAILY_TRYON', async () => (await pool.query(`select count(*)::int n from lab_concept_models x join lab_concepts c on c.id=x.concept_id where x.created_at > now() - interval '24 hours' and ${counted('c.client_id', env)}`)).rows[0].n); if (over) return bad(reply, over, 429);
     try { await charge(req, { kind: 'tryon', conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     let image = null, source = 'concept';
     if (req.body?.image) { try { image = await photoForMesh(req.body.image); source = 'canvas'; } catch (e) { return bad(reply, `The picture could not be read: ${clip(e.message, 120)}`); } if (!image) return bad(reply, 'Send the picture as a PNG or JPEG data URL'); }
