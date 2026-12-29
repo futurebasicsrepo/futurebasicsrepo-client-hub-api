@@ -257,7 +257,8 @@ $('#workBtn').onclick=()=>openWork(false);$('#work').onclick=e=>{const b=e.targe
 async function meter(){if(!CLIENT)return;try{const s=await api('/v1/client/lab'),m=s.meter;METER=s.free?{free:true}:s.plans?.current?{credits:s.plans.credits,included:m.included,remaining:m.left}:m?{included:m.included,remaining:m.left,price:m.aiPriceCents}:null}catch{METER=null}paintBar()}
 // ---- start
 (async()=>{if(!TOKEN()){$('#needSignin').classList.remove('hidden');return}try{await api('/v1/lab/concepts?limit=1')}catch(x){if(x.status===401||x.status===403||x.status===402){$('#needSignin').classList.remove('hidden');return}}
-  $('#app').classList.remove('hidden');const q=new URLSearchParams(location.search);paintFan();setKind(KINDS.some(k=>k.id===q.get('make'))?q.get('make'):'cad');if(baseOf(q.get('base')||''))S.base=q.get('base');if(q.get('say')){$('#words').value=q.get('say').slice(0,600);$('#words').dispatchEvent(new Event('input'))}paintBar();meter();if(matchMedia('(min-width:900px)').matches)$('#words').focus({preventScroll:true})})();
+  $('#app').classList.remove('hidden');const q=new URLSearchParams(location.search);paintFan();setKind(KINDS.some(k=>k.id===q.get('make'))?q.get('make'):'cad');if(baseOf(q.get('base')||''))S.base=q.get('base');let kept='';try{kept=localStorage.getItem('fb.pendingSay')||'';localStorage.removeItem('fb.pendingSay')}catch{}const words=q.get('say')||kept;if(words){$('#words').value=words.slice(0,600);$('#words').dispatchEvent(new Event('input'));if(kept&&!q.get('say')&&S.kind==='cad')setTimeout(()=>$('#compose').requestSubmit(),350)} // typed on the Make page: a CAD is free, so it is drawn straight away
+  paintBar();meter();if(matchMedia('(min-width:900px)').matches)$('#words').focus({preventScroll:true})})();
 window.FBCreate={S,RUNS,setKind};
 </script>
 </body>

@@ -34,6 +34,12 @@ Extra credits: 600 for $10, 1,700 for $25, 3,800 for $50, 8,000 for $100, 22,000
 - **Tech packs** are sold as before ($48 each, the first free, or the membership) and come with Studio.
 - **The flats page does not redraw a flat from its picture by itself** in a room on a plan: it offers it, with the price.
 
+## From the Make page into the Lab
+
+The Make page's prompt bar asks `GET /v1/public/make/say?say=…` (`src/make-demo.js`): the words are matched as Create matches them (`src/lab-words.js`) and up to three CADs come back as pictures (`/v1/public/make/cad.webp`), with no sign-in and no AI. New pieces count against an hourly limit per address; a CAD already drawn does not. The sketches are never sent as vectors there.
+
+"Open it" goes to `/join?for=lab&say=…`. With the plans on, that page says the Lab is free, sends the six-digit code as soon as the room is made (Free needs a confirmed email), and opens Create with the piece already drawn. Someone signed in already goes straight to Create.
+
 ## How it runs
 
 - `src/lab-plans.js` holds the prices and every rule; `src/lab-access.js` asks it when a room has no paid period; `src/stripe-payments.js` makes the checkouts and subscriptions. The hub talks to Stripe with no webhook: a purchase is read when the client comes back from checkout, and an hourly job (**Design Lab plans**) finds the ones who did not, and books renewals on the ledger.
@@ -44,6 +50,7 @@ Extra credits: 600 for $10, 1,700 for $25, 3,800 for $50, 8,000 for $100, 22,000
 
 1. The Stripe key on the server needs permission to write **Products**, **Checkout Sessions**, **Customers** and **Subscriptions**.
 2. Raise the picture limits everyone shares (`LAB_DAILY_CONCEPTS`, 30 a day, and `LAB_DAILY_VIEWS`, 80): Free opens the Lab to every confirmed room.
-3. Set `LAB_PLANS=on`, buy Starter once with a real card, check it on `/pricing` and in the ledger, then cancel it.
+3. Check the licence of the bought flat sketches. Free gives any confirmed room the Lab's SVG and DXF downloads; the public pages only ever send pictures.
+4. Set `LAB_PLANS=on`, buy Starter once with a real card, check it on `/pricing` and in the ledger, then cancel it.
 
 Checked by `test/lab-plans.test.js` and journey J349 (`scripts/journeys/plans.mjs`), which starts a hub of its own with the plans on beside a stand-in for Stripe and buys on the page.

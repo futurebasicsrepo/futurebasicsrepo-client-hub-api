@@ -16,6 +16,7 @@ const NOUNS = { tee: ['tee', 'longsleeve'], shirt: ['shirt', 'shirtss', 'tee'], 
 // nouns that name a whole shelf of its own: any bag, any shoe
 const KINDS = { bag: 'bag', sneaker: 'shoe', shoe: 'shoe', boot: 'shoe', runner: 'shoe', cleat: 'shoe' };
 const CUT = { boxy: 'boxy', oversized: 'oversized', oversize: 'oversized', baggy: 'baggy', cropped: 'cropped', crop: 'cropped', wide: 'wide', slim: 'slim', relaxed: 'relaxed', flared: 'flared', flare: 'flared' };
+const PLAIN = new Set(['straight', 'tapered', 'classic', 'regular', 'plain', 'basic']); // words for the ordinary one: said or not, it is a better answer than one with cargo pockets nobody asked for
 const COLOURS = { black: '#141416', white: '#f7f6f2', 'off white': '#f2efe6', cream: '#efe6cf', ecru: '#e9e0c9', bone: '#efe8da', sand: '#d8c9a8', beige: '#d9c7a5', tan: '#b98d5f', khaki: '#a5946b', brown: '#5f4431', chocolate: '#43302b', grey: '#9b9ca0', charcoal: '#3a3a3e', navy: '#1f2a44', blue: '#2f56a6', cobalt: '#2448b8', 'light blue': '#a9c3dd', 'sky blue': '#9bb7d4',
   teal: '#1f6f73', green: '#2f6b46', 'forest green': '#23392c', olive: '#5b5f3a', sage: '#a3ae8d', mint: '#bfe3cf', yellow: '#e8c33b', mustard: '#c9962b', orange: '#d9702b', rust: '#a5502c', red: '#b9322b', burgundy: '#5e1f2c', maroon: '#5b2028', pink: '#e3a9b6', 'hot pink': '#d9407f', purple: '#5f4b8b', lilac: '#c8b6e2', lavender: '#c3b7dd', silver: '#b9bcc0', gold: '#b08d3f' };
 for (const s of COLOUR_SYSTEMS) for (const c of s.colours) if (!COLOURS[c.name.toLowerCase()]) COLOURS[c.name.toLowerCase()] = c.hex;
@@ -42,9 +43,9 @@ export function matchBases(head, limit = 4) {
   const { bases, idf, known } = index(), ws = loose(tok(head)).filter(w => !COLOURS[w]), hits = ws.filter(known); if (!hits.length) return [];
   const noun = [...ws].reverse().find(w => NOUNS[w] || KINDS[w] || bases.some(x => x.own.has(w) && [...x.own].pop() === w));
   const styles = NOUNS[noun], fits = x => !noun || (styles ? styles.includes(x.b.style) || (x.own.has(noun) && noun !== 'cap') : KINDS[noun] ? x.b.kind === KINDS[noun] || (noun === 'bag' && (x.b.style === 'tote' || x.own.has('bag'))) : x.own.has(noun)), cut = ws.map(w => CUT[w]).filter(Boolean);
-  const l = bases.filter(fits).map(x => { let s = 0; for (const w of new Set(hits)) if (x.own.has(w)) s += idf(w); else if (x.words.has(w)) s += idf(w) * .5;
+  const l = bases.filter(fits).map(x => { let s = 0; for (const w of new Set(hits)) { const k = CUT[w] ? .4 : 1; if (x.own.has(w)) s += idf(w) * k; else if (x.words.has(w)) s += idf(w) * .5 * k; } // how it is cut says less than what it is: a cropped puffer is a puffer first
     if (styles) s += x.b.style === styles[0] ? .6 : 0; if (noun && x.own.has(noun)) s += 1.5; if (!x.b.shelf) s += .9; if (/classic|pullover|plain/i.test(x.b.label)) s += .3;
-    s -= [...x.own].filter(w => !ws.includes(w) && w !== noun).length * .35; if (cut.length && cut.some(c => x.own.has(c))) s += 1.5;
+    s -= [...x.own].filter(w => !ws.includes(w) && w !== noun).reduce((n, w) => n + (CUT[w] || PLAIN.has(w) ? .3 : .45), 0); if (cut.length && cut.some(c => x.own.has(c))) s += 1.2;
     return { base: x.b, score: +s.toFixed(3) }; }).sort((a, b) => b.score - a.score);
   // a staple and the sketch it is drawn on are one drawing: the first of them stands for both
   const seen = new Set(), out = []; for (const r of l) { if (out.length && (r.score <= 0 || r.score < out[0].score * .5)) break; // far worse than the best: not an answer to what was asked

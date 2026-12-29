@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
 import { join } from 'node:path';
-import { REPO, S, DB, req, sql, ok, journey, summary, api, sleep, forge, stamp, ownerOf } from './lib.mjs';
+import { REPO, S, DB, req, sql, ok, journey, summary, api, sleep, forge, stamp, ownerOf, codeFrom } from './lib.mjs';
 
 const PORT = 3136, MOCK = 3137, H = `http://127.0.0.1:${PORT}`, T = `http://127.0.0.1:${MOCK}`, call = api(H);
 const secs = d => Math.floor(+d / 1000), st = { products: {}, sessions: {}, subs: {}, n: 0, decline: false };
@@ -27,7 +27,7 @@ const stripe = createServer((q, r) => { let b = ''; q.on('data', d => { b += d; 
 let hub = null; const stop = () => { try { hub?.kill('SIGKILL'); } catch { /* gone */ } stripe.close(); };
 async function start() {
   await new Promise(r => stripe.listen(MOCK, '127.0.0.1', r)); const log = openSync(join(S, 'server-j-plans.log'), 'w');
-  hub = spawn('node', ['src/server.js'], { cwd: REPO, stdio: ['ignore', log, log], env: { PATH: process.env.PATH, HOME: process.env.HOME, DATABASE_URL: DB, PORT: String(PORT), CLIENT_HUB_URL: H, JWT_SECRET: 'smoke-secret', STAFF_ACCESS_DEFAULT: 'all', UPLOAD_DIR: join(S, 'uploads'), LAB_PLANS: 'on', STRIPE_SECRET_KEY: 'sk_test_journey', STRIPE_API_BASE: T, TECH_PACK_BILLING: 'on', LAB_AUTO: 'off', HERO_AUTO: 'off', CW_AUTO: 'off', MESH_AUTO: 'off', SITES_AUTO: 'off', SALES_AUTO: 'off', AI_AUTO_RETRY: 'off', SITE_PEEK: 'off', PAYMENT_SWEEP: 'off', FOLLOWUPS_DISABLED: 'true', AI_FIXTURE: 'scripts/journeys/fixtures/ai-runner.json' } });
+  hub = spawn('node', ['src/server.js'], { cwd: REPO, stdio: ['ignore', log, log], env: { PATH: process.env.PATH, HOME: process.env.HOME, DATABASE_URL: DB, PORT: String(PORT), CLIENT_HUB_URL: H, JWT_SECRET: 'smoke-secret', STAFF_ACCESS_DEFAULT: 'all', UPLOAD_DIR: join(S, 'uploads'), LAB_PLANS: 'on', STRIPE_SECRET_KEY: 'sk_test_journey', STRIPE_API_BASE: T, TECH_PACK_BILLING: 'on', LAB_AUTO: 'off', HERO_AUTO: 'off', CW_AUTO: 'off', MESH_AUTO: 'off', SITES_AUTO: 'off', SALES_AUTO: 'off', AI_AUTO_RETRY: 'off', SITE_PEEK: 'off', PAYMENT_SWEEP: 'off', EMAIL_CAPTURE: '1', FOLLOWUPS_DISABLED: 'true', AI_FIXTURE: 'scripts/journeys/fixtures/ai-runner.json' } });
   for (let i = 0; i < 160; i++) { try { if ((await fetch(`${H}/health`)).ok) return; } catch { /* starting */ } await sleep(250); }
   throw new Error('the hub with plans on did not start');
 }
@@ -61,6 +61,12 @@ await journey('J349', 'Design Lab plans: everyone starts on Free with credits, a
     const v = await open(null, 1360, 900); await v.waitForTimeout(900); await shot(v, 'plans-desk'); ok(await v.locator('.plan').count() === 4 && await fits(v), 'a visitor sees four plans');
     await v.click('[data-every="year"]'); ok(/\$15/.test(await v.locator('.plan').nth(1).innerText()) && /\$180 billed once a year/.test(await v.locator('.plan').nth(1).innerText()), 'by the year Starter is $15 a month, billed $180', await v.locator('.plan').nth(1).innerText());
     await v.click('.plan:nth-child(1) .pill'); await v.waitForURL(/\/join/); ok(true, 'and Start free goes to sign up');
+
+    // words typed on the Make page: a new room, the emailed code, and Create opens with the piece already drawn, on Free
+    const said = (await call('/v1/public/make/say?say=' + encodeURIComponent('boxy hoodie in rust'))).json, cad = await fetch(H + said.options[0].front); ok(/hoodie/i.test(said.options[0].name) && said.colour === 'Rust' && cad.headers.get('content-type') === 'image/webp', 'a visitor sees the CAD of what they typed with no sign-in', said);
+    const j = await open(null), mail = `newbie-${stamp}@plans.test`; await j.goto(`${H}/join?for=lab&say=boxy%20hoodie%20in%20rust`); await j.waitForFunction(() => window.LAB_FREE === true); ok(/boxy hoodie in rust/.test(await j.innerText('.hero')) && !/\$499/.test(await j.innerText('body')), 'the sign-up page keeps their words and says free, not $499'); await shot(j, 'join-lab');
+    await j.fill('#company', 'Newbie Goods'); await j.fill('#name', 'New Person'); await j.fill('#email', mail); await j.click('#go'); await j.waitForSelector('#codeForm:not(.hidden)', { timeout: 15000 }); let code = null; for (let i = 0; i < 30 && !code; i++) { code = codeFrom(join(S, 'server-j-plans.log'), mail); if (!code) await sleep(200); }
+    ok(Boolean(code), 'a code is sent to confirm the address'); await j.fill('#code', code || ''); await j.click('#codeForm button[type=submit]'); await j.waitForURL(/\/lab\/create/, { timeout: 15000 }); await j.waitForSelector('[data-card] svg', { timeout: 20000 }); ok(/250 credits left/.test(await j.evaluate(() => document.querySelector('#meter').textContent)) && /hoodie/i.test(await j.innerText('#stage')), 'and Create opens with the hoodie drawn and 250 credits'); await shot(j, 'join-create', false); ok(!j.errs.length, 'no page errors on the way', j.errs);
 
     const p = await open(a); await p.waitForTimeout(300); ok(await fits(p) && /250 credits left/.test(await p.innerText('#manage')) && await p.locator('[data-plan="free"]').isDisabled(), 'on a phone, the room sees its own plan and credits', await p.innerText('#manage')); await shot(p, 'plans-phone');
     await p.click('[data-plan="starter"]'); await p.waitForFunction(() => /2,250|2,000/.test(document.querySelector('#say')?.textContent || ''), null, { timeout: 15000 });

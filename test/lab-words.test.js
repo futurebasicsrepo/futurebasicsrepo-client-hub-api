@@ -36,3 +36,9 @@ test('a CAD as a PNG has no page behind it', async () => {
   assert.equal((clearPage(svg).match(/<rect/g) || []).length, 1, 'the page goes, the white cloth stays');
   const png = await cadPng(svg, { width: 200, clear: true }); assert.equal(png.readUInt32BE(16), 200); assert.equal(png[25], 6, 'with transparency'); assert.equal((await cadPng(svg, { width: 200 }))[25], 2, 'a sheet keeps its white page');
 });
+
+test('what a piece is comes before how it is cut, and the plain one before one with details nobody asked for', () => {
+  const first = t => { const r = cadFromWords(t); return allBases().find(b => b.id === r.options[0].base).label; };
+  assert.match(first('cropped puffer jacket in burgundy'), /puffer/i); assert.equal(first('track pants in charcoal').match(/cargo/i), null); assert.match(first('cargo track pants'), /cargo track/i);
+  assert.match(first('cropped denim jacket'), /cropped denim/i); assert.match(first('boxy hoodie'), /boxy/i); assert.match(first('baggy cargo pants'), /baggy cargo/i);
+});

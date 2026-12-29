@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import sharp from 'sharp';
-import { makeMenu, pieceOf, pieceSpec, piecePack, recipeLink, registerMakeDemoRoutes, MAKE_BASES, PACK_NOTE } from '../src/make-demo.js';
+import { makeMenu, pieceOf, pieceSpec, piecePack, recipeLink, registerMakeDemoRoutes, MAKE_BASES, PACK_NOTE, sayPieces, cadOf } from '../src/make-demo.js';
 
 test('the menu: the staple bases, each with the add-ons that suit it, and the colour systems', () => {
   const m = makeMenu();
@@ -64,4 +64,15 @@ test('the free tech pack: the pack a Lab piece would have, from its flats, measu
   assert.match(pack.construction.find(r => /Pattern check/.test(r.area)).detail, /^Sews together: \d+ of \d+ seams/);
   assert.ok(pack.bom.some(r => r.component === 'Drawcord') && pack.bom.every(r => !r.cost), 'trims, and no costs on a free pack');
   assert.equal(pack.colorways[0].name, 'Clay'); assert.equal(pack.notes, PACK_NOTE);
+});
+
+test('the prompt bar: a piece in words comes back as CADs with nothing behind them, and nothing else', async () => {
+  for (const [say, name, colour] of [['boxy hoodie in rust with a zip pocket', /hoodie/i, 'Rust'], ['olive cargo pants', /cargo/i, 'Olive'], ['navy denim jacket', /jacket/i, 'Navy'], ['black crewneck', /crew/i, 'Black']]) { const r = sayPieces(say); assert.ok(!r.error && name.test(r.options[0].name) && r.colour === colour, `${say}: ${JSON.stringify(r).slice(0, 200)}`); }
+  assert.match(sayPieces('zxqv').error, /no drawing/); assert.match(sayPieces('').error, /Say what/); assert.ok(cadOf({ base: '../../etc' }).error && cadOf({ base: 'nothing' }).error);
+  assert.deepEqual(cadOf({ base: 'tee', addons: 'chest-pocket,<svg>', hex: 'zzz' }).addons, ['chest-pocket']);
+  let calls = 0; const app = Fastify(); registerMakeDemoRoutes(app, { allowed: () => (++calls <= 1) }); await app.ready();
+  const j = (await app.inject('/v1/public/make/say?say=boxy%20hoodie%20in%20rust')).json(), img = await app.inject(j.options[0].front); assert.equal(img.statusCode, 200); assert.equal(img.headers['cross-origin-resource-policy'], 'cross-origin');
+  const meta = await sharp(img.rawPayload).metadata(); assert.ok(meta.format === 'webp' && meta.hasAlpha && Math.max(meta.width, meta.height) === 1000);
+  assert.equal((await app.inject(j.options[0].front)).statusCode, 200); assert.equal(calls, 1, 'a CAD already drawn is kept, not counted'); assert.equal((await app.inject(j.options[0].back)).statusCode, 429);
+  assert.equal((await app.inject('/v1/public/make/say?say=zxqv')).statusCode, 404); await app.close();
 });
