@@ -1,5 +1,5 @@
 {%- comment -%}
-  Make: the Design Lab's plans, short. The numbers are the hub's (src/lab-plans.js, docs/lab-plans.md); the full page is hub /pricing.
+  The Design Lab page: the Lab's plans, short. The numbers are the hub's (src/lab-plans.js, docs/lab-plans.md); the full page is hub /pricing.
   Publish this only once the plans are switched on (LAB_PLANS=on), or the hub will not sell what it says.
 {%- endcomment -%}
 {%- assign api = section.settings.api_url | default: 'https://hub.thefuturebasics.com' -%}
@@ -16,7 +16,7 @@ studio|$129|16,000|tech packs included
       {%- endcapture -%}
       {%- assign rows = plans | strip | split: '\n' -%}
       {%- for r in rows -%}{%- assign p = r | strip | split: '|' -%}
-      <li><a href="{% if forloop.first %}{{ api }}/join?for=lab&utm_source=thefuturebasics&utm_medium=site&utm_campaign=make_plans{% else %}{{ api }}/pricing{% endif %}"><span>{{ p[0] }}</span><b>{{ p[1] }}{% unless forloop.first %}<small>/mo</small>{% endunless %}</b><em>{{ p[2] }} credits a month</em><i>{{ p[3] }}</i></a></li>
+      <li><a href="{% if forloop.first %}{{ api }}/join?for=lab&utm_source=thefuturebasics&utm_medium=site&utm_campaign=lab_plans{% else %}{{ api }}/pricing{% endif %}"><span>{{ p[0] }}</span><b>{{ p[1] }}{% unless forloop.first %}<small>/mo</small>{% endunless %}</b><em>{{ p[2] }} credits a month</em><i>{{ p[3] }}</i></a></li>
       {%- endfor -%}
     </ul>
     <p class="mpl__fine">20% off by the year. <a href="{{ api }}/pricing">See everything</a></p>
@@ -33,5 +33,5 @@ studio|$129|16,000|tech packs included
 @media(max-width:900px){.mpl ul{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.mpl li a{padding:18px}.mpl li b{font-size:40px;margin:14px 0 10px}.mpl em,.mpl li i{font-size:14px}}
 </style>
 {% schema %}
-{ "name": "Make — plans", "settings": [{ "type": "text", "id": "api_url", "label": "Hub address", "default": "https://hub.thefuturebasics.com" }], "presets": [{ "name": "Make — plans" }] }
+{ "name": "Design Lab — plans", "settings": [{ "type": "text", "id": "api_url", "label": "Hub address", "default": "https://hub.thefuturebasics.com" }], "presets": [{ "name": "Design Lab — plans" }] }
 {% endschema %}

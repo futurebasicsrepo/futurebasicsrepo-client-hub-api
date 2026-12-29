@@ -1,5 +1,5 @@
 {%- comment -%}
-  Make: say it, see it drawn. A working prompt bar: the visitor types a piece and the hub draws its CADs from our own flats
+  The Design Lab page (/pages/design-lab), which branches off the Make page: say it, see it drawn. A working prompt bar: the visitor types a piece and the hub draws its CADs from our own flats
   (GET /v1/public/make/say, src/make-demo.js: no sign-in, no AI), then "open it" carries the words into the Design Lab's Create page.
   Until they type it plays four examples; the first ends on the real crewneck we made. Pictures: hub /help/assets/make-cad-*.webp.
   Everything stands still with reduced motion, and without JS the bar is a plain form to the Lab.
@@ -11,9 +11,9 @@
 -%}
 <section class="ms" id="start" data-ms data-api="{{ api }}" aria-labelledby="ms-title">
   <div class="ms__in">
-    <h2 id="ms-title">say it. <span>see it drawn.</span></h2>
+    <h1 id="ms-title">say it. <span>see it drawn.</span></h1>
     <form class="ms__bar" action="{{ api }}/join" method="get">
-      <input type="hidden" name="for" value="lab"><input type="hidden" name="utm_source" value="thefuturebasics"><input type="hidden" name="utm_medium" value="site"><input type="hidden" name="utm_campaign" value="make_start">
+      <input type="hidden" name="for" value="lab"><input type="hidden" name="utm_source" value="thefuturebasics"><input type="hidden" name="utm_medium" value="site"><input type="hidden" name="utm_campaign" value="lab_start">
       <label class="ms__vh" for="ms-say">What are you making?</label>
       <input id="ms-say" name="say" maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="go" placeholder="what are you making?">
       <button type="submit"><span data-ms-go>draw it</span></button>
@@ -24,16 +24,16 @@
       <li class="ms__card is-in" style="--i:1"><img src="{{ shots }}make-cad-crew-2.webp" alt="CAD of the same crewneck, back" width="780" height="900"><b>the back</b></li>
       <li class="ms__card ms__card--made is-in" style="--i:2"><img src="{{ crew }}&width=900" srcset="{{ crew }}&width=600 600w, {{ crew }}&width=900 900w" sizes="(max-width: 760px) 74vw, 30vw" alt="The Non Linear Progress crewneck as made: black fleece with a screen print and a canvas patch" width="900" height="1200"><b>and the one we made</b></li>
     </ul>
-    <p class="ms__open"><a class="ms__btn" data-ms-open href="{{ api }}/join?for=lab&utm_source=thefuturebasics&utm_medium=site&utm_campaign=make_start">open it in the design lab <span aria-hidden="true">→</span></a></p>
+    <p class="ms__open"><a class="ms__btn" data-ms-open href="{{ api }}/join?for=lab&utm_source=thefuturebasics&utm_medium=site&utm_campaign=lab_start">open it in the design lab <span aria-hidden="true">→</span></a></p>
   </div>
   <div class="ms__parts" aria-hidden="true"><i style="background-image:url('{{ shots }}make-parts.webp')"></i></div>
   <p class="ms__count">275 zips, pulls, buttons, buckles and pockets to build with</p>
 </section>
 <style>
 .ms{--ink:#141416;--paper:#f7f7f5;--dim:#6b6b72;--line:rgba(20,20,22,.12);--red:#c1121f;--ease:cubic-bezier(.2,.7,.1,1);background:var(--paper);color:var(--ink);font-family:'Space Grotesk',system-ui,sans-serif;overflow:clip;padding:clamp(72px,9vw,140px) 0 clamp(40px,5vw,72px)}
-.ms *{box-sizing:border-box}.ms :is(h2,p,ul){margin:0;padding:0;list-style:none}
+.ms *{box-sizing:border-box}.ms :is(h1,p,ul){margin:0;padding:0;list-style:none}
 .ms__in{max-width:1240px;margin:0 auto;padding:0 clamp(20px,4vw,58px);display:grid;justify-items:center}
-.ms h2{font-weight:500;font-size:clamp(44px,8vw,120px);line-height:.9;letter-spacing:-.06em;text-align:center;text-transform:lowercase;text-wrap:balance}.ms h2 span{color:#a3a3a8}
+.ms h1{font-weight:500;font-size:clamp(44px,8vw,120px);line-height:.9;letter-spacing:-.06em;text-align:center;text-transform:lowercase;text-wrap:balance}.ms h1 span{color:#a3a3a8}
 .ms__bar{display:flex;gap:8px;width:min(720px,100%);margin-top:clamp(28px,4vw,52px);padding:8px;background:#fff;border-radius:999px;box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(20,20,22,.1);transition:box-shadow .25s}
 .ms__bar:focus-within{box-shadow:0 0 0 2px var(--ink),0 24px 60px rgba(20,20,22,.14)}
 .ms__bar input:not([type=hidden]){flex:1;min-width:0;border:0;outline:0;background:none;font-family:inherit;font-weight:400;font-size:clamp(17px,1.6vw,21px);line-height:1.2;color:inherit;padding:0 8px 0 20px;text-transform:lowercase}
@@ -54,7 +54,7 @@
 .ms__parts{margin-top:clamp(56px,7vw,100px);height:clamp(76px,8vw,112px);--w:calc(clamp(76px,8vw,112px)*24);overflow:hidden}.ms__parts i{display:block;height:100%;width:calc(100% + var(--w));background-repeat:repeat-x;background-size:auto 100%;animation:msGo 70s linear infinite;animation-play-state:paused}.ms.is-on .ms__parts i{animation-play-state:running}@keyframes msGo{to{transform:translate3d(calc(-1*var(--w)),0,0)}}
 .ms__count{text-align:center;color:var(--dim);font-size:15px;margin-top:14px!important;padding:0 20px!important}
 .ms__vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-@media(max-width:760px){.ms h2 span{display:block}.ms__card:nth-child(2){order:1}.ms__card:nth-child(3){order:2}.ms__card.ms__card--made{order:0}.ms__card:first-child{order:-1}.ms__row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;margin-left:-20px!important;margin-right:-20px!important;width:calc(100% + 40px);padding:1px 20px!important;gap:12px;scrollbar-width:none}.ms__row::-webkit-scrollbar{display:none}.ms__card{flex:0 0 74%;scroll-snap-align:center}.ms__bar button{padding:0 20px;min-height:50px}.ms__bar input:not([type=hidden]){padding-left:16px}.ms__btn{width:100%;justify-content:center}.ms__open{width:100%}}
+@media(max-width:760px){.ms h1 span{display:block}.ms__card:nth-child(2){order:1}.ms__card:nth-child(3){order:2}.ms__card.ms__card--made{order:0}.ms__card:first-child{order:-1}.ms__row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;margin-left:-20px!important;margin-right:-20px!important;width:calc(100% + 40px);padding:1px 20px!important;gap:12px;scrollbar-width:none}.ms__row::-webkit-scrollbar{display:none}.ms__card{flex:0 0 74%;scroll-snap-align:center}.ms__bar button{padding:0 20px;min-height:50px}.ms__bar input:not([type=hidden]){padding-left:16px}.ms__btn{width:100%;justify-content:center}.ms__open{width:100%}}
 @media(prefers-reduced-motion:reduce){.ms *,.ms *::after{animation:none!important;transition:none!important}}
 </style>
 <script>
@@ -91,8 +91,8 @@
 </script>
 {% schema %}
 {
-  "name": "Make — say it",
+  "name": "Design Lab — say it",
   "settings": [{ "type": "text", "id": "api_url", "label": "Hub address", "default": "https://hub.thefuturebasics.com" }],
-  "presets": [{ "name": "Make — say it" }]
+  "presets": [{ "name": "Design Lab — say it" }]
 }
 {% endschema %}
