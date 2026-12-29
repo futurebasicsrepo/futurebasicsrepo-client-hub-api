@@ -2,6 +2,7 @@ import pg from 'pg';
 import { createBlobLayer, externalize } from './pack-blobs.js';
 import { sweepPackPictures as sweepPictures } from './pack-blob-sweep.js';
 import { OPEN_IDS } from './staff-access.js';
+import { createLabPlansTables } from './lab-plans.js';
 
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
@@ -3086,4 +3087,5 @@ export async function migrate() {
       from products p cross join (values (1,'Brief'),(2,'Concept'),(3,'Development'),(4,'Sample'),(5,'Approval'),(6,'Production'),(7,'Quality'),(8,'Delivery')) m(n,name)
       where not exists(select 1 from milestones x where x.product_id=p.id);
   `);
+  await createLabPlansTables(pool); // the Design Lab's plans, credits bought and Stripe checkouts (src/lab-plans.js)
 }

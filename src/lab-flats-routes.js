@@ -24,6 +24,7 @@ import { footwearViews, flatsSheet, viewsMarkup } from './lab-footwear-views.js'
 import { plushViews, plushSheet } from './lab-plush-views.js';
 import { partLooks } from './lab-looks.js';
 import { logoWords } from './lab-logos.js';
+import { cadPng, clearPage, sendDrawing } from './lab-cad.js';
 import sharp from 'sharp';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -48,6 +49,8 @@ import { brandDoc, fact, table, safe, INK, DIM, LINE } from './brand-pdf.js';
 import { imageConfig, openaiEdit } from './check.js';
 import { callJsonSchema, nearestName } from './studio.js';
 import { FLAT_TEMPLATES } from './lab-flat-templates.js';
+import { cookRecipe } from './lab-recipe.js';
+import { hexOf } from './lab-flats.js';
 import { rankTemplates, candidateTemplates, tagMarks, viewsOf, viewLabel, sideOf, wrapStyle, upgradePlacements, techniqueFits, surfaceOf } from './lab-flats.js';
 import { tagFaceSvg } from './lab-tags.js';
 import { washWords, washPrompt, cleanWash, washShrink, washSoft } from './lab-wash.js';
@@ -573,7 +576,7 @@ export function registerLabFlatsRoutes(app, d) {
   // the sketch's own markup, drawn inline when the service turns a flat into a picture: a picture of the whole page would be rasterised at
   // the zoom of the frame, which takes half a minute for a close-up
   // the add-on parts as pictures inside the sheet (a data URL, so the sheet stands alone and rasterises without fetching)
-  const partData = new Map(), partHref = file => { if (!partData.has(file)) { try { partData.set(file, `data:image/webp;base64,${readFileSync(new URL(`./flat-parts/${file}`, import.meta.url)).toString('base64')}`); } catch { partData.set(file, ''); } } return partData.get(file); };
+  const partData = new Map(), partHref = file => { if (!partData.has(file)) { try { partData.set(file, `data:image/${/\.png$/.test(file) ? 'png' : 'webp'};base64,${readFileSync(new URL(`./flat-parts/${file}`, import.meta.url)).toString('base64')}`); } catch { partData.set(file, ''); } } return partData.get(file); };
   // each sketch's silhouette, as a data URL for the sheet, the PDF and the files: made before drawing (it takes a moment the first time), then kept
   const masks = new Map(), maskHref = file => masks.get(file) || null;
   const prepMasks = async p => { for (const v of ['front', 'back']) { const d = drawingOf(p, v, p.size || 'M'); if (!d || masks.has(d.t.file)) continue;
@@ -582,6 +585,16 @@ export function registerLabFlatsRoutes(app, d) {
   // the areas the image model redrew, as data URLs for the same reason
   const editHrefsOf = async params => { const ids = [...new Set([...(params.edits || []).filter(e => e.type === 'ai').map(e => e.art), ...['front', 'back'].map(v => params.drawn?.[v]).filter(Boolean), ...['front', 'back'].map(v => params.markup?.[v]?.art).filter(Boolean)])]; if (!ids.length) return {};
     return Object.fromEntries((await pool.query('select id, png from lab_art where id = any($1::uuid[])', [ids])).rows.map(r => [r.id, `data:image/png;base64,${r.png.toString('base64')}`])); };
+
+  // a CAD flat from picks alone, before anything is saved (the Create page): { base, addons, parts, colour: { name, hex }, view } → a PNG at
+  // print size with no background, or ?as=svg the vector. No AI, so nothing is charged; nothing is kept until the piece is opened
+  app.post('/v1/lab/recipe/cad', { preHandler: pre }, async (req, reply) => {
+    const b = req.body || {}, hex = hexOf(b.colour?.hex), r = cookRecipe({ base: b.base, addons: b.addons, parts: b.parts, system: hex ? { name: 'Colour', colours: [{ name: clip(b.colour?.name, 40) || hex, hex }] } : null }); if (r.error) return bad(reply, r.error);
+    if (r.start) return bad(reply, 'This one opens as its own drawing. Open it in the Studio and download it there.', 409);
+    const view = b.view === 'back' ? 'back' : 'front'; await prepMasks(r.params);
+    const svg = renderSvg(r.params, view, { maskHref, scale: FLAT_SCALE, templateSvg, partHref, showDims: false, plain: true, raster: true });
+    return sendDrawing(reply.header('cache-control', 'no-store'), req.query?.as === 'svg' ? clearPage(svg) : svg, { name: `${dlSlugOf(b.name || r.name)}-cad-${view}`, as: req.query?.as === 'svg' ? '' : 'png', clear: true });
+  });
 
   // ---- an area of the flat redrawn by the image model ----
   const redraws = new Map(), dayOf = () => new Date().toISOString().slice(0, 10), redrawCap = () => Math.max(0, Number(env.LAB_DAILY_FLAT_AI ?? 60) || 0);
@@ -1103,7 +1116,7 @@ export function registerLabFlatsRoutes(app, d) {
   // thread list and sew-out for embroidery, the job sheet, and the artwork traced to vector. A placement whose job file fails is listed, not dropped silently.
   async function productionFiles(c) {
     const s = await sheet(c); if (!s) return { files: [], notes: [] };
-    const out = [{ name: 'flats/spec-sheet.svg', data: Buffer.from(s.svg) }], notes = [], list = await techniques(c.client_id);
+    const out = [{ name: 'flats/spec-sheet.png', data: await cadPng(s.svg, { width: 3600 }) }, { name: 'flats/spec-sheet.svg', data: Buffer.from(s.svg) }], notes = [], list = await techniques(c.client_id);
     const extra = new Map((await pool.query('select id, factory_note, art_guide from lab_techniques')).rows.map(r => [r.id, r]));
     const pdf = await decorationPdf(c, { factory: true }); if (pdf) out.push({ name: 'decorations/decoration-sheet.pdf', data: pdf });
     const slug = v => String(v || 'graphic').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'graphic';
@@ -1199,7 +1212,7 @@ export function registerLabFlatsRoutes(app, d) {
   // the views the flats draw (a cup's are its sides, drawn as its front with the side named)
   const dlFlatViews = s => { if (!s) return []; const cupS = wrapStyle(s.p.style); return ['front', 'back'].filter(v => (cupS ? v === 'front' || STYLES[s.p.style].goods.sides === 2 : s.views.includes(v))); };
   const dlFlatSvg = (s, v) => { const cupS = wrapStyle(s.p.style); return renderSvg(s.p, cupS ? 'front' : v, { maskHref, placements: s.pl, hrefs: s.hrefs, scale: FLAT_SCALE, templateSvg, partHref, editHrefs: s.editHrefs, alloverHref: s.alloverHref, tags: s.tags, showDims: false, plain: true, raster: true, ...(cupS ? { side: v } : {}) }); };
-  const dlFlatPng = async (s, v) => sharp(Buffer.from(dlFlatSvg(s, v)), { density: 150 }).resize({ width: 2400, height: 2400, fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).png().toBuffer();
+  const dlFlatPng = (s, v) => cadPng(dlFlatSvg(s, v), { clear: true });
 
   async function downloadList(c) {
     const base = `/v1/lab/concepts/${c.id}/downloads`, name = dlSlugOf(c.name), groups = [];
@@ -1211,10 +1224,12 @@ export function registerLabFlatsRoutes(app, d) {
     const s = await sheet(c).catch(() => null);
     if (s) {
       const sk = [];
-      for (const v of dlFlatViews(s)) { const w = v === 'front' ? 'Front' : 'Back'; sk.push(item(`flat-${v}.svg`, `${w} flat`, 'SVG: opens in Illustrator'), item(`flat-${v}.png`, `${w} flat`, 'PNG, 2400 px')); }
-      sk.push(item('spec-sheet.svg', 'Spec sheet', 'Front and back, every placement measured, points of measure'));
+      for (const v of dlFlatViews(s)) { const w = v === 'front' ? 'Front' : 'Back'; sk.push(item(`flat-${v}.png`, `${w} CAD`, 'PNG, 3000 px, no background')); }
+      sk.push(item('spec-sheet.png', 'Spec sheet', 'PNG: front and back, every placement measured, points of measure'));
       if (s.pl.length) sk.push(item('decoration-sheet.pdf', 'Decoration sheet', 'A page per graphic for the decorator'));
-      groups.push({ key: 'sketch', title: 'Sketch', items: sk });
+      for (const v of dlFlatViews(s)) sk.push(item(`flat-${v}.svg`, `${v === 'front' ? 'Front' : 'Back'} CAD as a vector`, 'SVG'));
+      sk.push(item('spec-sheet.svg', 'Spec sheet as a vector', 'SVG'));
+      groups.push({ key: 'sketch', title: 'CAD flats', items: sk });
     }
     for (const g of await dlGraphicsOf(c, s)) {
       const its = [item(`art-${g.n}-${g.slug}.png`, 'Artwork', `PNG, ${g.placed ? `${fmt(g.widthIn)} wide as placed` : 'not placed yet'}`), item(`vector-${g.n}-${g.slug}.svg`, 'Artwork as a vector', 'SVG, one path per ink')];
@@ -1222,22 +1237,22 @@ export function registerLabFlatsRoutes(app, d) {
       its.push(item(`job-${g.n}-${g.slug}.zip`, g.kind === 'print' ? 'Separations and films' : g.kind === 'embroidery' ? 'Everything to stitch it' : 'Job file', g.kind === 'print' ? 'A plate per ink with its Pantone, film positives, the job sheet' : g.kind === 'embroidery' ? 'The stitch files, thread list, sew-out preview and job sheet' : `The artwork at size and the job sheet (${g.t.name})`));
       groups.push({ key: `graphic-${g.n}`, title: g.name, sub: `${g.t.name}${g.placed ? '' : ' · not on the flats yet'}`, items: its });
     }
-    if (extraFiles && s) groups.push({ key: 'pattern', title: 'Pattern', items: [item('pattern.zip', 'Pattern files', 'DXF (all sizes), SVG, cut list and trims, the cut-and-sew proof')] });
+    if (extraFiles && s) groups.push({ key: 'pattern', title: 'Pattern', items: [item('pattern.dxf', 'Pattern for CAD', 'DXF (AAMA), every size: Gerber, Lectra, Optitex, CLO'), item('pattern.zip', 'All pattern files', 'The DXFs, cut list and trims, the cut-and-sew proof')] });
     return { groups, zip: { url: `${base}.zip`, filename: `${name}-files.zip` }, count: groups.reduce((n, g) => n + g.items.length, 0) };
   }
 
   // one file → { data, type } or { error, code }
   async function downloadFile(c, file) {
-    const m = /^(picture|view|flat|spec|decoration|art|vector|stitch|job|pattern)(?:-([a-z0-9_]+))?(?:-([a-z0-9-]+))?\.(jpg|svg|png|pdf|dst|exp|zip)$/.exec(String(file));
+    const m = /^(picture|view|flat|spec|decoration|art|vector|stitch|job|pattern)(?:-([a-z0-9_]+))?(?:-([a-z0-9-]+))?\.(jpg|svg|png|pdf|dst|exp|zip|dxf)$/.exec(String(file));
     if (!m) return { error: 'Not found', code: 404 };
     const [, what, a, , ext] = m;
     if (what === 'picture') { const r = (await pool.query('select image from lab_concepts where id=$1', [c.id])).rows[0]; return r?.image ? { data: r.image, type: 'image/jpeg' } : { error: 'There is no picture yet', code: 404 }; }
     if (what === 'view') { if (!isViewKind(a)) return { error: 'Not found', code: 404 }; const r = (await pool.query(`select image from lab_concept_views where concept_id=$1 and kind=$2 and status='ready'`, [c.id, a])).rows[0]; return r?.image ? { data: r.image, type: 'image/jpeg' } : { error: 'That view is not made yet', code: 404 }; }
-    if (what === 'pattern') { if (!extraFiles) return { error: 'Not found', code: 404 }; const x = await extraFiles(c.id); if (!x.files.length) return { error: x.notes[0] || 'There is no pattern for this piece yet', code: 404 }; return { data: zip(x.files.map(f => ({ name: f.name, data: f.data }))), type: 'application/zip' }; }
+    if (what === 'pattern') { if (!extraFiles) return { error: 'Not found', code: 404 }; const x = await extraFiles(c.id); if (!x.files.length) return { error: x.notes[0] || 'There is no pattern for this piece yet', code: 404 }; if (ext === 'dxf') { const d = x.files.find(f => /aama\.dxf$/.test(f.name)); return d ? { data: d.data, type: 'application/dxf' } : { error: 'There is no pattern for this piece yet', code: 404 }; } return { data: zip(x.files.map(f => ({ name: f.name, data: f.data }))), type: 'application/zip' }; }
     const s = await sheet(c).catch(() => null);
     if (what === 'flat' || what === 'spec' || what === 'decoration') {
       if (!s) return { error: 'Save the flats first', code: 404 };
-      if (what === 'spec') return { data: Buffer.from(s.svg), type: 'image/svg+xml' };
+      if (what === 'spec') return ext === 'png' ? { data: await cadPng(s.svg, { width: 3600 }), type: 'image/png' } : { data: Buffer.from(s.svg), type: 'image/svg+xml' };
       if (what === 'decoration') { const pdf = await decorationPdf(c); return pdf ? { data: pdf, type: 'application/pdf' } : { error: 'Place a graphic on the flats first', code: 404 }; }
       if (!dlFlatViews(s).includes(a)) return { error: 'This piece has no such view', code: 404 };
       return ext === 'svg' ? { data: Buffer.from(dlFlatSvg(s, a)), type: 'image/svg+xml' } : { data: await dlFlatPng(s, a), type: 'image/png' };
@@ -1270,13 +1285,13 @@ export function registerLabFlatsRoutes(app, d) {
     const r = (await pool.query('select image from lab_concepts where id=$1', [c.id])).rows[0]; add('design/picture.jpg', r?.image);
     for (const v of (await pool.query(`select kind, image from lab_concept_views where concept_id=$1 and status='ready' and image is not null order by kind`, [c.id])).rows) add(`design/${v.kind}.jpg`, v.image);
     const s = await sheet(c).catch(() => null);
-    if (s) for (const v of dlFlatViews(s)) { try { add(`flats/flat-${v}.svg`, Buffer.from(dlFlatSvg(s, v))); add(`flats/flat-${v}.png`, await dlFlatPng(s, v)); } catch (e) { notes.push(`The ${v} flat could not be drawn (${String(e.message).slice(0, 120)})`); } }
+    if (s) for (const v of dlFlatViews(s)) { try { add(`flats/flat-${v}.png`, await dlFlatPng(s, v)); add(`flats/flat-${v}.svg`, Buffer.from(dlFlatSvg(s, v))); } catch (e) { notes.push(`The ${v} flat could not be drawn (${String(e.message).slice(0, 120)})`); } }
     else notes.push('The flats are not saved yet, so there is no sketch, spec sheet or decoration sheet.');
     try { const p = await productionFiles(c); for (const f of p.files) out.push({ name: f.name, data: f.data }); notes.push(...p.notes); } catch (e) { notes.push(`The graphics' files could not be made (${String(e.message).slice(0, 120)})`); }
     if (!s) for (const g of await dlGraphicsOf(c, null)) { const png = await dlGraphicPng(g).catch(() => null); if (png) add(`decorations/${String(g.n).padStart(2, '0')}-${g.slug}/artwork.png`, png); }
     if (extraFiles) { try { const x = await extraFiles(c.id); out.push(...x.files.map(f => ({ name: f.name, data: f.data }))); notes.push(...x.notes); } catch (e) { notes.push(`The pattern could not be made (${String(e.message).slice(0, 120)})`); } }
     if (!out.length) return bad(reply, 'There is nothing to download yet: make the picture, or save the flats', 404);
-    out.push({ name: 'READ-ME.txt', data: Buffer.from([`${c.name}: the files from the Future Basics Design Lab, as they stood on ${new Date().toISOString().slice(0, 10)}.`, '', 'design/       the picture and its views', 'flats/        the flats, front and back, as SVG (opens in Illustrator) and PNG', 'decorations/  the spec sheet and decoration sheet, and a folder per graphic: its artwork, the artwork as a vector, and its separations and films (a print) or stitch files (embroidery)', 'pattern/      the pattern: DXF for every size, SVG, cut list and trims', '', ...(notes.length ? ['Notes:', ...notes.map(n => `- ${n}`)] : [])].join('\r\n') + '\r\n') });
+    out.push({ name: 'READ-ME.txt', data: Buffer.from([`${c.name}: the files from the Future Basics Design Lab, as they stood on ${new Date().toISOString().slice(0, 10)}.`, '', 'design/       the picture and its views', 'flats/        the CAD flats, front and back: PNG with no background, and the same as a vector (SVG)', 'decorations/  the spec sheet and decoration sheet, and a folder per graphic: its artwork, the artwork as a vector, and its separations and films (a print) or stitch files (embroidery)', 'pattern/      the pattern: DXF for every size, SVG, cut list and trims', '', ...(notes.length ? ['Notes:', ...notes.map(n => `- ${n}`)] : [])].join('\r\n') + '\r\n') });
     return dlSendFile(reply, zip(out), 'application/zip', `${dlSlugOf(c.name)}-files.zip`);
   });
 

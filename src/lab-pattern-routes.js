@@ -25,6 +25,7 @@ import { trackedFetch, timed } from './telemetry.js';
 import { callJsonSchema } from './studio.js';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { cadPng, sendDrawing } from './lab-cad.js';
 import { readFileSync } from 'node:fs';
 import { registerLabLastRoutes } from './lab-last-routes.js';
 import { learnedGroups, allowanceFor, allowPattern, conceptFabric } from './lab-sample-learn.js';
@@ -200,7 +201,8 @@ export function registerLabPatternRoutes(app, d) {
       out.push({ name: 'pattern/cut-list-and-trims.csv', data: Buffer.from(rows.join('\r\n') + '\r\n') }); }
     if (L.kind === 'footwear' || L.kind === 'plush') {
       const hrefs = await hrefsFor(L.spec), looks = looksOf(L);
-      out.push({ name: 'flats/tech-flats.svg', data: Buffer.from(L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs })) });
+      const sheet = L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs });
+      out.push({ name: 'flats/tech-flats.png', data: await cadPng(sheet, { width: 3600 }) }, { name: 'flats/tech-flats.svg', data: Buffer.from(sheet) });
     }
     if (L.kind === 'footwear') {
       out.push({ name: 'last/last.svg', data: Buffer.from(lastSvg(L.spec, null)) });
@@ -221,17 +223,15 @@ export function registerLabPatternRoutes(app, d) {
   app.get('/v1/lab/concepts/:id/last.svg', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404); if (L.kind !== 'footwear') return bad(reply, 'Only footwear has a last');
     const size = Number.isFinite(Number(req.query?.size)) && String(req.query?.size || '') !== '' ? Number(req.query.size) : null;
-    reply.header('content-disposition', `attachment; filename="${(L.c.name || 'last').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-last-${size ?? L.spec.size}.svg"`).header('cache-control', 'no-store');
-    return reply.type('image/svg+xml; charset=utf-8').send(lastSvg(L.spec, size));
+    return sendDrawing(reply.header('cache-control', 'no-store'), lastSvg(L.spec, size), { name: `${(L.c.name || 'last').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-last-${size ?? L.spec.size}`, as: req.query?.as });
   });
   app.get('/v1/lab/concepts/:id/pattern.dxf', { preHandler: pre }, file('dxf'));
   // a shoe's tech flats: outside, inside, top and bottom, 1:1 (src/lab-footwear-views.js)
   app.get('/v1/lab/concepts/:id/flats.svg', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404); if (L.kind !== 'footwear' && L.kind !== 'plush') return bad(reply, 'Tech flats from the pattern are drawn for footwear and plush');
     const pat = patternOf(L, String(req.query?.size || ''));
-    reply.header('content-disposition', `attachment; filename="${(L.c.name || 'shoe').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-tech-flats.svg"`).header('cache-control', 'no-store');
-    const hrefs = await hrefsFor(L.spec);
-    return reply.type('image/svg+xml; charset=utf-8').send((looks => L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs }))(looksOf(L)));
+    const hrefs = await hrefsFor(L.spec), looks = looksOf(L), svg = L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs });
+    return sendDrawing(reply.header('cache-control', 'no-store'), svg, { name: `${(L.c.name || 'shoe').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-tech-flats`, as: req.query?.as, width: 3600 });
   });
 
   // read the shoe from the concept's picture: its outline (no AI) and, when Claude is connected, what the eye sees part by part. Nothing is
@@ -396,8 +396,8 @@ export function registerLabPatternRoutes(app, d) {
   });
 
   // a concept started from nothing: no plan, no AI, no sketch. A garment opens on a blank page with its flat's outline as a guide; a plush opens
-  // on its shape; anything else on a plain page.
-  app.post('/v1/lab/concepts/from-scratch', { preHandler: pre }, async (req, reply) => {
+  // on its shape; anything else on a plain page. With `picture` (a sketch or a photo they uploaded on the Create page) it opens on that picture.
+  app.post('/v1/lab/concepts/from-scratch', { preHandler: pre, bodyLimit: 24_000_000 }, async (req, reply) => {
     const b = req.body || {}, line = b.lineId ? await planLineOf(pool, b.lineId, own(req)) : null; if (b.lineId && !line) return bad(reply, 'That piece is not on a line plan here', 404);
     const category = CATEGORIES.some(x => x.id === b.category) ? b.category : line && CATEGORIES.some(x => x.id === line.category) ? line.category : null; if (!category) return bad(reply, 'Choose what you are designing');
     // a piece on a line plan with no style chosen: its flat style read from its name ("Field Tee" → T-shirt), so the guide outline is that garment's
@@ -409,12 +409,14 @@ export function registerLabPatternRoutes(app, d) {
     const arch = ['electronics', 'toys', 'home'].includes(category) && ARCHES[b.arch] && b.arch !== 'custom' ? b.arch : null;
     const label = shoe ? FW_STYLES[shoe].label : category === 'plush' ? PLUSH_TYPE[shape] : style ? STYLES[style].label : arch ? ARCHES[arch].label.split(' (')[0] : CATEGORIES.find(x => x.id === category).label;
     const name = clip(b.name, 120) || line?.name || `Untitled ${label.toLowerCase()}`;
-    const spec = { description: 'Started from scratch in Design.', silhouette: style ? STYLES[style].label : category === 'plush' || shoe || arch ? label : '', fabric: '', fit: '', details: [], trims: '', colors: [], scratch: true, ...(style ? { style, template: 'none' } : {}), ...(arch ? { arch } : {}), ...(category === 'plush' ? { plush: { shape } } : {}), ...(shoe ? { footwear: { style: shoe } } : {}) };
-    const r = (await pool.query(`insert into lab_concepts(name, category, role, spec, twist, created_by, client_id) values($1,$2,'core',$3,'',$4,$5) returning id`, [name, category, spec, actorOf(req), own(req)])).rows[0];
+    let image = null, thumb = null; if (b.picture) { const m = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(String(b.picture)); if (!m) return bad(reply, 'Send the picture as a PNG, JPG or WebP');
+      try { image = await sharp(Buffer.from(m[1], 'base64')).rotate().flatten({ background: '#ffffff' }).resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer(); thumb = await sharp(image).resize({ width: 420, height: 420, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer(); } catch { return bad(reply, 'The picture could not be read'); } }
+    const spec = { description: image ? 'From an uploaded sketch or photo.' : 'Started from scratch in Design.', silhouette: style ? STYLES[style].label : category === 'plush' || shoe || arch ? label : '', fabric: '', fit: '', details: [], trims: '', colors: [], ...(image ? {} : { scratch: true }), ...(style ? { style, ...(image ? {} : { template: 'none' }) } : {}), ...(arch ? { arch } : {}), ...(category === 'plush' ? { plush: { shape } } : {}), ...(shoe ? { footwear: { style: shoe } } : {}) };
+    const r = (await pool.query(`insert into lab_concepts(name, category, role, spec, twist, created_by, client_id, image, thumb) values($1,$2,'core',$3,'',$4,$5,$6,$7) returning id`, [name, category, spec, actorOf(req), own(req), image, thumb])).rows[0];
     if (shoe) await pool.query(`insert into lab_patterns(concept_id, kind, spec, updated_by) values($1,'footwear',$2,$3) on conflict do nothing`, [r.id, fwDefaults(shoe), actorOf(req)]);
     if (category === 'plush') await pool.query(`insert into lab_patterns(concept_id, kind, spec, updated_by) values($1,'plush',$2,$3) on conflict do nothing`, [r.id, plushDefaults(shape), actorOf(req)]);
     if (line) await putOnLine(pool, r.id, line); // a piece on a line plan: the concept is that piece's, on its plan and the board
-    return reply.code(201).send({ concept: { id: r.id, name, category }, studio: `/lab/studio?concept=${r.id}&scratch=1` });
+    return reply.code(201).send({ concept: { id: r.id, name, category }, studio: `/lab/studio?concept=${r.id}${image ? '' : '&scratch=1'}` });
   });
   return { load, patternOf, productionFiles };
 }

@@ -122,3 +122,17 @@ A later save from the theme editor can overwrite `page.make.json`; edit the page
 Point `templates/page.make.json` back at `make-v3` (both `make` and `make_end` sections). `make-v3.liquid` is left in the theme untouched.
 
 **Scrolling on a phone.** The page's wrapper (`.mk3`) clips what runs off its sides with `overflow-x: clip`. With `overflow-x: hidden` the browser made it a scroll box of its own, 47 px taller inside than out, and an iPhone swipe that started inside it scrolled that box and stuck until the finger lifted. A browser without `clip` falls back to `overflow: hidden` both ways, which a finger cannot scroll.
+
+## The Design Lab page, a branch off the Make page (not on the shop yet)
+
+`/pages/design-lab` is a page of its own. The Make page keeps its sections and its order; its two "open the design lab" buttons (the hero's, `sections/make-v5.liquid`, and the five-move film's, `sections/make-partner.liquid`) lead here, and this page links back.
+
+It is on the unpublished theme "Design Lab page preview — Dec 29". There the section's pictures address points at the copy on GitHub, because the hub has the pictures only once this is merged: clear that setting before publishing.
+
+- `sections-make-start.liquid` → `sections/make-start.liquid`. A working prompt bar: what a visitor types is drawn by the hub from our own flats, with no sign-in, and "open it" carries the words into the Lab. It plays four examples until someone types; the first ends on the crewneck we made. Its pictures are `src/help-assets/make-cad-*.webp` and `make-parts.webp`.
+- `sections-make-plans.liquid` → `sections/make-plans.liquid`. The four plans, short. The numbers must match `src/lab-plans.js`.
+- `templates-page.design-lab.json` → `templates/page.design-lab.json`: those two, in that order.
+
+Once the plans are on, the Make page still says $499 in two places (the hero's small print and the closing door in `make-v5`), so those two lines change with them.
+
+Order matters: merge the hub's side first (the bar needs its endpoint and pictures), switch the plans on (`LAB_PLANS=on`), then publish.

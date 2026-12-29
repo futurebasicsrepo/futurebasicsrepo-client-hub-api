@@ -51,6 +51,8 @@ const DESCRIBE = [
   [/^engineering\/parts-list\.csv$/, 'The parts list: item, part, quantity, material, process, finish, colour and mass.'],
   [/^engineering\/cables\.csv$/, 'The cables: each one\'s reference (W1…), what it joins, its wires and connectors, and its length.'],
   [/^engineering\/block-diagram\.svg$/, 'The electronics block diagram: power, the main chip, and what it drives, each line named by its bus.'],
+  [/^flats\/spec-sheet\.png$/, 'Spec sheet: the flats with placements and measurements, as a picture.'],
+  [/^flats\/tech-flats\.png$/, 'Technical flats drawn from the pattern, every view, as a picture.'],
   [/^flats\/spec-sheet\.svg$/, 'Spec sheet as a vector: the flats with placements and measurements.'],
   [/^flats\/tech-flats\.svg$/, 'Technical flats drawn from the pattern, every view.'],
   [/aama\.dxf$/, 'The pattern, every size of the run, AAMA/ASTM DXF in inches (opens in Gerber, Lectra, Optitex and most CAD).'],

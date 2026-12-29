@@ -1,0 +1,56 @@
+# Design Lab plans and credits
+
+Four monthly plans in place of the $499 / 90-day Design Lab, with credits for AI pictures. Everything drawn without AI (CADs, flats, patterns, the recipe menu) is free on every plan.
+
+**Off until switched on.** Nothing here shows or charges until `LAB_PLANS=on` is set on the server. Off, the hub sells the Lab exactly as before (`docs/design-lab.md`, "Self-serve"), and `/pricing` is `src/pricing.html`. On, `/pricing` is `src/plans.html`.
+
+| Plan | A month | A year | Credits a month |
+| --- | --- | --- | --- |
+| Free | $0 | | 250 |
+| Starter | $19 | $180 | 2,000 |
+| Designer | $59 | $564 | 7,000 |
+| Studio | $129 | $1,236 | 16,000, and tech packs included |
+
+Extra credits: 600 for $10, 1,700 for $25, 3,800 for $50, 8,000 for $100, 22,000 for $250, 100,000 for $1,000. They never expire and are used after the month's own.
+
+| What | Credits | What it costs us, about |
+| --- | --- | --- |
+| Concept picture | 50 | 28¢ |
+| Graphic, motif | 40 | 22¢ |
+| Studio change, redraw, sample, a view on a model, a flat drawn from a picture | 30 | 15 to 18¢ |
+| 3D try-on, a footwear last | 100 | 60¢ |
+| Walk, on video | 500 | $3.20 |
+
+`test/lab-plans.test.js` fails if a credit price falls under our cost at the cheapest credit we sell. When a picture model or its price changes, change `COST_CENTS` in `src/lab-plans.js` first.
+
+## The rules
+
+- **Free** opens the Lab to every client room where someone has confirmed their email. No card. Until then the Lab asks them to confirm it.
+- **Credits start again each month** and do not roll over. A yearly plan is paid once and still brings its credits month by month.
+- **A picture that fails gives its credits back.** Two pictures asked for at once cannot both spend the last credits.
+- **A bigger plan starts at once** and Stripe charges the difference. **A smaller plan, or cancelling,** starts when the paid time ends, and can be undone until then. A yearly plan is not turned into a monthly one part way.
+- **A renewal the card refuses** puts the room on Free, with a link to pay; paid, the plan comes back. Bought credits stay. If Stripe does not answer, nobody is locked out.
+- **A room that already paid for 90 days** keeps every term it bought until the last day, then moves to Free. It cannot be sold a plan or credits meanwhile. A room with charges turned off stays free.
+- **Tech packs** are sold as before ($48 each, the first free, or the membership) and come with Studio.
+- **The flats page does not redraw a flat from its picture by itself** in a room on a plan: it offers it, with the price.
+
+## From the Make page into the Lab
+
+The Make page's prompt bar asks `GET /v1/public/make/say?say=…` (`src/make-demo.js`): the words are matched as Create matches them (`src/lab-words.js`) and up to three CADs come back as pictures (`/v1/public/make/cad.webp`), with no sign-in and no AI. New pieces count against an hourly limit per address; a CAD already drawn does not. The sketches are never sent as vectors there.
+
+"Open it" goes to `/join?for=lab&say=…`. With the plans on, that page says the Lab is free, sends the six-digit code as soon as the room is made (Free needs a confirmed email), and opens Create with the piece already drawn. Someone signed in already goes straight to Create.
+
+## How it runs
+
+- `src/lab-plans.js` holds the prices and every rule; `src/lab-access.js` asks it when a room has no paid period; `src/stripe-payments.js` makes the checkouts and subscriptions. The hub talks to Stripe with no webhook: a purchase is read when the client comes back from checkout, and an hourly job (**Design Lab plans**) finds the ones who did not, and books renewals on the ledger.
+- Tables: `lab_subscriptions`, `lab_topups`, `lab_plan_checkouts`, and `credits` / `topup_credits` on `lab_ai_usage`.
+- Routes: `GET /v1/client/lab` (the plan and credits), `POST /v1/client/lab/plan {plan, every}`, `/plan/cancel`, `/plan/keep`, `/plan/landed {session}`, `POST /v1/client/lab/topup {credits}`; staff give credits with `PATCH /v1/admin/clients/:id/lab {action:'credits', credits}` (**Give credits** on the client's room). Public prices: `labPlans` on `GET /v1/pricing`.
+
+## Switching it on
+
+1. The Stripe key on the server needs permission to write **Products**, **Checkout Sessions**, **Customers** and **Subscriptions**.
+2. Raise the picture limits everyone shares (`LAB_DAILY_CONCEPTS`, 30 a day, and `LAB_DAILY_VIEWS`, 80): Free opens the Lab to every confirmed room.
+3. Check the licence of the bought flat sketches. Free gives any confirmed room the Lab's SVG and DXF downloads; the public pages only ever send pictures.
+4. Set `LAB_PLANS=on`, buy Starter once with a real card, check it on `/pricing` and in the ledger, then cancel it.
+
+Checked by `test/lab-plans.test.js` and journey J349 (`scripts/journeys/plans.mjs`), which starts a hub of its own with the plans on beside a stand-in for Stripe and buys on the page.

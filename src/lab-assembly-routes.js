@@ -10,6 +10,7 @@
 //   GET  /v1/lab/concepts/:id/bom.csv               the parts list with materials, processes, unit and tool costs
 import './elec.js';
 import sharp from 'sharp';
+import { sendDrawing } from './lab-cad.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { callJsonSchema } from './studio.js';
@@ -144,13 +145,11 @@ export function registerLabAssemblyRoutes(app, d) {
   app.get('/v1/lab/concepts/:id/assembly.svg', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404);
     const t = req.query?.t == null ? 1 : tOf(req.query), svg = drawingSvg(L.spec, { t, title: L.c.name, picture: simple(req.query) ? null : await pictureOf(L.spec, t, L.c.name) });
-    if (req.query?.download) reply.header('content-disposition', `attachment; filename="${slug(L.c)}-exploded.svg"`);
-    return reply.header('cache-control', 'no-store').type('image/svg+xml').send(svg);
+    return sendDrawing(reply.header('cache-control', 'no-store'), svg, { name: req.query?.download ? `${slug(L.c)}-exploded` : '', as: req.query?.as });
   });
   app.get('/v1/lab/concepts/:id/block.svg', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404); if (L.spec.kind !== 'electronics') return bad(reply, 'Only an electronic product has a block diagram');
-    if (req.query?.download) reply.header('content-disposition', `attachment; filename="${slug(L.c)}-block-diagram.svg"`);
-    return reply.header('cache-control', 'no-store').type('image/svg+xml').send(blockSvg(L.spec));
+    return sendDrawing(reply.header('cache-control', 'no-store'), blockSvg(L.spec), { name: req.query?.download ? `${slug(L.c)}-block-diagram` : '', as: req.query?.as });
   });
   app.get('/v1/lab/concepts/:id/bom.csv', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404);

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Create</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="manifest" href="/lab.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Design Lab"><meta name="theme-color" content="#f1f1ec">
+<!-- Create (/lab/create, docs/design-lab.md): the Lab's way straight into the work. Say what to make and press Generate, or pick from the
+     library. A CAD is drawn from our own flats by matching the words (src/lab-words.js), with no AI and no charge; a picture, a graphic and
+     the views on a model are AI generations, and the button says how many before it is pressed. Nothing is saved until a piece is opened. -->
+<style>
+@import url('/fonts/fonts.css');
+:root{--ink:#141416;--paper:#fff;--fog:#f1f1ec;--dim:#5b5e66;--line:rgba(20,20,22,.12);--cue:#4bff9a;--bad:#a02a20;--ease:cubic-bezier(.2,.8,.2,1);--soft:0 1px 2px rgba(20,20,22,.05),0 14px 40px rgba(20,20,22,.08)}
+*{box-sizing:border-box}html{background:var(--fog);height:100%}
+body{margin:0;color:var(--ink);font:400 14px/1.5 'Space Grotesk',system-ui,sans-serif;background:var(--fog);min-height:100dvh;display:flex;flex-direction:column}
+html body.create{background-image:none}
+button,input,select,textarea{font:inherit;color:inherit}a{color:inherit}.hidden,[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header{height:72px;flex:none;padding:0 clamp(16px,4vw,48px);display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+.wordmark{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;text-transform:uppercase;letter-spacing:.08em}
+.brand-logo{display:block;width:200px;max-width:34vw;height:auto;max-height:30px}.brand-suffix{font:500 10px 'IBM Plex Mono',monospace;white-space:nowrap}
+main{flex:1;display:flex;flex-direction:column;width:100%;max-width:1240px;margin:0 auto;padding:0 clamp(14px,3vw,36px)}
+.mono{font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.pill{appearance:none;border:0;background:#fff;box-shadow:0 0 0 1px var(--line);border-radius:999px;min-height:44px;padding:0 18px;display:inline-flex;align-items:center;gap:9px;font-weight:500;cursor:pointer;text-decoration:none;transition:box-shadow .2s,transform .2s var(--ease)}
+.pill:hover{box-shadow:0 0 0 1px var(--ink)}.pill:active{transform:scale(.97)}.pill svg{width:18px;height:18px;flex:none}.pill.dark{background:var(--ink);color:#fff}
+/* the bar: your work, what to make, the library */
+#app{flex:1;display:flex;flex-direction:column;min-height:0}
+.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:14px 0 6px}.bar>:last-child{justify-self:end}.bar>:first-child{justify-self:start}
+#what{font-size:15px}#what em{font-style:normal;color:var(--dim);font-weight:400}#what svg{width:14px;height:14px;transition:transform .25s var(--ease)}#what[aria-expanded=true] svg{transform:rotate(180deg)}
+/* the stage: a fan of our own CADs until there is something of yours to show */
+.stage{flex:1;display:grid;align-content:center;justify-items:center;padding:12px 0 26px;min-width:0}
+.fan{position:relative;width:min(560px,92vw);height:clamp(210px,34vh,300px);margin-bottom:clamp(14px,3vh,30px)}
+.fan button{position:absolute;left:50%;top:50%;width:clamp(124px,30vw,176px);aspect-ratio:4/5;margin:0;padding:12px;border:0;border-radius:20px;background:#fff;box-shadow:var(--soft);cursor:pointer;transform:translate(-50%,-50%) translate(var(--x),var(--y)) rotate(var(--r));transition:transform .55s var(--ease),box-shadow .3s;animation:deal .9s var(--ease) backwards;animation-delay:calc(var(--i)*70ms)}
+.fan button:is(:hover,:focus-visible){transform:translate(-50%,-50%) translate(var(--x),calc(var(--y) - 16px)) rotate(0) scale(1.05);z-index:3;box-shadow:0 24px 60px rgba(20,20,22,.18)}
+.fan button>svg,.fan button>img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}.fan svg>rect:first-child{fill:transparent}
+@keyframes deal{from{transform:translate(-50%,-30%) rotate(0) scale(.8);opacity:0}}
+h1{font-size:clamp(38px,8.4vw,74px);line-height:.98;letter-spacing:-.05em;margin:0;text-align:center;text-wrap:balance}
+.lede{margin:12px 0 0;color:var(--dim);font-size:16px;text-align:center;max-width:44ch;text-wrap:balance}
+.tries{display:flex;gap:8px;margin-top:20px;max-width:100%;flex-wrap:wrap;justify-content:center}.tries button{appearance:none;border:0;background:none;box-shadow:0 0 0 1px var(--line);border-radius:999px;padding:9px 15px;min-height:40px;font-size:13.5px;color:var(--dim);cursor:pointer;white-space:nowrap}.tries button:hover{color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.ways{display:flex;gap:8px;margin-top:22px;flex-wrap:wrap;justify-content:center}.ways .pill{min-height:46px;padding:0 18px;gap:9px}.ways svg{width:18px;height:18px}
+.up{display:grid;gap:10px;padding:4px 20px 22px}.up .upk{appearance:none;border:0;background:#fff;box-shadow:0 0 0 1px var(--line);border-radius:20px;padding:18px;text-align:left;font:inherit;color:inherit;display:grid;gap:14px;cursor:pointer}.up .upk:hover,.up .upk:focus-within{box-shadow:0 0 0 1.5px var(--ink)}.up form.upk{cursor:default}.up .upk b{display:block;font-weight:500;font-size:17px}.up .upk small{display:block;color:var(--dim);font-size:14px;margin-top:3px}
+.uprow{display:flex;gap:8px}.uprow input{flex:1;min-width:0;border:0;box-shadow:0 0 0 1px var(--line);border-radius:999px;padding:0 16px;min-height:46px;font:inherit;font-size:16px;background:var(--fog)}.upics{display:flex;gap:8px;overflow-x:auto}.upics img{height:130px;border-radius:16px;background:#fff;box-shadow:0 0 0 1px var(--line);object-fit:contain;flex:none;max-width:100%}
+body.drop::after{content:"Drop it here";position:fixed;inset:12px;z-index:60;border-radius:28px;display:grid;place-items:center;background:rgba(241,241,236,.94);box-shadow:inset 0 0 0 2px var(--ink);font-size:clamp(28px,5vw,48px);letter-spacing:-.04em;pointer-events:none}
+/* what was made */
+.stage.made{align-content:start;justify-items:stretch;padding-top:18px}.runs{display:grid;gap:34px}
+.run>.hd{display:flex;justify-content:space-between;align-items:baseline;gap:14px;margin-bottom:12px}.run h2{font-size:19px;font-weight:500;letter-spacing:-.02em;margin:0;min-width:0;overflow-wrap:anywhere}.run .miss{margin:-6px 0 12px;color:var(--dim);font-size:13.5px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}@media(min-width:900px){.cards{grid-template-columns:repeat(var(--n,3),minmax(0,400px))}}
+.card{background:#fff;border-radius:22px;box-shadow:0 0 0 1px var(--line);overflow:hidden;display:flex;flex-direction:column;min-width:0;animation:rise .6s var(--ease) backwards;animation-delay:calc(var(--i,0)*90ms)}@keyframes rise{from{transform:translateY(18px);opacity:0}}
+.card .art{position:relative;aspect-ratio:1;padding:20px;display:grid;place-items:center;background:#fff;overflow:hidden}.card .art>:is(svg,img){width:100%;height:100%;object-fit:contain;display:block;min-height:0}.card .art svg>rect:first-child{fill:transparent}.card .art.full{padding:0}.card .art.full img{object-fit:cover}
+.card .flip{position:absolute;right:12px;top:12px;min-height:36px;padding:0 13px;font-size:12.5px;background:rgba(255,255,255,.9)}
+.card .tx{padding:4px 16px 16px;display:grid;gap:10px;margin-top:auto}.card b{font-weight:500;font-size:15px;line-height:1.3}.card small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+.card .acts{display:flex;gap:8px}.card .acts .pill{min-height:42px;padding:0 15px;font-size:13.5px;flex:1;justify-content:center}.card .acts .pill{white-space:nowrap}.card .acts .pill.dark{flex:1.9}
+.card.wait .art{background:linear-gradient(100deg,#f6f6f3 30%,#fff 50%,#f6f6f3 70%);background-size:220% 100%;animation:sheen 1.6s linear infinite}@keyframes sheen{to{background-position:-120% 0}}
+.say{color:var(--dim);font-size:14px;margin:0}.say.bad{color:var(--bad)}
+/* the bar you type in */
+.dockbox{position:sticky;bottom:0;z-index:10;padding:8px 0 calc(16px + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,var(--fog) 22px)}
+.compose{background:#fff;border-radius:26px;box-shadow:0 0 0 1px var(--line),0 18px 50px rgba(20,20,22,.12);padding:14px;display:grid;gap:10px;max-width:780px;margin:0 auto;transition:box-shadow .25s}.compose:focus-within{box-shadow:0 0 0 1.5px var(--ink),0 18px 50px rgba(20,20,22,.14)}
+.compose textarea{border:0;outline:0;resize:none;width:100%;background:none;font-size:17px;line-height:1.4;padding:4px 6px;min-height:32px;max-height:160px}.compose textarea:focus-visible{outline:none}.compose textarea::placeholder{color:#8b8d93}
+.picks{display:flex;gap:8px;flex-wrap:wrap}.picks:empty{display:none}.pick{display:inline-flex;align-items:center;gap:8px;background:var(--fog);border-radius:14px;padding:5px 6px 5px 5px;font-size:13px;max-width:100%}.pick img{width:34px;height:34px;object-fit:contain;background:#fff;border-radius:10px;padding:3px}.pick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick button{appearance:none;border:0;background:none;width:30px;height:34px;font-size:18px;line-height:1;cursor:pointer;color:var(--dim)}
+.tools{display:flex;align-items:center;gap:6px}.round{appearance:none;border:0;background:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;cursor:pointer;flex:none;box-shadow:0 0 0 1px var(--line)}.round:hover{box-shadow:0 0 0 1px var(--ink)}.round svg{width:20px;height:20px}.round[aria-pressed=true]{background:var(--ink);color:#fff}
+.round.col i{width:22px;height:22px;border-radius:50%;background:conic-gradient(from 40deg,#b46a4c,#d8c9a8,#5b5f3a,#1f2a44,#b9322b,#b46a4c)}.round.col.set i{background:var(--c);box-shadow:inset 0 0 0 1px rgba(20,20,22,.2)}
+.count{border:0;background:none;box-shadow:0 0 0 1px var(--line);border-radius:999px;min-height:44px;padding:0 12px;cursor:pointer}
+.gen{appearance:none;border:0;margin-left:auto;background:var(--cue);color:var(--ink);border-radius:999px;min-height:48px;padding:0 22px;font-weight:600;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;gap:10px;transition:transform .2s var(--ease)}.gen:active{transform:scale(.97)}.gen:disabled{background:#e4e4de;color:#6d6f75;cursor:default}.gen small{font:500 11px 'IBM Plex Mono',monospace;padding-left:10px;border-left:1px solid rgba(20,20,22,.22)}
+.meter{text-align:center;margin:10px 0 0;color:var(--dim);font-size:12.5px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;padding:2px 4px}.swatches button{appearance:none;width:36px;height:36px;border-radius:50%;border:0;box-shadow:inset 0 0 0 1px rgba(20,20,22,.18);cursor:pointer}.swatches button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:3px}
+/* sheets: what to make, the library, your work */
+dialog{border:0;padding:0;color:inherit;background:#fff;max-width:none;max-height:none;overscroll-behavior:contain}dialog::backdrop{background:rgba(20,20,22,.28);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.sheet{width:min(620px,100vw);border-radius:28px;max-height:min(86dvh,820px);overflow:auto;box-shadow:0 40px 120px rgba(20,20,22,.3)}.sheet[open]{animation:pop .4s var(--ease)}@keyframes pop{from{transform:translateY(20px) scale(.98);opacity:0}}
+.side{position:fixed;inset:0 0 0 auto;margin:0;height:100dvh;width:min(480px,100vw);border-radius:28px 0 0 28px;box-shadow:-30px 0 90px rgba(20,20,22,.16)}.side[open]{display:flex;flex-direction:column;animation:slide .45s var(--ease)}@keyframes slide{from{transform:translateX(60px);opacity:0}}.side.left{inset:0 auto 0 0;border-radius:0 28px 28px 0}.side.left[open]{animation-name:slideL}@keyframes slideL{from{transform:translateX(-60px);opacity:0}}
+.shd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px 10px}.shd h2{margin:0;font-size:24px;font-weight:400;letter-spacing:-.03em}.shut{width:44px;height:44px;border-radius:50%;border:0;box-shadow:0 0 0 1px var(--line);background:#fff;font-size:22px;line-height:1;cursor:pointer;flex:none}
+.seg{display:inline-flex;background:var(--fog);border-radius:999px;padding:4px}.seg button{appearance:none;border:0;background:none;border-radius:999px;padding:0 18px;min-height:38px;font-weight:500;cursor:pointer;color:var(--dim)}.seg button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(20,20,22,.14)}
+.kinds{display:grid;gap:4px;padding:6px 12px 8px}.kind{appearance:none;border:0;background:none;text-align:left;display:grid;grid-template-columns:56px 1fr auto;gap:14px;align-items:center;padding:10px;border-radius:18px;cursor:pointer;text-decoration:none}.kind:hover{background:var(--fog)}.kind[aria-checked=true]{background:var(--fog);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.kind .ic{width:56px;height:56px;border-radius:15px;background:#fff;box-shadow:0 0 0 1px var(--line);display:grid;place-items:center}.kind .ic svg{width:28px;height:28px}.kind b{font-weight:500;font-size:16px;display:block}.kind small{color:var(--dim);font-size:13px;line-height:1.35;display:block}.kind .cost{font:500 11px 'IBM Plex Mono',monospace;color:var(--dim);white-space:nowrap}
+.also{border-top:1px solid var(--line);margin:6px 20px 0;padding:14px 0 20px;display:flex;flex-wrap:wrap;gap:8px}.also .mono{flex-basis:100%}.also .pill{min-height:40px;font-size:13.5px;padding:0 15px}
+.libtop{padding:0 20px 10px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}.search{width:100%;border:0;background:var(--fog);border-radius:16px;min-height:48px;padding:0 16px;font-size:16px}
+.tabs{display:flex;gap:20px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}.tabs::-webkit-scrollbar,.cats::-webkit-scrollbar{display:none}.tabs button{appearance:none;border:0;background:none;padding:10px 0 12px;font-weight:500;color:var(--dim);cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px}html body .tabs button,html body .tabs button:hover{background:none!important}.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+.cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 1px}.cats button{appearance:none;border:0;background:none;box-shadow:0 0 0 1px var(--line);border-radius:999px;padding:0 13px;min-height:36px;font-size:13px;white-space:nowrap;cursor:pointer}.cats button[aria-pressed=true]{background:var(--ink);color:#fff}
+.lib{flex:1;overflow-y:auto;padding:4px 20px 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-content:start}
+.tile{appearance:none;border:0;background:#fff;box-shadow:0 0 0 1px var(--line);border-radius:18px;padding:10px;cursor:pointer;display:grid;gap:6px;font-size:12px;line-height:1.25;text-align:left;align-content:start;min-width:0;transition:box-shadow .2s}.tile:hover{box-shadow:0 0 0 1px var(--ink)}.tile[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+/* a thumbnail's fine lines fade when it is shown small: drawn darker, the white kept white */
+.tile [data-base] img,.tile[data-base] img,.pick img{filter:url(#ink)}.tile .im{aspect-ratio:1;display:grid;place-items:center;overflow:hidden}.tile img{width:100%;height:100%;object-fit:contain;display:block;min-height:0}.tile img.tall{object-fit:cover;object-position:top;width:44%}.tile span{overflow-wrap:anywhere}
+.libft{padding:12px 20px calc(16px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;justify-content:space-between}
+.work{padding:6px 20px 28px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;overflow:auto;align-content:start}.work a,.work button{appearance:none;border:0;background:none;text-align:left;text-decoration:none;cursor:pointer;padding:0;font-size:13px;line-height:1.3;min-width:0}.work .im{aspect-ratio:1;border-radius:18px;background:var(--fog);display:grid;place-items:center;overflow:hidden;margin-bottom:7px}.work img{width:100%;height:100%;object-fit:contain}
+.gate{max-width:560px;margin:60px auto;background:#fff;border-radius:28px;padding:28px;box-shadow:0 0 0 1px var(--line)}.gate h1{text-align:left;font-size:34px}
+@media(max-width:700px){.brand-suffix{display:none}main{padding:0 14px}.bar{padding-top:8px}.bar .pill span.lb{display:none}.bar>:is(:first-child,:last-child){width:44px;padding:0;justify-content:center}
+ .cards{grid-template-columns:1fr}.compose{border-radius:24px;padding:12px}.gen{padding:0 16px;flex-direction:column;gap:1px;justify-content:center;line-height:1.15}.gen small{padding:0;border:0;white-space:nowrap}.count{padding:0 8px}#mic{display:none}.tries{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;width:calc(100% + 28px);max-width:none;padding:1px 14px;scrollbar-width:none}.tries::-webkit-scrollbar{display:none}
+ .sheet{width:100vw;margin:auto 0 0;border-radius:28px 28px 0 0}.side,.side.left{inset:auto 0 0 0;width:100vw;height:88dvh;border-radius:28px 28px 0 0}.side[open],.side.left[open]{animation-name:up}@keyframes up{from{transform:translateY(80px);opacity:0}}
+ #app>.labnav,body.create .fbtabs{display:none!important}.picks,.swatches{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:2px 12px}.swatches{padding:6px 14px}.picks::-webkit-scrollbar,.swatches::-webkit-scrollbar{display:none}.pick,.swatches button{flex:none}.stage.made~.dockbox .meter{display:none}
+ .fan{height:clamp(170px,27vh,250px);margin-bottom:14px}.tries{margin-top:14px}.dockbox{bottom:var(--fbb,0px);padding-bottom:10px}.stage{padding-bottom:14px}.lede{font-size:15px}
+ body.typing .labdock{display:none!important}body.typing .dockbox{bottom:0}body.typing .fan{height:120px;opacity:.5}}
+/* the words, the two other ways to start and the line to type in are all on the screen at once, whatever its height: the fan gives way first */
+@media(max-height:960px) and (min-width:761px){.fan{height:clamp(130px,23vh,220px);margin-bottom:12px}.fan button{width:clamp(96px,15vh,140px);border-radius:16px;padding:9px}h1{font-size:clamp(38px,7.6vh,68px)}.ways{margin-top:16px}.tries{margin-top:12px}}
+@media(max-height:740px){.fan{height:112px;margin-bottom:8px}.fan button{width:82px;border-radius:14px;padding:8px}h1{font-size:34px}.lede{margin-top:6px;font-size:14px}.ways{margin-top:12px}.ways .pill{min-height:44px}.tries{margin-top:10px}}
+/* cue.css makes every pill 36px on a touch screen: the ones this page is worked with stay a thumb's size */
+@media(hover:none),(pointer:coarse){html body.create :is(.ways,.uprow,.acts) .pill{min-height:44px!important}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style>
+<script src="/feedback.js"></script>
+<link rel="stylesheet" href="/cue.css">
+</head>
+<body class="create">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ink" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="gamma" exponent="3"/><feFuncG type="gamma" exponent="3"/><feFuncB type="gamma" exponent="3"/><feFuncA type="gamma" exponent=".55"/></feComponentTransfer></filter></svg>
+<header><a class="wordmark" href="/home" aria-label="Work home"><img class="brand-logo" src="https://thefuturebasics.com/cdn/shop/files/future_basics_true_vector_fixed.svg?v=1775278873&amp;width=360" alt="Future Basics"><span class="brand-suffix">/ Design Lab</span></a></header>
+<main>
+  <div id="needSignin" class="gate hidden"><h1>Sign in to the Design Lab</h1><p class="lede" style="text-align:left">Staff sign in at the work console. A client with the Design Lab on their room signs in at their hub.</p><div style="display:flex;margin-top:18px;gap:8px;flex-wrap:wrap"><a class="pill dark" href="/join?for=lab">Open the Design Lab</a><a class="pill" href="/hub#lab">Sign in at your hub</a><a class="pill" href="/admin">Work console</a></div></div>
+  <div id="app" class="hidden">
+    <nav class="labnav" data-lab="create"></nav>
+    <div class="bar">
+      <button class="pill" type="button" id="workBtn" aria-haspopup="dialog" aria-label="Your work"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="lb">Your work</span></button>
+      <button class="pill" type="button" id="what" aria-haspopup="dialog" aria-expanded="false"><span id="whatT">CAD <em>PNG</em></span><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l4 4 4-4"/></svg></button>
+      <button class="pill" type="button" id="libBtn" aria-haspopup="dialog" aria-label="Library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg><span class="lb">Library</span></button>
+    </div>
+    <section class="stage" id="stage"><div class="fan" id="fan" aria-label="Start from one of these"></div><h1 id="title">Start generating</h1><p class="lede" id="lede"></p><div class="ways" id="ways"><a class="pill" href="/lab/studio?start=scratch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.500L16.500 4a2.100 2.100 0 013 3L8 18.500 4 20zM14.500 6l3 3"/></svg>Draw it yourself</a><button class="pill" type="button" data-up><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4.500M7.500 9L12 4.500 16.500 9M4.500 15v3a2 2 0 002 2h11a2 2 0 002-2v-3"/></svg>Upload</button></div><div class="tries" id="tries"></div></section>
+    <input type="file" id="upFile" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="Pictures to upload">
+    <div class="dockbox"><form class="compose" id="compose">
+      <div class="picks" id="picks"></div>
+      <textarea id="words" rows="1" maxlength="600" aria-label="What to make"></textarea>
+      <div class="swatches hidden" id="swatches" role="group" aria-label="Colour"></div>
+      <div class="tools">
+        <button class="round" type="button" id="addBtn" aria-label="Add from the library" title="Add from the library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="round col" type="button" id="colBtn" aria-label="Colour" title="Colour" aria-expanded="false"><i></i></button>
+        <button class="round hidden" type="button" id="mic" aria-label="Say it" title="Say it" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg></button>
+        <select class="count hidden" id="count" aria-label="How many"></select>
+        <button class="gen" type="submit" id="gen" aria-label="Generate" data-fb-busy="Drawing…" data-fb-done="off">Generate <small id="cost">Free</small></button>
+      </div></form><p class="meter" id="meter" role="status"></p></div>
+  </div>
+</main>
+<dialog class="sheet" id="whatDlg" aria-labelledby="whatH"><div class="shd"><h2 id="whatH">Make</h2><div style="display:flex;gap:10px;align-items:center"><div class="seg" id="fmt" role="group" aria-label="Download as"><button type="button" data-fmt="png" aria-pressed="true">PNG</button><button type="button" data-fmt="svg" aria-pressed="false">Vector</button></div><button class="shut" type="button" data-shut aria-label="Close">×</button></div></div>
+  <div class="kinds" id="kinds" role="radiogroup" aria-label="What to make"></div>
+  <div class="also"><span class="mono">Other ways in</span><a class="pill" href="/lab/recipe">Step by step</a><a class="pill" href="/lab/studio?start=scratch">Draw it yourself</a><button class="pill" type="button" data-up>Upload</button><a class="pill" href="/lab#plans">Plan a line</a><a class="pill" href="/lab/library">Embroidery and print files</a></div></dialog>
+<dialog class="side" id="libDlg" aria-labelledby="libH"><div class="shd"><h2 id="libH">Library</h2><button class="shut" type="button" data-shut aria-label="Close">×</button></div>
+  <div class="libtop"><input class="search" id="libQ" type="search" autocomplete="off" placeholder="Search everything" aria-label="Search the library"><div class="tabs" id="tabs" role="tablist"></div><div class="cats" id="cats"></div></div>
+  <div class="lib" id="lib"></div><div class="libft"><span class="say" id="libSay"></span><button class="pill dark" type="button" data-shut>Done</button></div></dialog>
+<dialog class="sheet" id="upDlg" aria-labelledby="upH"><div class="shd"><h2 id="upH">What is it?</h2><button class="shut" type="button" data-shut aria-label="Close">×</button></div>
+  <div class="up"><div class="upics" id="upics"></div>
+    <button class="upk" type="button" id="upArt"><span class="tx"><b>Artwork</b><small>It goes on a piece: print it, separate it, or turn it into embroidery.</small></span></button>
+    <form class="upk" id="upPiece"><label class="tx" for="upName"><b>A sketch or photo of a piece</b><small>It opens in the Studio to draw over, with flats and a tech pack from there.</small></label><div class="uprow"><input id="upName" maxlength="100" placeholder="What is it? denim jacket" autocomplete="off"><button class="pill dark" type="submit" data-fb-done="off">Open it</button></div></form>
+    <p class="say" id="upSay" role="status"></p></div></dialog>
+<dialog class="side left" id="workDlg" aria-labelledby="workH"><div class="shd"><h2 id="workH">Your work</h2><button class="shut" type="button" data-shut aria-label="Close">×</button></div><div class="work" id="work"></div></dialog>
+<script src="/lab/nav.js"></script>
+<script>try{if(!localStorage.getItem('fb.admin.token')&&localStorage.getItem('fb.client.token'))document.documentElement.dataset.labClient='1'}catch{}</script>
+<script src="/console-nav.js" defer></script>
+<script type="module">
+import { cadFromWords, matchBases, CREATE_COLOURS } from '/lab/lab-words.js';
+import { cookRecipe, baseOf, shelfBases, allBases, takesParts, RECIPE_SHELVES, MAX_PARTS } from '/lab/lab-recipe.js';
+import { renderSvg, MASK_URL, STYLES, partOf, PART_URL } from '/lab/lab-flats.js';
+import { FLAT_PARTS, PART_SHELVES, findParts } from '/lab/lab-flat-parts.js';
+import { thumbNow, thumbLater } from '/lab/lab-base-art.js';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const TOKEN=()=>{try{return localStorage.getItem('fb.admin.token')||localStorage.getItem('fb.client.token')||''}catch{return ''}},CLIENT=document.documentElement.dataset.labClient==='1';
+const send=(path,body)=>fetch(path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+TOKEN(),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+async function api(path,body){const r=await send(path,body),j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||`Request failed (${r.status})`),{status:r.status});return j}
+const pic=async path=>{const r=await fetch(path,{headers:{Authorization:'Bearer '+TOKEN()}});if(!r.ok)throw new Error('No picture');return URL.createObjectURL(await r.blob())};
+const saveBlob=(b,name)=>{const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)};
+const I=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+// ---- what can be made. units: AI generations for one; 0 is drawn here, with no AI
+const KINDS=[
+  {id:'cad',name:'CAD',what:'A clean technical flat, front and back, ready to download',units:0,n:[3],ask:'Boxy hoodie with a cargo pocket and a two-way zip',short:'What are you making?',lede:'Say the piece. We draw its CAD in seconds, front and back.',tries:['Camp collar shirt in sage','Baggy cargo pants with a side-release buckle','Cropped denim jacket in black','Heavyweight tee with a chest pocket'],icon:'<path d="M8 4l-5 3 2 4 2-1v10h10V10l2 1 2-4-5-3a4 4 0 01-8 0z"/>'},
+  {id:'concept',name:'Concept picture',what:'A photo-real picture of a new idea',units:1,n:[1,2,3,4],def:3,ask:'Washed black hoodie, heavy fleece, tonal embroidery',short:'Describe the piece',lede:'Describe the feel, the fabric, a detail. Pictures come back in a minute or two.',tries:['Garment-dyed chore coat in clay','Quilted liner jacket, bone and olive','Relaxed pleated trousers in wool'],icon:'<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2.5 4 3.5"/>'},
+  {id:'graphic',name:'Graphic',what:'Artwork for a print or embroidery, on a clear background',units:1,n:[1,2,3],def:2,ask:'A sun rising over a city skyline, one colour',short:'Describe the artwork',lede:'Describe the artwork. It comes back ready to place on a piece.',tries:['Hand-drawn running dog, two colours','Varsity numbers, worn print','Botanical line drawing'],icon:'<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.600 19.500l1.200-6L3.300 9.300l6.100-.7z"/>'},
+  {id:'model',name:'On a model',what:'One of your pieces, worn: front, three-quarter and back',units:3,piece:true,ask:'',lede:'Pick one of your pieces and see it worn from three sides.',tries:[],icon:'<circle cx="12" cy="5" r="2.200"/><path d="M8 21l1.200-7L7 11.500 9 8.500h6l2 3-2.200 2.500L16 21"/>'}
+];
+const S={kind:'cad',fmt:'png',base:null,parts:[],colour:null,count:3,piece:null,busy:false},K=()=>KINDS.find(k=>k.id===S.kind);let METER=null;const RUNS=[];
+const cost=()=>K().units*(K().piece?1:K().units?S.count:1);
+function paintBar(){const k=K(),c=cost();$('#whatT').innerHTML=`${esc(k.name)}${k.id==='cad'?` <em>${S.fmt==='svg'?'Vector':'PNG'}</em>`:''}`;$('#words').placeholder=k.piece?'':S.base||S.parts.length?'Anything else? (optional)':innerWidth<560?k.short||k.ask:k.ask;$('#words').hidden=Boolean(k.piece);
+  $('#count').classList.toggle('hidden',!(k.n&&k.n.length>1));if(k.n)$('#count').innerHTML=k.n.map(n=>`<option value="${n}"${n===S.count?' selected':''}>${n} take${n===1?'':'s'}</option>`).join('');
+  $('#colBtn').classList.toggle('hidden',k.id==='model'||k.id==='graphic');$('#addBtn').classList.toggle('hidden',k.id==='graphic');$('#addBtn').setAttribute('aria-label',k.piece?'Pick a piece':'Add from the library');$('#addBtn').title=$('#addBtn').getAttribute('aria-label');
+  const cr=METER?.credits&&c?METER.credits[k.piece?'view':k.id]*c:0;$('#cost').textContent=cr?`${cr} credits`:c?`${c} generation${c===1?'':'s'}`:'Free';ready();
+  const m=METER;if(CLIENT&&m?.credits){const short=cr>m.remaining;$('#meter').innerHTML=`${short?'Not enough credits for this. ':''}${m.remaining.toLocaleString('en-US')} credits left. CADs are always free. <a href="/pricing">${short?'Add credits':'Plans'}</a>`}else $('#meter').textContent=CLIENT&&m?(m.free?'':m.remaining!=null?`${m.remaining} of ${m.included} generations left${m.remaining||!m.price?'':', then $'+(m.price/100).toFixed(2)+' each'}. CADs are always free.`:''):'';
+  if(!RUNS.length){$('#lede').textContent=k.lede;$('#tries').innerHTML=k.tries.map(t=>`<button type="button" data-try="${esc(t)}">${esc(t)}</button>`).join('')}
+  const p=[];if(k.piece){if(S.piece)p.push(`<span class="pick"><img alt="" src="${S.piece.src||''}"><span>${esc(S.piece.name)}</span><button type="button" data-drop="piece" aria-label="Take it off">×</button></span>`);else p.push('<button class="pill" type="button" data-pickpiece>Pick a piece</button>')}
+  else if(k.id!=='graphic'){if(S.base){const b=baseOf(S.base);p.push(`<span class="pick"><img alt="" src="${thumbNow(b)||''}" data-later="${esc(b.id)}"><span>${esc(b.label)}</span><button type="button" data-drop="base" aria-label="Take off ${esc(b.label)}">×</button></span>`)}
+    for(const id of S.parts){const q=partOf(id);p.push(`<span class="pick"><img alt="" src="${PART_URL(q.file)}"><span>${esc(q.label)}</span><button type="button" data-drop="${id}" aria-label="Take off ${esc(q.label)}">×</button></span>`)}}
+  $('#picks').innerHTML=p.join('');later();$('#colBtn').classList.toggle('set',Boolean(S.colour));$('#colBtn').style.setProperty('--c',S.colour?.hex||'')}
+const ready=()=>{$('#gen').disabled=S.busy||(K().piece?!S.piece:!($('#words').value.trim().length>1||(S.kind!=='graphic'&&S.base)))};
+const later=()=>$$('img[data-later]').forEach(async im=>{const id=im.dataset.later;im.removeAttribute('data-later');if(im.getAttribute('src'))return;try{im.src=await thumbLater(baseOf(id))}catch{}});
+const systemFor=c=>c?{name:'Colour',colours:[{name:c.name,hex:c.hex}]}:null;
+const drawCad=(o,view='front')=>{const r=cookRecipe({base:o.base,addons:o.addons,parts:o.parts,system:systemFor(o.colour)});if(r.error||r.start)return r;return {...r,svg:renderSvg(r.params,view,{maskHref:MASK_URL,showDims:false,scale:0,plain:true})}};
+// ---- the opening: our own CADs in a fan; one tapped is the base
+const FAN=[{base:'sk:ss-camp-collar-shirt',colour:'#a3ae8d',x:-165,y:14,r:-13},{base:'sk:pt-cargo',colour:'#b98d5f',x:-84,y:-6,r:-6},{base:'sk:hood-boxy',colour:'#b46a4c',x:0,y:-14,r:0},{base:'sk:jk-denim-jacket',colour:'#2e3f5c',x:84,y:-6,r:6},{base:'tote',colour:'#efe6cf',x:165,y:14,r:13}];
+function paintFan(){const k=Math.min(1,innerWidth/470);$('#fan').innerHTML=FAN.map((f,i)=>{const b=baseOf(f.base);if(!b)return '';const r=drawCad({base:f.base,addons:[],parts:[],colour:{name:'Colour',hex:f.colour}});return `<button type="button" data-fan="${esc(f.base)}" data-hex="${f.colour}" style="--x:${Math.round(f.x*k)}px;--y:${f.y}px;--r:${f.r}deg;--i:${i};z-index:${2-Math.abs(2-i)}" aria-label="Start from: ${esc(b.label)}">${r.svg||`<img alt="" src="${thumbNow(b)}">`}</button>`}).join('')}
+// ---- results
+function paintRuns(){const made=RUNS.length>0;$('#stage').classList.toggle('made',made);if(!made)return;
+  $('#stage').innerHTML=`<div class="runs">${RUNS.map((r,ri)=>`<section class="run" data-run="${r.id}"><div class="hd"><h2>${esc(r.title)}</h2><span class="mono">${esc(KINDS.find(k=>k.id===r.kind).name)}</span></div>${r.note?`<p class="miss">${esc(r.note)}</p>`:''}${r.error?`<p class="say bad" role="alert">${esc(r.error)}</p>`:''}${r.say?`<p class="miss" role="status">${esc(r.say)}</p>`:''}<div class="cards" style="--n:${r.cards.length===4?4:Math.min(3,r.cards.length||1)}">${r.cards.map((c,i)=>card(r,c,i)).join('')}</div></section>`).join('')}</div>`;later()}
+function card(r,c,i){if(c.wait)return `<article class="card wait" style="--i:${i}"><div class="art"></div><div class="tx"><b>${esc(c.words||'Drawing…')}</b></div></article>`;
+  const at=`data-card="${r.id}:${i}"`;
+  if(r.kind==='cad'){const other=!c.svg;return `<article class="card" style="--i:${i}" ${at}><div class="art">${c.svg||`<img alt="${esc(c.name)}" src="${c.src||''}" ${c.src?'':`data-later="${esc(c.base)}"`}>`}${other?'':`<button class="pill flip" type="button" data-act="flip">${c.view==='back'?'Front':'Back'}</button>`}</div><div class="tx"><div><b>${esc(c.name)}</b><small>${esc(c.words)}</small></div><div class="acts"><button class="pill dark" type="button" data-act="open">Open in the Studio</button>${other?'':`<button class="pill" type="button" data-act="save">${S.fmt==='svg'?'Vector':'PNG'}</button>`}</div></div></article>`}
+  if(r.kind==='concept')return `<article class="card" style="--i:${i}" ${at}><div class="art full"><img alt="${esc(c.name)}" src="${c.src||''}"></div><div class="tx"><div><b>${esc(c.name)}</b>${c.words?`<small>${esc(c.words)}</small>`:''}</div><div class="acts"><a class="pill dark" href="/lab/studio?concept=${c.id}">Open in the Studio</a><button class="pill" type="button" data-act="model">On a model</button></div></div></article>`;
+  if(r.kind==='graphic')return `<article class="card" style="--i:${i}" ${at}><div class="art"><img alt="${esc(c.name)}" src="${c.src||''}"></div><div class="tx"><b>${esc(c.name)}</b><div class="acts"><a class="pill dark" href="/lab/library?art=${c.id}">Use it</a><button class="pill" type="button" data-act="save">PNG</button></div></div></article>`;
+  return `<article class="card" style="--i:${i}" ${at}><div class="art full"><img alt="${esc(c.name)}" src="${c.src||''}"></div><div class="tx"><b>${esc(c.name)}</b><div class="acts"><button class="pill" type="button" data-act="save">Save picture</button></div></div></article>`}
+const run=(kind,title,cards)=>{const r={id:Math.random().toString(36).slice(2,8),kind,title,cards,note:'',error:'',say:''};RUNS.unshift(r);paintRuns();window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});return r};
+const list=a=>a.length<2?a.join(''):`${a.slice(0,-1).join(', ')} and ${a.at(-1)}`;
+function makeCad(text){const w=cadFromWords(text,{base:S.base,parts:S.parts,colour:S.colour}),r=run('cad',text||baseOf(S.base)?.label||'CAD',[]);
+  if(!w.options.length){r.error='We could not tell which piece that is. Name it (a hoodie, cargo pants, a tote), or pick a base from the library.';paintRuns();return}
+  r.cards=w.options.map(o=>{const b=baseOf(o.base),c={...o,colour:w.colour,view:'front'},d=drawCad(c);return {...c,name:d.start||d.error?b.label:d.name,svg:d.svg||'',src:d.svg?'':thumbNow(b),words:d.svg?[...o.addons.map(id=>d.details.find(x=>x&&x.toLowerCase().replace(/[^a-z]/g,'').includes(id.replace(/[^a-z]/g,'')))||''),...o.parts.map(p=>partOf(p).label)].filter(Boolean).join(', ')||b.label:'Opens as its own drawing in the Studio'}});
+  if(w.missed.length)r.note=`Not drawn yet: ${list(w.missed)}. Add ${w.missed.length===1?'it':'them'} in the Studio, or pick the nearest part from the library.`;paintRuns()}
+async function job(j,tick){const t0=Date.now();while(j&&j.job&&j.status==='running'){await wait(3000);tick?.(Math.round((Date.now()-t0)/1000)+20);try{j={...(await api('/v1/lab/jobs/'+j.job)),job:j.job}}catch(x){if(x.status===404||Date.now()-t0>900e3)throw x}}if(j?.status==='failed')throw new Error(j.error||'It could not be made');return j}
+async function makeConcept(text){const n=S.count,b=S.base?baseOf(S.base):null,guess=b||matchBases(text,1)[0]?.base,category=(guess&&(STYLES[guess.style]?.category||guess.category))||'other',parts=S.parts.map(id=>partOf(id).label);
+  const name=(text||b.label).split(/[.\n]/)[0].slice(0,100),brief=[text.length>name.length?text:'',b?`Based on: ${b.label}.`:'',parts.length?`With: ${parts.join(', ')}.`:'',S.colour?`In ${S.colour.name}.`:''].filter(Boolean).join(' ').slice(0,400);
+  const r=run('concept',name,Array.from({length:n},()=>({wait:true})));r.say='A minute or two. You can leave: finished pictures land in Your work.';paintRuns();
+  try{const plans=(await api('/v1/lab/plans')).plans||[],plan=plans.find(p=>p.name==='Quick concepts'&&(CLIENT||!p.clientId))||(await api('/v1/lab/plans',{name:'Quick concepts',brief:'Pieces started from Create, one at a time.'})).plan;
+    const after=await api(`/v1/lab/plans/${plan.id}/lines`,{category,name,brief}),line=[...(after.lines||[])].reverse().find(l=>l.name===name)||(after.lines||[]).at(-1);
+    const j=await job(await api(`/v1/lab/plans/${plan.id}/lines/${line.id}/concepts?wait=2`,{count:n}),s=>{r.say=`Drawing, ${s} seconds in. You can leave: finished pictures land in Your work.`;const el=document.querySelector(`[data-run="${r.id}"] .miss[role=status]`);if(el)el.textContent=r.say});
+    r.cards=await Promise.all((j.concepts||[]).map(async c=>({id:c.id,name:c.name,words:c.twist||'',src:await pic(`/v1/lab/concepts/${c.id}/image`).catch(()=>'')})));r.say=''}
+  catch(x){r.cards=[];r.say='';r.error=x.message}paintRuns();meter()}
+async function makeGraphic(text){const n=S.count,r=run('graphic',text,Array.from({length:n},()=>({wait:true})));
+  try{const j=await api('/v1/lab/library/graphics',{prompt:text,count:n});r.cards=await Promise.all(j.ids.map(async(id,i)=>({id,name:text.slice(0,60)+(n>1?` ${i+1}`:''),src:await pic('/v1/lab/art/'+id)})));if(j.errors?.length)r.note=`${j.errors.length} of ${n} could not be drawn.`}
+  catch(x){r.cards=[];r.error=x.message}paintRuns();meter()}
+const TURNS=[['model_front','Front'],['model_34','Three-quarter'],['model_back','Back']];
+async function makeModel(p){const r=run('model',`${p.name}, on a model`,TURNS.map(()=>({wait:true})));r.say='A minute or so for each side.';paintRuns();const url=k=>`/v1/lab/concepts/${p.id}/views/${k}`;
+  try{const has=(await api(`/v1/lab/concepts/${p.id}`)).concept,start=await send(`/v1/lab/concepts/${p.id}/views`,{kinds:TURNS.map(t=>t[0]),redo:true,...(has.hasPicture===false||has.hasImage===false?{from:'flats'}:{})}),j=await start.json();if(!start.ok){if(start.status===409&&/no picture/.test(j.error||'')){const again=await api(`/v1/lab/concepts/${p.id}/views`,{kinds:TURNS.map(t=>t[0]),from:'flats'});if(!again.started)throw new Error('Nothing was started')}else throw new Error(j.error)}
+    const t0=Date.now();for(;;){await wait(3000);const v=await api(`/v1/lab/concepts/${p.id}/views`),by=v.views||{};let moved=false;for(const[i,[k,n]]of TURNS.entries())if(r.cards[i].wait&&by[k]&&by[k].status!=='pending'){r.cards[i]=by[k].status==='ready'?{name:n,src:await pic(url(k))}:{name:`${n}: ${by[k].note||'could not be drawn'}`,src:''};moved=true}if(moved)paintRuns();if(r.cards.every(c=>!c.wait))break;if(Date.now()-t0>900e3)throw new Error('This is taking longer than usual. The views will be on the piece when they are done.')}r.say=''}
+  catch(x){r.cards=r.cards.filter(c=>!c.wait);r.say='';r.error=x.message}paintRuns();meter()}
+$('#compose').addEventListener('submit',async e=>{e.preventDefault();if($('#gen').disabled)return;const t=$('#words').value.trim();S.busy=true;ready();$('#words').blur();
+  try{if(S.kind==='cad')makeCad(t);else if(S.kind==='concept')await makeConcept(t);else if(S.kind==='graphic')await makeGraphic(t);else await makeModel(S.piece)}finally{S.busy=false;ready()}});
+$('#words').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(160,e.target.scrollHeight)+'px';ready()});
+$('#words').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#compose').requestSubmit()}});
+$('#words').addEventListener('focus',()=>document.body.classList.add('typing'));$('#words').addEventListener('blur',()=>setTimeout(()=>document.body.classList.remove('typing'),120));
+$('#stage').addEventListener('click',async e=>{const tr=e.target.closest('[data-try]'),fan=e.target.closest('[data-fan]'),b=e.target.closest('[data-act]');
+  if(tr){$('#words').value=tr.dataset.try;$('#words').dispatchEvent(new Event('input'));if(K().units)$('#words').focus();else $('#compose').requestSubmit();return}
+  if(fan){S.base=fan.dataset.fan;S.colour={name:'This colour',hex:fan.dataset.hex};if(S.kind==='graphic'||S.kind==='model')setKind('cad');paintBar();$('#compose').requestSubmit();return}
+  if(!b)return;const[rid,i]=b.closest('[data-card]').dataset.card.split(':'),r=RUNS.find(x=>x.id===rid),c=r.cards[i],was=b.textContent;
+  if(b.dataset.act==='flip'){c.view=c.view==='back'?'front':'back';c.svg=drawCad(c,c.view).svg;const a=b.closest('.art');a.querySelector('svg').outerHTML=c.svg;b.textContent=c.view==='back'?'Front':'Back';return}
+  if(b.dataset.act==='model'){S.piece={id:c.id,name:c.name,src:c.src};setKind('model');$('#gen').focus();return}
+  b.disabled=true;b.textContent=b.dataset.act==='open'?'Opening…':'Saving…';
+  try{if(b.dataset.act==='open'){const j=await api('/v1/lab/concepts/from-recipe',{base:c.base,addons:c.addons,parts:c.parts,system:systemFor(c.colour),colour:0});location.href=j.studio;return}
+    if(r.kind==='cad'){const q=await send(`/v1/lab/recipe/cad${S.fmt==='svg'?'?as=svg':''}`,{base:c.base,addons:c.addons,parts:c.parts,colour:c.colour,view:c.view,name:c.name});if(!q.ok)throw new Error((await q.json().catch(()=>({}))).error||'The file could not be made');saveBlob(await q.blob(),(/filename="([^"]+)"/.exec(q.headers.get('content-disposition')||'')||[])[1]||'cad.png')}
+    else saveBlob(await(await fetch(c.src)).blob(),`${c.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'picture'}.${r.kind==='graphic'?'png':'jpg'}`);
+    b.textContent='Saved';setTimeout(()=>{b.textContent=was;b.disabled=false},1600)}
+  catch(x){b.textContent=was;b.disabled=false;r.error=x.message;paintRuns()}});
+// ---- what to make
+function setKind(id){S.kind=id;const k=K();S.count=k.def||(k.n||[1])[0];paintBar();paintKinds()}
+const paintKinds=()=>{$('#kinds').innerHTML=KINDS.map(k=>`<button class="kind" type="button" role="radio" data-kind="${k.id}" aria-checked="${k.id===S.kind}"><span class="ic">${I(k.icon)}</span><span><b>${esc(k.name)}</b><small>${esc(k.what)}</small></span><span class="cost">${k.units?`${k.units} each`.replace('3 each','3'):'Free'}</span></button>`).join('')};
+const open=d=>{d.showModal();if(d.id==='whatDlg')$('#what').setAttribute('aria-expanded','true')};
+$$('dialog').forEach(d=>{d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-shut]'))d.close()});d.addEventListener('close',()=>{$('#what').setAttribute('aria-expanded','false');paintBar()})});
+$('#what').onclick=()=>open($('#whatDlg'));$('#kinds').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b)return;setKind(b.dataset.kind);$('#whatDlg').close();if(K().piece&&!S.piece)openWork(true)};
+$('#fmt').onclick=e=>{const b=e.target.closest('[data-fmt]');if(!b)return;S.fmt=b.dataset.fmt;$$('#fmt button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));paintBar();if(RUNS.length)paintRuns()};
+$('#count').onchange=e=>{S.count=Number(e.target.value);paintBar()};
+$('#picks').onclick=e=>{const d=e.target.closest('[data-drop]')?.dataset.drop;if(e.target.closest('[data-pickpiece]'))return openWork(true);if(!d)return;if(d==='base')S.base=null;else if(d==='piece')S.piece=null;else S.parts=S.parts.filter(x=>x!==d);paintBar()};
+// colour
+$('#swatches').innerHTML=`<button type="button" data-hex="" aria-label="No colour" title="No colour" style="background:linear-gradient(135deg,#fff 46%,#b9322b 47%,#b9322b 53%,#fff 54%)"></button>`+CREATE_COLOURS.map(c=>`<button type="button" data-hex="${c.hex}" data-name="${esc(c.name)}" title="${esc(c.name)}" aria-label="${esc(c.name)}" style="background:${c.hex}"></button>`).join('');
+$('#colBtn').onclick=()=>{const h=$('#swatches').classList.toggle('hidden');$('#colBtn').setAttribute('aria-expanded',String(!h))};
+$('#swatches').onclick=e=>{const b=e.target.closest('[data-hex]');if(!b)return;S.colour=b.dataset.hex?{name:b.dataset.name,hex:b.dataset.hex}:null;$$('#swatches button').forEach(x=>x.setAttribute('aria-pressed',String(x===b&&Boolean(S.colour))));$('#swatches').classList.add('hidden');$('#colBtn').setAttribute('aria-expanded','false');paintBar()};
+// say it, where the browser can listen
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(SR){const m=$('#mic');m.classList.remove('hidden');let rec=null;m.onclick=()=>{if(rec){rec.stop();return}rec=new SR();rec.lang=navigator.language||'en-US';rec.interimResults=true;const had=$('#words').value.trim();m.setAttribute('aria-pressed','true');rec.onresult=e=>{$('#words').value=(had?had+' ':'')+[...e.results].map(r=>r[0].transcript).join('');$('#words').dispatchEvent(new Event('input'))};rec.onend=rec.onerror=()=>{rec=null;m.setAttribute('aria-pressed','false')};rec.start()}}
+// ---- the library: every base, then the parts by shelf; one search over all of it
+const L={tab:'bases',cat:'staples',n:60},TABS=[['bases','Bases'],...Object.entries(PART_SHELVES)];
+const tileB=b=>`<button class="tile" type="button" data-base="${esc(b.id)}" aria-pressed="${S.base===b.id}"><span class="im"><img loading="lazy" alt="" src="${thumbNow(b)||''}" ${thumbNow(b)?'':`data-later="${esc(b.id)}"`}></span><span>${esc(b.label)}</span></button>`;
+const tileP=p=>`<button class="tile" type="button" data-part="${p.id}" aria-pressed="${S.parts.includes(p.id)}"><span class="im"><img loading="lazy" alt="" class="${p.aspect<.15?'tall':''}" src="${PART_URL(p.file)}"></span><span>${esc(p.label)}</span></button>`;
+function paintLib(){const q=$('#libQ').value.trim().toLowerCase();$('#tabs').innerHTML=TABS.map(([k,l])=>`<button type="button" role="tab" data-tab="${k}" aria-selected="${!q&&L.tab===k}">${esc(l)}</button>`).join('');
+  $('#cats').classList.toggle('hidden',Boolean(q)||L.tab!=='bases');$('#cats').innerHTML=RECIPE_SHELVES.map(s=>`<button type="button" data-cat="${s.id}" aria-pressed="${L.cat===s.id}">${esc(s.label)}</button>`).join('');
+  let h='',total=0;if(q){const ws=q.split(/\s+/),bs=allBases().filter(b=>ws.every(w=>`${b.label} ${STYLES[b.style]?.label||''} ${b.shelf||''}`.toLowerCase().includes(w))),ps=findParts(q);total=bs.length+ps.length;h=bs.slice(0,L.n).map(tileB).join('')+ps.slice(0,Math.max(12,L.n-bs.length)).map(tileP).join('')}
+  else if(L.tab==='bases'){const l=shelfBases(L.cat);total=l.length;h=l.slice(0,L.n).map(tileB).join('')}else{const own=p=>p.id.startsWith('own-')?0:1,l=FLAT_PARTS.filter(p=>p.kind===L.tab).sort((a,b)=>L.tab==='zips'?own(a)-own(b):0);total=l.length;h=l.slice(0,L.n).map(tileP).join('')}
+  $('#lib').innerHTML=h||'<p class="say" style="grid-column:1/-1">Nothing by that name. Try one word: cargo, snap, mug.</p>';if(total>L.n)$('#lib').insertAdjacentHTML('beforeend',`<button class="pill" type="button" data-more style="grid-column:1/-1;justify-self:center">Show more</button>`);later();libSay()}
+const libSay=t=>{const n=(S.base?1:0)+S.parts.length;$('#libSay').textContent=t||(n?`${n} picked`:'Tap to add it')};
+const openLib=()=>{if(S.kind==='graphic'||S.kind==='model')setKind('cad');paintLib();open($('#libDlg'))};$('#libBtn').onclick=openLib;$('#addBtn').onclick=()=>K().piece?openWork(true):openLib();
+$('#tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(!b)return;L.tab=b.dataset.tab;L.n=60;$('#libQ').value='';paintLib();$('#lib').scrollTop=0;b.scrollIntoView?.({inline:'center',block:'nearest'})};
+$('#cats').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;const x=$('#cats').scrollLeft;L.cat=b.dataset.cat;L.n=60;paintLib();$('#cats').scrollLeft=x;$('#lib').scrollTop=0};
+let qT=0;$('#libQ').addEventListener('input',()=>{clearTimeout(qT);qT=setTimeout(()=>{L.n=60;paintLib()},140)});
+$('#lib').onclick=e=>{if(e.target.closest('[data-more]')){L.n+=90;const y=$('#lib').scrollTop;paintLib();$('#lib').scrollTop=y;return}const b=e.target.closest('[data-base],[data-part]');if(!b)return;let t='';
+  if(b.dataset.base){S.base=S.base===b.dataset.base?null:b.dataset.base;if(S.base&&!takesParts(S.base)&&S.parts.length){S.parts=[];t='Parts go on sewn pieces, so they came off'}$$('#lib [data-base]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.base===S.base)));$$('#lib [data-part]').forEach(x=>x.setAttribute('aria-pressed',String(S.parts.includes(x.dataset.part))))}
+  else{const id=b.dataset.part;if(S.parts.includes(id))S.parts=S.parts.filter(x=>x!==id);else if(S.base&&!takesParts(S.base))t='Parts go on sewn pieces';else if(S.parts.length>=MAX_PARTS)t=`${MAX_PARTS} parts is the most here; add more in the Studio`;else S.parts=[...S.parts,id];b.setAttribute('aria-pressed',String(S.parts.includes(id)))}libSay(t);paintBar()};
+// ---- your work: the pieces made lately, to open or to put on a model
+let PICKING=false;async function openWork(picking=false){PICKING=picking;$('#workH').textContent=picking?'Pick a piece':'Your work';$('#work').innerHTML='<p class="say" style="grid-column:1/-1">Loading…</p>';open($('#workDlg'));
+  try{const l=(await api('/v1/lab/concepts?limit=24')).concepts||[];$('#work').innerHTML=l.map(c=>picking?`<button type="button" data-piece="${c.id}" data-name="${esc(c.name)}"><span class="im"><img alt="" data-c="${c.id}"></span>${esc(c.name)}</button>`:`<a href="/lab/studio?concept=${c.id}"><span class="im"><img alt="" data-c="${c.id}"></span>${esc(c.name)}</a>`).join('')||'<p class="say" style="grid-column:1/-1">Nothing yet. What you open or generate is kept here.</p>';
+    if(!picking&&l.length)$('#work').insertAdjacentHTML('beforeend','<div style="grid-column:1/-1;display:flex;gap:8px;justify-content:center;margin-top:8px"><a class="pill" href="/lab#board" style="padding:0 18px">Every concept</a><a class="pill" href="/lab/studio" style="padding:0 18px">Studio</a></div>');
+    $$('#work img[data-c]').forEach(async im=>{try{im.src=await pic(`/v1/lab/concepts/${im.dataset.c}/thumb?w=320`)}catch{im.remove()}})}catch(x){$('#work').innerHTML=`<p class="say bad" style="grid-column:1/-1">${esc(x.message)}</p>`}}
+$('#workBtn').onclick=()=>openWork(false);$('#work').onclick=e=>{const b=e.target.closest('[data-piece]');if(!b)return;S.piece={id:b.dataset.piece,name:b.dataset.name,src:b.querySelector('img')?.src||''};if(!K().piece)setKind('model');$('#workDlg').close()};
+async function meter(){if(!CLIENT)return;try{const s=await api('/v1/client/lab'),m=s.meter;METER=s.free?{free:true}:s.plans?.current?{credits:s.plans.credits,included:m.included,remaining:m.left}:m?{included:m.included,remaining:m.left,price:m.aiPriceCents}:null}catch{METER=null}paintBar()}
+// ---- a picture of their own: artwork for the library, or a sketch or photo that becomes a piece (it opens in the Studio with the picture on it)
+let UP=[];const dataUrl=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(new Error(`${f.name} could not be read`));r.readAsDataURL(f)});
+const shrunk=async f=>{const b=await createImageBitmap(f,{imageOrientation:'from-image'}),k=Math.min(1,2048/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.9)};
+function openUp(files){const l=[...files].filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type)).slice(0,8),big=l.find(f=>f.size>15e6);$$('#upics img').forEach(i=>URL.revokeObjectURL(i.src));UP=l.filter(f=>f.size<=15e6);if($('#whatDlg').open)$('#whatDlg').close();
+  $('#upics').innerHTML=UP.map(f=>`<img alt="${esc(f.name)}" src="${URL.createObjectURL(f)}">`).join('');$('#upArt').classList.toggle('hidden',!UP.length);$('#upPiece').classList.toggle('hidden',UP.length!==1);$('#upName').value='';const s=$('#upSay');s.className='say'+(UP.length&&!big?'':' bad');s.textContent=!l.length?'Choose a PNG, JPG or WebP picture.':big?`${big.name} is over 15 MB, so it was left out.`:'';if(!$('#upDlg').open)open($('#upDlg'))}
+document.addEventListener('click',e=>{if(e.target.closest('[data-up]'))$('#upFile').click()});
+$('#upFile').onchange=e=>{const l=[...e.target.files];e.target.value='';if(l.length)openUp(l)};
+$('#upArt').onclick=async()=>{const l=UP;$('#upDlg').close();const r=run('graphic',l.length===1?'Your artwork':`Your artwork, ${l.length} pieces`,l.map(f=>({wait:true,words:`Adding ${f.name}`})));let bad=0;
+  for(const [i,f] of l.entries()){const name=f.name.replace(/\.[a-z0-9]+$/i,'').slice(0,100);try{const j=await api('/v1/lab/library/graphics/upload',{image:await dataUrl(f),name});r.cards[i]={id:j.id,name,src:await pic('/v1/lab/art/'+j.id)}}catch(x){bad++;r.cards[i]=null;r.error=`${f.name}: ${x.message}`}paintRunsSafe(r)}
+  r.cards=r.cards.filter(Boolean);if(!bad)r.note='In your library. Use it puts it on a piece, separates it for print or makes its embroidery file.';paintRuns()};
+const paintRunsSafe=r=>{const all=r.cards;r.cards=all.filter(Boolean);paintRuns();r.cards=all};
+$('#upPiece').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button'),s=$('#upSay'),name=$('#upName').value.trim();if(name.length<2){s.className='say bad';s.textContent='Say what it is, so its flats start from the right shape.';$('#upName').focus();return}
+  b.disabled=true;b.textContent='Opening…';s.className='say';s.textContent='';const g=matchBases(name,1)[0]?.base,style=g&&STYLES[g.style]?g.style:'',category=(style?STYLES[style].category:g?.category)||'other';
+  try{const j=await api('/v1/lab/concepts/from-scratch',{name,category,...(style?{style}:{}),picture:await shrunk(UP[0])});location.href=j.studio}catch(x){s.className='say bad';s.textContent=x.message;b.disabled=false;b.textContent='Open it'}});
+{let n=0;const has=e=>[...(e.dataTransfer?.types||[])].includes('Files'),off=()=>{n=0;document.body.classList.remove('drop')};addEventListener('dragenter',e=>{if(!has(e)||$('#app').classList.contains('hidden'))return;n++;document.body.classList.add('drop')});addEventListener('dragleave',e=>{if(has(e)&&--n<=0)off()});addEventListener('dragover',e=>{if(has(e))e.preventDefault()});addEventListener('drop',e=>{if(!has(e))return;e.preventDefault();off();if(!$('#app').classList.contains('hidden'))openUp(e.dataTransfer.files)})}
+// ---- start
+(async()=>{if(!TOKEN()){$('#needSignin').classList.remove('hidden');return}try{await api('/v1/lab/concepts?limit=1')}catch(x){if(x.status===401||x.status===403||x.status===402){$('#needSignin').classList.remove('hidden');return}}
+  $('#app').classList.remove('hidden');const q=new URLSearchParams(location.search);paintFan();setKind(KINDS.some(k=>k.id===q.get('make'))?q.get('make'):'cad');if(baseOf(q.get('base')||''))S.base=q.get('base');let kept='';try{kept=localStorage.getItem('fb.pendingSay')||'';localStorage.removeItem('fb.pendingSay')}catch{}const words=q.get('say')||kept;if(words){$('#words').value=words.slice(0,600);$('#words').dispatchEvent(new Event('input'));if(kept&&!q.get('say')&&S.kind==='cad')setTimeout(()=>$('#compose').requestSubmit(),350)} // typed on the Make page: a CAD is free, so it is drawn straight away
+  paintBar();meter();if(matchMedia('(min-width:900px)').matches)$('#words').focus({preventScroll:true})})();
+window.FBCreate={S,RUNS,setKind};
+</script>
+</body>
+</html>

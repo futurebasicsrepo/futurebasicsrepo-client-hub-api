@@ -19,11 +19,11 @@ for (const [id, f] of Object.entries(SKETCH_FIXES)) {
   const t = FLAT_TEMPLATES.find(x => x.id === id); if (!t || t.fixed) continue; t.fixed = true;
   for (const [view, fix] of Object.entries(f)) { const v = t.views[view]; if (v) { v.measuredRatio = v.ratio; Object.assign(v, fix); } }
 }
-import { FLAT_PARTS, PART_KINDS } from './lab-flat-parts.js';
+import { FLAT_PARTS, PART_KINDS, PART_SHELVES, findParts } from './lab-flat-parts.js';
 import { washSvg, cleanWash, cleanDistress } from './lab-wash.js';
 import { necklineSvg, cleanNeckline, necklinePomName, NECKLINES } from './lab-neck.js';
 import { GOODS, GOODS_POM, SURFACES, goodsGeom, goodsSides, hasWrap, backSideX } from './lab-goods.js';
-export { FLAT_PARTS, PART_KINDS };
+export { FLAT_PARTS, PART_KINDS, PART_SHELVES, findParts };
 
 export const SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const TOP = { chest: 'Chest width, 1 in below the armhole', length: 'Body length from the high point of the shoulder', shoulder: 'Shoulder width, seam to seam', sleeve: 'Sleeve length from the shoulder point', sleeveOpening: 'Sleeve opening, flat', armhole: 'Armhole, straight', neckWidth: 'Neck width, seam to seam', neckDropFront: 'Front neck drop', neckDropBack: 'Back neck drop', hemRib: 'Hem rib height', cuffRib: 'Cuff rib height', neckRib: 'Neck rib width' };
@@ -815,7 +815,8 @@ export function defaultPart(id, p, view = 'front') {
   const q = partOf(id); if (!q) return null;
   const S = STYLES[p.style], m = measurementsFor(p, 'M'), top = S.kind === 'top', bottom = S.kind === 'bottom', half = top ? m.chest / 2 : bottom ? m.waist / 2 : 4;
   const w = Math.min(q.width, half * 1.6), h = r8(w / (q.aspect || 1)), at = (x, y) => ({ type: 'part', part: id, view, x: r8(x), y: r8(y), w: r8(w), h, name: q.label });
-  if (q.kind === 'zips') return at(0, (top ? (m.length || 26) : 9) / 2);
+  if (q.kind === 'zips') return q.sew ? at(0, (top ? (m.length || 26) : 9) / 2) : at(0, top ? 5 : 3);
+  if (q.kind === 'hardware') return at(half * .45, top ? Math.max(6, m.length * .3) : bottom ? (m.waistband || 1.5) / 2 : 2);
   if (q.kind === 'collars') return at(0, h / 2 - .4);
   if (q.kind === 'buttons') return at(0, top ? 4 : 1);
   if (q.kind === 'pockets') return at(bottom ? half * .55 : half * .45, top ? Math.max(8, m.length * .35) : bottom ? (m.waistband || 1.5) + 4 : 3);
@@ -828,7 +829,7 @@ export function describeEdit(e, p) {
   if (e.type === 'block') return `${v}: ${e.name || 'Colour block'} in ${hexOf(e.color) || 'the main colour'}`;
   if (e.type === 'rub') return `${v}: a line of the sketch rubbed out`;
   if (e.type === 'ai') return `${v}: redrawn: ${e.prompt || 'a change'} (${fmt(e.w)} × ${fmt(e.h)})`;
-  if (e.type === 'part') { const q = partOf(e.part); return `${v}: ${e.name || q?.label || 'Part'} (from the add-on sheet ${q?.id || ''}), ${fmt(e.w)} × ${fmt(e.h)}, ${describe({ ...e, name: e.name || q?.label || 'the part' }, p)}${e.flip ? ', mirrored' : ''}`; }
+  if (e.type === 'part') { const q = partOf(e.part); return `${v}: ${e.name || q?.label || 'Part'} (${/^own-/.test(q?.id || '') ? 'our drawing' : 'from the add-on sheet'} ${q?.id || ''}), ${fmt(e.w)} × ${fmt(e.h)}, ${describe({ ...e, name: e.name || q?.label || 'the part' }, p)}${e.flip ? ', mirrored' : ''}`; }
   const name = e.kind === 'pleat' ? `${{ 1: 'Single', 2: 'Double', 3: 'Triple' }[Math.min(Math.max(Math.round(e.count || 1), 1), 3)]} pleat` : DETAILS[e.kind] || 'Detail';
   if (e.kind === 'erase') return `${v}: covered over (${fmt(e.w)} × ${fmt(e.h)})`;
   return `${v}: ${name}, ${fmt(e.w)} × ${fmt(e.h)}, ${describe({ ...e, name }, p)}; topstitch ${(STITCHES[e.stitch] || 'single needle').toLowerCase()}${thread}${hexOf(e.color) ? `; ${hexOf(e.color)}` : ''}`;
@@ -898,7 +899,7 @@ export function renderSvg(p, view = 'front', { placements = [], hrefs = {}, size
   const sw = { outline: .07, seam: .035, stitch: .03, rib: .018, under: .05, cord: .05, label: .03 }, dash = { stitch: '.18 .12', label: '.15 .1' };
   const drawnArt = d && p.drawn?.template === d.t.id ? p.drawn[view] : null, drawnHref = drawnArt ? editHrefs[drawnArt] : null; // a view drawn from the picture, in its own colours
   const pid = `fb-${view}-${d ? d.t.id : p.style}`, clipDef = d?.v.clip ? `<clipPath id="${pid}-v"><polygon points="${d.v.clip.map(q => q.join(',')).join(' ')}"/></clipPath>` : '';
-  const parts = d && drawnHref ? `<image href="${esc(drawnHref)}" x="${b.x0.toFixed(3)}" y="${b.y0.toFixed(3)}" width="${(b.x1 - b.x0).toFixed(3)}" height="${(b.y1 - b.y0).toFixed(3)}" preserveAspectRatio="none"/>` : d ? `<svg x="${b.x0.toFixed(3)}" y="${b.y0.toFixed(3)}" width="${(b.x1 - b.x0).toFixed(3)}" height="${(b.y1 - b.y0).toFixed(3)}" viewBox="${d.vb.join(' ')}" preserveAspectRatio="none" overflow="hidden">${clipDef}${cutOut(d, pid, (() => { const tpl = templateSvg ? `<g${clipDef ? ` clip-path="url(#${pid}-v)"` : ''}><svg x="${d.t.page[0]}" y="${d.t.page[1]}" width="${d.t.page[2]}" height="${d.t.page[3]}" viewBox="${d.t.page.join(' ')}">${templateSvg(d.t.file)}</svg></g>` : `<image href="${esc(templateHref(d.t.file))}" x="${d.t.page[0]}" y="${d.t.page[1]}" width="${d.t.page[2]}" height="${d.t.page[3]}"${clipDef ? ` clip-path="url(#${pid}-v)"` : ''}/>`; const mh = maskHref ? maskHref(d.t.file) : null; if (!mh) return tpl; const r = `x="${d.t.page[0]}" y="${d.t.page[1]}" width="${d.t.page[2]}" height="${d.t.page[3]}" preserveAspectRatio="none"`; return `<mask id="${pid}-m" maskUnits="userSpaceOnUse" ${r.replace(' preserveAspectRatio="none"', '')}><image href="${esc(mh)}" ${r}/></mask><g mask="url(#${pid}-m)"><image href="${esc(mh)}" ${r}/>${tpl}</g>`; })())}</svg>` : g.parts.map(pt => `<path d="${pt.d}" fill="${pt.kind === 'outline' || pt.kind === 'under' ? '#ffffff' : 'none'}" stroke="#141416" stroke-width="${sw[pt.kind] || .035}"${dash[pt.kind] ? ` stroke-dasharray="${dash[pt.kind]}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>`).join('');
+  const parts = d && drawnHref ? `<image href="${esc(drawnHref)}" x="${b.x0.toFixed(3)}" y="${b.y0.toFixed(3)}" width="${(b.x1 - b.x0).toFixed(3)}" height="${(b.y1 - b.y0).toFixed(3)}" preserveAspectRatio="none"/>` : d ? `<svg x="${b.x0.toFixed(3)}" y="${b.y0.toFixed(3)}" width="${(b.x1 - b.x0).toFixed(3)}" height="${(b.y1 - b.y0).toFixed(3)}" viewBox="${d.vb.join(' ')}" preserveAspectRatio="none" overflow="hidden">${clipDef}${cutOut(d, pid, (() => { const tpl = templateSvg ? `<g${clipDef ? ` clip-path="url(#${pid}-v)"` : ''}><svg x="${d.t.page[0]}" y="${d.t.page[1]}" width="${d.t.page[2]}" height="${d.t.page[3]}" viewBox="${d.t.page.join(' ')}">${templateSvg(d.t.file)}</svg></g>` : `<image href="${esc(templateHref(d.t.file))}" x="${d.t.page[0]}" y="${d.t.page[1]}" width="${d.t.page[2]}" height="${d.t.page[3]}"${clipDef ? ` clip-path="url(#${pid}-v)"` : ''}/>`; const mh = maskHref ? maskHref(d.t.file) : null; if (!mh) return tpl; const r = `x="${d.t.page[0]}" y="${d.t.page[1]}" width="${d.t.page[2]}" height="${d.t.page[3]}" preserveAspectRatio="none"`; return `<mask id="${pid}-m" maskUnits="userSpaceOnUse" ${r.replace(' preserveAspectRatio="none"', '')}><image href="${esc(mh)}" ${r}/></mask><g mask="url(#${pid}-m)"><image href="${esc(mh)}" ${r}${clipDef ? ` clip-path="url(#${pid}-v)"` : ''}/>${tpl}</g>`; })())}</svg>` : g.parts.map(pt => `<path d="${pt.d}" fill="${pt.kind === 'outline' || pt.kind === 'under' ? '#ffffff' : 'none'}" stroke="#141416" stroke-width="${sw[pt.kind] || .035}"${dash[pt.kind] ? ` stroke-dasharray="${dash[pt.kind]}"` : ''} stroke-linejoin="round" stroke-linecap="round"/>`).join('');
   // the edits: the sketch, its cover-ups and redrawn areas are one drawing, recoloured as a whole (the garment's colour) and again inside
   // each colour block; details and stitch lines are drawn on top in their own colours
   const edits = (p.edits || []).filter(e => e.view === view), cloth = drawnHref ? '' : hexOf(p.color), blocks = edits.filter(e => e.type === 'block');

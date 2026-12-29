@@ -8,6 +8,8 @@
 //   GET /v1/public/make/flat.webp?…&view=front|back         a flat as a picture (the purchased flat sketches are never sent as vectors)
 //   GET /v1/public/make/techpack.pdf?…                      the piece's tech pack as a PDF to keep (the free tech pack): the same document
 //                                                           a Lab piece's pack prints (src/tp-pdf.js), laid in by src/lab-handoff.js
+//   GET /v1/public/make/say?say=…                 the piece in words, as Create takes it (src/lab-words.js): up to three pieces with their CADs
+//   GET /v1/public/make/cad.webp?base&addons&parts&hex&view    one of those CADs as a picture with nothing behind it
 // Pictures and answers are kept in memory by the piece; a new piece counts against a per-address hourly limit.
 import sharp from 'sharp';
 import { readFileSync } from 'node:fs';
@@ -23,6 +25,8 @@ import { flatDetails } from './lab-trip.js';
 import { garmentPattern } from './lab-pattern.js';
 import { constructionCheck } from './lab-pattern-check.js';
 import { maskFor } from './lab-flat-mask.js';
+import { cadFromWords } from './lab-words.js';
+import { clearPage } from './lab-cad.js';
 
 // the bases on the Make page: the staples a brand starts a line with
 export const MAKE_BASES = ['tee-boxy', 'tee', 'hoodie', 'ziphoodie', 'crewneck', 'shirt', 'jacket', 'pants', 'shorts'];
@@ -43,6 +47,20 @@ export function pieceOf(q = {}) {
   const system = COLOUR_SYSTEMS.some(s => s.id === q.system) ? String(q.system) : COLOUR_SYSTEMS[0].id;
   const n = COLOUR_SYSTEMS.find(s => s.id === system).colours.length, colour = Math.min(Math.max(Math.floor(Number(q.colour) || 0), 0), n - 1);
   return { base: b.id, addons, system, colour, key: [b.id, addons.join('+') || '-', system, colour].join('.') };
+}
+// ---- the piece in words: what the prompt bar on the Make page sends. No AI: the same matcher the Create page uses.
+const HEX = /^[0-9a-f]{6}$/i, ID = /^[a-z0-9][a-z0-9:-]{0,60}$/, ids = (v, n) => [...new Set(String(v || '').split(',').filter(x => ID.test(x)))].slice(0, n).sort();
+const colourSystem = (hex, name = '') => (hex ? { name: 'Colour', colours: [{ name: name || `#${hex}`, hex: `#${hex}` }] } : null);
+export function cadOf(q = {}) {
+  const base = String(q.base || ''), hex = HEX.test(String(q.hex || '')) ? String(q.hex).toLowerCase() : ''; if (!ID.test(base) || !baseOf(base)) return { error: 'No such piece' };
+  const addons = ids(q.addons, 8), parts = ids(q.parts, 6); return { base, addons, parts, system: colourSystem(hex), key: [base, addons.join('+') || '-', parts.join('+') || '-', hex || '-'].join('.'), qs: new URLSearchParams({ base, ...(addons.length ? { addons: addons.join(',') } : {}), ...(parts.length ? { parts: parts.join(',') } : {}), ...(hex ? { hex } : {}) }).toString() };
+}
+export function sayPieces(say) {
+  const words = String(say || '').replace(/\s+/g, ' ').trim().slice(0, 200); if (words.length < 3) return { error: 'Say what you are making' };
+  const m = cadFromWords(words), hex = String(m.colour?.hex || '').replace('#', '');
+  const options = m.options.map(o => { const pc = cadOf({ base: o.base, addons: o.addons.join(','), parts: o.parts.join(','), hex }); if (pc.error) return null; const r = cookRecipe({ base: pc.base, addons: pc.addons, parts: pc.parts, system: colourSystem(hex, m.colour?.name) }); if (r.error || r.start) return null;
+    return { name: baseOf(pc.base).label, front: `/v1/public/make/cad.webp?${pc.qs}&view=front`, back: drawingOf(r.params, 'back', 'M') || (viewsOf(r.params.style).includes('back') && !drawingOf(r.params, 'front', 'M')) ? `/v1/public/make/cad.webp?${pc.qs}&view=back` : null }; }).filter(Boolean);
+  return options.length ? { say: words, colour: m.colour?.name || null, options, missed: m.missed.slice(0, 4) } : { error: 'We have no drawing for that one yet. Name a garment, a bag or a hat, or start from a photo.', none: true };
 }
 export const recipeLink = pc => `${pc.base}.${pc.addons.join('+') || '-'}.${pc.system}.${pc.colour}`;
 
@@ -65,13 +83,14 @@ export function pieceSpec(pc) {
 
 // the flat as a picture: the sketch drawn inline (so nothing is fetched), coloured inside its silhouette
 const inline = new Map(), templateSvg = file => { if (!inline.has(file)) { const t = readFileSync(new URL(`./flat-templates/${file}`, import.meta.url), 'utf8'); inline.set(file, t.slice(t.indexOf('>', t.indexOf('<svg')) + 1, t.lastIndexOf('</svg>'))); } return inline.get(file); };
-const parts = new Map(), partHref = file => { if (!parts.has(file)) { try { parts.set(file, `data:image/webp;base64,${readFileSync(new URL(`./flat-parts/${file}`, import.meta.url)).toString('base64')}`); } catch { parts.set(file, ''); } } return parts.get(file); };
+const parts = new Map(), partHref = file => { if (!parts.has(file)) { try { parts.set(file, `data:image/${/\.png$/.test(file) ? 'png' : 'webp'};base64,${readFileSync(new URL(`./flat-parts/${file}`, import.meta.url)).toString('base64')}`); } catch { parts.set(file, ''); } } return parts.get(file); };
 const masks = new Map();
-export async function flatPicture(pc, view = 'front', width = 900, format = 'webp') {
-  const r = cookRecipe({ base: pc.base, addons: pc.addons, system: pc.system, colour: pc.colour }); if (r.error) return null;
-  const p = r.params, d = drawingOf(p, view, 'M'); if (!d) return null;
-  if (!masks.has(d.t.file)) { try { masks.set(d.t.file, `data:image/png;base64,${(await maskFor(d.t.file, f => readFileSync(new URL(`./flat-templates/${f}`, import.meta.url)), f => readFileSync(new URL(`./flat-templates/masks/${f}`, import.meta.url)))).toString('base64')}`); } catch { masks.set(d.t.file, null); } }
+export async function flatPicture(pc, view = 'front', width = 900, format = 'webp', clear = false) {
+  const r = cookRecipe({ base: pc.base, addons: pc.addons, ...(pc.parts ? { parts: pc.parts } : {}), system: pc.system, colour: pc.colour }); if (r.error || r.start) return null;
+  const p = r.params, d = drawingOf(p, view, 'M'); if (!d && !(clear && viewsOf(p.style).includes(view))) return null;
+  if (d && !masks.has(d.t.file)) { try { masks.set(d.t.file, `data:image/png;base64,${(await maskFor(d.t.file, f => readFileSync(new URL(`./flat-templates/${f}`, import.meta.url)), f => readFileSync(new URL(`./flat-templates/masks/${f}`, import.meta.url)))).toString('base64')}`); } catch { masks.set(d.t.file, null); } }
   const svg = renderSvg(p, view, { plain: true, scale: 40, showDims: false, templateSvg, partHref, maskHref: f => masks.get(f) || null, raster: true });
+  if (clear) return sharp(await sharp(Buffer.from(clearPage(svg)), { density: 150, limitInputPixels: 200e6 }).resize({ width: 1600, height: 1600, fit: 'inside' }).png().toBuffer()).trim().resize({ width, height: width, fit: 'inside' }).webp({ quality: 88, alphaQuality: 90 }).toBuffer();
   const img = sharp(Buffer.from(svg), { density: 150 }).resize({ width, height: width, fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' });
   return (format === 'png' ? img.png() : img.webp({ quality: 86 })).toBuffer();
 }
@@ -126,6 +145,16 @@ export function registerMakeDemoRoutes(app, { allowed = () => true, log = null }
     if (!got) { if (limited(req, reply)) return; try { got = await piecePackPdf(pc); } catch (e) { log?.warn?.({ err: e.message, key: pc.key }, 'make demo tech pack failed'); return reply.code(500).send({ error: 'That tech pack could not be made' }); } if (got.error) return reply.code(400).send({ error: got.error }); keep('p:' + pc.key, got); }
     const file = `${got.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'piece'}-tech-pack.pdf`;
     return reply.header('cache-control', 'public, max-age=86400').header('cross-origin-resource-policy', 'cross-origin').header('content-disposition', `attachment; filename="${file}"`).type('application/pdf').send(got.pdf);
+  });
+  app.get('/v1/public/make/say', async (req, reply) => {
+    let out = null; try { out = sayPieces(req.query?.say); } catch (e) { log?.warn?.({ err: e.message }, 'make demo words failed'); return reply.code(500).send({ error: 'That could not be drawn' }); }
+    if (out.error) return reply.code(out.none ? 404 : 400).send({ error: out.error }); reply.header('cache-control', 'public, max-age=3600'); return out;
+  });
+  app.get('/v1/public/make/cad.webp', async (req, reply) => {
+    const pc = cadOf(req.query || {}); if (pc.error) return reply.code(400).send({ error: pc.error });
+    const view = req.query?.view === 'back' ? 'back' : 'front', k = `c:${pc.key}:${view}`; let pic = cache.get(k);
+    if (!pic) { if (limited(req, reply)) return; try { pic = await flatPicture(pc, view, 1000, 'webp', true); } catch (e) { log?.warn?.({ err: e.message, key: pc.key }, 'make demo CAD failed'); pic = null; } if (!pic) return reply.code(404).send({ error: 'No such view' }); keep(k, pic); }
+    return reply.header('cache-control', 'public, max-age=86400').header('cross-origin-resource-policy', 'cross-origin').type('image/webp').send(pic);
   });
   app.get('/v1/public/make/flat.webp', async (req, reply) => {
     const pc = pieceOf(req.query || {}); if (pc.error) return reply.code(400).send({ error: pc.error });

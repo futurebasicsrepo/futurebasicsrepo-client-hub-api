@@ -178,6 +178,12 @@ test('add-on parts from the pack: pockets, zips, collars, trims and buttons plac
   const { existsSync } = await import('node:fs');
   assert.ok(FLAT_PARTS.length >= 100, `${FLAT_PARTS.length} parts`);
   for (const k of Object.keys(PART_KINDS)) assert.ok(FLAT_PARTS.some(q => q.kind === k), `there are ${k}`);
+  // every part has a real name, no two on a shelf the same, and is found by it; what it adds to the pattern follows what it is
+  const { findParts } = await import('../src/lab-flat-parts.js'), { DETAILS } = await import('../src/lab-flats.js');
+  for (const q of FLAT_PARTS) { assert.ok(q.label.length > 4 && !/^(Pocket|Zip|Button|Trim|Collar) \d+$/.test(q.label), `${q.id} is named`); assert.ok(findParts(q.label).some(x => x.id === q.id), `${q.id} is found by its name`); assert.ok(!q.sew || DETAILS[q.sew], `${q.id} sews as ${q.sew}`); }
+  const seen = new Set(); for (const q of FLAT_PARTS) { const k = `${q.kind}|${q.label}`; assert.ok(!seen.has(k), `two parts called ${q.label}`); seen.add(k); }
+  assert.equal(partOf('buttons-8-40').kind, 'pockets', 'a pocket on the buttons sheet is on the Pockets shelf'); assert.ok(partOf('buttons-8-40').width > 4); assert.equal(partOf('zips-6-9').sew, '', 'a zip pull is not an opening');
+  assert.ok(findParts('two way zip').length && findParts('press stud').length && findParts('cargo', 'pockets').length > 3 && !findParts('zzz').length);
   for (const q of FLAT_PARTS) assert.ok(existsSync(new URL(`../src/flat-parts/${q.file}`, import.meta.url)) && q.aspect > 0, `${q.id} has its picture`);
   const tee = { ...defaultParams('tee'), template: 'tee-classic' }, pocket = FLAT_PARTS.find(q => q.kind === 'pockets');
   const e = { id: 'p1', ...defaultPart(pocket.id, tee, 'front') };

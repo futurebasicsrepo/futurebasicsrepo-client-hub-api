@@ -119,6 +119,32 @@ export function createStripe({ env = process.env, fetchImpl = (...a) => fetch(..
   }
   async function updatePaymentAmount(id, amountCents) { const pi = await call(`/payment_intents/${encodeURIComponent(id)}`, { method: 'POST', form: { amount: usd(amountCents) } }); return { id: String(pi.id), clientSecret: String(pi.client_secret), amountCents: Number(pi.amount || 0) }; }
 
+  // ---- a plan paid every month or year, and credits bought once (src/lab-plans.js): Stripe's own checkout page, then back here ----
+  const line = ({ name, product, amountCents, every }) => [{ quantity: 1, price_data: { currency: 'usd', unit_amount: usd(amountCents), ...(product ? { product } : { product_data: { name } }), ...(every ? { recurring: { interval: every } } : {}) } }];
+  // a product under a name of our own, made the first time it is asked for
+  const products = new Map();
+  async function ensureProduct({ id, name }) {
+    if (!products.has(id)) { try { await call('/products', { method: 'POST', form: { id, name } }); } catch (e) { if (e.code !== 'resource_already_exists') throw e; } products.set(id, true); }
+    return id;
+  }
+  async function startSubscription({ customerId, product, amountCents, every, successUrl, cancelUrl, metadata = {} }) {
+    const s = await call('/checkout/sessions', { method: 'POST', form: { mode: 'subscription', customer: customerId, success_url: successUrl, cancel_url: cancelUrl, line_items: line({ product, amountCents, every }), metadata, subscription_data: { metadata } } });
+    return { id: String(s.id), url: String(s.url) };
+  }
+  async function startCheckoutPayment({ customerId, name, amountCents, successUrl, cancelUrl, metadata = {} }) {
+    const s = await call('/checkout/sessions', { method: 'POST', form: { mode: 'payment', customer: customerId, success_url: successUrl, cancel_url: cancelUrl, line_items: line({ name, amountCents }), metadata, payment_intent_data: { metadata, description: name } } });
+    return { id: String(s.id), url: String(s.url) };
+  }
+  const readCheckout = id => call(`/checkout/sessions/${encodeURIComponent(id)}`, { expand: ['subscription.latest_invoice'] });
+  const readSubscription = id => call(`/subscriptions/${encodeURIComponent(id)}`, { expand: ['latest_invoice'] });
+  // now: the new price starts at once and the difference is charged; otherwise it is what the next renewal costs
+  async function changeSubscription(id, { product, amountCents, every, now = true, metadata = {} }) {
+    const s = await readSubscription(id), item = s.items?.data?.[0]; if (!item) throw new Error('Stripe: the plan has nothing on it');
+    return call(`/subscriptions/${encodeURIComponent(id)}`, { method: 'POST', expand: ['latest_invoice'], form: { cancel_at_period_end: false, proration_behavior: now ? 'always_invoice' : 'none', ...(now ? { payment_behavior: 'error_if_incomplete' } : {}), metadata,
+      items: [{ id: item.id, price_data: { currency: 'usd', unit_amount: usd(amountCents), recurring: { interval: every }, product } }] } });
+  }
+  const endSubscription = (id, { atEnd = true } = {}) => call(`/subscriptions/${encodeURIComponent(id)}`, { method: 'POST', expand: ['latest_invoice'], form: { cancel_at_period_end: Boolean(atEnd) } });
+
   // ---- taking a payment ----
   // → { id, status: 'succeeded' | 'pending' | 'declined', reason }. A card answers at once; a bank debit is pending until it settles.
   const piState = pi => {
@@ -145,5 +171,5 @@ export function createStripe({ env = process.env, fetchImpl = (...a) => fetch(..
     return bt && typeof bt === 'object' ? { feeCents: Number(bt.fee || 0), netCents: Number(bt.net || 0), payoutId: '' } : null;
   }
 
-  return { name: 'stripe', configured, live, webhookSecret, publishableKey, embedded, startIntent, registerDomain, startPayment, readPayment, updatePaymentAmount, ensureCustomer, startSetup, readSetup, readIntent, instrumentOf, removeInstrument, charge, status, fees, saveInstrument: async () => { throw new Error('Stripe details are added on the Stripe page'); } };
+  return { ensureProduct, startSubscription, startCheckoutPayment, readCheckout, readSubscription, changeSubscription, endSubscription, name: 'stripe', configured, live, webhookSecret, publishableKey, embedded, startIntent, registerDomain, startPayment, readPayment, updatePaymentAmount, ensureCustomer, startSetup, readSetup, readIntent, instrumentOf, removeInstrument, charge, status, fees, saveInstrument: async () => { throw new Error('Stripe details are added on the Stripe page'); } };
 }

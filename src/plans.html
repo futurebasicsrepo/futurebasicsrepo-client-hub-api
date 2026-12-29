@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pricing — Future Basics</title>
+<meta name="description" content="Design for free. CADs cost nothing, and AI pictures use credits. Four plans with credits every month, 20% off by the year, and top-ups that never expire.">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Future Basics"><meta property="og:title" content="Pricing — Future Basics"><meta property="og:description" content="Design for free. Pay for the pictures you make, by the month or as you go."><meta property="og:image" content="https://hub.thefuturebasics.com/icons/og-brand.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icons/icon-192.png" type="image/png"><meta name="theme-color" content="#f1f1ec">
+<!-- /pricing while the Design Lab's plans are switched on (LAB_PLANS=on, src/lab-plans.js); src/pricing.html otherwise. Every number comes from
+     /v1/pricing. Someone signed in at their hub sees the plan they are on, and buys, changes or cancels here; Stripe takes the payment. -->
+<style>
+@import url('/fonts/fonts.css');
+:root{--ink:#141416;--paper:#fff;--fog:#f1f1ec;--dim:#5b5e66;--line:rgba(20,20,22,.12);--cue:#4bff9a;--ok:#067a3e;--bad:#a02a20;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box}html{background:var(--fog)}body{margin:0;color:var(--ink);background:var(--fog);font:400 16px/1.5 'Space Grotesk',system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}button{font:inherit;color:inherit}[hidden]{display:none!important}:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+header{height:72px;padding:0 clamp(16px,4vw,48px);display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5;background:rgba(241,241,236,.9);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+header img{height:15px;display:block;filter:brightness(0)}
+.pill{white-space:nowrap;appearance:none;border:0;background:#fff;box-shadow:0 0 0 1px var(--line);border-radius:999px;min-height:46px;padding:0 20px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:500;cursor:pointer;text-decoration:none;transition:box-shadow .2s,transform .2s var(--ease)}.pill:hover{box-shadow:0 0 0 1px var(--ink)}.pill:active{transform:scale(.98)}.pill.dark{background:var(--ink);color:#fff}.pill.go{background:var(--cue);box-shadow:none;font-weight:600}.pill:disabled{background:transparent;box-shadow:0 0 0 1px var(--line);color:var(--dim);cursor:default;transform:none}
+.mono{font:500 11px/1.4 'IBM Plex Mono',monospace;letter-spacing:.06em;color:var(--dim)}
+main{max-width:1240px;margin:0 auto;padding:clamp(28px,6vw,72px) clamp(16px,3vw,36px) 80px}
+h1{font-weight:300;font-size:clamp(44px,8vw,92px);line-height:.95;letter-spacing:-.05em;margin:0;text-align:center;text-wrap:balance}
+.lede{text-align:center;color:var(--dim);font-size:clamp(16px,2vw,19px);max-width:40ch;margin:18px auto 0;text-wrap:balance}
+.every{display:flex;width:max-content;margin:32px auto 0;background:#fff;box-shadow:0 0 0 1px var(--line);border-radius:999px;padding:5px}.every button{appearance:none;border:0;background:none;border-radius:999px;min-height:42px;padding:0 20px;cursor:pointer;color:var(--dim);font-weight:500}.every button[aria-pressed=true]{background:var(--ink);color:#fff}.every small{font-size:13px;opacity:.75;margin-left:4px}
+.say{max-width:640px;margin:24px auto 0;padding:14px 20px;border-radius:18px;background:#fff;box-shadow:0 0 0 1px var(--line);text-align:center}.say.good{background:#e9fff2;box-shadow:0 0 0 1px #12b864}.say.bad{color:var(--bad)}
+.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:36px;align-items:stretch}
+.plan{background:#fff;border-radius:28px;box-shadow:0 0 0 1px var(--line);padding:26px 24px 24px;display:flex;flex-direction:column;min-width:0;animation:rise .7s var(--ease) backwards;animation-delay:calc(var(--i)*70ms)}@keyframes rise{from{transform:translateY(18px);opacity:0}}
+.plan.now{box-shadow:0 0 0 2px var(--ink)}.plan h2{margin:0;font-weight:500;font-size:19px;letter-spacing:-.02em;display:flex;justify-content:space-between;gap:8px;align-items:center}.plan h2 i{font:500 11px 'IBM Plex Mono',monospace;background:var(--ink);color:#fff;border-radius:999px;padding:4px 9px;letter-spacing:0}
+.price{display:flex;align-items:baseline;gap:6px;margin:20px 0 2px;font-weight:300;font-size:56px;letter-spacing:-.05em;line-height:1}.price small{font-size:15px;letter-spacing:0;color:var(--dim);font-weight:400}.bill{min-height:21px;font-size:13.5px;color:var(--dim);margin:0}
+.cr{border-top:1px solid var(--line);margin:20px 0 0;padding:18px 0 0;font-size:17px;font-weight:500}.cr span{display:block;font-weight:400;font-size:14px;color:var(--dim)}
+.plan ul{list-style:none;margin:14px 0 24px;padding:0;display:grid;gap:8px;font-size:14.5px;color:#3d4047}.plan .pill{margin-top:auto;width:100%}
+.manage{text-align:center;margin:20px 0 0;color:var(--dim);font-size:14.5px}.manage button{appearance:none;border:0;background:none;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:10px 4px;color:var(--ink)}
+section{margin-top:clamp(64px,10vw,120px)}h3{font-weight:300;font-size:clamp(32px,5vw,52px);letter-spacing:-.045em;line-height:1;margin:0 0 10px;text-wrap:balance}.sub{color:var(--dim);margin:0 0 26px;max-width:56ch}
+.uses{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:stretch}.show{position:relative;min-height:340px;border-radius:28px;overflow:hidden;background:#f1f1ec;box-shadow:0 0 0 1px var(--line)}.show img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:22px;opacity:0;transform:scale(1.04);transition:opacity .9s var(--ease),transform 5s linear}.show img.on{opacity:1;transform:none}
+.list{margin:0;padding:0;list-style:none;align-self:center;width:100%}.list li{display:flex;justify-content:space-between;align-items:baseline;gap:20px;padding:17px 0;border-bottom:1px solid var(--line);font-size:18px}.list li:first-child{border-top:1px solid var(--line)}.list b{font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tops{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}.top{appearance:none;border:0;background:#fff;box-shadow:0 0 0 1px var(--line);border-radius:22px;padding:18px;text-align:left;cursor:pointer;display:grid;gap:14px;transition:box-shadow .2s}.top:hover{box-shadow:0 0 0 1.5px var(--ink)}.top b{font-weight:300;font-size:30px;letter-spacing:-.04em;line-height:1}.top span{font-size:14px;color:var(--dim)}.top:disabled{cursor:default;opacity:.55}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px}.box{background:#fff;border-radius:28px;box-shadow:0 0 0 1px var(--line);padding:26px 24px;display:flex;flex-direction:column;gap:8px}.box b{font-weight:500;font-size:19px;letter-spacing:-.02em}.box p{margin:0;color:var(--dim);font-size:15px}.box .pr{font-weight:300;font-size:40px;letter-spacing:-.045em;line-height:1;margin:6px 0}.box .pill{margin-top:auto;align-self:flex-start}
+details{border-top:1px solid var(--line)}details:last-of-type{border-bottom:1px solid var(--line)}summary{list-style:none;cursor:pointer;padding:18px 0;font-size:18px;display:flex;justify-content:space-between;gap:20px}summary::-webkit-details-marker{display:none}summary:after{content:"+";font-weight:300;font-size:24px;line-height:1}details[open] summary:after{content:"–"}details p{margin:0 0 20px;color:var(--dim);max-width:64ch}
+@media(max-width:1000px){.plans{grid-template-columns:repeat(2,minmax(0,1fr))}.tops{grid-template-columns:repeat(3,minmax(0,1fr))}.uses{grid-template-columns:1fr}}
+@media(max-width:620px){.plans{grid-template-columns:1fr}.tops{grid-template-columns:repeat(2,minmax(0,1fr))}.show{min-height:0;aspect-ratio:4/3}.price{font-size:52px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script src="/feedback.js"></script>
+</head>
+<body>
+<header><a href="https://thefuturebasics.com" aria-label="Future Basics"><img src="https://thefuturebasics.com/cdn/shop/files/future_basics_true_vector_fixed.svg?v=1775278873&amp;width=360" alt="Future Basics"></a><a class="pill" id="top" href="/join?for=lab">Start free</a></header>
+<main>
+  <h1>Design for free.</h1>
+  <p class="lede">CADs cost nothing. AI pictures use credits, and every plan comes with some each month.</p>
+  <div id="say" class="say" role="status" hidden></div>
+  <div class="every" id="every" role="group" aria-label="Pay by"><button type="button" data-every="month" aria-pressed="true">Monthly</button><button type="button" data-every="year" aria-pressed="false">Yearly<small id="off"></small></button></div>
+  <div class="plans" id="plans" aria-label="Plans"></div>
+  <p class="manage" id="manage" hidden></p>
+  <section aria-labelledby="usesH"><h3 id="usesH">What a credit makes</h3><p class="sub">The same on every plan. A picture that fails gives its credits back.</p><div class="uses"><div class="show" id="show" aria-hidden="true"><img class="on" src="/help/assets/make-flat-hoodie-front.webp" alt=""><img src="/help/assets/make-type-bags.webp" alt="" loading="lazy"><img src="/help/assets/make-flat-tee-back.webp" alt="" loading="lazy"><img src="/help/assets/make-type-footwear.webp" alt="" loading="lazy"></div><ul class="list" id="uses"></ul></div></section>
+  <section aria-labelledby="topsH"><h3 id="topsH">Run out? Add more.</h3><p class="sub">Buy credits on any plan, Free included. They never expire, and they are used after your monthly ones.</p><div class="tops" id="tops"></div></section>
+  <section aria-labelledby="packH"><h3 id="packH">Then make it real</h3><p class="sub">A design becomes a tech pack a factory can quote. Or hand the whole thing to us.</p>
+    <div class="two"><div class="box"><b>Tech packs</b><div class="pr" id="packPr">$48</div><p>Your first is free, then this much each. Included with Studio.</p><a class="pill" href="/start">Start a pack</a></div>
+      <div class="box" id="memberBox" hidden><b>Every tech pack</b><div class="pr" id="memberPr"></div><p>A month, for as many packs as you make.</p><a class="pill" id="memberGo" href="/start">Join</a></div>
+      <div class="box"><b>Made with us</b><div class="pr">Quoted</div><p>We design it with you, find the factory, review every sample and run production.</p><a class="pill" id="talk" href="https://thefuturebasics.com/pages/contact">Talk to us</a></div></div></section>
+  <section aria-label="Questions"><h3>Questions</h3>
+    <details><summary>Is Free really free?</summary><p>Yes, with no card. You get the whole Design Lab: every base and part, unlimited CADs, the Studio, flats and patterns, and credits every month for AI pictures.</p></details>
+    <details><summary>Do monthly credits roll over?</summary><p>No. Your plan's credits start again each month. Credits you buy on their own stay until you use them.</p></details>
+    <details><summary>Can I change or cancel?</summary><p>Any time, here. A bigger plan starts at once and you pay the difference. A smaller one, or cancelling, takes effect when the time you have paid for ends.</p></details>
+    <details><summary>I paid for the 90-day Design Lab.</summary><p>Nothing changes. It runs to its last day on the terms you bought, and then your room moves to Free with all your work kept.</p></details>
+    <details><summary>Who owns what I make?</summary><p>You do. Your designs stay in your room, and only the people you invite can see them.</p></details></section>
+</main>
+<script>
+(async()=>{
+  const $=s=>document.querySelector(s),usd=c=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0,maximumFractionDigits:2}),n=x=>Number(x).toLocaleString('en-US'),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),day=d=>new Date(d).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
+  const T=(()=>{try{return localStorage.getItem('fb.client.token')||''}catch{return ''}})();
+  const api=async(path,body)=>{const r=await fetch(path,{method:body?'POST':'GET',headers:{...(T?{Authorization:'Bearer '+T}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Something went wrong. Try again.'),{status:r.status});return j};
+  const say=(t,k='')=>{const e=$('#say');e.hidden=!t;e.className='say '+k;e.textContent=t||''};
+  let P,ME=null,EVERY='month';
+  const own=()=>ME?.plans?.current||null,rank=id=>P.plans.findIndex(p=>p.id===id);
+  const makes=c=>`About ${n(Math.floor(c/P.credits.concept))} concept pictures, or ${n(Math.floor(c/P.credits.view))} on a model`;
+  const WHAT={free:['Unlimited CADs as PNGs','Every base and part','Studio, flats and patterns'],starter:['Everything in Free','For a first collection'],designer:['Everything in Starter','For designing every week'],studio:['Everything in Designer','Tech packs included','For a team']};
+  function paint(){const c=own(),old=ME&&ME.open&&!ME.meter?.credits;$('#off').textContent=' save 20%';document.querySelectorAll('#every button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.every===EVERY)));
+    $('#plans').innerHTML=P.plans.map((p,i)=>{const yr=EVERY==='year'&&p.yearCents,m=yr?p.yearCents/12:p.monthCents,now=c&&c.plan===p.id&&(p.id==='free'||c.every===EVERY),next=c&&c.nextPlan===p.id,up=c&&rank(p.id)>rank(c.plan);
+      let label=p.id==='free'?'Start free':`Get ${p.name}`,off=false;if(c){if(now&&!c.nextPlan&&!c.endsAt){label='Your plan';off=true}else if(now&&c.endsAt)label='Keep this plan';else if(next){label=`Starts ${day(c.renewsAt)}`;off=true}else if(p.id==='free'){label=c.endsAt?`Starts ${day(c.endsAt)}`:'Move to Free';off=Boolean(c.endsAt)}else label=c.plan===p.id?(EVERY==='year'?'Pay by the year':'Monthly'):up||c.plan==='free'?`Get ${p.name}`:`Move to ${p.name}`}
+      if(old)off=true;
+      return `<article class="plan${now?' now':''}" style="--i:${i}"><h2>${esc(p.name)}${now?'<i>Yours</i>':''}</h2><div class="price">${usd(m)}<small>${p.monthCents?'/ month':''}</small></div><p class="bill">${yr?`${usd(p.yearCents)} billed once a year`:p.monthCents?'Billed monthly':'No card needed'}</p><p class="cr">${n(p.credits)} credits a month<span>${makes(p.credits)}</span></p><ul>${WHAT[p.id].map(x=>`<li>${esc(x)}</li>`).join('')}</ul><button data-fb-done="off" class="pill ${p.id==='designer'&&!off?'go':'dark'}" type="button" data-plan="${p.id}" ${off?'disabled':''}>${esc(label)}</button></article>`}).join('');
+    const m=$('#manage');m.hidden=!ME;if(ME){const mt=ME.meter;m.innerHTML=old?`Your room has the Design Lab ${ME.free?'free of charge':`until ${day(ME.access?.endsAt)}, on the terms you bought`}. Plans start after that.`:c.unpaid?`Your last payment did not go through, so your room is on Free for now. ${c.payUrl?`<a href="${esc(c.payUrl)}">Pay it here</a> and your plan comes straight back.`:''}`:`<b>${n(mt.left)} credits left</b>${mt.topup?`, ${n(mt.topup)} of them bought`:''}. ${n(mt.included)} more on ${day(mt.resetsAt)}.${c.renewsAt&&!c.nextPlan?` ${esc(c.name)} renews ${day(c.renewsAt)}. <button type="button" data-fb-done="off" data-cancel>Cancel</button>`:c.endsAt?` ${esc(c.name)} ends ${day(c.endsAt)}. <button type="button" data-fb-done="off" data-keep>Keep it</button>`:''}`}
+    const top=$('#top');if(ME){top.textContent='Open the Lab';top.href='/lab/create'}}
+  function rest(){const C=P.credits,U=[['CAD, front and back','Free'],['Concept picture',C.concept],['Graphic',C.graphic],['On a model, each view',C.view],['Studio change',C.studio],['Walk, on video',C.walk]];
+    $('#uses').innerHTML=U.map(([t,c])=>`<li><span>${esc(t)}</span><b>${c==='Free'?'Free':`${n(c)} credits`}</b></li>`).join('');
+    const im=[...document.querySelectorAll('#show img')];let k=0;if(!matchMedia('(prefers-reduced-motion:reduce)').matches)setInterval(()=>{if(document.hidden)return;im[k].classList.remove('on');k=(k+1)%im.length;im[k].classList.add('on')},3600);
+    $('#tops').innerHTML=P.topups.map(t=>`<button class="top" data-fb-done="off" type="button" data-top="${t.credits}" ${ME&&!own()?'disabled':''}><b>${n(t.credits)}</b><span>credits for ${usd(t.cents)}</span></button>`).join('')}
+  async function act(b,fn){const was=b.textContent;b.disabled=true;say('');try{const r=await fn();if(r.checkoutUrl){location.href=r.checkoutUrl;return}ME=r;paint();const c=own();say(r.startsAt?`Done. Your change starts ${day(r.startsAt)}.`:`You are on ${c.name}.`,'good')}catch(x){b.disabled=false;b.textContent=was;say(x.message,'bad')}window.scrollTo({top:0,behavior:'smooth'})}
+  const join=()=>{location.href='/join?for=lab'};
+  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.every){EVERY=b.dataset.every;paint();return}
+    if(b.dataset.plan){if(!ME)return join();const c=own();if(b.dataset.plan==='free'&&!confirm(`Move to Free? ${c.name} stays open until ${day(c.renewsAt)}, and your work is kept.`))return;return act(b,()=>b.textContent==='Keep this plan'?api('/v1/client/lab/plan/keep',{}):api('/v1/client/lab/plan',{plan:b.dataset.plan,every:EVERY}))}
+    if(b.dataset.top){if(!ME)return join();return act(b,()=>api('/v1/client/lab/topup',{credits:Number(b.dataset.top)}))}
+    if('cancel' in b.dataset){const c=own();if(confirm(`Cancel ${c.name}? It stays open until ${day(c.renewsAt)}, then your room moves to Free. Your work is kept.`))act(b,()=>api('/v1/client/lab/plan/cancel',{}))}
+    if('keep' in b.dataset)act(b,()=>api('/v1/client/lab/plan/keep',{}))});
+  try{const all=await api('/v1/pricing');P=all.labPlans;if(!P){location.reload();return}if(all.single)$('#packPr').textContent=usd(all.single.amountCents);if(all.membership){$('#memberBox').hidden=false;$('#memberPr').textContent=usd(all.membership.amountCents);$('#memberGo').href=all.membership.url}if(all.design)$('#talk').href=all.design.contactUrl;
+    if(T){const q=new URLSearchParams(location.search),back=q.get('paid');try{ME=back?await api('/v1/client/lab/plan/landed',{session:back}):await api('/v1/client/lab');if(!ME.open){ME=null;say('Confirm your email in your hub first, and the Design Lab opens on your room.')}if(own()?.every)EVERY=own().every;if(back){history.replaceState(null,'','/pricing');say(ME?.paid?`Thank you. You have ${n(ME.meter.left)} credits.`:'Your payment has not landed yet. Give it a minute, then reload.',ME?.paid?'good':'')}}catch{ME=null}}
+    paint();rest()}catch(x){say('The prices could not be loaded. Reload the page.','bad')}
+})();
+</script>
+</body>
+</html>

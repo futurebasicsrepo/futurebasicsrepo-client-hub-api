@@ -69,7 +69,7 @@
         { target: '#levelSeg', title: 'Simple or Pro', optional: true, do: 'Simple keeps the essentials; Pro adds distress, warp, the ruler, separations, points of measure and grading.', why: 'Everyone works in the same place, at the depth they need.' },
         { target: '#readyBtn', title: 'What is left before the tech pack', optional: true, do: 'Open the Checklist: each item says whether it is done and where to fix it.', why: 'When nothing holds it up, it offers Send to the tech pack.' },
         { target: '#stage', title: 'The concept, in layers', do: 'Draw, paint, type, add our marks or a graphic; each is a layer you can move or hide.', why: 'Finish it by hand where the AI got close but not right.' },
-        { target: '[data-tab="add"]', title: 'Add a part from the sketch pack', optional: true, do: 'Open Add: under “From the sketch pack”, press a pocket, zip, collar, trim or button. It lands as a layer: drag it into place and size it.', why: 'Drawn in the same lines as the flats, so it reads as part of the piece; paint over it and let the AI blend it in.' },
+        { target: '[data-tab="add"]', title: 'Add a part', optional: true, do: 'Open Add: under “Parts”, press a pocket, zip, button, piece of hardware, collar or trim, or type what you want. It lands as a layer: drag it into place and size it.', why: 'Drawn in the same lines as the flats, so it reads as part of the piece; paint over it and let the AI blend it in.' },
         { target: '#pAi', title: 'Change it with AI', optional: true, do: 'Say what to change, for the whole piece or a painted area, or make a new graphic.', why: 'Quicker than drawing, and only the area you paint changes.' },
         { target: '#verBtn', title: 'Versions, side by side', optional: true, do: 'Every picture used as the concept is kept; keep one on purpose any time. Tick two to compare with a wipe, or open an old one’s layers.', why: 'Nothing is lost, and the client can see what changed between rounds.' },
         { target: '#apply', title: 'Use it as the concept', do: 'Press the button to make this the concept’s picture.', why: 'The finished picture is what the client sees and what the tech pack starts from.', done: 'click', after: 'Done.' },
@@ -98,6 +98,18 @@
         { target: '#gal', title: 'Every flat sketch we draw from', do: 'Search (cargo, pleated, halter), or filter by range and style. Pick one to see it large with its front and back.', why: 'Men’s, women’s and accessories: 382 drawings in the same lines, so every piece reads the same way to a factory.' },
         { target: '#pick', title: 'Put it on a concept', do: 'With a sketch picked, choose the concept: its flats open at that sketch’s own proportions.', why: 'The cut comes from the sketch; the measurements and placements follow in inches.' },
         { target: '.seg', title: 'The parts', optional: true, do: 'Switch to Parts: the pockets, zips, collars, trims and buttons cut from the pack.', why: 'They go on the flats and into the studio in the same lines.' }
+      ],
+      next: { tour: 'lab-flats', label: 'Draw and change the flats' }
+    },
+    {
+      id: 'lab-create', title: 'Start generating',
+      match: () => path() === '/lab/create' && shown('#app'),
+      steps: [
+        { target: '#words', title: 'Say what you are making', do: 'Type the piece, its colour and its details: “olive cargo pants with a side-release buckle”.', why: 'The words are matched to our own flats, so the CAD comes back in a second or two, front and back.' },
+        { target: '#libBtn', title: 'Or pick from the library', do: 'Open the Library: every base, then pockets, zips, buttons, hardware, collars and trims. Tap what you want on the piece.', why: 'What you pick always goes on, whatever the words say.' },
+        { target: '#what', title: 'Choose what to make', do: 'A CAD is free. Switch to a concept picture, a graphic, or one of your pieces on a model.', why: 'Those use AI: the button says what it costs before you press it.' },
+        { target: '#ways', title: 'Or start your own way', do: 'Draw it yourself opens a blank page. Upload takes your artwork, a sketch or a photo.', why: 'Artwork goes to your library, ready to print or embroider. A sketch or photo opens as a piece, with flats and a tech pack from there.' },
+        { target: '#gen', title: 'Generate', do: 'Press Generate. Save a CAD as a PNG, or open it in the Studio.', why: 'Nothing is saved to your room until you open a piece.' }
       ],
       next: { tour: 'lab-flats', label: 'Draw and change the flats' }
     },

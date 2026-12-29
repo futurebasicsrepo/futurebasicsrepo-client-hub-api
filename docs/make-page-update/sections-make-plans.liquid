@@ -1,0 +1,33 @@
+{%- comment -%}
+  The Design Lab page: the Lab's plans, short. The numbers are the hub's (src/lab-plans.js, docs/lab-plans.md); the full page is hub /pricing.
+  Publish this only once the plans are switched on (LAB_PLANS=on), or the hub will not sell what it says.
+{%- endcomment -%}
+{%- assign api = section.settings.api_url | default: 'https://hub.thefuturebasics.com' -%}
+<section class="mpl" id="pricing" aria-labelledby="mpl-title">
+  <div class="mpl__in">
+    <h2 id="mpl-title">design for free.</h2>
+    <p>CADs cost nothing. Credits are for AI pictures.</p>
+    <ul>
+      {%- assign rows = 'free|$0|250|no card;starter|$19|2,000|for a first collection;designer|$59|7,000|for every week;studio|$129|16,000|tech packs included' | split: ';' -%}
+      {%- for r in rows -%}{%- assign p = r | strip | split: '|' -%}
+      <li><a href="{% if forloop.first %}{{ api }}/join?for=lab&utm_source=thefuturebasics&utm_medium=site&utm_campaign=lab_plans{% else %}{{ api }}/pricing{% endif %}"><span>{{ p[0] }}</span><b>{{ p[1] }}{% unless forloop.first %}<small>/mo</small>{% endunless %}</b><em>{{ p[2] }} credits a month</em><i>{{ p[3] }}</i></a></li>
+      {%- endfor -%}
+    </ul>
+    <p class="mpl__fine">20% off by the year. <a href="{{ api }}/pricing">See everything</a></p>
+    <a class="mpl__back" href="/pages/make"><span>want us to make it?</span> see how we make things <i aria-hidden="true">→</i></a>
+  </div>
+</section>
+<style>
+.mpl{--ink:#141416;--line:rgba(20,20,22,.12);--dim:#6b6b72;--red:#c1121f;background:#f7f7f5;color:var(--ink);font-family:'Space Grotesk',system-ui,sans-serif;padding:clamp(72px,9vw,130px) 0}
+.mpl *{box-sizing:border-box}.mpl :is(h2,p,ul){margin:0;padding:0;list-style:none}.mpl__in{max-width:1320px;margin:0 auto;padding:0 clamp(20px,4vw,58px)}
+.mpl h2{font-weight:500;font-size:clamp(44px,7vw,104px);line-height:.92;letter-spacing:-.055em}.mpl p{color:var(--dim);font-size:clamp(16px,1.4vw,19px);margin-top:16px}
+.mpl ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:clamp(28px,4vw,48px)}
+.mpl li a{display:grid;gap:6px;height:100%;padding:24px;border-radius:26px;background:#fff;box-shadow:0 0 0 1px var(--line);text-decoration:none;color:inherit;transition:background .3s,color .3s}.mpl li a:hover{background:var(--ink);color:#fff}.mpl li a:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.mpl li span{font-weight:500;font-size:18px;letter-spacing:-.02em}.mpl li b{font-weight:500;font-size:clamp(42px,4.4vw,64px);letter-spacing:-.06em;line-height:1;margin:18px 0 14px}.mpl small{font-size:16px;letter-spacing:0;font-weight:400;opacity:.6;margin-left:4px}.mpl em,.mpl li i{font-style:normal;font-size:15px}.mpl li i{opacity:.62}
+.mpl__back{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:clamp(56px,7vw,100px);padding-top:26px;border-top:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500;font-size:clamp(24px,3vw,44px);letter-spacing:-.045em;line-height:1.05}.mpl__back span{color:#a3a3a8}.mpl__back i{font-style:normal;transition:transform .3s}.mpl__back:hover i{transform:translateX(8px)}.mpl__back:focus-visible{outline:2px solid var(--red);outline-offset:6px}
+.mpl .mpl__fine{font-size:15px;margin-top:20px}.mpl__fine a{color:var(--ink);text-underline-offset:4px}
+@media(max-width:900px){.mpl ul{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.mpl li a{padding:18px}.mpl li b{font-size:40px;margin:14px 0 10px}.mpl em,.mpl li i{font-size:14px}}
+</style>
+{% schema %}
+{ "name": "Design Lab — plans", "settings": [{ "type": "text", "id": "api_url", "label": "Hub address", "default": "https://hub.thefuturebasics.com" }], "presets": [{ "name": "Design Lab — plans" }] }
+{% endschema %}

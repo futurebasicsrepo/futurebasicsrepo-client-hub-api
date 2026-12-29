@@ -4,7 +4,7 @@ A brief for making short promotional videos (15 to 60 seconds) about the Future 
 someone with no other context can plan, script and cut a video that is accurate. Every claim here is true of the product today (November
 2026). If a feature is not in this brief, check `docs/design-lab.md` and `docs/design-to-factory.md` before showing or promising it.
 
-**Keep it current.** When a tool, a price or a number below changes, update this file in the same PR. The Design Lab card in the client hub (the reel, `LAB_REEL` in `src/client.html`) quotes the same numbers (548 bases of which 26 are staples, 42 details, 203 parts, 8 colour systems, 382 flat sketches across 24 styles, 12 leathers, 14 vegan leathers): change them there too.
+**Keep it current.** When a tool, a price or a number below changes, update this file in the same PR. The Design Lab card in the client hub (the reel, `LAB_REEL` in `src/client.html`) quotes the same numbers (548 bases of which 26 are staples, 42 details, 275 parts, 8 colour systems, 382 flat sketches across 24 styles, 12 leathers, 14 vegan leathers): change them there too.
 
 ---
 
@@ -43,6 +43,18 @@ The ones to lead with are first.
 
 **How the Lab is laid out on a phone (useful for any screen recording):** it moves like an app. A dock along the foot of the screen has **Plan · Design · + · Library · Hub**, and the round **+** in the middle is New design. Plan holds Line plans and Assortment; Design holds Concepts, the Studio and the Recipe menu; Library holds the Sketch pack, Graphics & techniques and Materials. Each page opens on its work: long introductions fold to two lines with More under them.
 
+### Create (open every video here)
+`/lab/create`. The first screen: "Start generating", a fan of our own CADs, and one line to type in.
+
+- Type "boxy black hoodie with a cargo pocket and a two-way zip" and press Generate: up to three **CADs** appear in a second or two, front and
+  back, in black, with the pocket and the zip on them. CADs are free and use no AI.
+- **PNG** saves the CAD at print size (3,000 px) with no background. **Open in the Studio** carries it on to flats, pattern and tech pack.
+- The **Library** drawer has every base and 275 parts (pockets, zips, buttons, hardware, collars, trims) with one search. Tap to add.
+- The **Make** menu switches to a **concept picture**, a **graphic**, or a piece **on a model** (these are AI generations; the button says how
+  many before it is pressed). On a computer the microphone takes the words down.
+- **Draw it yourself** opens a blank page in the Studio. **Upload** (or a picture dropped on the page) takes artwork into the library, or turns a
+  sketch or photo into a piece in the Studio, with flats and a tech pack from there.
+
 ### Recipe menu (lead with this)
 `/lab/recipe`. Design by picking, the way you would order food.
 
@@ -52,7 +64,7 @@ The ones to lead with are first.
    else there is a drawing of: all 382 sketches from the sketch pack (tops, outerwear, bottoms, dresses, swim and underwear, headwear), the
    11 library bags, the 38 library shoes, 70 product types (drinkware, wall art, home textiles, tech, paper goods, pets, sports, automotive,
    accessories), 7 plush shapes and 14 electronics and objects. Every card has its picture.
-2. **Add details** (42 add-ons, plus the sketch pack's 203 parts: any pocket, zip, collar, trim or button, up to 8 on a piece): pockets, zips, plackets, drawcords, collars (polo, johnny, rugby, henley, V-neck, button-down, camp, stand,
+2. **Add details** (42 add-ons, plus 275 parts: any pocket, zip, button, piece of hardware, collar or trim, up to 8 on a piece): pockets, zips, plackets, drawcords, collars (polo, johnny, rugby, henley, V-neck, button-down, camp, stand,
    shearling, thin crew, mock neck, turtleneck…), pleats, cropped (with any collar: a cropped shearling aviator), contrast pockets, and wash &
    wear (garment dyed, vintage stone wash, acid wash, sun faded, dirty vintage tint, worn edges, distressed, heavily destroyed).
 3. **Pick a colour system** (8 ready-made, or four colours of your own). The first colour is the garment, the next is the stitching, and
@@ -114,7 +126,7 @@ already has show as "on the sketch".
 
 ### Sketch pack
 `/lab/sketches`. 524 drawings: 382 flat sketches (men's, women's and accessories), 11 bags, 38 shoes, 70 product types, 7 plush shapes,
-14 electronics and objects, the beanie and the tote; and 203 parts: pockets, zips, collars, trims and buttons. Pick one and
+14 electronics and objects, the beanie and the tote; and 275 parts: pockets, zips, buttons, hardware, collars and trims. Pick one and
 open it in the Studio with your material and colour already applied. The cloth is ranked for the sketch you picked: for a tee, the best tee jerseys come first, then what also suits it,
 then what works with changes, with the cloth that does not suit it folded away. Type to filter by any word or weight ("organic", "180").
 
@@ -177,7 +189,7 @@ shows no prices, and none should appear in a video: a price is quoted on a produ
 - **Tell it what is wrong:** "the outline is ragged, keep the clouds white". AI looks at the sew-out beside the artwork, explains what it
   sees and fixes it: the stitches, the threads, and a cleaner redraw of the artwork where that is what it needs. Undo any step.
 - **Decoration sheet:** graphics at real size, colour separations, and inks per colourway.
-- **Download any file, any time:** one button gives the picture, the flats (SVG and PNG), the sheets, each graphic's separations or
+- **Download any file, any time:** one button gives the picture, the CAD flats (PNG with no background, and vector), the sheets, each graphic's separations or
   stitch files (.dst, .exp) and the pattern, one at a time or all in one zip. No need to make the tech pack first.
 
 ### Materials and trims
@@ -286,6 +298,7 @@ It spends no AI generations and orders nothing. Asking Future Basics to make it 
 | One tech pack | $48 |
 | Membership | $100 a month |
 | Design Lab in your own room | $499 for 90 days, including 40 AI generations; $2.50 a generation after that |
+| **Once the plans are switched on, in place of the line above** (`docs/lab-plans.md`) | Free: $0, 250 credits a month. Starter: $19, 2,000. Designer: $59, 7,000. Studio: $129, 16,000 and tech packs included. 20% off by the year. CADs are always free; a concept picture is 50 credits |
 | A project with us (design and development) | Priced by quote |
 
 Do not put prices in a video unless the video is about pricing. If you do, send viewers to **hub.thefuturebasics.com/pricing**.
