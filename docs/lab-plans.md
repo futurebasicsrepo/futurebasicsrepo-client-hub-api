@@ -2,7 +2,7 @@
 
 Four monthly plans in place of the $499 / 90-day Design Lab, with credits for AI pictures. Everything drawn without AI (CADs, flats, patterns, the recipe menu) is free on every plan.
 
-**Off until switched on.** Nothing here shows or charges until `LAB_PLANS=on` is set on the server. Off, the hub sells the Lab exactly as before (`docs/design-lab.md`, "Self-serve"), and `/pricing` is `src/pricing.html`. On, `/pricing` is `src/plans.html`.
+**On in production since 29 December 2026** (`LAB_PLANS=on` on the server). Without that setting the hub sells the Lab as it did before (`docs/design-lab.md`, "Self-serve") and `/pricing` is `src/pricing.html`; with it, `/pricing` is `src/plans.html`. The shop's footer links to it under Studio.
 
 | Plan | A month | A year | Credits a month |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ The Make page's prompt bar asks `GET /v1/public/make/say?say=…` (`src/make-dem
 ## Switching it on
 
 1. Open **Platform health** and press Check now: the **Design Lab plans** card says whether the Stripe key is live and allowed to write **Products**, **Prices**, **Customers**, **Checkout Sessions** and **Subscriptions** and read **Invoices**. It asks Stripe with a field Stripe always turns down, so the check makes nothing there. A permission that is missing is named; turn it on for the key in Stripe.
-2. Check the licence of the bought flat sketches. Free gives any confirmed room the Lab's SVG and DXF downloads; the public pages only ever send pictures.
+2. Every plan, Free included, downloads PNG, SVG and DXF (decided 29 December 2026). The public pages only ever send pictures.
 3. Set `LAB_PLANS=on`, buy Starter once with a real card, check it on `/pricing` and in the ledger, then cancel it.
 
 Checked by `test/lab-plans.test.js` and journey J349 (`scripts/journeys/plans.mjs`), which starts a hub of its own with the plans on beside a stand-in for Stripe and buys on the page.
