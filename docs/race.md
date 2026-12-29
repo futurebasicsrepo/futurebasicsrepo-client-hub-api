@@ -304,7 +304,8 @@ LOVE Park to the Art Museum, and San Francisco's California Street, from Nob Hil
 screen, and the Skate tab goes to them.
 
 - **What the player does:** goes where they like. The skater rolls on their own and turns the way the stick points: down the street, over the
-  kerb, across a square, between the parked cars, right round and back again. Up pushes harder, down slows and stops. Nobody steers for them,
+  kerb, across a square, between the parked cars, right round and back again. **The stick is the speed:** hands off is a gentle roll (about 9 mph), the
+  further up the faster (to about 23 mph on the flat, more down a hill), and down slows and stops. Nobody steers for them,
   except in the moment after **Grind** is pressed. The city is real to them: buildings, trees, lamps, cars, hedges and trucks are gone round
   or hit; benches, planters, ledges, steps and handrails can be skated; people on the pavement are brushed past.
 - **How long:** two minutes, which a combo or a trick in the air may finish past. **Free skate** on the home screen has no clock: it ends with
@@ -318,9 +319,10 @@ screen, and the Skate tab goes to them.
   - **Grab** (right): one press pops and grabs; it pays for as long as it is held, and is let go in time for the ground by itself.
   - **Grind** (top): finds the nearest edge ahead, steers to it, pops at the right moment and comes down on it. Held at a slant to a wall, it
     is a wallride.
-  - **Manual:** held, and balanced with the stick up and down.
-  - **Which one:** the stick as the button is pressed, or the thumb slid off the button in a direction (in the lists below, the same direction
-    means the same trick either way). In the air the stick held over turns the skater.
+  - **Manual:** held, and balanced with the stick left and right, like a grind.
+  - **Which one:** the thumb slid off the button in a direction, or the stick left, right or down as the button is pressed (the same direction means
+    the same trick either way). Up on the stick is only speed, so the tricks listed as up are slid for (Q on a keyboard, the right stick on a
+    controller). In the air the stick held over turns the skater.
   - **A game controller** does the same with its four face buttons; its shoulders turn in the air and its triggers are Manual. **Keys:** arrows or
     WASD, Space, J flip, L grab, I grind, M manual, Z and C to turn in the air, E to hop off, R for the radio.
   - A quick tap is never lost and a button never stays held: a press is remembered until the next frame reads it, and what is held is checked
@@ -339,6 +341,9 @@ screen, and the Skate tab goes to them.
   `city` makes one from a course, the real buildings (`real/<city>.json`), and what `city.js` and `skate.js` say they have put down (`solids`:
   whatever is added to a street has to be added there too, or it can be skated through). `step` is one moment, the same at 15 frames a second as
   at 120; `auto` is a player the tests and nobody else use. Boxed into a corner for most of a second, the skater is put back where there was room.
+- **What is raised is ridden at its height.** A landmark is a model, so its paving, steps and bases are measured from the model itself when the street
+  is built (`FBRoam.survey`): flat parts up to head height are ground, anything standing on them is solid. A fountain's rim can be ground all
+  the way round, and its water is a splash.
 - **The steps:** `skate.steps` in `cities.mjs`: metres along, metres off the middle, how many. A bank up, a paved square, the steps, a stone
   cheek with steel edges on each side and a handrail down the middle. A test keeps them clear of buildings, the road and the courts.
 - **The ledges and the ramps** (`src/race/park.js`): ledges of granite, poured concrete or plywood with steel edges; round, square and
