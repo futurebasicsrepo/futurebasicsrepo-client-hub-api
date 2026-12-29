@@ -396,8 +396,8 @@ export function registerLabPatternRoutes(app, d) {
   });
 
   // a concept started from nothing: no plan, no AI, no sketch. A garment opens on a blank page with its flat's outline as a guide; a plush opens
-  // on its shape; anything else on a plain page.
-  app.post('/v1/lab/concepts/from-scratch', { preHandler: pre }, async (req, reply) => {
+  // on its shape; anything else on a plain page. With `picture` (a sketch or a photo they uploaded on the Create page) it opens on that picture.
+  app.post('/v1/lab/concepts/from-scratch', { preHandler: pre, bodyLimit: 24_000_000 }, async (req, reply) => {
     const b = req.body || {}, line = b.lineId ? await planLineOf(pool, b.lineId, own(req)) : null; if (b.lineId && !line) return bad(reply, 'That piece is not on a line plan here', 404);
     const category = CATEGORIES.some(x => x.id === b.category) ? b.category : line && CATEGORIES.some(x => x.id === line.category) ? line.category : null; if (!category) return bad(reply, 'Choose what you are designing');
     // a piece on a line plan with no style chosen: its flat style read from its name ("Field Tee" → T-shirt), so the guide outline is that garment's
@@ -409,12 +409,14 @@ export function registerLabPatternRoutes(app, d) {
     const arch = ['electronics', 'toys', 'home'].includes(category) && ARCHES[b.arch] && b.arch !== 'custom' ? b.arch : null;
     const label = shoe ? FW_STYLES[shoe].label : category === 'plush' ? PLUSH_TYPE[shape] : style ? STYLES[style].label : arch ? ARCHES[arch].label.split(' (')[0] : CATEGORIES.find(x => x.id === category).label;
     const name = clip(b.name, 120) || line?.name || `Untitled ${label.toLowerCase()}`;
-    const spec = { description: 'Started from scratch in Design.', silhouette: style ? STYLES[style].label : category === 'plush' || shoe || arch ? label : '', fabric: '', fit: '', details: [], trims: '', colors: [], scratch: true, ...(style ? { style, template: 'none' } : {}), ...(arch ? { arch } : {}), ...(category === 'plush' ? { plush: { shape } } : {}), ...(shoe ? { footwear: { style: shoe } } : {}) };
-    const r = (await pool.query(`insert into lab_concepts(name, category, role, spec, twist, created_by, client_id) values($1,$2,'core',$3,'',$4,$5) returning id`, [name, category, spec, actorOf(req), own(req)])).rows[0];
+    let image = null, thumb = null; if (b.picture) { const m = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(String(b.picture)); if (!m) return bad(reply, 'Send the picture as a PNG, JPG or WebP');
+      try { image = await sharp(Buffer.from(m[1], 'base64')).rotate().flatten({ background: '#ffffff' }).resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer(); thumb = await sharp(image).resize({ width: 420, height: 420, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer(); } catch { return bad(reply, 'The picture could not be read'); } }
+    const spec = { description: image ? 'From an uploaded sketch or photo.' : 'Started from scratch in Design.', silhouette: style ? STYLES[style].label : category === 'plush' || shoe || arch ? label : '', fabric: '', fit: '', details: [], trims: '', colors: [], ...(image ? {} : { scratch: true }), ...(style ? { style, ...(image ? {} : { template: 'none' }) } : {}), ...(arch ? { arch } : {}), ...(category === 'plush' ? { plush: { shape } } : {}), ...(shoe ? { footwear: { style: shoe } } : {}) };
+    const r = (await pool.query(`insert into lab_concepts(name, category, role, spec, twist, created_by, client_id, image, thumb) values($1,$2,'core',$3,'',$4,$5,$6,$7) returning id`, [name, category, spec, actorOf(req), own(req), image, thumb])).rows[0];
     if (shoe) await pool.query(`insert into lab_patterns(concept_id, kind, spec, updated_by) values($1,'footwear',$2,$3) on conflict do nothing`, [r.id, fwDefaults(shoe), actorOf(req)]);
     if (category === 'plush') await pool.query(`insert into lab_patterns(concept_id, kind, spec, updated_by) values($1,'plush',$2,$3) on conflict do nothing`, [r.id, plushDefaults(shape), actorOf(req)]);
     if (line) await putOnLine(pool, r.id, line); // a piece on a line plan: the concept is that piece's, on its plan and the board
-    return reply.code(201).send({ concept: { id: r.id, name, category }, studio: `/lab/studio?concept=${r.id}&scratch=1` });
+    return reply.code(201).send({ concept: { id: r.id, name, category }, studio: `/lab/studio?concept=${r.id}${image ? '' : '&scratch=1'}` });
   });
   return { load, patternOf, productionFiles };
 }

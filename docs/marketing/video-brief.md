@@ -51,7 +51,9 @@ The ones to lead with are first.
 - **PNG** saves the CAD at print size (3,000 px) with no background. **Open in the Studio** carries it on to flats, pattern and tech pack.
 - The **Library** drawer has every base and 275 parts (pockets, zips, buttons, hardware, collars, trims) with one search. Tap to add.
 - The **Make** menu switches to a **concept picture**, a **graphic**, or a piece **on a model** (these are AI generations; the button says how
-  many before it is pressed). On a phone the microphone takes the words down.
+  many before it is pressed). On a computer the microphone takes the words down.
+- **Draw it yourself** opens a blank page in the Studio. **Upload** (or a picture dropped on the page) takes artwork into the library, or turns a
+  sketch or photo into a piece in the Studio, with flats and a tech pack from there.
 
 ### Recipe menu (lead with this)
 `/lab/recipe`. Design by picking, the way you would order food.
