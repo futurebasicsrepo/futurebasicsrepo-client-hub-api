@@ -63,5 +63,5 @@ Each must be an `https` address; only its origin is used. An address that is not
 | The route and the frame rule | `src/trading-routes.js` |
 | The menu section and the notice for everyone else | `src/console-nav.js` |
 | The owners-only rule | `src/staff-access.js` |
-| Tests | `test/trading.test.js`, and the route's rule in `test/staff-access.test.js` |
+| Tests | `test/trading.test.js`, the route's rule in `test/staff-access.test.js`, and journeys J190 (who is told where the floor is), J191 (the menu and the page, for an owner and for a teammate) and J118 (its place in the menu) |
 | The floor, the wall and the family page | their own services (Railway project `family-trading-desk`), not in this repository |
