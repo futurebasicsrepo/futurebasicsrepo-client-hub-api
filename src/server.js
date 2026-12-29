@@ -43,6 +43,7 @@ import { coverageChecks, coverageConfig, redactSecrets } from './platform-covera
 import { createStaffGate } from './staff-gate.js';
 import { createStaffAccess } from './staff-access.js';
 import { registerStaffAccessRoutes } from './staff-access-routes.js';
+import { registerTradingRoutes } from './trading-routes.js'; // the owners' family trading floor, shown in the console (the floor itself runs as its own services)
 import { runChecks, configChecks, jobHealth, insights as platformInsights, classifyAiFailure, assistantAlertContent, probeAssistant, PROBE_MODEL } from './platform.js';
 import { draftSnapshot, draftDiff, aggregateDiffs } from './learning.js';
 import { renderColorways, mergeColorwayTiles } from './colorway.js';
@@ -3516,6 +3517,7 @@ function shopifyExportRoutes(path,pre,mine){
 shopifyExportRoutes('/v1/admin/products/:id/tech-pack/shopify-export',[authenticate,adminOnly],false);
 shopifyExportRoutes('/v1/products/:id/tech-pack/shopify-export',[authenticate],true);
 registerHomeRoutes(app,{pool,authenticate,adminOnly});
+registerTradingRoutes(app,{authenticate,adminOnly,staffAccess,env:process.env});
 registerStaffAccessRoutes(app,{pool,authenticate,adminOnly,staffAccess,env:process.env,log:app.log});
 registerCommerceRoutes(app,{pool,authenticate,adminOnly,tokenSeal,storeExec,liveStores,storeView:r=>({...storeView(r),status:r.status,shop:r.shop}),env:process.env,log:app.log,publicUrl:clientHubUrl,secret:process.env.JWT_SECRET||'dev',throttle});
 // ---- A customer connects their own Shopify store. Authorization-code install: the hub asks for a single-use state tied to the customer and the shop, Shopify sends the
