@@ -3158,7 +3158,7 @@ await journey('J245', 'Footwear: a shoe started from scratch is drafted on its l
     ok(true, '   the size picker redraws it in size 12');
     await F.click('#play'); await F.waitForFunction(() => document.getElementById('tLbl').textContent.startsWith('Cutting layout'), null, { timeout: 15000 });
     ok(await F.locator('#canvas [data-pid="quarter-lat"]').count() >= 2 && !(await F.locator('#canvas [data-pid="sole"]').count()), '7. exploded into the cutting: every cut of the upper, and the moulded sole left out');
-    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), F.click('#lastDl')]); ok(/last-12\.svg$/.test(dl.suggestedFilename()), '   the last spec downloads', dl.suggestedFilename());
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), F.click('#lastDl')]), sheet = await sharp(await dl.path()).metadata().catch(() => ({})); ok(/last-12\.png$/.test(dl.suggestedFilename()) && sheet.format === 'png' && sheet.width >= 1200, '   the last spec downloads as a picture a designer can open', [dl.suggestedFilename(), sheet.format, sheet.width]);
     await F.selectOption('[data-k="style"]', 'derby'); await F.waitForFunction(() => /Save the shoe/.test(document.getElementById('saveP').textContent)); await F.click('#saveP'); await F.waitForFunction(() => document.getElementById('saveP').textContent === 'Saved', null, { timeout: 10000 });
     ok((await K(`/concepts/${sn.concept.id}/pattern`)).json.spec.style === 'derby', '8. the style changed on the page is saved');
     ok(errs.length === 0, 'no page errors', errs); await oc.close();

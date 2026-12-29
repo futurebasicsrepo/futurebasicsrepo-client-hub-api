@@ -29,6 +29,7 @@ export function meterOf({ access, usedUnits = 0, invoices = [] }) {
 }
 
 export function createLabAccess(d) {
+  const plans = d.plans || null; // the monthly plans (src/lab-plans.js), when they are switched on: a room with no paid period is on one, Free to begin with
   const { pool, env = process.env, log = console, shopify = {}, clientHubUrl = '', recordPayment = async () => ({}), onActivate = async () => {}, notifyClient = async () => false } = d;
   const pricing = () => pricingFrom(env);
   const row = r => (r ? { id: r.id, status: r.status, source: r.source, feeCents: r.fee_cents, days: r.days, includedAi: r.included_ai, aiPriceCents: r.ai_price_cents, unpaidCapCents: r.unpaid_cap_cents, startsAt: r.starts_at, endsAt: r.ends_at, paidAt: r.paid_at, endedAt: r.ended_at, checkoutUrl: r.pay_invoice_url || null, free: Boolean(r.free) } : null);
@@ -38,7 +39,9 @@ export function createLabAccess(d) {
   const isFree = async (clientId, q = pool) => UUID.test(String(clientId || '')) && (await q.query('select lab_free from clients where id=$1', [clientId])).rows[0]?.lab_free === true;
   const FREE = clientId => ({ id: null, client_id: clientId, status: 'active', source: 'free', fee_cents: 0, days: null, included_ai: 0, ai_price_cents: 0, unpaid_cap_cents: 0, starts_at: null, ends_at: null, paid_at: null, ended_at: null, free: true });
   // q: a transaction's own connection when called inside one (never ask the pool for a second connection while holding one)
-  const active = async (clientId, q = pool) => { const a = await paidActive(clientId, q); if (await isFree(clientId, q)) return a ? { ...a, free: true } : FREE(clientId); return a; };
+  const active = async (clientId, q = pool) => { const a = await paidActive(clientId, q); if (await isFree(clientId, q)) return a ? { ...a, free: true } : FREE(clientId); return a || (plans?.on() ? plans.access(clientId, q) : null); };
+  // whether tech packs come with the Lab as this room has it: with a paid period, a room we let in free, and the plan that includes them
+  const packsIncluded = async (clientId, q = pool) => { const a = await active(clientId, q); return Boolean(a) && (!a.credits || plans.packs(a)); };
   const pending = async clientId => (await pool.query(`select * from lab_access where client_id=$1 and status='pending' order by created_at desc limit 1`, [clientId])).rows[0] || null;
   const latest = async clientId => (await pool.query(`select * from lab_access where client_id=$1 order by (status='active') desc, created_at desc limit 1`, [clientId])).rows[0] || null;
 
@@ -67,7 +70,7 @@ export function createLabAccess(d) {
   async function gate(req, reply) {
     if (req.auth?.role === 'admin') { req.lab = { admin: true, clientId: null, access: null }; return; }
     const cid = req.auth?.clientId, a = await active(cid);
-    if (!a) return reply.code(403).send({ error: 'The Design Lab is not open on your room yet. Open it from your hub.', code: 'LAB_LOCKED', pricing: pricing() });
+    if (!a) return reply.code(403).send({ error: plans?.on() ? 'Confirm your email first: sign in with the code we send you, and the Design Lab opens on your room.' : 'The Design Lab is not open on your room yet. Open it from your hub.', code: 'LAB_LOCKED', pricing: pricing() });
     const path = String(req.url || '').split('?')[0], method = String(req.method || 'GET').toUpperCase();
     for (const [re, when] of STAFF_ONLY) if (re.test(path) && (when !== 'write' || method !== 'GET')) return reply.code(403).send({ error: 'That part of the Lab is Future Basics only', code: 'LAB_STAFF_ONLY' });
     if (req.auth.preview && method !== 'GET') return reply.code(403).send({ error: 'Client preview is read-only', code: 'PREVIEW' });
@@ -80,7 +83,7 @@ export function createLabAccess(d) {
 
   // ---- the meter ----
   async function meter(clientId, access = null) {
-    const a = access || await active(clientId); if (!a) return null;
+    const a = access || await active(clientId); if (!a) return null; if (a.credits) return plans.meter(clientId, a);
     const used = Number((await pool.query(`select coalesce(sum(units),0)::int n from lab_ai_usage where client_id=$1 and access_id is not distinct from $2`, [clientId, a.id])).rows[0].n);
     const invoices = a.id ? (await pool.query(`select * from lab_ai_invoices where client_id=$1 and access_id=$2 order by created_at`, [clientId, a.id])).rows : [];
     const m = meterOf({ access: a, usedUnits: used, invoices });
@@ -93,7 +96,12 @@ export function createLabAccess(d) {
     const n = Math.max(1, Math.round(Number(units ?? UNITS[kind] ?? 1))), who = UUID.test(String(req?.auth?.sub || '')) ? req.auth.sub : null, cid = scope(req);
     const kept = r => { const id = r?.rows?.[0]?.id; if (id != null && req) (req.labCharges ||= []).push(id); return r; }; // what this request was charged, so a failure can give it back (refund)
     if (!cid) { await pool.query(`insert into lab_ai_usage(client_id, access_id, user_id, kind, units, concept_id) values(null, null, $1, $2, $3, $4) returning id`, [who, kind, n, UUID.test(String(conceptId || '')) ? conceptId : null]).then(kept).catch(() => {}); return null; }
-    const a = req.lab.access, m = await meter(cid, a);
+    const a = req.lab.access;
+    if (a.credits) { // on a plan: credits, taken before the picture is drawn (`units` counts pictures; a walk or a 3D model is one thing)
+      const s = await plans.spend(cid, a, { kind, count: Math.max(1, Math.round(Number(units ?? 1))), userId: who, conceptId: UUID.test(String(conceptId || '')) ? conceptId : null });
+      (req.labCharges ||= []).push(s.id); return { credits: true, used: s.cost, left: s.left };
+    }
+    const m = await meter(cid, a);
     if (a.free) { kept(await pool.query(`insert into lab_ai_usage(client_id, access_id, user_id, kind, units, concept_id) values($1, $2, $3, $4, $5, $6) returning id`, [cid, a.id, who, kind, n, UUID.test(String(conceptId || '')) ? conceptId : null])); return { ...m, used: m.used + n }; } // charges off: counted, never billed
     if (m.blocked) throw Object.assign(new Error(`Your room owes $${(m.owedCents / 100).toFixed(2)} for AI generations past the ${m.included} included. Pay the open invoice in your hub to keep going.`), { status: 402, code: 'LAB_AI_CAP', meter: m });
     kept(await pool.query(`insert into lab_ai_usage(client_id, access_id, user_id, kind, units, concept_id) values($1, $2, $3, $4, $5, $6) returning id`, [cid, a.id, who, kind, n, UUID.test(String(conceptId || '')) ? conceptId : null]));
@@ -134,6 +142,7 @@ export function createLabAccess(d) {
   }
   async function checkout(client) {
     const p = pricing(); if (!p.enabled) throw Object.assign(new Error('The Design Lab is not open for self-serve right now'), { status: 503 });
+    if (plans?.on()) throw Object.assign(new Error('The Design Lab is on plans now: pick one on the pricing page'), { status: 409, code: 'LAB_PLANS' });
     if (await active(client.id)) throw Object.assign(new Error('The Design Lab is already open on your room'), { status: 409 });
     if (!shopify.configured?.()) {
       if (env.DEV_BYPASS_AUTH === 'true') return { checkoutUrl: null, dev: true, access: row(await activate(client.id, { source: 'dev', feeCents: p.feeCents })) };
@@ -146,7 +155,7 @@ export function createLabAccess(d) {
   }
   // has the fee been paid? (the hub asks when the person comes back from the checkout)
   async function landed(clientId) {
-    if (await active(clientId)) return true;
+    if ((await active(clientId)) && !(await pending(clientId))) return true;
     const open = await pending(clientId); if (!open?.pay_draft_order_id || !shopify.configured?.()) return false;
     const order = await shopify.pollDraftOrderPaid(open.pay_draft_order_id); if (!order || !/^PAID$/i.test(order.displayFinancialStatus || '')) return false;
     await activate(clientId, { source: 'shopify', orderId: order.id, pendingId: open.id });
@@ -161,7 +170,7 @@ export function createLabAccess(d) {
 
   // ---- billing the generations past the included ones ----
   async function billOverage(clientId, { force = false, by = null } = {}) {
-    const a = await active(clientId); if (!a) return null;
+    const a = await active(clientId); if (!a || a.credits) return null;
     const m = await meter(clientId, a), p = pricing();
     if (!m.unbilledUnits || (!force && m.unbilledCents < p.billAtCents)) return null;
     const client = (await pool.query('select id, slug, name, contact_email, shopify_customer_id from clients where id=$1', [clientId])).rows[0];
@@ -187,7 +196,7 @@ export function createLabAccess(d) {
   // the payment sync: a paid order tagged for the Lab lands here (p is the ledger's shape from src/payments.js)
   async function fromOrder(p, clientId) {
     if (p.kind === 'design-lab') {
-      if (await active(clientId)) { const open = await pending(clientId); if (open) await pool.query(`update lab_access set status='ended', ended_at=now() where id=$1`, [open.id]); return false; }
+      if (await paidActive(clientId)) { const open = await pending(clientId); if (open) await pool.query(`update lab_access set status='ended', ended_at=now() where id=$1`, [open.id]); return false; }
       if ((await pool.query('select 1 from lab_access where client_id=$1 and pay_order_id=$2', [clientId, p.orderId])).rowCount) return false;
       const open = await pending(clientId);
       await activate(clientId, { source: 'shopify', orderId: p.orderId, paidAt: p.paidAt, pendingId: open?.id || null }); return true;
@@ -202,8 +211,10 @@ export function createLabAccess(d) {
   // ---- what a room sees ----
   async function status(clientId) {
     if (await isFree(clientId)) { const a = await active(clientId); return { pricing: pricing(), access: row(a), ended: null, meter: await meter(clientId, a), open: true, free: true }; }
+    const planned = plans?.on() ? await active(clientId) : null;
+    if (planned?.credits) { const s = await plans.status(clientId, planned), old = await latest(clientId); return { pricing: pricing(), plans: s, access: null, ended: old?.status === 'ended' ? row(old) : null, meter: s.meter, open: true, free: false }; }
     const p = pricing(), a = await latest(clientId), live = a && a.status === 'active' && (!a.ends_at || new Date(a.ends_at) > new Date());
-    return { pricing: p, access: row(live ? a : (a?.status === 'pending' ? a : null)), ended: !live && a?.status === 'ended' ? row(a) : null, meter: live ? await meter(clientId, a) : null, open: Boolean(live), free: false };
+    return { pricing: p, access: row(live ? a : (a?.status === 'pending' ? a : null)), ended: !live && a?.status === 'ended' ? row(a) : null, meter: live ? await meter(clientId, a) : null, open: Boolean(live), free: false, ...(plans?.on() ? { plans: plans.offer() } : {}) };
   }
   const usage = async (clientId, limit = 60) => (await pool.query(`select u.kind, u.units, u.created_at, c.name concept from lab_ai_usage u left join lab_concepts c on c.id=u.concept_id where u.client_id=$1 order by u.created_at desc limit $2`, [clientId, limit])).rows.map(r => ({ kind: r.kind, units: r.units, at: r.created_at, concept: r.concept || '' }));
   // the work console's switch: charges off (free) or on, per room, written on the room's record
@@ -212,5 +223,5 @@ export function createLabAccess(d) {
     if (r) await pool.query(`insert into activities(client_id, actor_id, type, summary, metadata) values($1, $2, 'design', $3, $4)`, [clientId, by, on ? `Design Lab charges turned off for ${r.name}: the Lab is free` : `Design Lab charges turned back on for ${r.name}`, { labFree: Boolean(on) }]).catch(() => {});
     return Boolean(r);
   }
-  return { pricing, gate, scope, ownId, active, isFree, setFree, meter, charge, refund, checkout, landed, activate, comp, end, billOverage, invoicePaid, invoiceLanded, fromOrder, status, usage, row };
+  return { plans, packsIncluded, pricing, gate, scope, ownId, active, isFree, setFree, meter, charge, refund, checkout, landed, activate, comp, end, billOverage, invoicePaid, invoiceLanded, fromOrder, status, usage, row };
 }

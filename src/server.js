@@ -100,6 +100,8 @@ import { registerLabPatternRoutes } from './lab-pattern-routes.js';
 import { registerLabAssemblyRoutes } from './lab-assembly-routes.js';
 import { createArtService, registerLabArtRoutes } from './lab-art-routes.js';
 import { createLabAccess } from './lab-access.js';
+import { createLabPlans } from './lab-plans.js';
+import { createStripe } from './stripe-payments.js';
 import { registerLabSelfServeRoutes } from './lab-selfserve-routes.js';
 import { registerRoomTeamRoutes } from './room-team-routes.js';
 import { registerSampleFormRoutes } from './sample-form-routes.js';
@@ -837,7 +839,9 @@ registerIntelRoomRoutes(app, { pool, authenticate, adminOnly, getSetting, log: a
 const labArt=createArtService(pool,{log:app.log}); // the graphics the image model draws for the Lab, one at a time
 // Self-serve: a client's room buys Design Lab access (fixed fee, a handful of AI generations included, the rest metered). Staff pass the gate as before;
 // a client passes while their access is live, and from then on every Lab query is scoped to their own plans, concepts, graphics and fonts (src/lab-access.js).
-const labAccess=createLabAccess({ pool, log: app.log, clientHubUrl,
+// With LAB_PLANS=on the Lab is sold as monthly plans with credits instead (src/lab-plans.js, paid through Stripe); a period already bought runs to its end.
+const labPlans=createLabPlans({ pool, log: app.log, stripe: createStripe({ log: app.log }), hubUrl: clientHubUrl, recordPayment: p => recordPayment(pool, { ...p, currency: 'USD', orderName: '', source: 'lab' }), onPaid: clientId => unlockWaitingPacks(clientId) });
+const labAccess=createLabAccess({ pool, log: app.log, clientHubUrl, plans: labPlans,
   shopify: { configured: shopifyConfigured, graphql: shopifyGraphql, DRAFT_ORDER_CREATE, requireNoUserErrors, pollDraftOrderPaid: id => pollDraftOrderPaid(id) },
   recordPayment: p => recordPayment(pool, { ...p, currency: 'USD', orderName: '', source: 'lab' }),
   onActivate: clientId => unlockWaitingPacks(clientId), notifyClient: (clientId, m) => notifyClientContact(clientId, m) });
@@ -1108,11 +1112,11 @@ const sendTechPack=(_req,reply)=>reply.header('cache-control',PAGE_CC).type('tex
 const sendStart=(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./start.html',import.meta.url),'utf8'));
 app.get('/start', sendStart);
 // Public prices: what one pack costs, the membership when there is one, and whether the gate is on (when it is off every pack is free). The page and /start read the same numbers.
-app.get('/pricing',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./pricing.html',import.meta.url),'utf8')));
+app.get('/pricing',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL(labPlans.on()?'./plans.html':'./pricing.html',import.meta.url),'utf8'))); // plans.html once the Design Lab's plans are switched on (src/lab-plans.js)
 // the design service's packages (Design Lab work for a client): a price shows only when one is set, otherwise the page says "Quoted"
 const designPrice=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?Math.round(n):null};
 app.get('/v1/pricing',async(_req,reply)=>{const p=techPackPricing();return reply.header('cache-control','public, max-age=60').send({single:p.single,membership:p.membership?{amountCents:p.membership.amountCents,currency:p.membership.currency,period:p.membership.period,url:p.membership.url}:null,billing:billingOn(),
-  design:{pieceCents:designPrice(process.env.DESIGN_PIECE_PRICE_CENTS),lineCents:designPrice(process.env.DESIGN_LINE_PRICE_CENTS),contactUrl:process.env.DESIGN_CONTACT_URL||'https://thefuturebasics.com/pages/contact'},lab:labAccess.pricing()})});
+  design:{pieceCents:designPrice(process.env.DESIGN_PIECE_PRICE_CENTS),lineCents:designPrice(process.env.DESIGN_LINE_PRICE_CENTS),contactUrl:process.env.DESIGN_CONTACT_URL||'https://thefuturebasics.com/pages/contact'},lab:labAccess.pricing(),labPlans:labPlans.on()?labPlans.offer():null})});
 // Account sign-up without a tech pack: a short form that opens a hub room straight away (see POST /v1/public/join).
 app.get('/join',(_req,reply)=>reply.header('cache-control',PAGE_CC).type('text/html').send(readFileSync(new URL('./join.html',import.meta.url),'utf8')));
 // The same page on a short address for texting: /j, or /j/kyle with the sender's name on it (and kept on the room as where it came from).
@@ -4280,7 +4284,7 @@ async function techPackEntitlement(clientId,packId,q=pool){
   if(!billingOn())return 'free';
   const client=(await q.query('select * from clients where id=$1',[clientId])).rows[0];if(!client)return 'free'; // a room being created in this very transaction: its first pack
   if(client.tech_pack_comped)return 'comped';
-  if(await labAccess.active(client.id,q))return 'lab'; // the Design Lab is open on the room: tech packs come with it
+  if(await labAccess.packsIncluded(client.id,q))return 'lab'; // the Design Lab as this room has it includes tech packs (a paid period, or the plan that does)
   // a failed read does not use up the free pack — the client is asked for a better photo, not for money
   const prior=(await q.query(`select count(*)::int n from tech_packs where client_id=$1 and id<>$2 and (ai_status in ('pending','done','skipped') or paid_at is not null)`,[clientId,packId])).rows[0].n;
   if(prior===0)return 'free';
@@ -7011,6 +7015,7 @@ if(!(await getSetting('packPicturesMoved'))){
 // Background jobs, each tracked so the platform page can show when it last ran and whether it failed.
 const jobEvery = (name, every, fn, { delay = null } = {}) => { const run = trackJob(name, every, fn); setInterval(run, every).unref(); if (delay) setTimeout(run, delay).unref(); return run; };
 const offerJob = jobEvery('Offer sweep', 5 * 60 * 1000, runOfferSweep);
+if (labPlans.on()) jobEvery('Design Lab plans', 60 * 60 * 1000, () => labPlans.sweep(), { delay: 2 * 60 * 1000 }); // renewals onto the ledger, and checkouts nobody came back from (src/lab-plans.js)
 // Pack pictures nothing refers to any more (the flats, renderings and artwork a design left behind when it changed) are cleared out once a day:
 // a week unused, then a month in the trash before they are gone for good (src/pack-blob-sweep.js). Staff can see what a run would take, and run one.
 const runPictureSweep = async (opts = {}) => {

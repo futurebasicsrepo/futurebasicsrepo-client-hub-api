@@ -24,7 +24,7 @@ fi
 export JOURNEY_TMP="$(mktemp -d)"; T="$JOURNEY_TMP"; mkdir -p "$T/uploads"
 [ -z "${PLAYWRIGHT_PATH:-}" ] && [ -d /opt/node22/lib/node_modules/playwright ] && export PLAYWRIGHT_PATH=/opt/node22/lib/node_modules/playwright
 psql "$DATABASE_URL" -qAtc "delete from app_settings where key='techPackBilling'" >/dev/null 2>&1 # start every run with the payment gate on automatic
-for port in 3123 3124 3125 3126 3127 3128 3129 3130 3131 3132 3133 3135; do for p in $(ss -ltnp 2>/dev/null | grep ":$port " | grep -o 'pid=[0-9]*' | cut -d= -f2); do kill -9 "$p"; done; done
+for port in 3123 3124 3125 3126 3127 3128 3129 3130 3131 3132 3133 3135 3136 3137; do for p in $(ss -ltnp 2>/dev/null | grep ":$port " | grep -o 'pid=[0-9]*' | cut -d= -f2); do kill -9 "$p"; done; done
 # LAB_DAILY_ART: the platform-wide daily artwork limit (40) is a spend guard for real image models; a full run makes more than 40 stand-in artworks in one day, so the journeys raise it (the limit itself is covered by test/lab-art-cap.test.js)
 # SITES_AUTO=off: no server sweeps client sites by itself. They share this database, and a sweep from a server that cannot reach the
 # journeys' stand-in sites marked the site-watch journey's builds as down while it ran (J159, about a minute after the servers start).
@@ -78,6 +78,7 @@ if [ "$SUITE" != lab ]; then
   node scripts/journeys/autopay.mjs      || RC=1
   node scripts/journeys/team.mjs         || RC=1
   node scripts/journeys/workspace.mjs    || RC=1
+  node scripts/journeys/plans.mjs        || RC=1 # starts a hub of its own on 3136, with the Design Lab's plans on, and a stand-in Stripe on 3137
 fi
 if [ "$SUITE" != core ]; then node scripts/journeys/lab.mjs || RC=1; fi
 kill -9 $PA $PB $PC $PD $PE $PF $PG $PH $PM 2>/dev/null; wait $PA $PB $PC $PD $PE $PF $PG $PH $PM 2>/dev/null

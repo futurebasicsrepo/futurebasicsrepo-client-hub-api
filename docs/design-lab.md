@@ -256,6 +256,8 @@ A job runs every six hours and reads up to three brands that have not been read 
 
 ## Self-serve: a client's room buys the Lab
 
+**Being replaced.** With `LAB_PLANS=on`, new rooms get four monthly plans with credits instead of the fixed price below; see `docs/lab-plans.md`. This section is how it works while that is off, and for every room that already paid for a period.
+
 A client can open the Design Lab on their own room, from the hub, for a fixed price plus a metered part (`src/lab-access.js`, `src/lab-selfserve-routes.js`).
 
 **What they get.** The studio, the flats and the libraries, on their own work: line plans, concepts, the studio, flats, the graphics they draw or upload, their fonts, the decoration quotes they record. Tech packs are included while the Lab is open (a photo pack is never locked for a room with the Lab: its `billing` reads `lab`). The research side (the brands we watch, the pieces we found, what's moving, the brand code), the Future Basics taste and the client list stay Future Basics only; the room's libraries hold only its own work plus the read-only starter set (see *A room's team, and the libraries it shares*).

@@ -296,6 +296,7 @@ It spends no AI generations and orders nothing. Asking Future Basics to make it 
 | One tech pack | $48 |
 | Membership | $100 a month |
 | Design Lab in your own room | $499 for 90 days, including 40 AI generations; $2.50 a generation after that |
+| **Once the plans are switched on, in place of the line above** (`docs/lab-plans.md`) | Free: $0, 250 credits a month. Starter: $19, 2,000. Designer: $59, 7,000. Studio: $129, 16,000 and tech packs included. 20% off by the year. CADs are always free; a concept picture is 50 credits |
 | A project with us (design and development) | Priced by quote |
 
 Do not put prices in a video unless the video is about pricing. If you do, send viewers to **hub.thefuturebasics.com/pricing**.

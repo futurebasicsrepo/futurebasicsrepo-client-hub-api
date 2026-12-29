@@ -4,6 +4,8 @@
 //     POST /v1/client/lab/checkout                 the Shopify checkout for the fixed fee → {checkoutUrl}; with Shopify off and DEV_BYPASS_AUTH on, straight to active
 //     POST /v1/client/lab/landed                   back from the checkout: has the fee been paid?
 //     POST /v1/client/lab/invoices/:id/landed      back from an AI invoice checkout: paid?
+//     POST /v1/client/lab/plan {plan, every}       choose a plan → Stripe's checkout, or the change made (src/lab-plans.js); /plan/cancel, /plan/keep, /plan/landed {session}
+//     POST /v1/client/lab/topup {credits}          buy credits that never expire → Stripe's checkout
 //     GET  /v1/client/lab/usage                    the last generations, one line each
 //     GET  /v1/products/:id/make                   on a tech pack: the requests made to Future Basics, and the factory links sent for quotation with what came back
 //     POST /v1/products/:id/make-request           {qty, note} "ask Future Basics to make this": lands on the console's Production attention and emails the team
@@ -68,12 +70,21 @@ export function registerLabSelfServeRoutes(app, d) {
   app.post('/v1/client/lab/checkout', { preHandler: authenticate }, async (req, reply) => {
     const cid = clientOf(req); if (!cid) return bad(reply, 'Sign in to your room', 401);
     const c = await client(cid); if (!c || c.archived_at) return bad(reply, 'Your room is not active', 404);
-    try { return await lab.checkout(c); } catch (e) { return fail(reply, e); }
+    try { return await lab.checkout(c); } catch (e) { return fail(reply, e); } // with the plans on: 409, a plan is picked on /pricing instead
   });
   app.post('/v1/client/lab/landed', { preHandler: authenticate }, async (req, reply) => {
     const cid = clientOf(req); if (!cid) return bad(reply, 'Sign in to your room', 401);
     try { const paid = await lab.landed(cid); return { paid, ...(await lab.status(cid)) }; } catch (e) { return fail(reply, e); }
   });
+  // ---- the plans (src/lab-plans.js) ----
+  const buyer = async (req, reply) => { const cid = clientOf(req); if (!cid) { bad(reply, 'Sign in to your room', 401); return null; } if (req.auth.preview) { bad(reply, 'Client preview is read-only', 403); return null; } const c = await client(cid); if (!c || c.archived_at) { bad(reply, 'Your room is not active', 404); return null; } return c; };
+  const planned = (act, buys = false) => async (req, reply) => { const c = await buyer(req, reply); if (!c) return; try { if (buys) { const a = await lab.active(c.id); if (a && !a.credits) throw Object.assign(new Error('The Design Lab is already open on your room, on the terms you have. Plans start after that.'), { status: 409 }); } const r = await act(c, req.body || {}); return { ...r, ...(r.checkoutUrl ? {} : await lab.status(c.id)) }; } catch (e) { if (e.refused) log?.warn?.({ err: e.message }, 'Stripe refused a Lab plan checkout'); if (e.type === 'card_error' || e.declineCode) return bad(reply, `The card on your plan was not accepted, so nothing changed: ${e.detail || 'try another card'}`, 402); return bad(reply, e.type || e.refused ? 'Stripe could not be reached for this. Nothing was charged: try again, or message Future Basics.' : e.message, e.type || e.refused ? 502 : e.status || 500); } };
+  app.post('/v1/client/lab/plan', { preHandler: authenticate }, planned((c, b) => lab.plans.choose(c, b), true));
+  app.post('/v1/client/lab/plan/cancel', { preHandler: authenticate }, planned(c => lab.plans.cancel(c)));
+  app.post('/v1/client/lab/plan/keep', { preHandler: authenticate }, planned(c => lab.plans.cancel(c, true)));
+  app.post('/v1/client/lab/topup', { preHandler: authenticate }, planned((c, b) => lab.plans.topup(c, b), true));
+  app.post('/v1/client/lab/plan/landed', { preHandler: authenticate }, planned(async (c, b) => { const r = b.session ? await lab.plans.land(b.session) : null; if (r && r.clientId !== c.id) throw Object.assign(new Error('Not found'), { status: 404 }); return { paid: Boolean(r?.paid) || await lab.plans.landOpen(c.id) }; }));
+
   app.post('/v1/client/lab/invoices/:id/landed', { preHandler: authenticate }, async (req, reply) => {
     const cid = clientOf(req); if (!cid) return bad(reply, 'Sign in to your room', 401); if (!need(req, reply)) return;
     try { const paid = await lab.invoiceLanded(cid, req.params.id); if (paid === null) return bad(reply, 'Not found', 404); return { paid, ...(await lab.status(cid)) }; } catch (e) { return fail(reply, e); }
@@ -142,7 +153,8 @@ export function registerLabSelfServeRoutes(app, d) {
     if (!need(req, reply)) return; const c = await client(req.params.id); if (!c) return bad(reply, 'Client not found', 404);
     const b = req.body || {}, by = UUID.test(String(req.auth.sub || '')) ? req.auth.sub : null;
     try {
-      if (b.action === 'comp') { await lab.comp(c.id, { by, days: b.days, includedAi: b.includedAi, aiPriceCents: b.aiPriceCents, unpaidCapCents: b.unpaidCapCents }); notifyClientContact(c.id, { subject: 'Your Design Lab is open', body: labOpenEmail(clientHubUrl) }).catch(() => {}); }
+      if (b.action === 'credits') { if (!lab.plans?.on()) return bad(reply, 'The plans are not switched on'); const n = await lab.plans.give(c.id, b.credits, 'Given by Future Basics'); await pool.query(`insert into activities(client_id, actor_id, type, summary) values($1, $2, 'design', $3)`, [c.id, by, `${n.toLocaleString('en-US')} Design Lab credits given`]).catch(() => {}); }
+      else if (b.action === 'comp') { await lab.comp(c.id, { by, days: b.days, includedAi: b.includedAi, aiPriceCents: b.aiPriceCents, unpaidCapCents: b.unpaidCapCents }); notifyClientContact(c.id, { subject: 'Your Design Lab is open', body: labOpenEmail(clientHubUrl) }).catch(() => {}); }
       else if (b.action === 'end') await lab.end(c.id, by);
       else if (b.action === 'bill') { const inv = await lab.billOverage(c.id, { force: true, by }); if (!inv) return bad(reply, 'Nothing is unbilled on this room'); }
       else if (b.action === 'free' || b.action === 'charge') {

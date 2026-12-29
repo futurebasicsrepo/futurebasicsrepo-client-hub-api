@@ -517,8 +517,16 @@ header{display:flex;align-items:center;gap:20px}header .homelink{color:inherit;t
       el.onkeydown=e=>{if(e.key==='ArrowRight')show(at+1);else if(e.key==='ArrowLeft')show(at-1);else if(e.key===' '){e.preventDefault();setPause(!paused)}};
       el.onmouseenter=()=>{if(!paused){el.dataset.hover='1';paused=true;el.classList.add('paused');left=Math.max(400,left-(Date.now()-t0))}};el.onmouseleave=()=>{if(el.dataset.hover){delete el.dataset.hover;paused=false;el.classList.remove('paused');t0=Date.now()}};
       show(0);lrTimer=setInterval(tick,150)}
-    function renderLab(){const show=LAB&&(LAB.open||LAB.pricing?.enabled);labSec.classList.toggle('hidden',!show);labNav.classList.toggle('hidden',!show);if(!show){labSec.innerHTML='';return}
+    function renderLab(){const show=LAB&&(LAB.open||LAB.plans||LAB.pricing?.enabled);labSec.classList.toggle('hidden',!show);labNav.classList.toggle('hidden',!show);if(!show){labSec.innerHTML='';return}
       const p=LAB.pricing,a=LAB.access,m=LAB.meter,preview=LAB.preview;
+      if(LAB.plans?.current){const c=LAB.plans.current,n=x=>Number(x).toLocaleString('en-US'),pct=m.included?Math.max(0,Math.min(100,Math.round(100*(m.included-m.month)/m.included))):0;
+        labSec.innerHTML=`<div class="toolbar"><div><span class="meta">${esc(c.name)} plan${c.endsAt?` · ends ${fmtWhen(c.endsAt)}`:c.renewsAt?` · renews ${fmtWhen(c.renewsAt)}`:''}</span><h2>The Design Lab</h2></div><a class="go" href="/lab/create">Start designing →</a></div><div class="lab-card">
+        ${c.unpaid?`<div class="lab-inv"><span><b>Your last payment did not go through</b>, so your room is on Free for now.</span><span class="lab-acts">${c.payUrl?`<a class="go" href="${esc(c.payUrl)}">Pay →</a>`:'<a class="go" href="/pricing">Choose a plan</a>'}</span></div>`:''}
+        <div class="lab-meter"><div class="lab-top"><b>${n(m.left)} credits left</b><span class="lab-est">${m.topup?`${n(m.topup)} bought · `:''}${n(m.included)} more on ${fmtWhen(m.resetsAt)}</span></div><div class="bar"><i style="width:${pct}%"></i></div>
+          <span class="lab-est">CADs are free. A concept picture is ${LAB.plans.credits.concept} credits. <a href="/pricing">Plans and credits</a></span></div>
+        ${labTools()}
+        <p class="lab-est">Costs in the Lab are estimates. The factory's quote confirms them.</p>${AI_SLOT}</div>`;loadAi();return}
+      if(LAB.plans&&!LAB.open){labSec.innerHTML=`<div class="toolbar"><div><span class="meta">Free to start</span><h2>The Design Lab</h2></div></div><div class="lab-card"><div class="lab-meter"><div class="lab-top"><b>Confirm your email to open it</b><span class="lab-est">No card needed</span></div><span class="lab-est">Open the link we emailed you, or sign out and back in with an emailed code. <a href="/pricing">See the plans</a></span></div></div>`;return}
       if(!LAB.open){const pend=a&&a.status==='pending'&&a.checkoutUrl;
         labSec.innerHTML=`<div class="toolbar"><div><span class="meta">Do it yourself</span><h2>The Design Lab</h2></div></div><div class="labreel-card">
           <div class="labreel" id="labReel" tabindex="0" aria-roledescription="carousel" aria-label="What the Design Lab does"><div class="lr-bars">${LAB_REEL.map(()=>'<i><b></b></i>').join('')}</div>

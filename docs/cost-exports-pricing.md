@@ -34,6 +34,8 @@ The editor has **Download Excel** (More menu for clients and staff, an Excel but
 
 ## Public pricing
 
+With the Design Lab's plans on (`LAB_PLANS=on`), `/pricing` is a different page: `docs/lab-plans.md`.
+
 `/pricing` is a public page; `/v1/pricing` is the data behind it (single pack price, membership if a checkout link is set, whether the gate is on). `/start` links to it from "First pack free". The numbers are the live ones (`TECH_PACK_PRICE_CENTS`, `MEMBERSHIP_PRICE_CENTS`, `MEMBERSHIP_CHECKOUT_URL`); when the gate is off the page says packs are free while launching.
 
 Tiers on the page: first pack free, one pack, membership (when configured), and a project with us (packs included once a project invoice is paid; priced by quote).
