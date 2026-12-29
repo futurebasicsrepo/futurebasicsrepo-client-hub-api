@@ -44,6 +44,8 @@ The Make page's prompt bar asks `GET /v1/public/make/say?say=…` (`src/make-dem
 
 "Open it" goes to `/join?for=lab&say=…`. With the plans on, that page says the Lab is free, sends the six-digit code as soon as the room is made (Free needs a confirmed email), and opens Create with the piece already drawn. Someone signed in already goes straight to Create.
 
+**A plan pressed on `/pricing` by someone signed out** goes along: `/join?for=lab&plan=starter&every=month` (or `credits=600`), then the emailed code, then `/pricing?buy=starter`, which opens Stripe's page. Signing in at `/hub` instead leads to the same place. A room already on a paid plan is never changed by such a link: it is told to press the button, because a bigger plan charges at once.
+
 ## How it runs
 
 - `src/lab-plans.js` holds the prices and every rule; `src/lab-access.js` asks it when a room has no paid period; `src/stripe-payments.js` makes the checkouts and subscriptions. The hub talks to Stripe with no webhook: a purchase is read when the client comes back from checkout, and an hourly job (**Design Lab plans**) finds the ones who did not, and books renewals on the ledger.
