@@ -1,4 +1,5 @@
 {
+  "layout": "exhibition",
   "sections": {
     "start": { "type": "make-start", "settings": { "api_url": "https://hub.thefuturebasics.com" } },
     "plans": { "type": "make-plans", "settings": { "api_url": "https://hub.thefuturebasics.com" } }

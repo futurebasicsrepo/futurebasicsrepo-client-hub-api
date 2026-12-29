@@ -125,7 +125,9 @@ Point `templates/page.make.json` back at `make-v3` (both `make` and `make_end` s
 
 ## The Design Lab page, a branch off the Make page (not on the shop yet)
 
-`/pages/design-lab` is a page of its own. The Make page keeps its sections and its order; it only links here.
+`/pages/design-lab` is a page of its own. The Make page keeps its sections and its order; its "open the design lab" button (the five-move film, `sections/make-partner.liquid`) leads here, and this page links back.
+
+It is on the unpublished theme "Design Lab page preview — Dec 29". There the section's pictures address points at the copy on GitHub, because the hub has the pictures only once this is merged: clear that setting before publishing.
 
 - `sections-make-start.liquid` → `sections/make-start.liquid`. A working prompt bar: what a visitor types is drawn by the hub from our own flats, with no sign-in, and "open it" carries the words into the Lab. It plays four examples until someone types; the first ends on the crewneck we made. Its pictures are `src/help-assets/make-cad-*.webp` and `make-parts.webp`.
 - `sections-make-plans.liquid` → `sections/make-plans.liquid`. The four plans, short. The numbers must match `src/lab-plans.js`.

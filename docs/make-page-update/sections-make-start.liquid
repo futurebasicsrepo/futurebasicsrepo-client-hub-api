@@ -6,10 +6,11 @@
 {%- endcomment -%}
 {%- liquid
   assign api = section.settings.api_url | default: 'https://hub.thefuturebasics.com'
-  assign shots = api | append: '/help/assets/'
+  assign hub_shots = api | append: '/help/assets/'
+  assign shots = section.settings.shots_url | default: hub_shots
   assign crew = 'https://cdn.shopify.com/s/files/1/0535/2606/9445/files/non-linear-progress-crew-neck-front.jpg?v=1797886305'
 -%}
-<section class="ms" id="start" data-ms data-api="{{ api }}" aria-labelledby="ms-title">
+<section class="ms" id="start" data-ms data-api="{{ api }}" data-shots="{{ shots }}" aria-labelledby="ms-title">
   <div class="ms__in">
     <h1 id="ms-title">say it. <span>see it drawn.</span></h1>
     <form class="ms__bar" action="{{ api }}/join" method="get">
@@ -60,7 +61,7 @@
 <script>
 (function () {
   var box = document.querySelector('[data-ms]'); if (!box) return;
-  var api = box.dataset.api, form = box.querySelector('form'), input = form.querySelector('#ms-say'), go = box.querySelector('[data-ms-go]'), btn = form.querySelector('button'), row = box.querySelector('[data-ms-row]'), note = box.querySelector('[data-ms-note]'), open = box.querySelector('[data-ms-open]'), base = open.href, shots = api + '/help/assets/';
+  var api = box.dataset.api, form = box.querySelector('form'), input = form.querySelector('#ms-say'), go = box.querySelector('[data-ms-go]'), btn = form.querySelector('button'), row = box.querySelector('[data-ms-row]'), note = box.querySelector('[data-ms-note]'), open = box.querySelector('[data-ms-open]'), base = open.href, shots = box.dataset.shots;
   var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, first = row.innerHTML, noteHtml = note.innerHTML, mine = false, on = false, timers = [], at = 0;
   var PLAY = [['heavyweight black crewneck', null], ['olive cargo pants', ['olive', 'cargo pants', 'baggy cargo pants', 'cargo track pants']], ['camp collar shirt in sage', ['sage', 'camp-collar shirt', 'with a pocket', 'long sleeve']], ['cropped denim jacket in navy', ['navy', 'cropped denim jacket', 'denim jacket', 'cropped denim vest']]];
   function wait(f, ms) { timers.push(setTimeout(f, ms)); }
@@ -92,7 +93,7 @@
 {% schema %}
 {
   "name": "Design Lab — say it",
-  "settings": [{ "type": "text", "id": "api_url", "label": "Hub address", "default": "https://hub.thefuturebasics.com" }],
+  "settings": [{ "type": "text", "id": "api_url", "label": "Hub address", "default": "https://hub.thefuturebasics.com" }, { "type": "text", "id": "shots_url", "label": "Pictures address (blank: the hub)" }],
   "presets": [{ "name": "Design Lab — say it" }]
 }
 {% endschema %}
