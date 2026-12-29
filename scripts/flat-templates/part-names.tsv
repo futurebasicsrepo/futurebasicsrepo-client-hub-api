@@ -1,0 +1,204 @@
+# what each part of the add-on sheets is called, which shelf it is on when the sheet has it on another, and other words people look for: id, name, words, kind, first width in inches
+pockets-1-1	Patch pocket with straight flap	square flap
+pockets-1-2	Patch pocket, rounded	chest round
+pockets-1-3	Patch pocket, pointed	chest shirt
+pockets-1-4	Patch pocket, square	hem
+pockets-1-5	Pleated pocket with pointed flap	safari military box pleat
+pockets-1-6	Welt pocket with loop	jetted button loop back
+pockets-1-7	Utility pocket with bands	riveted webbing workwear
+pockets-1-8	Chest pocket, shallow point	shirt
+pockets-1-9	Patch pocket with button	buttoned
+pockets-1-10	Chest pocket, slim	shirt pointed
+pockets-1-11	Split patch pocket with label tab	workwear divided
+pockets-1-12	Patch pocket, wide point	shirt jacket
+pockets-1-13	Patch pocket, round and clean	plain minimal
+pockets-1-14	Flap pocket with snap	clipped corners military
+pockets-1-15	Split patch pocket, rounded	divided workwear
+pockets-1-16	Split patch pocket, wide	divided chore
+pockets-1-17	Patch pocket, tall square	plain
+pockets-1-18	Patch pocket, wide square	plain
+pockets-1-19	Angled side pocket, left	hand jacket
+pockets-1-20	Angled side pocket, right	hand jacket
+pockets-1-21	Scooped side pocket, left	hand trouser
+pockets-1-22	Scooped side pocket, right	hand trouser
+pockets-1-23	Curved seam pocket, left	side trouser
+pockets-1-24	Curved seam pocket, right	side trouser
+pockets-1-25	Trucker flap with V seams	denim jacket western
+pockets-1-26	Trucker chest pocket with V seams	denim jacket western
+pockets-1-27	Arrow welt pocket, left	slanted western smile
+pockets-1-28	Arrow welt pocket, right	slanted western smile
+pockets-1-29	Stitched welt pocket, left	hand slanted
+pockets-1-30	Stitched welt pocket, right	hand slanted
+pockets-1-31	Plain welt pocket, left	hand slanted clean
+pockets-1-32	Plain welt pocket, right	hand slanted clean
+pockets-1-33	Double welt pocket, right	jetted slanted
+pockets-1-34	Double welt pocket, left	jetted slanted
+pockets-2-1	Zip pocket, slanted left	zipper hand
+pockets-2-2	Zip pocket, slanted right	zipper hand
+pockets-2-3	Back pocket with hammer loop	carpenter jeans workwear
+pockets-2-4	Back pocket with tool strap	carpenter jeans workwear
+pockets-2-5	In-seam pocket, left	side hidden
+pockets-2-6	In-seam pocket, right	side hidden
+pockets-2-7	Jeans back pocket	denim five-pocket
+pockets-2-8	Back welt pocket with dart, left	trouser jetted chino
+pockets-2-9	Back welt pocket with dart, right	trouser jetted chino
+pockets-2-10	Curved flap with button, right	western
+pockets-2-11	Curved flap with button, left	western
+pockets-2-12	Slash pocket, left	trouser slant hand
+pockets-2-13	Slash pocket, right	trouser slant hand
+pockets-2-14	Zip pocket, upright	zipper vertical chest
+pockets-2-15	Wide back welt with dart, right	trouser jetted
+pockets-2-16	Wide back welt with dart, left	trouser jetted
+pockets-2-17	Jeans front pocket with rivets, left	denim scoop five-pocket
+pockets-2-18	Jeans front pocket with rivets, right	denim scoop five-pocket
+pockets-2-19	Zip pocket with puller, left	zipper slanted hand
+pockets-2-20	Zip pocket with puller, right	zipper slanted hand
+pockets-2-21	Kangaroo pocket	hoodie pouch front
+pockets-2-22	Patch pocket, stitched square	plain
+pockets-2-23	Slanted flap	pocket flap angled
+pockets-2-24	Tool pocket with slot, left	utility phone pen
+pockets-2-25	Tool pocket with slot, right	utility phone pen
+pockets-2-26	Flap pouch with ring pull	utility tactical cargo
+pockets-2-27	Wide slanted welt, left	coat hand
+pockets-2-28	Wide slanted welt, right	coat hand
+pockets-3-1	Carpenter pocket with hammer loop	workwear utility jeans
+pockets-3-2	Slim utility pocket with flap, left	tactical magazine phone
+pockets-3-3	Slim utility pocket with flap, right	tactical magazine phone
+pockets-3-4	Half back pocket	jeans side view
+pockets-3-5	Cargo pocket with flap	utility
+pockets-3-6	Angled hand pocket, left	jacket chore
+pockets-3-7	Angled hand pocket, right	jacket chore distressed
+pockets-3-8	Frayed thread knot	distressed raw destroyed	trims	2
+pockets-3-9	Phone pocket with flap and zip, left	utility tactical zipper
+pockets-3-10	Phone pocket with flap and zip, right	utility tactical zipper
+pockets-3-11	Distressed patch	destroyed rip repair darning	trims	4
+pockets-3-12	Distressed patch, uneven	destroyed rip repair darning	trims	4
+pockets-3-13	Distressed patch pocket	destroyed raw vintage
+pockets-3-14	Bellows cargo pocket, right	utility gusset side view
+pockets-3-15	Bellows cargo pocket, left	utility gusset side view
+pockets-3-16	Cargo pocket, clean	utility minimal
+pockets-3-17	Upright welt pocket, right	hand
+pockets-3-18	Upright welt pocket, left	hand
+pockets-3-19	Shaped hip pocket, left	hand
+pockets-3-20	Shaped hip pocket, right	hand
+pockets-3-21	Bellows cargo pocket, tilted right	utility gusset side view
+pockets-3-22	Bellows cargo pocket, tilted left	utility gusset side view
+pockets-3-23	Kangaroo pocket, short	hoodie pouch front
+pockets-3-24	Pleated cargo pocket	safari box pleat flap
+trims-4-1	Waist seam with two darts	shaping
+trims-4-2	Curved yoke with side pleats	back shirt
+trims-4-3	Western yoke	pointed cowboy shirt
+trims-4-4	Curved yoke with one pleat	back shirt
+trims-4-5	Straight yoke with two pleats	back shirt
+trims-4-6	Curved yoke with centre fold	back shirt pleat
+trims-4-7	Straight yoke with box pleat	back shirt
+trims-5-1	Princess seams, curved	panel shaping
+trims-5-2	Topstitch line	stitch
+trims-5-3	Waist seam with angled darts	shaping
+trims-5-4	Western yoke, distressed	pointed raw
+trims-5-5	Panel seams, straight	shaping
+trims-5-6	Stepped panel seam	hem
+trims-5-7	Curved yoke	back shirt
+trims-5-8	Scalloped yoke	western
+zips-6-1	Zip placket with snaps	storm flap fly press stud
+zips-6-2	Hooked zip line, left	concealed fly
+zips-6-3	Hooked zip line, right	concealed fly
+zips-6-4	Slim zip with puller, left	fine
+zips-6-5	Slim zip with puller, right	fine
+zips-6-6	Ring puller	circle o-ring pull
+zips-6-7	Leather tab puller	riveted pull strap
+zips-6-8	Teardrop puller	pull slim drop
+zips-6-9	Bar puller	pull rectangle flat
+zips-6-10	Knotted cord puller	pull rope outdoor
+zips-6-11	Piped zip, left	curved cord
+zips-6-12	Piped zip, right	curved cord
+zips-6-13	Webbing tab puller	pull fabric strap
+zips-6-14	Classic puller	pull standard metal
+zips-6-15	Puller with round hole	pull metal
+zips-6-16	Long puller with round hole	pull metal
+zips-6-17	Long flared puller	pull metal
+zips-6-18	Coil zip chain, wide	nylon teeth
+zips-6-19	Metal zip chain, slim	teeth brass
+zips-6-20	Coil zip chain, soft	nylon teeth
+zips-6-21	Invisible zip line	concealed hidden
+zips-6-22	Coil zip chain, fine	nylon teeth
+zips-6-23	Invisible zip line, light	concealed hidden
+zips-6-24	Metal zip chain, chunky	teeth brass
+zips-6-25	Coil zip chain, light	nylon teeth
+zips-6-26	Moulded zip chain, spaced	plastic vislon teeth
+zips-6-27	Zip chain with tape	exposed teeth
+zips-6-28	Moulded zip chain, small	plastic teeth
+zips-6-29	Moulded zip chain, black	plastic teeth bold
+zips-6-30	Concealed zip, taped	waterproof seam
+collars-7-1	Shirt collar with button front	placket
+collars-7-2	Spread collar, double stitched	shirt open
+collars-7-3	Polo collar and placket	button knit
+collars-7-4	Stand collar with button front	band grandad mandarin
+collars-7-5	Spread collar, open	shirt
+collars-7-6	Raw-edge collar with zip	frayed
+collars-7-7	Distressed collar	frayed destroyed
+collars-7-8	Rounded collar with full zip	zipper jacket
+collars-7-9	Shirt collar with hidden placket	fly front clean
+collars-7-10	Shirt collar with full zip	zipper jacket
+collars-7-11	Tipped collar with V	sailor polo knit stripe
+collars-7-12	Tipped collar, open placket	polo knit stripe
+collars-7-13	Crossover V-neck, tipped	knit cricket varsity
+collars-7-14	Collar with quarter zip	zipper half
+collars-7-15	Camp collar, open	cuban revere resort
+collars-7-16	Ribbed crew neck	rib tee sweatshirt
+buttons-8-1	Plain dome button	outline
+buttons-8-2	Dome button, gold	metal
+buttons-8-3	Dome button, steel	metal
+buttons-8-4	Dome button, bronze	metal
+buttons-8-5	Four-hole button, copper	metal
+buttons-8-6	Four-hole button, grey
+buttons-8-7	Four-hole button, black to silver	metal
+buttons-8-8	Four-hole button, outline	shirt
+buttons-8-9	Four-hole rimmed button, steel	coat metal
+buttons-8-10	Four-hole rimmed button, brass	coat metal
+buttons-8-11	Four-hole rimmed button, copper	coat metal
+buttons-8-12	Four-hole rimmed button, outline	coat
+buttons-8-13	Shank button, gold, side	blazer
+buttons-8-14	Shank button, steel, side	blazer
+buttons-8-15	Shank button, bronze, side	blazer
+buttons-8-16	Shank button, side, outline	blazer
+buttons-8-17	Jeans button, outline	denim tack logo shank
+buttons-8-18	Jeans button, nickel	denim tack logo shank
+buttons-8-19	Jeans button, gold	denim tack logo shank
+buttons-8-20	Jeans button, gunmetal	denim tack logo shank
+buttons-8-21	Jeans button, brass	denim tack logo shank
+buttons-8-22	Jeans button, matt grey	denim tack logo shank
+buttons-8-23	Jeans button, copper	denim tack logo shank
+buttons-8-24	Jeans button, plain outline	denim tack logo shank
+buttons-8-25	Leather knot button, brown	football braided coat cardigan
+buttons-8-26	Leather knot button, oxblood	football braided coat cardigan
+buttons-8-27	Rimmed button, outline	covered
+buttons-8-28	Rimmed button, gold	covered
+buttons-8-29	Rimmed button, copper	covered
+buttons-8-30	Rimmed button, black	covered
+buttons-8-31	Knot button, outline	football braided coat cardigan
+buttons-8-32	Four-hole button, black with silver rim	coat
+buttons-8-33	Four-hole button, gold	coat metal
+buttons-8-34	Four-hole button, black and silver	coat metal
+buttons-8-35	Four-hole button, double rim outline	coat
+buttons-8-36	Crest button, silver	blazer crown military
+buttons-8-37	Crest button, bronze	blazer crown military
+buttons-8-38	Crest button, gold	blazer crown military
+buttons-8-39	Crest button, outline	blazer crown military
+buttons-8-40	Box pleat pocket with flap	cargo safari	pockets
+buttons-8-41	Jeans back pocket with V stitch	denim arcuate	pockets
+buttons-8-42	Slanted flap, stitched left	angled	pockets
+buttons-8-43	Slanted flap, stitched right	angled	pockets
+buttons-8-44	Bellows pocket with buttoned flap, right	cargo gusset	pockets
+buttons-8-45	Bellows pocket with buttoned flap, left	cargo gusset	pockets
+buttons-8-46	Round pocket with buttoned flap	cargo	pockets
+buttons-8-47	Inverted pleat pocket with flap	cargo safari	pockets
+buttons-8-48	Pocket flap, rounded	stitched	pockets
+buttons-8-49	Pocket flap, pointed	clean	pockets
+buttons-8-50	Pocket flap with welt	jetted jacket	pockets
+buttons-8-51	Single welt pocket	jetted besom	pockets
+buttons-8-52	Double welt pocket, straight	jetted besom	pockets
+buttons-8-53	Patch pocket, deep round	plain	pockets
+buttons-8-54	Patch pocket with straight flap, stitched	cargo	pockets
+buttons-8-55	Pocket flap with button	stitched	pockets
+buttons-8-56	Pocket flap, plain	clean	pockets

@@ -203,7 +203,7 @@ test('parts from the sketch pack go on a piece where that kind of part usually s
   assert.deepEqual(r.parts, [pocket.id, zip.id], 'each part once, and only parts there are');
   const e = r.params.edits.find(x => x.id === `r-part-${pocket.id}`), d = defaultPart(pocket.id, r.params, 'front');
   assert.ok(e && e.type === 'part' && e.part === pocket.id && e.x === d.x && e.y === d.y && e.w === d.w && e.h === d.h, 'placed where a pocket usually goes');
-  assert.match(r.words, /From the sketch pack: pocket 1, zip 1\./); assert.ok(r.details.includes(pocket.label));
+  assert.match(r.words, new RegExp(`Parts: ${pocket.label.toLowerCase()}, ${zip.label.toLowerCase()}\\.`)); assert.ok(r.details.includes(pocket.label));
   assert.ok(renderSvg(r.params, 'front', { plain: true, scale: 0 }).includes(pocket.file), 'and it is drawn');
   // sized and moved under its own id (ids have numbers in them)
   const f = cookRecipe({ base: 'hoodie', parts: [pocket.id], fit: { adjust: { [pocket.id]: { size: 1.5, dy: 2, dx: -1 } } } }), q = f.params.edits.find(x => x.id === `r-part-${pocket.id}`);

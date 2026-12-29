@@ -114,7 +114,7 @@ h1{font-size:clamp(28px,4.4vw,42px);letter-spacing:-.035em;font-weight:500;margi
       <div class="cgal" id="cgal"></div>
       <div class="cmore"><button type="button" class="btn hidden" id="cMore">Show more</button></div>
     </section>
-    <section id="secParts" class="hidden"><div class="row" id="pkinds" style="margin-bottom:10px"></div><div class="parts" id="parts"></div><p class="note" style="margin-top:10px">Parts go on the flats (Design → Parts from the sketch pack) and on a concept or a graphic in the studio (Add → From the sketch pack).</p></section>
+    <section id="secParts" class="hidden"><label class="f" style="display:block;max-width:420px;margin-bottom:10px"><span class="note">Find a part</span><input id="partQ" type="search" placeholder="snap, welt, two-way zip, cargo…" autocomplete="off"></label><div class="row" id="pkinds" style="margin-bottom:10px"></div><div class="parts" id="parts"></div><p class="note" style="margin-top:10px">Parts go on the flats (Design → Parts) and on a concept or a graphic in the studio (Add → Parts).</p></section>
   </div>
 </main>
 <script src="/lab/nav.js"></script>
@@ -136,7 +136,7 @@ const FLAT_TEMPLATES=[...GARMENTS,...BAG_TEMPLATES.map(b=>({...b,bag:true})),...
 const FW_GROUP=Object.fromEntries(FOOTWEAR_TEMPLATES.map(s=>['shoe:'+s.type,s.group]));
 // a library drawing (a bag or a shoe): its kind, the view it is shown by, and the smaller views beside it
 const drawn=t=>t?.bag?'bags':t?.shoe?'footwear':null,mainView=t=>t?.shoe?'lateral':'front',sideViews=t=>t?.shoe?['medial','top','back']:['back','side'];
-import { FLAT_PARTS, PART_KINDS } from '/lab/lab-flat-parts.js';
+import { FLAT_PARTS, PART_SHELVES, findParts } from '/lab/lab-flat-parts.js';
 import { STYLES, TEMPLATE_URL, renderSvg, defaultParams } from '/lab/lab-flats.js';
 import { RECIPE_SHELVES, shelfBases, baseSketch, takesCloth } from '/lab/lab-recipe.js';
 import { styleThumb, thumbNow, thumbLater, plushArt, objectArt, librarySvg as bagSvg, bodyIn } from '/lab/lab-base-art.js';
@@ -150,7 +150,7 @@ const styleLabel=t=>t.bag?'Bag':t.shoe||t.group?t.group:STYLES[t.style]?.label||
 // opened from a piece on a line plan (Start from scratch → Pick a flat): the sketches of that piece's category, and the concept made goes on that piece
 const QP=new URLSearchParams(location.search),LINE=/^[0-9a-f-]{36}$/i.test(QP.get('line')||'')?{id:QP.get('line'),cat:QP.get('cat')||'',name:(QP.get('name')||'').slice(0,120)}:null;
 const catOf=t=>t.bag?'bags':t.shoe?'footwear':t.base?.category||STYLES[t.style]?.category||'',inCat=(t,c)=>!c||catOf(t)===c||(c==='knitwear'&&catOf(t)==='tops');
-let Q={q:QP.get('q')||'',range:'',style:'',cat:LINE&&FLAT_TEMPLATES.some(t=>inCat(t,LINE.cat))?LINE.cat:''},CUR=null,CONCEPTS=null,PK=Object.keys(PART_KINDS)[0];
+let Q={q:QP.get('q')||'',range:'',style:'',cat:LINE&&FLAT_TEMPLATES.some(t=>inCat(t,LINE.cat))?LINE.cat:''},CUR=null,CONCEPTS=null,PK=Object.keys(PART_SHELVES)[0];
 function paintFilters(){const rs=[...new Set(FLAT_TEMPLATES.map(t=>t.range).filter(Boolean))];$('#range').innerHTML='<option value="">All ranges</option>'+rs.map(r=>`<option value="${r}">${esc(RANGES[r]||r)}</option>`).join('');
   const sl=s=>s==='bag'?'Bag':s.startsWith('shelf:')?shelfName(s.slice(6)):FW_GROUP[s]||STYLES[s]?.label||s,ss=[...new Set(FLAT_TEMPLATES.map(t=>t.sel||t.style))].sort((a,b)=>sl(a).localeCompare(sl(b)));$('#style').innerHTML='<option value="">All styles</option>'+ss.map(s=>`<option value="${s}">${esc(sl(s))}</option>`).join('');$('#q').value=Q.q;$('#count').textContent=FLAT_TEMPLATES.length}
 function list(){const words=Q.q.toLowerCase().split(/\s+/).filter(Boolean);return FLAT_TEMPLATES.filter(t=>inCat(t,Q.cat)&&(!Q.range||t.range===Q.range)&&(!Q.style||(t.sel||t.style)===Q.style)&&words.every(w=>`${t.label} ${styleLabel(t)} ${t.type||''} ${RANGES[t.range]||''}`.toLowerCase().includes(w)))}
@@ -283,8 +283,9 @@ $('#cGroup').addEventListener('change',()=>{CAT.group=$('#cGroup').value;loadCat
 $('#cgal').addEventListener('click',async e=>{const b=e.target.closest('[data-open]');if(!b)return;b.disabled=true;const was=b.textContent;b.textContent='Opening…';
   try{const r=await fetch('/v1/lab/concepts/from-catalog',{method:'POST',headers:{Authorization:'Bearer '+TOKEN(),'Content-Type':'application/json'},body:JSON.stringify({item:b.dataset.open})}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'The product could not be opened');location.href=j.studio}
   catch(x){b.disabled=false;b.textContent=was;$('#cMsg').textContent=x.message}});
-function paintParts(){const kinds=Object.entries(PART_KINDS).map(([id,label])=>({id,label:label+'s'}));$('#pkinds').innerHTML=kinds.map(k=>`<button type="button" class="btn sm ${k.id===PK?'':'q'}" data-pk="${k.id}" aria-pressed="${k.id===PK}">${esc(k.label)}</button>`).join('');
-  const l=FLAT_PARTS.filter(p=>p.kind===PK);$('#parts').innerHTML=l.map(p=>`<div><img loading="lazy" alt="" src="/lab/flat-parts/${p.file}">${esc(p.label)}</div>`).join('')||'<p class="note">No parts of this kind.</p>'}
+function paintParts(){const kinds=Object.entries(PART_SHELVES).map(([id,label])=>({id,label}));$('#pkinds').innerHTML=kinds.map(k=>`<button type="button" class="btn sm ${k.id===PK?'':'q'}" data-pk="${k.id}" aria-pressed="${k.id===PK}">${esc(k.label)}</button>`).join('');
+  const q=$('#partQ').value.trim(),l=q?findParts(q):FLAT_PARTS.filter(p=>p.kind===PK);$('#pkinds').classList.toggle('hidden',Boolean(q));$('#parts').innerHTML=l.map(p=>`<div><img loading="lazy" alt="" src="/lab/flat-parts/${p.file}">${esc(p.label)}</div>`).join('')||'<p class="note">No part by that name.</p>'}
+$('#partQ').addEventListener('input',paintParts);
 $('#pkinds').addEventListener('click',e=>{const b=e.target.closest('[data-pk]');if(b){PK=b.dataset.pk;paintParts()}});
 (async()=>{if(!TOKEN()){$('#needSignin').classList.remove('hidden');return}try{await api('/v1/lab/concepts?limit=1')}catch(x){if(x.status===401||x.status===403){$('#needSignin').classList.remove('hidden');return}}
   $('#app').classList.remove('hidden');if(LINE){const b=$('#forLine');b.classList.remove('hidden');const paintFor=()=>{b.innerHTML=`<span>Starting <b>${esc(LINE.name||'a piece')}</b> from the line plan. Pick a sketch: the concept you open goes on that piece.${Q.cat?'':' (No sketches in its category, so every sketch is shown.)'}</span>${Q.cat?'<button type="button" class="btn sm" id="allCats">Show every sketch</button>':''}`;$('#allCats')?.addEventListener('click',()=>{Q.cat='';paintFor();paint()})};paintFor();$('#openDesign').textContent='Open in the Studio for this piece'}

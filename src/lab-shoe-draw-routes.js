@@ -4,11 +4,12 @@
 //   POST /v1/lab/concepts/:id/shoe-drawing {views?, redo?}  draw them (in the background; the outside first, from the shoe's side profile)
 //   PUT  /v1/lab/concepts/:id/shoe-drawing/:view {panels, hideDetails?}   the designer's edits
 //   POST /v1/lab/concepts/:id/shoe-drawing/:view/reset      back to the drawing as traced
-//   GET  /v1/lab/concepts/:id/shoe-drawing/:view.svg | ?art=1   the drawing as SVG, or the line art the image model drew (PNG)
+//   GET  /v1/lab/concepts/:id/shoe-drawing/:view.svg | ?art=1   the drawing as SVG (?as=png: a picture at print size, no background), or the line art the image model drew (PNG)
 // LAB_DAILY_SHOE_DRAWINGS (default 60) caps the views drawn a day across the platform.
 import { planLineOf, putOnLine } from './lab.js';
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
+import { sendDrawing } from './lab-cad.js';
 import { imageConfig, openaiEdit } from './check.js';
 import { BAG_TEMPLATES } from './lab-bag-templates.js';
 import { FOOTWEAR_TEMPLATES } from './lab-footwear-templates.js';
@@ -187,7 +188,7 @@ export function registerLabShoeDrawRoutes(app, d) {
     const r = await row(c, v); if (!r) return bad(reply, 'Not drawn yet', 404);
     reply.header('cache-control', 'private, no-cache');
     if (req.query?.art) return reply.type('image/png').send(r.art);
-    return reply.type('image/svg+xml; charset=utf-8').send(shoeSvg(await withArt(r.drawing, artPng), { width: req.query?.w ? Math.min(4000, Math.max(100, Number(req.query.w) || 1200)) : null }));
+    return sendDrawing(reply, shoeSvg(await withArt(r.drawing, artPng), { width: req.query?.w ? Math.min(4000, Math.max(100, Number(req.query.w) || 1200)) : null }), { as: req.query?.as, clear: true }); // ?as=png: the CAD picture, no background
   });
   return { idle: async () => { await Promise.all([...running.values()]); } };
 }

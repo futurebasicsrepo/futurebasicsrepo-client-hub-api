@@ -137,7 +137,7 @@ export function fromEdits(p) {
   if ((!top && !bottom) || !edits.length) return out;
   let m = {}; try { m = measurementsFor(p, 'M') || {}; } catch { m = {}; }
   const L = m.length || 26;
-  const kindOf = e => (e.type === 'part' ? ({ pockets: 'pocket-patch', zips: 'zip' }[partOf(e.part)?.kind] || null) : e.kind);
+  const kindOf = e => (e.type === 'part' ? partOf(e.part)?.sew || null : e.kind);
   for (const e of edits) {
     const k = kindOf(e), back = e.view === 'back'; if (!k) continue;
     if (bottom) {

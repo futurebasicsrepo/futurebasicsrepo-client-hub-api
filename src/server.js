@@ -1087,8 +1087,8 @@ app.get('/lab/flat-templates/thumbs/:file', (req, reply) => {
   try { return reply.header('cache-control', 'public, max-age=86400').type('image/webp').send(readFileSync(new URL(`./flat-templates/thumbs/${f}`, import.meta.url))); } catch { return reply.code(404).send('Not found'); }
 });
 app.get('/lab/flat-parts/:file', (req, reply) => {
-  const f = String(req.params.file || ''); if (!/^[a-z0-9-]+\.webp$/.test(f)) return reply.code(404).send('Not found');
-  try { return reply.header('cache-control', 'public, max-age=86400').type('image/webp').send(readFileSync(new URL(`./flat-parts/${f}`, import.meta.url))); } catch { return reply.code(404).send('Not found'); }
+  const f = String(req.params.file || ''), ext = /^[a-z0-9-]+\.(webp|png)$/.exec(f)?.[1]; if (!ext) return reply.code(404).send('Not found'); // the pack's parts are WebP; the ones we draw are PNG
+  try { return reply.header('cache-control', 'public, max-age=86400').type(`image/${ext}`).send(readFileSync(new URL(`./flat-parts/${f}`, import.meta.url))); } catch { return reply.code(404).send('Not found'); }
 });
 app.get('/lab/finish.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-finish.js', import.meta.url), 'utf8')));
 app.get('/signature', (_req, reply) => reply.header('cache-control', PAGE_CC).type('text/html').send(readFileSync(new URL('./signature.html', import.meta.url), 'utf8')));

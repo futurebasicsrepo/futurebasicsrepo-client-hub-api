@@ -311,7 +311,7 @@ export function cookRecipe({ base, addons = [], parts = [], system = null, colou
   return {
     params: f.params, placements: f.placements, style, template: f.params.template || null, category: STYLES[style].category, addons: picked.map(a => a.id), parts: placedParts.map(q => q.id),
     name: String(name || '').replace(/\s+/g, ' ').trim().slice(0, 120) || (main ? `${main.name} ${kind.toLowerCase()}` : kind) + (pockets.length ? ` with ${pockets.slice(0, 2).join(' and ').toLowerCase()}` : ''), sketch,
-    words: `${b.label}${labels.length ? ': ' + labels.join(', ').toLowerCase() : ''}.${placedParts.length ? ` From the sketch pack: ${placedParts.map(q => q.label.toLowerCase()).join(', ')}.` : ''}${sys ? ` In the ${sys.name} colours.` : ''}`,
+    words: `${b.label}${labels.length ? ': ' + labels.join(', ').toLowerCase() : ''}.${placedParts.length ? ` Parts: ${placedParts.map(q => q.label.toLowerCase()).join(', ')}.` : ''}${sys ? ` In the ${sys.name} colours.` : ''}`,
     colourIndex: i, fit: F, silhouette: kind, details: [...labels, ...placedParts.map(q => q.label)], colourways: sys ? [...sys.colours.slice(i), ...sys.colours.slice(0, i)].map(c => ({ name: c.name, hex: c.hex })) : [], colour: main,
   };
 }

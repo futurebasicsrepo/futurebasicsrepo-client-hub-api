@@ -25,6 +25,7 @@ import { trackedFetch, timed } from './telemetry.js';
 import { callJsonSchema } from './studio.js';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { cadPng, sendDrawing } from './lab-cad.js';
 import { readFileSync } from 'node:fs';
 import { registerLabLastRoutes } from './lab-last-routes.js';
 import { learnedGroups, allowanceFor, allowPattern, conceptFabric } from './lab-sample-learn.js';
@@ -200,7 +201,8 @@ export function registerLabPatternRoutes(app, d) {
       out.push({ name: 'pattern/cut-list-and-trims.csv', data: Buffer.from(rows.join('\r\n') + '\r\n') }); }
     if (L.kind === 'footwear' || L.kind === 'plush') {
       const hrefs = await hrefsFor(L.spec), looks = looksOf(L);
-      out.push({ name: 'flats/tech-flats.svg', data: Buffer.from(L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs })) });
+      const sheet = L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs });
+      out.push({ name: 'flats/tech-flats.png', data: await cadPng(sheet, { width: 3600 }) }, { name: 'flats/tech-flats.svg', data: Buffer.from(sheet) });
     }
     if (L.kind === 'footwear') {
       out.push({ name: 'last/last.svg', data: Buffer.from(lastSvg(L.spec, null)) });
@@ -221,17 +223,15 @@ export function registerLabPatternRoutes(app, d) {
   app.get('/v1/lab/concepts/:id/last.svg', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404); if (L.kind !== 'footwear') return bad(reply, 'Only footwear has a last');
     const size = Number.isFinite(Number(req.query?.size)) && String(req.query?.size || '') !== '' ? Number(req.query.size) : null;
-    reply.header('content-disposition', `attachment; filename="${(L.c.name || 'last').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-last-${size ?? L.spec.size}.svg"`).header('cache-control', 'no-store');
-    return reply.type('image/svg+xml; charset=utf-8').send(lastSvg(L.spec, size));
+    return sendDrawing(reply.header('cache-control', 'no-store'), lastSvg(L.spec, size), { name: `${(L.c.name || 'last').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-last-${size ?? L.spec.size}`, as: req.query?.as });
   });
   app.get('/v1/lab/concepts/:id/pattern.dxf', { preHandler: pre }, file('dxf'));
   // a shoe's tech flats: outside, inside, top and bottom, 1:1 (src/lab-footwear-views.js)
   app.get('/v1/lab/concepts/:id/flats.svg', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404); if (L.kind !== 'footwear' && L.kind !== 'plush') return bad(reply, 'Tech flats from the pattern are drawn for footwear and plush');
     const pat = patternOf(L, String(req.query?.size || ''));
-    reply.header('content-disposition', `attachment; filename="${(L.c.name || 'shoe').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-tech-flats.svg"`).header('cache-control', 'no-store');
-    const hrefs = await hrefsFor(L.spec);
-    return reply.type('image/svg+xml; charset=utf-8').send((looks => L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs }))(looksOf(L)));
+    const hrefs = await hrefsFor(L.spec), looks = looksOf(L), svg = L.kind === 'plush' ? plushSheet(pat, { title: L.c.name, viewsMarkup, ...looks, hrefs }) : flatsSheet(pat, { title: L.c.name, ...looks, hrefs });
+    return sendDrawing(reply.header('cache-control', 'no-store'), svg, { name: `${(L.c.name || 'shoe').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-tech-flats`, as: req.query?.as, width: 3600 });
   });
 
   // read the shoe from the concept's picture: its outline (no AI) and, when Claude is connected, what the eye sees part by part. Nothing is
