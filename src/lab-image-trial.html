@@ -104,10 +104,12 @@ function paintTrial(){const t=D.trial,n=D.now;$('#trialSec').classList.remove('h
   $('#runBtn').disabled=!t.on||t.running;$('#runBtn').textContent=t.running?`Drawing… ${t.ran?.done||0} of ${t.ran?.pieces||0} pieces`:'Draw my 10 latest pieces';
   $('#clearBtn').classList.toggle('hidden',!t.kept)}
 function paintUse(){const n=D.now,u=D.use,name=D.models.trial.name;$('#useSec').classList.remove('hidden');
-  const line=(k,title,what,cur,pinned)=>`<div class="u"><div><b>${title}</b><small>${what}</small></div><button class="btn ${u[k]?'':'go'}" type="button" data-use="${k}" ${pinned||!n.google?'disabled':''}>${u[k]?`Go back`:`Use ${esc(name)}`}</button>
-    <div class="st">Now: <b>${esc(cur.name)}</b>${pinned?' <span class="warn">(set in the service\'s own settings, so it cannot be changed here)</span>':''}</div></div>`;
-  $('#use').innerHTML=line('references','Renders from reference pictures','Hero renders, on-model views and turns, colourways, the picture drawn from the flats, a concept with its artwork printed on it',n.references,n.pinned.references)
-    +line('concept','Concept pictures from words','A new concept\'s first picture, drawn from its description alone',n.concept,n.pinned.concept)}
+  const line=(k,title,what,cur,pinned,go)=>`<div class="u"><div><b>${title}</b><small>${what}</small></div><button class="btn" type="button" data-use="${k}" ${pinned||!n.google?'disabled':''}>${go}</button>
+    <div class="st">Now: <b>${esc(cur.name)}</b>${pinned?' <span class="warn">(set in the service\'s own settings, so it cannot be changed here)</span>':''}</div></div>`,first=k=>u[k]?'Use Google first':'Use OpenAI first';
+  $('#use').innerHTML=(n.googleOut?`<p class="note"><span class="err">Google refused the last picture: ${esc(n.googleOut.why)}. OpenAI is drawing instead.</span> <a href="https://aistudio.google.com/projects" target="_blank" rel="noopener">Add credit in Google AI Studio</a></p>`:'')
+    +line('references','Which Google model','Everywhere Google draws: concepts, graphics, hero renders, on-model views, the picture drawn from the flats',n.references,n.pinned.references,u.references?'Go back':`Use ${esc(name)}`)
+    +line('conceptOpenai','Concept pictures from words','A new concept\'s first picture, drawn from its description alone',n.concept,n.pinned.concept,first('conceptOpenai'))
+    +line('artOpenai','Graphics','AI graphics in the Studio, the library and a graphic program, drawn on a clear background',n.art,n.pinned.art,first('artOpenai'))}
 function paintTally(){const t=D.tally;$('#tallySec').classList.toggle('hidden',!t.length);$('#keyA').textContent='In use';$('#keyB').textContent=D.models.trial.name;
   $('#tally').innerHTML=t.map(x=>{const j=x.a+x.b+x.same,w=v=>j?(v/j*100).toFixed(1):0;
     return `<div class="tl"><b>${esc(x.job)}</b><span class="n">${j?`${esc(D.models.trial.name)} better in ${x.b} of ${j}`:'not judged yet'}${x.open?` · ${x.open} to judge`:''}${x.failed?` · ${x.failed} failed`:''}</span><div class="bar" role="img" aria-label="${x.a} in use, ${x.same} no difference, ${x.b} on trial"><i class="a" style="width:${w(x.a)}%"></i><i class="s" style="width:${w(x.same)}%"></i><i class="b" style="width:${w(x.b)}%"></i></div></div>`}).join('')}
@@ -132,8 +134,9 @@ $('#trialBtn').onclick=async()=>{const b=$('#trialBtn');b.disabled=true;$('#tria
 $('#runBtn').onclick=async()=>{const b=$('#runBtn');b.disabled=true;$('#trialMsg').textContent='';try{const r=await api('/v1/lab/image-trial/run',{body:{pieces:10}});$('#trialMsg').textContent=`Drawing a concept picture and a front view for ${r.pieces} ${r.pieces===1?'piece':'pieces'}, each by both models. Nothing on the pieces changes. The pairs appear below as they finish; this takes a few minutes.`;await load()}catch(e){$('#trialMsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;b.disabled=false}};
 $('#clearBtn').onclick=async()=>{if(!confirm(`Delete all ${D.trial.kept} pairs and what was picked?`))return;try{await api('/v1/lab/image-trial',{method:'DELETE'});for(const u of PICS.values())u.then(x=>x&&URL.revokeObjectURL(x));PICS.clear();FILTER='all';await load()}catch(e){$('#trialMsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
 $('#use').addEventListener('click',async e=>{const b=e.target.closest('[data-use]');if(!b)return;const k=b.dataset.use,on=!D.use[k],name=D.models.trial.name;
-  if(on&&!confirm(`Use ${name} for ${k==='concept'?'concept pictures from words':'renders from reference pictures'}? It takes effect now, for everyone.`))return;
-  b.disabled=true;$('#useMsg').textContent='';try{await api('/v1/lab/image-trial/settings',{body:{use:{[k]:on}}});await load();$('#useMsg').textContent=on?`${name} draws them from now on.`:'Back to the model before.'}catch(x){$('#useMsg').innerHTML=`<span class="err">${esc(x.message)}</span>`;b.disabled=false}});
+  const what=k==='references'?(on?`Use ${name} wherever Google draws`:'Go back to the Google model before'):`Use ${on?'OpenAI':'Google'} first for ${k==='artOpenai'?'graphics':'concept pictures from words'}`;
+  if(!confirm(`${what}? It takes effect now, for everyone.`))return;
+  b.disabled=true;$('#useMsg').textContent='';try{await api('/v1/lab/image-trial/settings',{body:{use:{[k]:on}}});await load();$('#useMsg').textContent='Done. It draws that way from now on.'}catch(x){$('#useMsg').innerHTML=`<span class="err">${esc(x.message)}</span>`;b.disabled=false}});
 $('#filters').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;FILTER=b.dataset.f;paintPairs()});
 let Z=null;
 async function zoomShow(side){if(!Z)return;Z.side=side;$('#zoomImg').src=await picUrl(Z.id,side)||'';$('#zA').setAttribute('aria-pressed',String(side==='a'));$('#zB').setAttribute('aria-pressed',String(side==='b'))}

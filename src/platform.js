@@ -6,6 +6,7 @@ import { vaultReady } from './vault.js';
 import { staffGateConfig } from './staff-gate.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { overallStatus } from './telemetry.js';
+import { googleCredit } from './check.js';
 
 const ms = t => Date.now() - t;
 const withTimeout = (p, label, limit = 6000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} did not answer within ${limit / 1000}s`)), limit))]);
@@ -72,7 +73,8 @@ export async function runChecks(d) {
     }),
     runCheck('imagegen', 'Render model (spec check)', 'integration', async () => {
       const cfg = d.imageConfig ? d.imageConfig() : { provider: 'none', configured: false }, tel = tIntegration('imagegen'), n = d.specChecks || {};
-      const facts = [['Provider', cfg.provider], ['Model', cfg.model || '—'], ['Checks, last 24 h', String(n.done24 ?? 0)], ['Renders that failed, last 24 h', String(n.renderFailed24 ?? 0)], ['Checks that could not finish, last 24 h', String(n.failed24 ?? 0)]];
+      const facts = [['Provider', cfg.provider], ['Model', cfg.model || '—'], ['Checks, last 24 h', String(n.done24 ?? 0)], ['Renders that failed, last 24 h', String(n.renderFailed24 ?? 0)], ['Checks that could not finish, last 24 h', String(n.failed24 ?? 0)], ...(cfg.route ? [['Concepts from words', cfg.route.concept === 'google' ? `Google (${cfg.google?.model}) first` : 'OpenAI first'], ['Graphics', cfg.route.art === 'google' ? `Google (${cfg.google?.model}) first` : 'OpenAI first']] : [])], out = googleCredit();
+      if (out && cfg.google?.configured) return { status: 'warn', summary: 'The Google AI account is out of credit, so OpenAI is drawing in its place. Add credit at aistudio.google.com/projects', facts };
       if (cfg.provider === 'off') return { status: 'off', summary: `Renders are ${cfg.note}`, facts };
       if (!cfg.configured) return { status: 'off', summary: 'Not connected: spec checks compare the written spec with the photo, without a render. Set OPENAI_API_KEY to draw one.', facts };
       if (cfg.provider === 'fixture') return { status: 'warn', summary: 'Test fixture is on: renders are placeholders, not an image model', facts };

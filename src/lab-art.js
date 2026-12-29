@@ -53,12 +53,12 @@ export async function drawArt(g, { program = null, technique = '', cfg = imageCo
   const clean = { ...g, idea: stripBrands(g.idea || '') || g.idea, texts: words };
   const prompt = artPrompt(clean, { program, technique });
   if (!cfg.configured) throw new Error('No image model is connected, so the artwork cannot be drawn.');
-  let buf;
+  let buf, by = '';
   if (cfg.provider === 'fixture') buf = await fixtureArt(clean, program);
   else {
     try { buf = await draw(prompt, { ...cfg, size: '1024x1024', format: 'png', background: 'transparent' }); }
     catch (e) { if (!/background|transparen/i.test(e.message)) throw e; buf = await keyOut(await draw(prompt.replace('on a fully transparent background', 'on a plain flat white background'), { ...cfg, size: '1024x1024' })); }
-    const m = await sharp(buf).metadata(); if (!m.hasAlpha) buf = await keyOut(buf); // a model that ignored the transparent background
+    by = buf.drawnBy || ''; const m = await sharp(buf).metadata(); if (!m.hasAlpha) buf = await keyOut(buf); // a model that ignored the transparent background
   }
-  return { ...(await finishArt(buf)), model: cfg.model || cfg.provider, prompt };
+  return { ...(await finishArt(buf)), model: by || cfg.model || cfg.provider, prompt };
 }

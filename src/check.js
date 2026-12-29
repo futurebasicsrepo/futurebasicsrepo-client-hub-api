@@ -14,6 +14,7 @@ import { normalizeTechPack } from './techpack.js';
 import { dataUrlToImageBlock } from './ai.js';
 import { timed, trackedFetch } from './telemetry.js';
 import { googleImageConfig, geminiImage } from './google-ai.js';
+import { groundFor, onGround, cutGround } from './clear-ground.js';
 import { fileURLToPath } from 'node:url';
 
 const { parseIn } = globalThis.FBTP_UNITS;
@@ -97,12 +98,13 @@ export function imageConfig(env = process.env) {
   // which provider goes first for each kind of job (src/google-ai.js says why): edits with reference pictures to Google, pictures from words to OpenAI
   const pick = (want, dflt) => (want === 'google' && google.configured) || (!openai && google.configured) ? 'google' : want === 'openai' && openai ? 'openai' : dflt;
   const route = { edit: pick(env.IMAGE_EDIT_PROVIDER, google.configured ? 'google' : 'openai'), gen: pick(env.IMAGE_GEN_PROVIDER, openai ? 'openai' : 'google') };
-  // a concept's picture from words has its own choice, so it can go to Google while artwork on a clear ground stays with OpenAI:
-  // IMAGE_CONCEPT_PROVIDER, else what the team chose on the side-by-side page (the running service only), else as every picture from words
-  route.concept = pick(env.IMAGE_CONCEPT_PROVIDER || (env === process.env ? ROUTE_CHOICE.concept : ''), route.gen);
+  // a concept's picture from words, and artwork on a clear ground (graphics, motifs), go to Google first when it is connected: IMAGE_CONCEPT_PROVIDER
+  // and IMAGE_ART_PROVIDER, else what the team chose on the Image models page (the running service only), else IMAGE_GEN_PROVIDER, else Google
+  const own = (k, v) => pick(v || (env === process.env ? ROUTE_CHOICE[k] : '') || env.IMAGE_GEN_PROVIDER, google.configured ? 'google' : 'openai');
+  route.concept = own('concept', env.IMAGE_CONCEPT_PROVIDER); route.art = own('art', env.IMAGE_ART_PROVIDER);
   // the newest image model, at high quality, unless the service says otherwise (IMAGE_MODEL, IMAGE_QUALITY); IMAGE_FALLBACK_MODEL is tried once if the first is refused as unknown
   if (openai) return { provider: 'openai', configured: true, model: env.IMAGE_MODEL || 'gpt-image-2.5-sunburst', quality: env.IMAGE_QUALITY || 'high', size: env.IMAGE_SIZE || '1024x1024', fallbackModel: env.IMAGE_FALLBACK_MODEL || 'gpt-image-1.5', google, route, openai: true };
-  if (google.configured) return { provider: 'google', configured: true, model: google.model, quality: env.IMAGE_QUALITY || 'high', size: env.IMAGE_SIZE || '1024x1024', google, route: { edit: 'google', gen: 'google', concept: 'google' }, openai: false };
+  if (google.configured) return { provider: 'google', configured: true, model: google.model, quality: env.IMAGE_QUALITY || 'high', size: env.IMAGE_SIZE || '1024x1024', google, route: { edit: 'google', gen: 'google', concept: 'google', art: 'google' }, openai: false };
   if (env.IMAGE_FIXTURE || env.AI_FIXTURE) return { provider: 'fixture', configured: true, model: 'fixture', note: 'test placeholder, not a real image model' };
   return { provider: 'none', configured: false, model: null, note: 'no image model connected: checks compare the written spec with the photo' };
 }
@@ -136,14 +138,19 @@ async function withFallback(cfg, run) {
 // The two ways every feature draws: a picture from words (openaiImage) and an edit of reference pictures (openaiEdit). Each goes to the provider
 // cfg.route names first, and to the other one if that fails for any reason but a missing key (a refusal on content is not retried elsewhere).
 const canGoogle = cfg => Boolean(cfg?.google?.configured), canOpenai = cfg => cfg?.openai !== false && Boolean(process.env.OPENAI_API_KEY);
+// Google's account out of credit (402): said on Platform health, and for ten minutes OpenAI is asked first, so nobody waits on a refusal each time
+let GOOGLE_OUT = { at: 0, why: '' };
+export const googleCredit = () => (GOOGLE_OUT.at ? { ...GOOGLE_OUT } : null);
+export const googleCreditAgain = () => { GOOGLE_OUT = { at: 0, why: '' }; };
 async function across(first, runGoogle, runOpenai, cfg, what, info = {}) {
+  if (first === 'google' && GOOGLE_OUT.at && Date.now() - GOOGLE_OUT.at < 6e5 && canOpenai(cfg)) first = 'openai';
   const order = first === 'google' ? [['google', runGoogle], ['openai', runOpenai]] : [['openai', runOpenai], ['google', runGoogle]];
   const can = { google: canGoogle(cfg), openai: canOpenai(cfg) }, todo = order.filter(([k]) => can[k]);
   if (!todo.length) throw new Error('No image model is connected');
   let last;
   for (const [k, run] of todo) {
-    try { const t0 = Date.now(), out = await run(); info.by = k; info.ms = Date.now() - t0; if (k !== todo[0][0]) console.warn(JSON.stringify({ level: 'warn', msg: `image ${what}: ${todo[0][0]} failed, ${k} drew it` })); return out; }
-    catch (e) { last = e; if (e.blocked) throw e; console.warn(JSON.stringify({ level: 'warn', msg: `image ${what}: ${k} failed`, status: e.status, err: String(e.message).slice(0, 200) })); }
+    try { const t0 = Date.now(), out = await run(); info.by = k; info.ms = Date.now() - t0; if (k === 'google') googleCreditAgain(); if (Buffer.isBuffer(out)) Object.defineProperty(out, 'drawnBy', { value: (k === 'google' ? cfg?.google?.model : cfg?.model) || k, configurable: true }); if (k !== todo[0][0]) console.warn(JSON.stringify({ level: 'warn', msg: `image ${what}: ${todo[0][0]} failed, ${k} drew it` })); return out; }
+    catch (e) { last = e; if (k === 'google' && (e.status === 402 || /credits are depleted/i.test(String(e.message)))) GOOGLE_OUT = { at: Date.now(), why: 'the Google AI account is out of credit' }; if (e.blocked) throw e; console.warn(JSON.stringify({ level: 'warn', msg: `image ${what}: ${k} failed`, status: e.status, err: String(e.message).slice(0, 200) })); }
   }
   throw last;
 }
@@ -160,10 +167,13 @@ export function imageJob(stack = new Error().stack) {
   return 'Picture';
 }
 const offer = (kind, job, prompt, images, cfg, info, picture) => { try { TRIAL?.offer({ kind, job, prompt, images, size: cfg?.size || '1024x1024', by: info.by, byModel: info.by === 'google' ? cfg?.google?.model : cfg?.model, ms: info.ms, picture }); } catch { /* the trial never stops the work */ } };
-// `job` (optional) names a choice of its own in cfg.route ('concept'); artwork on a clear ground stays with OpenAI, as it does for an edit
+// `job` (optional) names a choice of its own in cfg.route ('concept'). Artwork on a clear ground has its own too (cfg.route.art): Google draws only on
+// a solid ground, so it is asked for one flat colour the artwork does not use, which is then cut out (src/clear-ground.js); one that did not come
+// back on a flat ground counts as a failure, and OpenAI, which draws on a clear ground itself, is asked.
 export async function openaiImage(prompt, cfg, { job = '' } = {}) {
   const label = TRIAL ? imageJob() : '', info = {}, clear = cfg?.background === 'transparent';
-  const out = await across(clear ? 'openai' : cfg?.route?.[job] || cfg?.route?.gen || 'openai', () => geminiImage({ prompt, size: cfg.size, cfg: cfg.google }), () => withFallback(cfg, c => openaiImageOnce(prompt, c)), cfg, 'from words', info);
+  const ground = clear ? groundFor(prompt) : null, google = clear ? async () => cutGround(await geminiImage({ prompt: onGround(prompt, ground), size: cfg.size, cfg: cfg.google }), ground) : () => geminiImage({ prompt, size: cfg.size, cfg: cfg.google });
+  const out = await across(clear ? cfg?.route?.art || 'openai' : cfg?.route?.[job] || cfg?.route?.gen || 'openai', google, () => withFallback(cfg, c => openaiImageOnce(prompt, c)), cfg, 'from words', info);
   if (!clear) offer('words', label, prompt, [], cfg, info, out);
   return out;
 }
