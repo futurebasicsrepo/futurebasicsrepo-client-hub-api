@@ -718,3 +718,9 @@ test('the map of a skate run: everybody and everything to go to is on it, and th
   const g = src('race/game.js'), c = src('race/chart.js'); assert.match(g, /const places = \(\) =>/); assert.match(g, /run\.held = on/); assert.match(g, /if \(!run\.held\) M\.step\(/); assert.match(g, /if \(!run\.held\) for \(const w of minds\.tick/);
   for (const k of ['talk', 'soccer', 'hoops']) assert.ok(c.includes(`'${k}'`), k); for (const k of ['tick', 'open', 'close', 'pick']) assert.match(c, new RegExp(`\\b${k}\\b`)); assert.match(src('race/pads.js'), /X\.map && X\.map\(\)/);
 });
+
+test('the home screen and a run do not dress their parts under the same name', () => {
+  // the words over people's heads once took the name of the home screen's title block, and pulled it into the corner
+  const named = (...files) => new Set(files.flatMap(f => [...src(`race/${f}.js`).matchAll(/class="([^"]*)"/g)].flatMap(m => m[1].match(/fbr-[a-z0-9]+/g) || []))), home = named('home'), run = named('game', 'chart', 'pads'), whole = ['fbr-screen', 'fbr-load'];
+  assert.ok(home.has('fbr-words') && run.has('fbr-bubbles')); assert.deepEqual([...home].filter(k => run.has(k) && !whole.includes(k)), []);
+});

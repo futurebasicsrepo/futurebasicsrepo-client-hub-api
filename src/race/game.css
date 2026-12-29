@@ -428,5 +428,5 @@
 @media (prefers-reduced-motion:reduce){.fbr-places{animation:none}}
 
 /* what people on the pavement say, over their heads */
-.fbr-words{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}.fbr-words p{position:absolute;left:0;top:0;margin:0;max-width:220px;width:max-content;padding:7px 12px 8px;border-radius:15px;background:#fff;color:#141416;font-size:15px;font-weight:600;line-height:1.2;text-align:center;opacity:0;transition:opacity .14s;will-change:transform;transform-origin:50% 100%;box-shadow:0 6px 20px rgba(0,0,0,.28)}.fbr-words p.on{opacity:1}.fbr-words p::after{content:"";position:absolute;left:50%;bottom:-5px;width:12px;height:12px;margin-left:-6px;background:inherit;border-radius:0 0 3px 0;transform:rotate(45deg)}
-.fbr-hud:is(.soccer,.talk,.mapped) .fbr-words{display:none}
+.fbr-bubbles{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}.fbr-bubbles p{position:absolute;left:0;top:0;margin:0;max-width:220px;width:max-content;padding:7px 12px 8px;border-radius:15px;background:#fff;color:#141416;font-size:15px;font-weight:600;line-height:1.2;text-align:center;opacity:0;transition:opacity .14s;will-change:transform;transform-origin:50% 100%;box-shadow:0 6px 20px rgba(0,0,0,.28)}.fbr-bubbles p.on{opacity:1}.fbr-bubbles p::after{content:"";position:absolute;left:50%;bottom:-5px;width:12px;height:12px;margin-left:-6px;background:inherit;border-radius:0 0 3px 0;transform:rotate(45deg)}
+.fbr-hud:is(.soccer,.talk,.mapped) .fbr-bubbles{display:none}
