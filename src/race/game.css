@@ -393,7 +393,7 @@
 .fbr-face i.on,.fbr-man.on{background:rgba(255,255,255,.95);color:#141416;border-color:#fff;transform:scale(.93)}
 .fbr-hud:not(.soccer) .fbr-btns.fbr-btns,.fbr-hud.soccer :is(.fbr-face,.fbr-man),.fbr-goal[hidden]{display:none}
 .fbr-skate{--pads:calc(max(16px,env(safe-area-inset-bottom)) + clamp(172px,48vw,214px) + 64px)}
-.fbr-skate .fbr-bal{bottom:var(--pads)}.fbr-bal.tall{transform:rotate(-90deg)}
+.fbr-skate .fbr-bal{bottom:var(--pads)}
 .fbr .fbr-skate:not(.soccer) .fbr-hop{bottom:calc(var(--pads) + 4px)}
 .fbr-skate .fbr-top b.hurry{color:#ff8a7a}
 .fbr-skate .fbr-speed{left:max(14px,env(safe-area-inset-left));transform:none;bottom:calc(max(18px,env(safe-area-inset-bottom)) + clamp(88px,25vw,128px) + 22px)}
@@ -403,3 +403,30 @@
 @media (max-height:500px) and (orientation:landscape){.fbr-face{width:min(196px,54vh)}.fbr-man{bottom:max(16px,env(safe-area-inset-bottom));right:calc(max(12px,env(safe-area-inset-right)) + min(196px,54vh) + 8px)}.fbr .fbr-skate:not(.soccer) .fbr-hop{bottom:max(14px,env(safe-area-inset-bottom))}.fbr-skate .fbr-bal{bottom:84px}}
 .fbr-skate .fbr-tip{left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:12px 18px;border-radius:16px;background:rgba(20,20,22,.74);text-shadow:none}
 @media (max-height:500px) and (orientation:landscape){.fbr-skate .fbr-tip{top:auto;bottom:84px}.fbr-skate .fbr-speed{left:calc(max(14px,env(safe-area-inset-left)) + clamp(88px,25vw,128px) + 14px);bottom:max(18px,env(safe-area-inset-bottom))}}
+/* the map in a skate run (chart.js): the round one in the corner with the way underneath, and the big one the run waits behind */
+.fbr-nav{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 116px);display:grid;justify-items:end;gap:7px;pointer-events:none}
+.fbr .fbr-dial{width:112px;height:112px;padding:0;border:0!important;border-radius:50%;background:none!important;pointer-events:auto;cursor:pointer;box-shadow:0 8px 26px rgba(0,0,0,.34)}
+.fbr-dial canvas{display:block;width:100%;height:100%;border-radius:50%}
+.fbr-way{margin:0;display:flex;align-items:center;gap:7px;max-width:190px;padding:6px 12px 6px 7px;border-radius:999px;background:#f6c343;color:#141416;white-space:nowrap}.fbr-way[hidden]{display:none}
+.fbr-way i{width:24px;height:24px;border-radius:50%;background:#141416;display:grid;place-items:center;transition:transform .16s linear}.fbr-way svg{width:15px;height:15px;fill:#f6c343}
+.fbr-way b{display:block;font-size:12.5px;line-height:1.1;font-weight:700;max-width:138px;overflow:hidden;text-overflow:ellipsis}.fbr-way small{display:block;font:600 11px/1.1 var(--mono);margin-top:2px}
+.fbr-skate:not(.soccer) .fbr-job{top:calc(max(12px,env(safe-area-inset-top)) + 280px)}
+.fbr-hud.soccer .fbr-nav,.fbr-hud.mapped :is(.fbr-face,.fbr-man,.fbr-stick,.fbr-speed,.fbr-hop,.fbr-call,.fbr-combo,.fbr-bal,.fbr-msg,.fbr-tip,.fbr-nav,.fbr-top,.fbr-job,.fbr-where){display:none}
+.fbr-chart{position:absolute;inset:0;background:#24272b;pointer-events:auto;z-index:6;overflow:hidden}.fbr-places{animation:fbr-pop .35s var(--ease)}.fbr-chart[hidden]{display:none}
+.fbr-chart canvas{pointer-events:auto}.fbr-chart>canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.fbr-chart header{position:absolute;left:16px;right:16px;top:max(14px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.fbr-chart header div{padding:10px 16px;border-radius:16px;background:rgba(20,20,22,.82)}.fbr-chart header small{display:block;font-size:12px;opacity:.75}.fbr-chart header b{font-size:20px;letter-spacing:-.02em}
+.fbr .fbr-chart header button{width:48px;height:48px;border-radius:50%;border:0!important;background:#fff!important;color:#141416!important;font-size:17px;cursor:pointer;pointer-events:auto}
+.fbr-places{position:absolute;left:0;right:0;bottom:0;max-height:44%;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(max(14px,env(safe-area-inset-bottom)) + 2px);border-radius:24px 24px 0 0;background:rgba(16,16,19,.93);display:grid;gap:7px;pointer-events:auto;touch-action:pan-y}
+.fbr-places p{margin:0 4px 3px;font-size:17px;font-weight:600}
+.fbr .fbr-places button{display:flex;align-items:center;gap:12px;width:100%;padding:9px 14px 9px 9px;border:1.5px solid transparent!important;border-radius:16px;background:rgba(255,255,255,.08)!important;color:#fff!important;text-align:left;font:inherit;cursor:pointer}
+.fbr .fbr-places button.on{border-color:#f6c343!important}.fbr-places button:disabled{opacity:.5;cursor:default}.fbr-places canvas{width:36px;height:36px;flex:none}
+.fbr-places span{flex:1;min-width:0}.fbr-places b{display:block;font-size:16px;line-height:1.2}.fbr-places small{display:block;font-size:13px;opacity:.75;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fbr-places i{font:600 12.5px/1 var(--mono);color:#f6c343}
+.fbr :is(.fbr-dial,.fbr-places button,.fbr-chart header button):focus-visible{outline:2.5px solid #fff;outline-offset:3px}
+@media (min-width:820px){.fbr-places{left:auto;right:18px;bottom:18px;width:380px;max-height:62%;border-radius:24px}.fbr .fbr-dial{width:138px;height:138px}.fbr-skate:not(.soccer) .fbr-job{top:calc(max(12px,env(safe-area-inset-top)) + 310px)}}
+@media (max-height:500px) and (orientation:landscape){.fbr-nav{top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:auto;left:50%;transform:translateX(92px);width:auto;display:flex;align-items:center}.fbr .fbr-dial{width:88px;height:88px}.fbr-places{left:auto;right:12px;bottom:12px;top:74px;max-height:none;width:320px;border-radius:20px;align-content:start}.fbr-skate:not(.soccer) .fbr-job{top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:12px}}
+@media (prefers-reduced-motion:reduce){.fbr-places{animation:none}}
+
+/* what people on the pavement say, over their heads */
+.fbr-words{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}.fbr-words p{position:absolute;left:0;top:0;margin:0;max-width:220px;width:max-content;padding:7px 12px 8px;border-radius:15px;background:#fff;color:#141416;font-size:15px;font-weight:600;line-height:1.2;text-align:center;opacity:0;transition:opacity .14s;will-change:transform;transform-origin:50% 100%;box-shadow:0 6px 20px rgba(0,0,0,.28)}.fbr-words p.on{opacity:1}.fbr-words p::after{content:"";position:absolute;left:50%;bottom:-5px;width:12px;height:12px;margin-left:-6px;background:inherit;border-radius:0 0 3px 0;transform:rotate(45deg)}
+.fbr-hud:is(.soccer,.talk,.mapped) .fbr-words{display:none}

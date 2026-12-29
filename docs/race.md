@@ -304,7 +304,8 @@ LOVE Park to the Art Museum, and San Francisco's California Street, from Nob Hil
 screen, and the Skate tab goes to them.
 
 - **What the player does:** goes where they like. The skater rolls on their own and turns the way the stick points: down the street, over the
-  kerb, across a square, between the parked cars, right round and back again. Up pushes harder, down slows and stops. Nobody steers for them,
+  kerb, across a square, between the parked cars, right round and back again. **The stick is the speed:** hands off is a gentle roll (about 9 mph), the
+  further up the faster (to about 23 mph on the flat, more down a hill), and down slows and stops. Nobody steers for them,
   except in the moment after **Grind** is pressed. The city is real to them: buildings, trees, lamps, cars, hedges and trucks are gone round
   or hit; benches, planters, ledges, steps and handrails can be skated; people on the pavement are brushed past.
 - **How long:** two minutes, which a combo or a trick in the air may finish past. **Free skate** on the home screen has no clock: it ends with
@@ -318,9 +319,10 @@ screen, and the Skate tab goes to them.
   - **Grab** (right): one press pops and grabs; it pays for as long as it is held, and is let go in time for the ground by itself.
   - **Grind** (top): finds the nearest edge ahead, steers to it, pops at the right moment and comes down on it. Held at a slant to a wall, it
     is a wallride.
-  - **Manual:** held, and balanced with the stick up and down.
-  - **Which one:** the stick as the button is pressed, or the thumb slid off the button in a direction (in the lists below, the same direction
-    means the same trick either way). In the air the stick held over turns the skater.
+  - **Manual:** held, and balanced with the stick left and right, like a grind.
+  - **Which one:** the thumb slid off the button in a direction, or the stick left, right or down as the button is pressed (the same direction means
+    the same trick either way). Up on the stick is only speed, so the tricks listed as up are slid for (Q on a keyboard, the right stick on a
+    controller). In the air the stick held over turns the skater.
   - **A game controller** does the same with its four face buttons; its shoulders turn in the air and its triggers are Manual. **Keys:** arrows or
     WASD, Space, J flip, L grab, I grind, M manual, Z and C to turn in the air, E to hop off, R for the radio.
   - A quick tap is never lost and a button never stays held: a press is remembered until the next frame reads it, and what is held is checked
@@ -339,6 +341,9 @@ screen, and the Skate tab goes to them.
   `city` makes one from a course, the real buildings (`real/<city>.json`), and what `city.js` and `skate.js` say they have put down (`solids`:
   whatever is added to a street has to be added there too, or it can be skated through). `step` is one moment, the same at 15 frames a second as
   at 120; `auto` is a player the tests and nobody else use. Boxed into a corner for most of a second, the skater is put back where there was room.
+- **What is raised is ridden at its height.** A landmark is a model, so its paving, steps and bases are measured from the model itself when the street
+  is built (`FBRoam.survey`): flat parts up to head height are ground, anything standing on them is solid. A fountain's rim can be ground all
+  the way round, and its water is a splash.
 - **The steps:** `skate.steps` in `cities.mjs`: metres along, metres off the middle, how many. A bank up, a paved square, the steps, a stone
   cheek with steel edges on each side and a handrail down the middle. A test keeps them clear of buildings, the road and the courts.
 - **The ledges and the ramps** (`src/race/park.js`): ledges of granite, poured concrete or plywood with steel edges; round, square and
@@ -445,6 +450,44 @@ something of theirs to wear (a beanie or a tee, chosen on the Crew screen and wo
   Crew screen are taken in the game (`film.mjs --only crew-`).
 - **Adding somebody:** a line in `CAST`, their body in `crew.py` and `crew-textures.mjs`, and their picture.
 
+### Finding your way: the map in the corner
+
+A round map in the corner of a skate run turns with the skater and shows who has something to ask, the soccer cage, the hoops court, and
+where a bag is to go. Pressed (or N, or the button at the left of a controller), it opens the whole neighbourhood and the run waits: drag and
+pinch it, or pick from the "Where to?" list. What is picked, or a job that has a place, is the destination: a line on both maps, white
+arrows on the ground, and its name with an arrow and how far. It is drawn from the same OpenStreetMap streets and buildings as the city
+(`src/race/chart.js`), so it needs no key. Somebody passed by, or a game that was left, is offered again after going 38 m away.
+
+### The people on the street of a skate run
+
+The nearest 12 to 38 people (by how strong the device is) are real figures going about their day: walking, waiting, on the phone, talking.
+Further off, the city's small figures stand in their places. `src/race/crowd.js` has two halves:
+
+- **What they do** (`minds`, no browser in it, tested): they look at the board as it nears; they step out of its way when it is heading for
+  them, about a second before it arrives; brushed against, they put their hands up and say so, and the board is slowed and put aside; they
+  cheer a trick of 450 points or a combo of 1,500, ask after a fall, and pass a remark to somebody who stops beside them. Pauses are kept
+  between remarks, so a street is not a chorus. Walkers keep to the pavement and round what stands on it.
+- **How they look** (`create`): ten people (`src/race/real/walk-<who>.glb`, made by `scripts/race/skater/crowd.py` and `crowd-atlas.mjs`
+  from MakeHuman's CC0 bodies and clothes, about 3,150 triangles and one picture each). The code that moves the players in the cage
+  (`player.js`) is run once for each thing they do and kept as a strip of poses, which the graphics chip plays back, so a crowd costs about
+  half a millisecond a frame. Some of each person's clothes take a colour, so no two that pass look the same.
+
+### What people say
+
+Everybody speaks out loud: the crew say every line of theirs, with lips and hands that go with it, and the people on the street shout, laugh
+and chat from where they are standing, with the words over their heads. With the sound off the words are shown alone. The voices are made ahead
+of time by an open voice model (Kokoro 82M, Apache 2.0) from the words in `src/race/story.js` and `scripts/race/voices/crowd-lines.json`:
+`src/race/voices/<speaker>.mp3`, and `voices.json` with where each line starts, how long it is, and its words. `src/race/voice.js` plays them.
+**After changing a line, make the voices again** (`scripts/race/voices/lines.mjs`, then `voices.py`; a test compares the words).
+The crew's mouths open by a shape packed in their models (`open`, from MakeHuman's own "mouth open").
+
+### What grows by the kerb
+
+`src/race/green.js`: hedges, cast stone tubs of flowers, and café tables with chairs under umbrellas. A hedge near the board is made of some
+hundreds of sprigs of leaves over a dark core; further off it is the core alone with leaves pictured on it. The leaves and flowers are drawn in
+the browser. LOVE Park has granite slabs in rings, a basin of stone blocks, and water with small waves crossing it (`granites`, `pool` in
+`city.js`), and so do the other fountains.
+
 ### Hills
 
 California Street falls 84 metres in 1.4 km, in blocks as steep as 20%. The files that build a city know nothing about hills: they build it flat,
@@ -518,6 +561,10 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The skate run: how the board rides, its buttons, and its picture | `src/race/roam.js`, `src/race/pads.js`, `src/race/skate.js` |
 | Hopping off: the people, then each game's rules and its picture | `src/race/player.js`; `src/race/soccer.js`, `src/race/pitch.js`; `src/race/hoops.js`, `src/race/court.js` |
 | The crew: who they are and what they ask, and the talk on the street | `src/race/story.js`, `src/race/folk.js`; `src/race/real/crew-<who>.glb` |
+| The map in the corner of a skate run | `src/race/chart.js` |
+| The people on the street, and their models | `src/race/crowd.js`; `src/race/real/walk-<who>.glb`, made by `scripts/race/skater/crowd.py` and `crowd-atlas.mjs` |
+| What everybody says | `src/race/voice.js`; `src/race/voices/`, made by `scripts/race/voices/` |
+| Hedges, flowers and café tables | `src/race/green.js` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
 | Cars parked along an everyday street | `src/race/parked.js` |

@@ -33,6 +33,17 @@ hair = wear(f"hair/{P['hair']}/{P['hair']}.mhclo", 'Hair') if P['hair'] else Non
 def only(o):
     bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
 if body.data.shape_keys: TargetService.bake_targets(body)
+# the mouth open, for talking (src/race/voice.js): MakeHuman's own shape for each mix of features, kept beside the skin until nothing more is cut away (a
+# little under half of it: as wide as a word asks for)
+import gzip
+from bl_ext.user_default.mpfb.services.locationservice import LocationService
+gape = body.data.attributes.new('gape', 'FLOAT_VECTOR', 'POINT')
+for kind, share in P['mix'].items():
+    if share:
+        with gzip.open(os.path.join(LocationService.get_mpfb_data('targets'), 'expression', 'units', kind, 'mouth-open.target.gz'), 'rt') as f:
+            for row in f:
+                q = row.split()
+                if len(q) == 4 and q[0].isdigit(): d = gape.data[int(q[0])]; x, y, z = (float(v) * 0.1 * share * 0.42 for v in q[1:]); d.vector = d.vector + Vector((x, -z, y))
 only(body)
 for m in [m for m in body.modifiers if m.type == 'MASK']: bpy.ops.object.modifier_apply(modifier=m.name)
 
@@ -73,10 +84,13 @@ if not hair:                                                                    
 HIP = float(os.environ.get('HIP', '0') or 0); bpy.context.view_layer.update(); high = lambda: max((o.matrix_world @ v.co).z for o in D.objects if o.type == 'MESH' for v in o.data.vertices); low = lambda: min((o.matrix_world @ v.co).z for o in D.objects if o.type == 'MESH' for v in o.data.vertices)
 rig.location.z -= low(); bpy.context.view_layer.update(); hip = (rig.matrix_world @ rig.data.bones['thigh_l'].head_local).z; tall = high()
 if HIP: rig.scale = rig.scale * (HIP / hip); rig.location = rig.location * (HIP / hip); bpy.context.view_layer.update(); rig.location.z -= low(); bpy.context.view_layer.update()
+moves = [Vector(d.vector) for d in body.data.attributes['gape'].data]; body.data.attributes.remove(body.data.attributes['gape']); body.shape_key_add(name='Basis', from_mix=False); key = body.shape_key_add(name='open', from_mix=False)
+for i, v in enumerate(moves): key.data[i].co = body.data.vertices[i].co + v
+print('MOUTH', WHO, 'opens', round(max(v.length for v in moves), 4), 'moving', sum(v.length > 1e-5 for v in moves), 'of', len(moves))
 bpy.ops.object.select_all(action='DESELECT')
 for o in D.objects:
     if o.type in ('MESH', 'ARMATURE'): o.select_set(True)
 bpy.context.view_layer.objects.active = rig; bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 print('PERSON', WHO, 'height', round(tall, 3), 'hip', round(hip, 4), 'size', round(hip / HIP, 3) if HIP else '-', 'tris', {o.name.split('.')[-1]: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in D.objects if o.type == 'MESH'})
 bpy.ops.object.select_all(action='SELECT')
-bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_image_format='AUTO', export_animations=False, export_skins=True, export_morph=False, export_tangents=False, export_yup=True, export_apply=False, export_materials='EXPORT', export_cameras=False, export_lights=False)
+bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_image_format='AUTO', export_animations=False, export_skins=True, export_morph=True, export_morph_normal=False, export_try_sparse_sk=True, export_tangents=False, export_yup=True, export_apply=False, export_materials='EXPORT', export_cameras=False, export_lights=False)

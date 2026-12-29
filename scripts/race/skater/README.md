@@ -45,3 +45,12 @@ for who in …; do HIP=0.978 blender -b --python crew.py -- <assets> <out> $who 
 ```
 
 Only what the clothes leave bare is kept of each skin; the rest of the picture is plain colour.
+
+## The people on the street
+
+Ten lighter people (`crowd.json` says who, and which of their clothes take a colour), for `src/race/crowd.js`:
+
+```sh
+blender -b --python crowd.py -- <assets> <out> <who>          # the body, dressed, about 3,150 triangles
+MODULES=<node modules with gltf-transform> node crowd-atlas.mjs <assets> <out> <who...>     # one picture each, to src/race/real/walk-<who>.glb
+```
