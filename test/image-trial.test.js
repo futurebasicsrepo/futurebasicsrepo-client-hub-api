@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { imageTrial, trialTally, trialJpeg } from '../src/image-trial.js';
 import { geminiImage, googleImageConfig, setGoogleImageChoice, takesImageSize, imageModelName, NANO_BANANA_3, PRO_IMAGE } from '../src/google-ai.js';
-import { imageConfig, imageJob, openaiEdit, openaiImage, setImageRouteChoice, setImageTrial } from '../src/check.js';
+import { imageConfig, imageJob, openaiEdit, openaiImage, setImageRouteChoice, setImageTrial, googleCredit, googleCreditAgain } from '../src/check.js';
 import { cleanImageModels } from '../src/lab-image-trial-routes.js';
+import { groundFor } from '../src/clear-ground.js';
 
 const KEY = 'AIza' + 'x'.repeat(35);
 const png = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: '#c33' } }).png().toBuffer();
@@ -39,15 +40,15 @@ test('the model chosen on the page applies to the running service only, and a mo
   } finally { setGoogleImageChoice({}); for (const [n, v] of [['GEMINI_API_KEY', keep.k], ['GEMINI_IMAGE_MODEL', keep.m]]) { if (v === undefined) delete process.env[n]; else process.env[n] = v; } }
 });
 
-test('a concept\'s picture from words has its own choice of provider', () => {
+test('a new concept\'s picture and a graphic go to Google first when it is connected; the service or the team can say OpenAI', () => {
   const both = { OPENAI_API_KEY: 'k', GEMINI_API_KEY: KEY };
-  assert.deepEqual(imageConfig(both).route, { edit: 'google', gen: 'openai', concept: 'openai' });
-  assert.deepEqual(imageConfig({ ...both, IMAGE_CONCEPT_PROVIDER: 'google' }).route, { edit: 'google', gen: 'openai', concept: 'google' });
-  assert.equal(imageConfig({ ...both, IMAGE_GEN_PROVIDER: 'google' }).route.concept, 'google', 'it follows every picture from words when it is not said');
-  assert.equal(imageConfig({ OPENAI_API_KEY: 'k', IMAGE_CONCEPT_PROVIDER: 'google' }).route.concept, 'openai', 'Google is not chosen without its key');
-  assert.equal(imageConfig({ GEMINI_API_KEY: KEY, IMAGE_PROVIDER: 'google' }).route.concept, 'google');
-  setImageRouteChoice({ concept: 'google' });
-  try { assert.equal(imageConfig(both).route.concept, 'openai', 'the page\'s choice is the running service\'s, not another env\'s'); } finally { setImageRouteChoice({}); }
+  assert.deepEqual(imageConfig(both).route, { edit: 'google', gen: 'openai', concept: 'google', art: 'google' });
+  assert.deepEqual(imageConfig({ ...both, IMAGE_CONCEPT_PROVIDER: 'openai', IMAGE_ART_PROVIDER: 'openai' }).route, { edit: 'google', gen: 'openai', concept: 'openai', art: 'openai' });
+  assert.equal(imageConfig({ ...both, IMAGE_GEN_PROVIDER: 'openai' }).route.concept, 'openai', 'one setting for every picture from words still covers it');
+  const alone = imageConfig({ OPENAI_API_KEY: 'k', IMAGE_CONCEPT_PROVIDER: 'google', IMAGE_ART_PROVIDER: 'google' }).route; assert.deepEqual([alone.concept, alone.art], ['openai', 'openai'], 'Google is not chosen without its key');
+  const g = imageConfig({ GEMINI_API_KEY: KEY, IMAGE_PROVIDER: 'google' }).route; assert.deepEqual([g.concept, g.art], ['google', 'google']);
+  setImageRouteChoice({ concept: 'openai', art: 'openai' });
+  try { assert.equal(imageConfig(both).route.concept, 'google', 'the page\'s choice is the running service\'s, not another env\'s'); } finally { setImageRouteChoice({}); }
 });
 
 test('the job is named from the file that asked', () => {
@@ -68,12 +69,12 @@ test('each picture really drawn is offered to the trial with the same words and 
     assert.equal(offers.length, 1); assert.match(urls[0], /gemini-3-pro-image-preview/);
     assert.deepEqual([offers[0].kind, offers[0].by, offers[0].byModel, offers[0].images.length, offers[0].size, offers[0].prompt], ['edit', 'google', PRO_IMAGE, 2, '1024x1536', 'as a photograph']);
     assert.ok(Buffer.isBuffer(offers[0].picture) && typeof offers[0].job === 'string' && offers[0].job.length > 0);
-    // a concept's picture from words: OpenAI as before, Google first once chosen
-    await openaiImage('a heavy tee', cfg, { job: 'concept' }); assert.match(urls.at(-1), /api\.openai\.com\/v1\/images\/generations/); assert.deepEqual([offers[1].kind, offers[1].by], ['words', 'openai']);
-    await openaiImage('a heavy tee', { ...cfg, route: { ...cfg.route, concept: 'google' } }, { job: 'concept' }); assert.match(urls.at(-1), /googleapis/); assert.equal(offers[2].by, 'google');
-    // not offered, and not sent to Google: artwork on a clear ground, and an edit inside a painted mask
+    // a concept's picture from words: Google first, OpenAI when the team says so
+    await openaiImage('a heavy tee', cfg, { job: 'concept' }); assert.match(urls.at(-1), /googleapis/); assert.deepEqual([offers[1].kind, offers[1].by], ['words', 'google']);
+    await openaiImage('a heavy tee', { ...cfg, route: { ...cfg.route, concept: 'openai' } }, { job: 'concept' }); assert.match(urls.at(-1), /api\.openai\.com\/v1\/images\/generations/); assert.equal(offers[2].by, 'openai');
+    // not offered to the trial: artwork on a clear ground, and an edit inside a painted mask (which Google cannot take)
     const n = offers.length;
-    await openaiImage('a crest', { ...cfg, background: 'transparent', route: { ...cfg.route, gen: 'google' } }); assert.match(urls.at(-1), /api\.openai\.com/);
+    await openaiImage('a crest', { ...cfg, background: 'transparent', route: { ...cfg.route, art: 'openai' } }); assert.match(urls.at(-1), /api\.openai\.com/);
     await openaiEdit({ images: [png], prompt: 'only here', cfg, mask: png }); assert.match(urls.at(-1), /api\.openai\.com\/v1\/images\/edits/);
     assert.equal(offers.length, n);
     // a trial that throws never stops the work
@@ -107,6 +108,30 @@ test('what was picked is counted by job', () => {
 });
 
 test('what is kept of the choice is cleaned: off unless said, Nano Banana 3 on trial, forty pairs', () => {
-  assert.deepEqual(cleanImageModels(null), { trial: { on: false, model: NANO_BANANA_3, max: 40, note: '' }, use: { references: false, concept: false } });
-  assert.deepEqual(cleanImageModels({ trial: { on: 'yes', model: 'x y', max: 9999 }, use: { references: true, concept: 1 } }), { trial: { on: false, model: NANO_BANANA_3, max: 200, note: '' }, use: { references: true, concept: false } });
+  assert.deepEqual(cleanImageModels(null), { trial: { on: false, model: NANO_BANANA_3, max: 40, note: '' }, use: { references: false, conceptOpenai: false, artOpenai: false } });
+  assert.deepEqual(cleanImageModels({ trial: { on: 'yes', model: 'x y', max: 9999 }, use: { references: true, concept: true, artOpenai: 1 } }), { trial: { on: false, model: NANO_BANANA_3, max: 200, note: '' }, use: { references: true, conceptOpenai: false, artOpenai: false } });
+});
+
+test('a graphic is drawn by Google on one flat colour, which is cut out; anything else, and OpenAI draws it', async () => {
+  const keep = { k: process.env.GEMINI_API_KEY, o: process.env.OPENAI_API_KEY, f: globalThis.fetch, w: console.warn }, seen = [];
+  const pic = (ground, extra = '') => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="800" height="800" fill="${ground}"/><circle cx="400" cy="400" r="250" fill="#ffffff"/><circle cx="400" cy="400" r="60" fill="${ground}"/>${extra}</svg>`)).jpeg({ quality: 90 }).toBuffer();
+  const clearPng = await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 10, g: 20, b: 30, alpha: 1 } } }).png().toBuffer(); let google = async () => picture(await pic('#ff00ff'));
+  const at = async (b, x, y) => { const { data, info } = await sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)]; };
+  try {
+    console.warn = () => {}; process.env.GEMINI_API_KEY = KEY; process.env.OPENAI_API_KEY = 'sk-test'; googleCreditAgain();
+    globalThis.fetch = async (url, o) => { const g = /googleapis/.test(String(url)); seen.push([g ? 'google' : 'openai', JSON.parse(o.body)]); return g ? google() : json({ data: [{ b64_json: clearPng.toString('base64') }] }); };
+    const cfg = { ...imageConfig({ OPENAI_API_KEY: 'sk-test', GEMINI_API_KEY: KEY }), size: '1024x1024', format: 'png', background: 'transparent' }, words = 'A white ring, in white and navy, on a fully transparent background: no garment.';
+    let out = await openaiImage(words, cfg); const said = seen[0][1].contents[0].parts[0].text;
+    assert.deepEqual(seen.map(x => x[0]), ['google']); assert.match(said, /flat (cyan|magenta) \(#/); assert.doesNotMatch(said, /transparent/); assert.equal(out.drawnBy, PRO_IMAGE);
+    google = async () => picture(await pic(/#[0-9A-F]{6}/.exec(said)[0])); out = await openaiImage(words, cfg);
+    assert.equal((await at(out, 10, 10))[3], 0, 'the ground is gone'); assert.equal((await at(out, 400, 400))[3], 0, 'and out of the hole in the middle'); assert.deepEqual((await at(out, 400, 250)).map(v => v > 245), [true, true, true, true], 'white ink stays');
+    // drawn on white, or as a scene: OpenAI, which draws on a clear ground itself, is asked
+    seen.length = 0; google = async () => picture(await pic('#ffffff')); out = await openaiImage(words, cfg); assert.deepEqual(seen.map(x => x[0]), ['google', 'openai']); assert.equal(seen[1][1].background, 'transparent'); assert.ok(out.equals(clearPng));
+    // no credit on the Google account: OpenAI draws, and is asked first for a while instead of waiting on a refusal each time
+    seen.length = 0; google = async () => json({ error: { code: 402, message: 'Your prepayment credits are depleted.' } }, 402); await openaiImage(words, cfg); assert.match(googleCredit().why, /out of credit/); await openaiImage(words, cfg); assert.deepEqual(seen.map(x => x[0]), ['google', 'openai', 'openai']);
+  } finally { googleCreditAgain(); globalThis.fetch = keep.f; console.warn = keep.w; for (const [n, v] of [['GEMINI_API_KEY', keep.k], ['OPENAI_API_KEY', keep.o]]) { if (v === undefined) delete process.env[n]; else process.env[n] = v; } }
+});
+
+test('the ground is a colour the graphic does not use', () => {
+  assert.equal(groundFor('a forest green pine').name, 'magenta'); assert.equal(groundFor('a purple iris').name, 'green'); assert.notEqual(groundFor('pink flamingo, green palms').name, 'green'); assert.equal(groundFor('ink #1f3a5f on #f2ebdd').name, 'magenta'); assert.equal(groundFor('').name, 'magenta');
 });

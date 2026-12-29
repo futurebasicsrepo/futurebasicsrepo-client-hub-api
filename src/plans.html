@@ -85,16 +85,22 @@ details{border-top:1px solid var(--line)}details:last-of-type{border-bottom:1px 
     const im=[...document.querySelectorAll('#show img')];let k=0;if(!matchMedia('(prefers-reduced-motion:reduce)').matches)setInterval(()=>{if(document.hidden)return;im[k].classList.remove('on');k=(k+1)%im.length;im[k].classList.add('on')},3600);
     $('#tops').innerHTML=P.topups.map(t=>`<button class="top" data-fb-done="off" type="button" data-top="${t.credits}" ${ME&&!own()?'disabled':''}><b>${n(t.credits)}</b><span>credits for ${usd(t.cents)}</span></button>`).join('')}
   async function act(b,fn){const was=b.textContent;b.disabled=true;say('');try{const r=await fn();if(r.checkoutUrl){location.href=r.checkoutUrl;return}ME=r;paint();const c=own();say(r.startsAt?`Done. Your change starts ${day(r.startsAt)}.`:`You are on ${c.name}.`,'good')}catch(x){b.disabled=false;b.textContent=was;say(x.message,'bad')}window.scrollTo({top:0,behavior:'smooth'})}
-  const join=()=>{location.href='/join?for=lab'};
+  // signed out, what was pressed goes along through sign-up (src/join.html), which comes back here with ?buy= or ?credits= to pay for it
+  const join=(b={})=>{location.href='/join?for=lab'+(b.plan&&b.plan!=='free'?`&plan=${b.plan}&every=${EVERY}`:b.top?`&credits=${b.top}`:'')};
+  async function buy(q){const plan=P.plans.find(p=>p.id===q.get('buy')&&p.monthCents),top=P.topups.find(t=>String(t.credits)===q.get('credits'));if(!plan&&!top)return;
+    if(q.get('every')==='year'||q.get('every')==='month')EVERY=q.get('every');history.replaceState(null,'','/pricing');if(!ME)return join({plan:plan?.id,top:top?.credits});paint();
+    const b=document.querySelector(plan?`[data-plan="${plan.id}"]`:`[data-top="${top.credits}"]`);if(!b||b.disabled)return;
+    if(plan&&own()?.plan!=='free'){say(`You are on ${own().name}. Press “${b.textContent}” to change your plan.`);return} // a paid plan changes, and charges, only when its button is pressed here
+    say('Opening the payment page…');b.click()}
   document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
     if(b.dataset.every){EVERY=b.dataset.every;paint();return}
-    if(b.dataset.plan){if(!ME)return join();const c=own();if(b.dataset.plan==='free'&&!confirm(`Move to Free? ${c.name} stays open until ${day(c.renewsAt)}, and your work is kept.`))return;return act(b,()=>b.textContent==='Keep this plan'?api('/v1/client/lab/plan/keep',{}):api('/v1/client/lab/plan',{plan:b.dataset.plan,every:EVERY}))}
-    if(b.dataset.top){if(!ME)return join();return act(b,()=>api('/v1/client/lab/topup',{credits:Number(b.dataset.top)}))}
+    if(b.dataset.plan){if(!ME)return join(b.dataset);const c=own();if(b.dataset.plan==='free'&&!confirm(`Move to Free? ${c.name} stays open until ${day(c.renewsAt)}, and your work is kept.`))return;return act(b,()=>b.textContent==='Keep this plan'?api('/v1/client/lab/plan/keep',{}):api('/v1/client/lab/plan',{plan:b.dataset.plan,every:EVERY}))}
+    if(b.dataset.top){if(!ME)return join(b.dataset);return act(b,()=>api('/v1/client/lab/topup',{credits:Number(b.dataset.top)}))}
     if('cancel' in b.dataset){const c=own();if(confirm(`Cancel ${c.name}? It stays open until ${day(c.renewsAt)}, then your room moves to Free. Your work is kept.`))act(b,()=>api('/v1/client/lab/plan/cancel',{}))}
     if('keep' in b.dataset)act(b,()=>api('/v1/client/lab/plan/keep',{}))});
   try{const all=await api('/v1/pricing');P=all.labPlans;if(!P){location.reload();return}if(all.single)$('#packPr').textContent=usd(all.single.amountCents);if(all.membership){$('#memberBox').hidden=false;$('#memberPr').textContent=usd(all.membership.amountCents);$('#memberGo').href=all.membership.url}if(all.design)$('#talk').href=all.design.contactUrl;
     if(T){const q=new URLSearchParams(location.search),back=q.get('paid');try{ME=back?await api('/v1/client/lab/plan/landed',{session:back}):await api('/v1/client/lab');if(!ME.open){ME=null;say('Confirm your email in your hub first, and the Design Lab opens on your room.')}if(own()?.every)EVERY=own().every;if(back){history.replaceState(null,'','/pricing');say(ME?.paid?`Thank you. You have ${n(ME.meter.left)} credits.`:'Your payment has not landed yet. Give it a minute, then reload.',ME?.paid?'good':'')}}catch{ME=null}}
-    paint();rest()}catch(x){say('The prices could not be loaded. Reload the page.','bad')}
+    paint();rest();await buy(new URLSearchParams(location.search))}catch(x){say('The prices could not be loaded. Reload the page.','bad')}
 })();
 </script>
 </body>

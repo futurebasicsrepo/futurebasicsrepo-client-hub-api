@@ -79,14 +79,14 @@
     // A link from us can carry the person's details: /join?name=Alex&email=alex@brand.com&company=Brand
     {const q=new URLSearchParams(location.search);for(const k of['company','name','email','phone','website'])if(q.get(k))$('#'+k).value=q.get(k).slice(0,254)}
     // where the room opens: the hub; for the Design Lab, the Lab's card, or, when its plans are on (Free opens at once), Create with the words typed on the Make page
-    const onward=()=>new URLSearchParams(location.search).get('for')!=='lab'?'/hub':window.LAB_FREE?'/lab/create':'/hub#lab';
+    const onward=()=>new URLSearchParams(location.search).get('for')!=='lab'?'/hub':window.LAB_BUY?window.LAB_BUY.to:window.LAB_FREE?'/lab/create':'/hub#lab'; // a plan picked on /pricing before signing up: back there to pay for it
     const say=(t,c='')=>{const m=$('#msg');m.textContent=t;m.className='msg '+c};let pending=null;
     $('#joinForm').addEventListener('submit',async e=>{e.preventDefault();say('');
       const v=k=>$('#'+k).value.trim();
       if(v('company').length<2)return say('Enter your company or brand name.','err');if(v('name').length<2)return say('Enter your name.','err');if(!/^\S+@\S+\.\S+$/.test(v('email')))return say('Enter the email you want to sign in with.','err');
       const go=$('#go');go.disabled=true;$('#goLabel').textContent='Opening your hub…';
       try{const d=await api('/v1/public/join',{company:v('company'),name:v('name'),email:v('email'),phone:v('phone'),website:v('website'),about:v('about'),fax:$('#fax').value,attribution});
-        if(d.token&&window.LAB_FREE){await api('/v1/auth/code',{email:d.email||v('email')});d.token=null;const cb=$('#codeForm button[type=submit]')||$('#codeForm button');if(cb)cb.textContent='Start designing';$('#codeWhy').textContent='Your room is ready. We'} // the Lab opens to a confirmed email, so the code comes now
+        if(d.token&&window.LAB_FREE){await api('/v1/auth/code',{email:d.email||v('email')});d.token=null;const cb=$('#codeForm button[type=submit]')||$('#codeForm button');if(cb)cb.textContent=window.LAB_BUY?'Continue to payment':'Start designing';$('#codeWhy').textContent='Your room is ready. We'} // the Lab opens to a confirmed email, so the code comes now
         if(d.token){try{localStorage.setItem(KEY,d.token)}catch{}$('#goLabel').textContent='Opening your hub…';location.href=onward();return}
         pending=d;$('#codeEmail').textContent=d.email||v('email');$('#joinForm').classList.add('hidden');$('#codeForm').classList.remove('hidden');setTimeout(()=>$('#code').focus(),200);
       }catch(err){say(err.message,'err');go.disabled=false;$('#goLabel').textContent=window.GO_LABEL||'Open my hub'}});
@@ -107,9 +107,14 @@
   if(l)l.textContent='Design a line on your iPad and hand the factory a file it can sew: line plans, concepts, the studio, flats drawn from 382 professional sketches, materials and trims, separations and embroidery files, and the tech pack. Your room opens in a minute, with no password; the Lab is $499 for 90 days, with 40 AI generations included.';
   const steps=document.querySelectorAll('.steps li span');if(steps[1])steps[1].textContent='Your room opens straight away.';if(steps[2])steps[2].textContent='Open the Design Lab on it from your hub.';
   // with the plans on, Free opens the Lab with no card: say that in place of the fixed price, and let someone already signed in straight through
-  fetch('/v1/pricing').then(r=>r.json()).then(p=>{if(!p.labPlans)return;window.LAB_FREE=true;const f=p.labPlans.plans.find(x=>!x.monthCents);if(l)l.textContent=words?`“${words}” is ready to open. Make a room to keep it: free, with no card.`:`Say what you are making and its CAD is drawn, front and back. Free, with no card, and ${f?f.credits:250} credits a month for AI pictures.`;
+  fetch('/v1/pricing').then(r=>r.json()).then(p=>{if(!p.labPlans)return;window.LAB_FREE=true;const f=p.labPlans.plans.find(x=>!x.monthCents);
+    { // a plan, or extra credits, pressed on /pricing by someone signed out: say so, and go on to pay once the room is theirs
+      const q=new URLSearchParams(location.search),pl=p.labPlans.plans.find(x=>x.id===q.get('plan')&&x.monthCents),tp=p.labPlans.topups.find(x=>String(x.credits)===q.get('credits')),yr=q.get('every')==='year',usd=c=>'$'+(c/100).toLocaleString('en-US');
+      if(pl||tp)window.LAB_BUY={to:pl?`/pricing?buy=${pl.id}&every=${yr?'year':'month'}`:`/pricing?credits=${tp.credits}`,name:pl?pl.name:`${tp.credits.toLocaleString('en-US')} credits`,price:pl?(yr?`${usd(pl.yearCents)} a year`:`${usd(pl.monthCents)} a month`):usd(tp.cents)}}if(l)l.textContent=words?`“${words}” is ready to open. Make a room to keep it: free, with no card.`:`Say what you are making and its CAD is drawn, front and back. Free, with no card, and ${f?f.credits:250} credits a month for AI pictures.`;
     if(h)h.innerHTML='Start <em>designing</em>.';if(steps[1])steps[1].textContent='Type the code we email you.';if(steps[2])steps[2].textContent=words?'Your piece opens, ready to work on.':'Start designing.';
-    let t='';try{t=localStorage.getItem('fb.client.token')||''}catch{}if(t)fetch('/v1/client/lab',{headers:{Authorization:'Bearer '+t}}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.open)location.replace('/lab/create')}).catch(()=>{})}).catch(()=>{});
+    const B=window.LAB_BUY;if(B){if(h){h.innerHTML='Get <em></em>.';h.querySelector('em').textContent=B.name}if(l)l.textContent=`${B.price}. Make your room first, then pay on the next page.`;if(steps[2])steps[2].textContent='Pay, and your credits are there.';
+      const si=document.querySelector('.fine a[href="/hub"]');if(si)si.addEventListener('click',()=>{try{localStorage.setItem('fb.pendingBuy',JSON.stringify({to:B.to,at:Date.now()}))}catch{}})} // signing in instead: the hub sends them on to pay (src/client.html)
+    let t='';try{t=localStorage.getItem('fb.client.token')||''}catch{}if(t)fetch('/v1/client/lab',{headers:{Authorization:'Bearer '+t}}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.open)location.replace(window.LAB_BUY?window.LAB_BUY.to:'/lab/create')}).catch(()=>{})}).catch(()=>{});
   window.GO_LABEL='Open my room';const go=document.getElementById('goLabel');if(go)go.textContent=window.GO_LABEL;
   const ab=document.getElementById('about');if(ab&&!ab.value)ab.placeholder='A menswear capsule, a merch line, outerwear for my brand…';
 })();

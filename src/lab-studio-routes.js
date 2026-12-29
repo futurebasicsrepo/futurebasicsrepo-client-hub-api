@@ -459,7 +459,7 @@ export function registerLabStudioRoutes(app, d) {
     if (mode === 'art') {
       // a graphic made in the studio goes into the graphics library too, so it can be used on other pieces later
       const a = await finishArt(await sharp(out).png().toBuffer());
-      artId = (await pool.query(`insert into lab_art(name,png,thumb,prompt,model,source,technique_id,concept_id,created_by) values($1,$2,$3,$4,$5,'studio',$6,$7,$8) returning id`, [clip(prompt, 80), a.png, a.thumb, prompt, cfg.model || cfg.provider, tech?.id || null, conceptId, actorOf(req)])).rows[0].id;
+      artId = (await pool.query(`insert into lab_art(name,png,thumb,prompt,model,source,technique_id,concept_id,created_by) values($1,$2,$3,$4,$5,'studio',$6,$7,$8) returning id`, [clip(prompt, 80), a.png, a.thumb, prompt, out.drawnBy || cfg.model || cfg.provider, tech?.id || null, conceptId, actorOf(req)])).rows[0].id;
       out = a.png;
     }
     return { image: `data:image/png;base64,${out.toString('base64')}`, mode, left: uses.left(req), art: artId };

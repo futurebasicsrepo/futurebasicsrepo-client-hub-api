@@ -1,16 +1,17 @@
 // Image models side by side (/lab/images/trial, staff only): a new image model is tried beside the one in use on the team's own pieces,
 // the team picks which picture is better job by job, and then switches the model on, here, with no change to the service's settings.
 //   GET    /v1/lab/image-trial                 the trial (on or off, how many pairs are left), what draws now, the tally by job, the pairs
-//   POST   /v1/lab/image-trial/settings        { trial: {on}, use: {references, concept} }  start or stop the trial; switch the model on or off
+//   POST   /v1/lab/image-trial/settings        { trial: {on}, use: {references, conceptOpenai, artOpenai} }  start or stop the trial; what draws
 //   POST   /v1/lab/image-trial/run             { pieces }  draw a concept picture and a front view for the most recent pieces (not saved on them)
 //   POST   /v1/lab/image-trial/:id/pick        { pick: 'a'|'b'|'same'|null }
 //   GET    /v1/lab/image-trial/:id/:side       the picture (side a: the model in use; b: the model on trial)
 //   DELETE /v1/lab/image-trial                 every pair
-// What is kept (app_settings, key imageModels): { trial: { on, model, max, note }, use: { references, concept } }.
-//   use.references  the Google model for every picture drawn from reference pictures (setGoogleImageChoice, src/google-ai.js)
-//   use.concept     a concept's picture from words goes to Google first (setImageRouteChoice, src/check.js)
-// A model set in the service's own settings (GEMINI_IMAGE_MODEL, IMAGE_CONCEPT_PROVIDER) wins over the page, and the page says so.
-import { imageConfig, realImage, setImageTrial, setImageRouteChoice } from './check.js';
+// What is kept (app_settings, key imageModels): { trial: { on, model, max, note }, use: { references, conceptOpenai, artOpenai } }.
+//   use.references     the model on trial in place of Nano Banana Pro, wherever Google draws (setGoogleImageChoice, src/google-ai.js)
+//   use.conceptOpenai  a concept's picture from words goes to OpenAI first; Google draws it otherwise (setImageRouteChoice, src/check.js)
+//   use.artOpenai      the same for graphics and motifs, drawn on a clear ground
+// A model set in the service's own settings (GEMINI_IMAGE_MODEL, IMAGE_CONCEPT_PROVIDER, IMAGE_ART_PROVIDER) wins over the page, and the page says so.
+import { imageConfig, realImage, setImageTrial, setImageRouteChoice, googleCredit } from './check.js';
 import { NANO_BANANA_3, PRO_IMAGE, imageModelName, setGoogleImageChoice } from './google-ai.js';
 import { imageTrial, trialTally } from './image-trial.js';
 import { renderConcept } from './lab-concepts.js';
@@ -20,7 +21,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 export const cleanImageModels = v => ({
   trial: { on: v?.trial?.on === true, model: /^[\w.-]{3,80}$/.test(String(v?.trial?.model || '')) ? v.trial.model : NANO_BANANA_3, max: Math.max(1, Math.min(200, Math.round(Number(v?.trial?.max)) || 40)), note: clip(v?.trial?.note, 240) },
-  use: { references: v?.use?.references === true, concept: v?.use?.concept === true }
+  use: { references: v?.use?.references === true, conceptOpenai: v?.use?.conceptOpenai === true, artOpenai: v?.use?.artOpenai === true }
 });
 
 export function registerLabImageTrialRoutes(app, d) {
@@ -30,7 +31,7 @@ export function registerLabImageTrialRoutes(app, d) {
   let S = cleanImageModels({}), kept = 0, fails = 0, running = null;
   const save = async () => pool.query(`insert into app_settings(key, value) values($1,$2) on conflict(key) do update set value=excluded.value, updated_at=now()`, [KEY, JSON.stringify(S)]);
   // what the page chose, handed to the two places that decide which model draws
-  const apply = () => { setGoogleImageChoice(S.use.references ? { model: S.trial.model } : {}); setImageRouteChoice(S.use.concept ? { concept: 'google' } : {}); };
+  const apply = () => { setGoogleImageChoice(S.use.references ? { model: S.trial.model } : {}); setImageRouteChoice({ ...(S.use.conceptOpenai ? { concept: 'openai' } : {}), ...(S.use.artOpenai ? { art: 'openai' } : {}) }); };
   const trial = imageTrial({
     state: () => ({ on: S.trial.on, model: S.trial.model, left: S.trial.max - kept, took: () => { kept++; } }),
     ...(trialDraw ? { draw: trialDraw } : {}),
@@ -47,14 +48,15 @@ export function registerLabImageTrialRoutes(app, d) {
   const ready = (async () => {
     try { await migrated; const v = (await pool.query('select value from app_settings where key=$1', [KEY])).rows[0]?.value; S = cleanImageModels(v || {}); kept = Number((await pool.query('select count(*)::int n from lab_image_trials')).rows[0]?.n) || 0; }
     catch (e) { log.warn?.({ err: e.message }, 'image models: the kept choice could not be read'); }
-    apply(); setImageTrial(trial);
+    apply(); setImageTrial(trial); { const c = imageCfg(); log.info?.({ route: c.route || null, googleImageModel: c.google?.model || null }, 'image models in use, with the team\'s choices'); }
   })();
 
   const now = () => { const cfg = imageCfg(), g = cfg.google || {};
     return { connected: realImage(cfg) || cfg.provider === 'fixture', google: Boolean(g.configured), openai: cfg.openai !== false && cfg.provider === 'openai',
       references: cfg.route?.edit === 'google' ? { by: 'google', model: g.model, name: imageModelName(g.model) } : { by: 'openai', model: cfg.model, name: 'OpenAI' },
       concept: cfg.route?.concept === 'google' ? { by: 'google', model: g.model, name: imageModelName(g.model) } : { by: 'openai', model: cfg.model, name: 'OpenAI' },
-      pinned: { references: Boolean(g.pinned), concept: Boolean(env.IMAGE_CONCEPT_PROVIDER) } }; };
+      art: cfg.route?.art === 'google' ? { by: 'google', model: g.model, name: imageModelName(g.model) } : { by: 'openai', model: cfg.model, name: 'OpenAI' },
+      pinned: { references: Boolean(g.pinned), concept: Boolean(env.IMAGE_CONCEPT_PROVIDER), art: Boolean(env.IMAGE_ART_PROVIDER) }, googleOut: googleCredit() }; };
   const shape = r => ({ id: r.id, job: r.job, kind: r.kind, refs: r.refs, prompt: r.prompt, at: r.created_at, pick: r.pick || null,
     a: { by: r.a_by, model: r.a_model, name: r.a_by === 'google' ? imageModelName(r.a_model) : 'OpenAI', ms: r.a_ms }, b: { model: r.b_model, name: imageModelName(r.b_model), ms: r.b_ms, error: r.b_error || '', picture: r.has_b } });
 
@@ -73,8 +75,8 @@ export function registerLabImageTrialRoutes(app, d) {
       S.trial = { ...S.trial, on: b.trial.on, note: '' }; fails = 0;
     }
     if (b.use && typeof b.use === 'object') {
-      if ((b.use.references === true || b.use.concept === true) && !cfg.google?.configured) return bad(reply, 'Google\'s image models are not connected: the service has no Google AI key (GEMINI_API_KEY)', 409);
-      S.use = { references: typeof b.use.references === 'boolean' ? b.use.references : S.use.references, concept: typeof b.use.concept === 'boolean' ? b.use.concept : S.use.concept };
+      if (b.use.references === true && !cfg.google?.configured) return bad(reply, 'Google\'s image models are not connected: the service has no Google AI key (GEMINI_API_KEY)', 409);
+      for (const k of ['references', 'conceptOpenai', 'artOpenai']) if (typeof b.use[k] === 'boolean') S.use = { ...S.use, [k]: b.use[k] };
     }
     await save(); apply();
     log.info?.({ by: actorOf(req), trial: S.trial.on, use: S.use }, 'image models: the choice changed');
