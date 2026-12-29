@@ -71,7 +71,7 @@
     const person = id => CAST.find(p => p.id === id), state = id => kept[id] || { step: 0, on: false }, joined = id => state(id).step >= 3, count = {}; let run = null, now = '', shown = null;
     const step = id => person(id).steps[state(id).step] || null, live = id => Boolean(state(id).on && step(id));
     const put = (id, s) => { kept[id] = s; save(kept); };
-    function finish(p, out) { const s = step(p.id); put(p.id, { step: state(p.id).step + 1, on: false }); out.push({ who: p.name, id: p.id, kind: 'done', text: s.done }); if (joined(p.id)) { out.push({ who: p.name, id: p.id, kind: 'join', text: p.joins, gear: p.gear }); if (CAST.every(q => joined(q.id))) out.push({ who: 'Future Basics', kind: 'full', text: FULL }); } if (shown === p.id) shown = null; }
+    function finish(p, out) { const s = step(p.id); put(p.id, { step: state(p.id).step + 1, on: false }); out.push({ who: p.name, id: p.id, kind: 'done', text: s.done, voice: 'd' + (state(p.id).step - 1) }); if (joined(p.id)) { out.push({ who: p.name, id: p.id, kind: 'join', text: p.joins, gear: p.gear, voice: 'join' }); if (CAST.every(q => joined(q.id))) out.push({ who: 'Future Basics', kind: 'full', text: FULL }); } if (shown === p.id) shown = null; }
     const api = {
       CAST, person, state, joined, step, of: city => CAST.filter(p => p.city === city), crew: () => CAST.filter(p => joined(p.id)),
       // is there something to be asked? (what was agreed to is not asked twice)

@@ -522,7 +522,7 @@ test('the picture: the grandstand is never in the road, and the race waits for a
   // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
   assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
   // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
-  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js', 'chart.js', 'crowd.js', 'voice.js', 'green.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
 });
 
 // ---------- hopping off the board: pick-up soccer ----------
@@ -577,7 +577,7 @@ test('the courts stand beside both skate runs, level, clear of the road and of e
     assert.ok(near > 13, `${c.id} ${spot.kind}: ${near.toFixed(1)} m from the middle of the road`); if (c.hill) assert.ok(own > 0 && P.z - P.low < 4); assert.ok(real.buildings.length > 100); }
   // the run waits while the match is on, the bonus is given once, and the files are served and asked for
   assert.match(game, /if \(play\) return play\.talk \? talkFrame\(real_dt, now\) : matchFrame\(real_dt, now\);\s+const inp = pads\.read\(\);/); assert.match(game, /if \(!play \|\| play\.left\) return; play\.left = true;/); assert.match(game, /spot\.done = true;[^\n]*mode\(false\)/); assert.match(game, /const mode = on => \{[^\n]*pads\.mode\(on\)/, 'a finger held down as she hops off is not still held after');
-  for (const f of ['soccer', 'hoops', 'player', 'pitch', 'court', 'story', 'folk', 'roam', 'pads']) { assert.ok(src('race-routes.js').includes(`'/race/${f}.js'`), f); assert.ok(game.includes(`'/${f}.js'`), f); }
+  for (const f of ['soccer', 'hoops', 'player', 'pitch', 'court', 'story', 'folk', 'roam', 'pads', 'chart', 'crowd', 'voice', 'green']) { assert.ok(src('race-routes.js').includes(`'/race/${f}.js'`), f); assert.ok(game.includes(`'/${f}.js'`), f); }
 });
 
 test('what the skate run is skated on: every piece is the size the rules give it, and always the same piece in the same place', async () => {
@@ -682,4 +682,39 @@ test('a film is handed over in the pieces a phone asks for', async () => {
   const { byteRange } = await import('../src/race.js');
   assert.deepEqual(byteRange('bytes=0-1', 100), { from: 0, to: 1 }); assert.deepEqual(byteRange('bytes=90-', 100), { from: 90, to: 99 }); assert.deepEqual(byteRange('bytes=-10', 100), { from: 90, to: 99 }); assert.deepEqual(byteRange('bytes=0-999', 100), { from: 0, to: 99 });
   assert.deepEqual(byteRange('bytes=100-', 100), { bad: true }); assert.deepEqual(byteRange('bytes=-0', 100), { bad: true }); for (const h of ['', undefined, 'bytes=-', 'bytes=5-2', 'bytes=0-1,4-5', 'items=0-1']) assert.equal(byteRange(h, 100), null);
+});
+
+test('the people on the pavement see the board coming, step out of its way, and have something to say about it', () => {
+  vm.runInNewContext(src('race/crowd.js'), { window: win, document: {}, console }); const { minds, WHO } = win.FBCrowd;
+  // a street along x: the road is 8 m either side of it, a wall runs along the far side of the pavement, and a pole stands in the way
+  const lay = () => { const W = M.world({ near: x => ({ x, y: 0, tx: 1, ty: 0, d: 0, off: 0 }) }); W.near = (x, y) => ({ x, y: 0, tx: 1, ty: 0, d: Math.abs(y), off: y }); W.wall([[-80, 14], [80, 14], [80, 20], [-80, 20]]); W.post(12, 11, 0.2, 5, 'pole'); return W; };
+  const board = (x, y, dir, v) => ({ x, y, dir, v, mode: 'ride' }), run = (F, me, secs, events = () => []) => { const heard = []; for (let t = 0; t < secs; t += 1 / 60) { me.x += Math.cos(me.dir) * me.v / 60; me.y += Math.sin(me.dir) * me.v / 60; for (const w of F.tick(me, 1 / 60, events(t))) heard.push({ t, kind: w.kind, who: w.p }); } return heard; };
+  // straight at somebody standing still, at every speed a board goes: they are out of the way in time, and only some of them have breath to say so
+  for (const v of [4, 7, 10, 14]) { const W = lay(), F = minds(W, [[0, 11, 0, -1.57]], { seed: 3 }); W.folk = F.live; const me = board(-20, 11.1, 0, v), p = F.all[0]; p.i = 60; let least = Infinity, said = []; for (let t = 0; t < 40 / v; t += 1 / 60) { me.x += v / 60; for (const w of F.tick(me, 1 / 60)) said.push(w.kind); if (p.live) least = Math.min(least, Math.hypot(p.x - me.x, p.y - me.y)); } assert.ok(least > 0.6, `at ${v} m/s the board came within ${least.toFixed(2)} m`); assert.ok(said.includes('miss')); }
+  // a minute of a busy pavement: nobody walks in the road, through the wall or the pole, or inside anybody else, and some of them do get about
+  { const W = lay(), seeds = Array.from({ length: 40 }, (_, i) => [-30 + i * 1.6, 9.6 + (i * 7 % 30) / 10, 0, i]), F = minds(W, seeds, { max: 30, seed: 9 }), me = board(0, 0, 0, 0); let far = 0; for (let t = 0; t < 60; t += 1 / 30) { F.tick(me, 1 / 30); assert.ok(F.live.length <= 30); for (const p of F.live) { assert.ok(Math.abs(p.y) > 8 && p.y < 14, `somebody is at ${p.y.toFixed(1)}`); assert.ok(Math.hypot(p.x - 12, p.y - 11) > 0.2); far = Math.max(far, Math.hypot(p.x - p.home[0], p.y - p.home[1])); } } assert.ok(far > 15); let close = 0; for (const a of F.live) for (const b of F.live) if (a !== b && Math.hypot(a.x - b.x, a.y - b.y) < 0.4) close++; assert.ok(close <= 2, `${close} stand in each other`); }
+  // brushed: the board is put aside and slowed, never stopped dead, and it is said who by
+  { const W = lay(), F = minds(W, [[6, 11, 0, 0]], { seed: 3 }); F.all[0].i = 60; W.folk = F.live; F.tick(board(0, 11, 0, 0), 1 / 60); const r = M.newRun(W, { seed: 1 }); r.go = true; Object.assign(r.me, { x: 0, y: 11.05, dir: 0, v: 6 }); let hit = null; for (let i = 0; i < 200 && !hit; i++) { M.step(r, 1 / 60, { x: 0, y: 1 }); hit = r.events.splice(0).find(e => e.kind === 'person'); } assert.ok(hit && hit.who === F.all[0]); assert.notEqual(r.me.mode, 'bail'); const said = F.tick(r.me, 1 / 60, [hit]); assert.equal(said[0].kind, 'bump'); assert.equal(F.tick(r.me, 1 / 60, [hit]).length, 0, 'and once is enough'); }
+  // a good trick is cheered, a bad fall is asked after, a stop beside somebody gets a word; nobody goes on and on
+  { const W = lay(), F = minds(W, [[3, 11, 0, 3], [4, 12, 0, 3], [2, 12, 0, 3]], { seed: 5 }), me = board(0, 11, 0, 0); run(F, me, 0.5); const nice = F.tick(me, 1 / 60, [{ kind: 'trick', pts: 1500 }]); assert.equal(nice[0].kind, 'nice'); assert.ok(F.live.some(p => /cheer|wave/.test(p.act))); run(F, me, 5); assert.equal(F.tick(me, 1 / 60, [{ kind: 'bail' }])[0].kind, 'fall'); const heard = run(F, me, 60).filter(h => h.kind === 'chat'); assert.ok(heard.length >= 2 && heard.length <= 7, `${heard.length} remarks in a minute`); }
+  // gone from round her, they are given back to the city
+  { const F = minds(lay(), [[3, 11, 0, 3]], {}), me = board(0, 11, 0, 0); run(F, me, 1); assert.equal(F.live.length, 1); me.x = -75; run(F, me, 1); assert.equal(F.live.length, 0); assert.equal(F.all[0].live, false); }
+  // each of them has a body and a voice, light enough for a phone
+  let all = 0; for (const [id, size] of WHO) { const f = new URL(`../src/race/real/walk-${id}.glb`, import.meta.url); assert.ok(size > 0.8 && size < 1.1 && existsSync(f)); all += statSync(f).size; assert.ok(existsSync(new URL(`../src/race/voices/walk-${id}.mp3`, import.meta.url))); } assert.ok(all < 2.2e6);
+});
+
+test('everything the crew and the people on the street say has been recorded, in the words that are shown', () => {
+  const w = {}; vm.runInNewContext(src('race/story.js'), { window: w }); vm.runInNewContext(src('race/crowd.js'), { window: win, document: {}, console });
+  const book = JSON.parse(readFileSync(new URL('../src/race/voices/voices.json', import.meta.url), 'utf8')), plain = t => t.replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase(), has = (who, key, text) => { const l = book[who] && book[who][key]; assert.ok(l && l[1] > 0.25 && l[1] < 14, `${who} has no ${key}`); if (text) assert.equal(plain(l[2]), plain(text), `${who} ${key}: run scripts/race/voices again`); };
+  for (const p of w.FBStory.CAST) { p.steps.forEach((s, i) => { s.ask.forEach((t, j) => has('crew-' + p.id, `a${i}-${j}`, t)); has('crew-' + p.id, 'd' + i, s.done); }); has('crew-' + p.id, 'join', p.joins); }
+  for (const [id] of win.FBCrowd.WHO) for (const k of ['miss0', 'miss1', 'bump0', 'nice0', 'nice1', 'fall0', 'chat0']) has('walk-' + id, k);
+  let all = 0; for (const who of Object.keys(book)) { const n = statSync(new URL(`../src/race/voices/${who}.mp3`, import.meta.url)).size; all += n; let end = 0; for (const [at, secs] of Object.values(book[who])) { assert.ok(at >= end - 0.01, `${who}: one line runs into the next`); end = at + secs; } } assert.ok(all < 2.5e6);
+  // a job done says so in the voice of who asked for it
+  const t = w.FBStory.create({}), p = w.FBStory.CAST.find(q => q.city === 'philadelphia' && !q.game); assert.ok(p && t); assert.match(src('race/story.js'), /voice: 'd' \+ \(state\(p\.id\)\.step - 1\)/); assert.match(src('race/game.js'), /tongue\.say\('crew-' \+ n\.id, n\.voice/);
+  assert.match(src('race-routes.js'), /race\/voices\//); assert.match(src('race/folk.js'), /mouth: clamp\(/); assert.match(src('race/voice.js'), /decodeAudioData/);
+});
+
+test('the map of a skate run: everybody and everything to go to is on it, and the run waits while it is open', () => {
+  const g = src('race/game.js'), c = src('race/chart.js'); assert.match(g, /const places = \(\) =>/); assert.match(g, /run\.held = on/); assert.match(g, /if \(!run\.held\) M\.step\(/); assert.match(g, /if \(!run\.held\) for \(const w of minds\.tick/);
+  for (const k of ['talk', 'soccer', 'hoops']) assert.ok(c.includes(`'${k}'`), k); for (const k of ['tick', 'open', 'close', 'pick']) assert.match(c, new RegExp(`\\b${k}\\b`)); assert.match(src('race/pads.js'), /X\.map && X\.map\(\)/);
 });

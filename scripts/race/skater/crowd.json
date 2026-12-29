@@ -1,0 +1,12 @@
+{
+  "ada":   { "g": 0, "age": 0.52, "h": 0.52, "weight": 0.45, "race": "african",   "skin": "young_african_female",       "suit": "female_casualsuit01",  "shoes": "shoes02", "hair": "afro01", "dye": [[0,0,1,0.405],[0.71,0.54,1,0.77]] },
+  "bea":   { "g": 0, "age": 0.50, "h": 0.60, "weight": 0.40, "race": "caucasian", "skin": "young_caucasian_female2",    "suit": "female_casualsuit02",  "shoes": "shoes04", "hair": "long01", "dye": [[0,0,1,0.395],[0.71,0.54,1,0.77]] },
+  "cleo":  { "g": 0, "age": 0.55, "h": 0.60, "weight": 0.38, "race": "asian",     "skin": "young_asian_female",         "suit": "female_sportsuit01",   "shoes": "shoes05", "hair": "ponytail01", "dye": [[0,0,1,0.405],[0.71,0.54,1,0.77]] },
+  "dot":   { "g": 0, "age": 0.72, "h": 0.55, "weight": 0.58, "race": "african",   "skin": "middleage_african_female",   "suit": "female_elegantsuit01", "shoes": "shoes01", "hair": "bob02" },
+  "eli":   { "g": 1, "age": 0.52, "h": 0.50, "weight": 0.45, "race": "caucasian", "skin": "young_caucasian_male",       "suit": "male_casualsuit01",    "shoes": "shoes05", "hair": "short01" },
+  "finn":  { "g": 1, "age": 0.55, "h": 0.46, "weight": 0.50, "race": "african",   "skin": "young_african_male",         "suit": "male_casualsuit02",    "shoes": "shoes03", "hair": "short04", "dye": [[0,0,1,0.405],[0.71,0.4,1,1]] },
+  "gus":   { "g": 1, "age": 0.86, "h": 0.50, "weight": 0.55, "race": "caucasian", "skin": "old_caucasian_male",         "suit": "male_casualsuit03",    "shoes": "shoes01", "hat": "fedora01" },
+  "hal":   { "g": 1, "age": 0.68, "h": 0.55, "weight": 0.62, "race": "caucasian", "skin": "middleage_caucasian_male",   "suit": "male_elegantsuit01",   "shoes": "shoes01", "hair": "short03" },
+  "ivan":  { "g": 1, "age": 0.66, "h": 0.58, "weight": 0.60, "race": "asian",     "skin": "middleage_asian_male",       "suit": "male_worksuit01",      "shoes": "shoes06", "hair": "short02" },
+  "jo":    { "g": 1, "age": 0.50, "h": 0.56, "weight": 0.40, "race": "asian",     "skin": "young_asian_male",           "suit": "male_casualsuit04",    "shoes": "shoes04", "hair": "short02", "dye": [[0,0,1,0.41]] }
+}
