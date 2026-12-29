@@ -160,10 +160,12 @@ export const washPictures = async (p, views, o = {}, width = FLAT_PX) => Object.
 import { createPackSync, packSig } from './lab-pack-sync.js';
 import { pomBaseOf } from './lab-handoff.js';
 import { createProgress } from './progress.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 export function registerLabFlatsRoutes(app, d) {
   const { pool, authenticate, adminOnly, attachArtwork, applyHandoff, log = console, env = process.env, imageCfg = () => imageConfig(env), editImpl = openaiEdit , pickImpl = callJsonSchema, lab = null, extraFiles = null } = d; // extraFiles(id): the pattern and engineering files, for the piece's downloads
   const own = req => lab?.scope?.(req) || null, charge = async (req, o) => (lab ? lab.charge(req, o) : null); // a client's room: its own quotes, its AI meter
+  const redraws = createLabLimits({ env, lab }).tally('LAB_DAILY_FLAT_AI');
   const pre = [authenticate, adminOnly], bad = (reply, error, code = 422, extra = {}) => reply.code(code).send({ error, ...extra });
   const actorOf = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
   const concept = async id => (UUID.test(String(id)) ? (await pool.query('select c.id, c.name, c.category, c.status, c.spec, c.twist, c.product_id, c.price_cents, c.cost_cents, c.qty, c.updated_at, c.client_id, c.pack_stale_at, c.pack_sync, p.name plan_name, (select name from clients where id=c.client_id) brand from lab_concepts c left join lab_plans p on p.id=c.plan_id where c.id=$1', [id])).rows[0] : null);
@@ -517,7 +519,7 @@ export function registerLabFlatsRoutes(app, d) {
     const style = String(req.body?.style || ''), label = clip(req.body?.label, 120), words = clip(req.body?.words, 400);
     if (!STYLES[style]) return bad(reply, 'Choose the kind of piece it is'); if (!label) return bad(reply, 'Give the sketch a name');
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected', 503);
-    if ((redraws.get(dayOf()) || 0) + 2 > redrawCap()) return bad(reply, `The daily limit of ${redrawCap()} AI redraws of flats is reached. Raise LAB_DAILY_FLAT_AI.`, 429);
+    { const over = await redraws.over(req, 2); if (over) return bad(reply, over, 429); }
     const fit = 'regular', template = defaultTemplate(style, fit, `${label} ${words}`, label), base = fitToTemplate({ ...defaultParams(style, fit), template }), plainP = { ...base, color: '', drawn: undefined, edits: [] }, N = 1024, out = {};
     for (const view of ['front', 'back']) {
       if (!drawingOf(plainP, view)) continue;
@@ -529,7 +531,7 @@ export function registerLabFlatsRoutes(app, d) {
         `Draw every construction detail the piece has on the ${view}: collar and lapel shape, closures and buttons, pockets and flaps, yokes, panels and seams, cuffs, hems, waistbands, drawcords, topstitching as dashed lines.`,
         'Clean black outlines of even weight on white cloth, flat light grey only where the inside shows, no texture, no shading, no shadows, plain white background. No logos, no text, no people, no labels, no measurements.'].join('\n');
       let img; try { img = cfg.provider === 'fixture' ? sketch : await editImpl({ images: [sketch], prompt, cfg: { ...cfg, size: '1024x1024' } }); } catch (e) { return bad(reply, `The image model could not draw the ${view}: ${clip(e.message, 200)}`, 502); }
-      redraws.set(dayOf(), (redraws.get(dayOf()) || 0) + 1);
+      redraws.add(req);
       const px = v => Math.round(v / side * N), left = Math.max(0, px(b.x0 - cx0)), top = Math.max(0, px(b.y0 - cy0)), bw = Math.min(N - left, px(w)), bh = Math.min(N - top, px(h));
       const rgb = await sharp(img).resize(N, N, { fit: 'fill' }).extract({ left, top, width: bw, height: bh }).removeAlpha().raw().toBuffer();
       out[view] = await sharp(clearBackground(rgb, bw, bh), { raw: { width: bw, height: bh, channels: 4 } }).png().toBuffer();
@@ -597,7 +599,6 @@ export function registerLabFlatsRoutes(app, d) {
   });
 
   // ---- an area of the flat redrawn by the image model ----
-  const redraws = new Map(), dayOf = () => new Date().toISOString().slice(0, 10), redrawCap = () => Math.max(0, Number(env.LAB_DAILY_FLAT_AI ?? 60) || 0);
   app.post('/v1/lab/concepts/:id/flats/redraw', { preHandler: pre }, async (req, reply) => {
     const t = await take(req, reply); if (!t) return;
     if (t.c.status === 'tech_pack' && !t.c.product_id) return bad(reply, 'This concept is already a tech pack', 409);
@@ -607,7 +608,7 @@ export function registerLabFlatsRoutes(app, d) {
     if (hits.length) return bad(reply, `Leave other brands out of the prompt (${hits.slice(0, 3).join(', ')}). Describe the detail in your own words.`);
     const box = cleanEdits([{ type: 'detail', kind: 'erase', view, ...(b.box || {}) }])[0]; if (!box || box.w < .5 || box.h < .5) return bad(reply, 'Select an area at least half an inch across');
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected', 503);
-    if ((redraws.get(dayOf()) || 0) >= redrawCap()) return bad(reply, `The daily limit of ${redrawCap()} AI redraws of flats is reached. Raise LAB_DAILY_FLAT_AI.`, 429);
+    { const over = await redraws.over(req); if (over) return bad(reply, over, 429); }
     try { await charge(req, { kind: 'flat', conceptId: t.c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     // the view as it stands, in black and white (the model draws line art; the colour goes back on afterwards), framed on the area with room
     // around it so the model sees how the change joins the rest
@@ -625,14 +626,14 @@ export function registerLabFlatsRoutes(app, d) {
         ? await sharp(before).composite([{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${N}" height="${N}"><ellipse cx="${bx + bw / 2}" cy="${by + bh / 2}" rx="${bw * .35}" ry="${bh * .35}" fill="none" stroke="#141416" stroke-width="6"/></svg>`) }]).png().toBuffer()
         : await editImpl({ images: [before], mask, prompt: flatEditPrompt(prompt), cfg: { ...cfg, size: '1024x1024' } });
     } catch (e) { return bad(reply, `The image model could not do it: ${clip(e.message, 200)}`, 502); }
-    redraws.set(dayOf(), (redraws.get(dayOf()) || 0) + 1);
+    redraws.add(req);
     // the area alone, grey, clear outside the cloth unless the model drew a line there, so the garment's colour goes back on over it
     const grey = await sharp(out).resize(N, N, { fit: 'fill' }).greyscale().extract({ left: bx, top: by, width: bw, height: bh }).raw().toBuffer();
     const rgba = Buffer.alloc(bw * bh * 4);
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const g = grey[y * bw + x], i = (y * bw + x) * 4; rgba[i] = rgba[i + 1] = rgba[i + 2] = g; rgba[i + 3] = cloth[(by + y) * N + bx + x] > 0 || g < 200 ? 255 : 0; }
     const png = await sharp(rgba, { raw: { width: bw, height: bh, channels: 4 } }).png().toBuffer(), thumb = await sharp(png).resize({ width: 256, height: 256, fit: 'inside' }).png().toBuffer();
     const art = (await pool.query(`insert into lab_art(concept_id,name,png,thumb,prompt,model,source,in_library,created_by) values($1,$2,$3,$4,$5,$6,'flat',false,$7) returning id`, [t.c.id, clip(`Flat: ${prompt}`, 80), png, thumb, prompt, cfg.model || cfg.provider, actorOf(req)])).rows[0].id;
-    return { edit: { id: 'ai' + art.slice(0, 8), type: 'ai', view, x: box.x, y: box.y, w: box.w, h: box.h, art, prompt }, left: Math.max(0, redrawCap() - (redraws.get(dayOf()) || 0)) };
+    return { edit: { id: 'ai' + art.slice(0, 8), type: 'ai', view, x: box.x, y: box.y, w: box.w, h: box.h, art, prompt }, left: redraws.left(req) };
   });
   // ---- the concept picture drawn from the flats ----
   // A piece started from the recipe menu or a sketch has measured, coloured flats but no picture. The front flat, in its colour and with its
@@ -645,7 +646,7 @@ export function registerLabFlatsRoutes(app, d) {
     if (!row) return bad(reply, 'Save the flats first: the picture is drawn from them', 409);
     if (row.has_image && !req.body?.replace) return bad(reply, 'This concept already has a picture. Send replace to draw a new one from the flats.', 409);
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected', 503);
-    if ((redraws.get(dayOf()) || 0) >= redrawCap()) return bad(reply, `The daily limit of ${redrawCap()} AI drawings from flats is reached. Raise LAB_DAILY_FLAT_AI.`, 429);
+    { const over = await redraws.over(req); if (over) return bad(reply, over, 429); }
     try { await charge(req, { kind: 'flat', conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const p = row.params; await prepMasks(p);
     // the front flat, and the back flat beside it: the model sees every detail the flats draw, back pockets and back yokes included
@@ -661,7 +662,7 @@ export function registerLabFlatsRoutes(app, d) {
     const prompt = pictureFromFlatsPrompt({ details, words, back: Boolean(back), insist });
     let out; try { out = cfg.provider === 'fixture' ? await sharp(flat).flatten({ background: '#e9e9e6' }).png().toBuffer() : await editImpl({ images: back ? [flat, back] : [flat], prompt, cfg: { ...cfg, size: '1024x1024' } }); }
     catch (e) { return bad(reply, `The image model could not draw it: ${clip(e.message, 200)}`, 502); }
-    redraws.set(dayOf(), (redraws.get(dayOf()) || 0) + 1);
+    redraws.add(req);
     const image = await sharp(out).flatten({ background: '#ffffff' }).resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
     const thumb = await sharp(image).resize({ width: 420, height: 420, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer();
     // the picture before, if any, is kept once so it can be put back from the studio
@@ -676,7 +677,7 @@ export function registerLabFlatsRoutes(app, d) {
     // base and what was laid over it (a logo, type, graphics from the flats) stays on top
     await pool.query(`update lab_studio_docs set doc = jsonb_set(doc, '{layers}', coalesce((select jsonb_agg(l) from jsonb_array_elements(doc->'layers') l where l->>'kind' is distinct from 'base'), '[]'::jsonb))
       where concept_id=$1 and jsonb_typeof(doc->'layers')='array'`, [c.id]);
-    return { ok: true, left: Math.max(0, redrawCap() - (redraws.get(dayOf()) || 0)), check, details: details.map(d => ({ key: d.key, view: d.view, label: d.label, layer: Boolean(d.layer) })) };
+    return { ok: true, left: redraws.left(req), check, details: details.map(d => ({ key: d.key, view: d.view, label: d.label, layer: Boolean(d.layer) })) };
   });
   // the picture drawn from the flats, checked: a yes or no for each detail that shows from the front (FLAT_TRIP_FIXTURE stands in for it in tests)
   async function checkPicture(c, image, details) {
@@ -717,7 +718,7 @@ export function registerLabFlatsRoutes(app, d) {
     const views = (Array.isArray(req.body?.views) ? req.body.views : ['front', 'back']).filter(v => v === 'front' || v === 'back');
     if (!views.length || !views.every(v => drawingOf(t.params, v))) return bad(reply, 'This sketch has no such view to draw over');
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected', 503);
-    if ((redraws.get(dayOf()) || 0) + views.length > redrawCap()) return bad(reply, `The daily limit of ${redrawCap()} AI redraws of flats is reached. Raise LAB_DAILY_FLAT_AI.`, 429);
+    { const over = await redraws.over(req, views.length); if (over) return bad(reply, over, 429); }
     try { await charge(req, { kind: 'flat', conceptId: t.c.id, units: views.length }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const photo = await sharp(img).resize({ width: 1024, height: 1024, fit: 'inside' }).jpeg({ quality: 88 }).toBuffer();
     const words = clip([t.c.name, t.c.spec?.silhouette, t.c.spec?.fabric].filter(Boolean).join(' · '), 200);
@@ -732,7 +733,7 @@ export function registerLabFlatsRoutes(app, d) {
           ? await sharp(sketch).composite([{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${N}" height="${N}"><rect x="${N * .3}" y="${N * .3}" width="${N * .4}" height="${N * .4}" fill="#3d5a80" stroke="#141416" stroke-width="6"/></svg>`) }]).png().toBuffer()
           : await editImpl({ images: [sketch, photo], prompt: flatDrawPrompt(view, words), cfg: { ...cfg, size: '1024x1024' } });
       } catch (e) { return bad(reply, `The image model could not draw the ${view}: ${clip(e.message, 200)}`, 502); }
-      redraws.set(dayOf(), (redraws.get(dayOf()) || 0) + 1);
+      redraws.add(req);
       // the view's own box, cut back out of the square, with the white joined to the edges made clear: what is left is the garment
       const px = v => Math.round(v / side * N), left = Math.max(0, px(b.x0 - cx0)), top = Math.max(0, px(b.y0 - cy0)), bw = Math.min(N - left, px(w)), bh = Math.min(N - top, px(h));
       const rgb = await sharp(out).resize(N, N, { fit: 'fill' }).extract({ left, top, width: bw, height: bh }).removeAlpha().raw().toBuffer();
@@ -745,7 +746,7 @@ export function registerLabFlatsRoutes(app, d) {
     // the look as flat fields the page sets (only what the read found)
     const lk = got?.look ? applyLook({ ...t.params, edits: [], neckline: null, wash: null, distress: null, options: { ...(t.params.options || {}), cropped: false } }, got.look) : null;
     const look = lk ? { ...(lk.neckline ? { neckline: lk.neckline } : {}), ...(lk.wash ? { wash: lk.wash } : {}), ...(lk.distress ? { distress: lk.distress } : {}), ...(lk.options.cropped ? { cropped: true } : {}) } : null;
-    return { drawn, left: Math.max(0, redrawCap() - (redraws.get(dayOf()) || 0)), ...(build && Object.keys(build).length ? { construction: build, words: constructionWords(constructionOf({ ...t.params, edits: [], options: { ...(t.params.options || {}), construction: build } })) } : {}), ...(look && Object.keys(look).length ? { look } : {}) };
+    return { drawn, left: redraws.left(req), ...(build && Object.keys(build).length ? { construction: build, words: constructionWords(constructionOf({ ...t.params, edits: [], options: { ...(t.params.options || {}), construction: build } })) } : {}), ...(look && Object.keys(look).length ? { look } : {}) };
   });
   const gradeWords = q => (q.grade || []).map(g => `${g.sizes[0]}${g.sizes.length > 1 ? '–' + g.sizes[g.sizes.length - 1] : ''} ${fmt(g.w)} × ${fmt(g.h)}`).join(' · ');
   // the labels chosen on the concept (its materials), each with its face drawn at size, for tagMarks

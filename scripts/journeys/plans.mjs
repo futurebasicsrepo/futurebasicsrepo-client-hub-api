@@ -15,6 +15,8 @@ const pay = s => { s.status = 'complete'; s.payment_status = 'paid'; if (s.mode 
 const stripe = createServer((q, r) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => {
   const p = new URL(q.url, T).pathname, f = parse(b), send = (c, j) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(j)); }; let m;
   if ((m = /^\/pay\/(.+)$/.exec(p))) { const s = st.sessions[m[1]]; pay(s); r.writeHead(302, { location: s.form.success_url.replace('{CHECKOUT_SESSION_ID}', s.id) }); return r.end(); }
+  if (f.hub_permission_check) return send(400, { error: { type: 'invalid_request_error', code: 'parameter_unknown', message: 'Received unknown parameter' } }); // Platform health asking whether the key may sell plans
+  if (p === '/v1/invoices') return send(200, { data: [] });
   if (p === '/v1/customers') return send(200, { id: `cus_${++st.n}` });
   if (p === '/v1/products') { st.products[f.id] = f.name; return send(200, { id: f.id }); }
   if (p === '/v1/checkout/sessions') { const id = `cs_${++st.n}`; st.sessions[id] = { id, url: `${T}/pay/${id}`, mode: f.mode, status: 'open', payment_status: 'unpaid', form: f }; return send(200, st.sessions[id]); }
@@ -87,6 +89,9 @@ await journey('J349', 'Design Lab plans: everyone starts on Free with credits, a
     const o = await open(old); ok(/on the terms you bought/.test(await o.innerText('#manage')) && await o.locator('[data-plan]:not([disabled])').count() === 0 && await o.locator('[data-top]:not([disabled])').count() === 0, 'the 90-day room is told it keeps its terms, with nothing to press', await o.innerText('#manage'));
   } finally { await b.close(); }
   const boss = await ownerOf(a.clientId), gift = await call(`/v1/admin/clients/${a.clientId}/lab`, { token: boss, method: 'PATCH', body: { action: 'credits', credits: 500 } }); s = (await call('/v1/client/lab', { token: a.token })).json; ok(gift.status === 200 && s.meter.topup === 2200, 'the team can give credits', [gift.status, s.meter.topup]);
+  const made = [Object.keys(st.products).length, st.n], hc = (await call('/v1/admin/platform/health?fresh=1', { token: boss })).json.checks?.find(c => c.id === 'lab-plans'), facts = Object.fromEntries(hc?.facts || []);
+  ok(['Products', 'Prices', 'Customers', 'Checkout Sessions', 'Subscriptions', 'Invoices (read)'].every(k => facts[`Stripe: ${k}`] === 'Allowed') && /test key/.test(hc.summary) && facts['Rooms on a paid plan'] === '1 Designer' && / of 5,000$/.test(facts['Free credits used in 24 hours']), 'Platform health says whether the Stripe key may sell the plans, and who is on one', hc);
+  ok(JSON.stringify(made) === JSON.stringify([Object.keys(st.products).length, st.n]), 'and asking makes nothing on Stripe');
 });
 
 stop(); process.exit(summary() ? 1 : 0);

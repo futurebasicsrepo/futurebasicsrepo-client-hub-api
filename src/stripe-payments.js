@@ -42,14 +42,14 @@ export function createStripe({ env = process.env, fetchImpl = (...a) => fetch(..
   const publishableKey = () => { const k = String(env.STRIPE_PUBLISHABLE_KEY || '').trim(); return /^pk_(test|live)_/.test(k) && /_live_/.test(k) === live() ? k : ''; };
   const embedded = () => configured() && Boolean(publishableKey());
 
-  async function call(path, { method = 'GET', form, idempotencyKey, expand = [] } = {}) {
+  async function call(path, { method = 'GET', form, idempotencyKey, expand = [], quiet = false } = {}) {
     const q = expand.map(e => `expand[]=${encodeURIComponent(e)}`).join('&'), url = `${base()}/v1${path}${method === 'GET' && q ? `?${q}` : ''}`;
     const body = method !== 'GET' ? encode({ ...form, ...(expand.length ? { expand } : {}) }).join('&') : undefined;
     const res = await fetchImpl(url, { method, headers: { Authorization: `Bearer ${key()}`, ...(body !== undefined ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}), ...(idempotencyKey ? { 'Idempotency-Key': String(idempotencyKey).slice(0, 255) } : {}) }, body });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       const e = j?.error || {}, detail = String(e.message || `Stripe answered ${res.status}`).slice(0, 240);
-      log.warn?.({ stripe: true, status: res.status, type: e.type, code: e.code, decline_code: e.decline_code, message: detail, method, path: path.replace(/\/[a-z]{2,4}_[0-9A-Za-z]{6,}/g, '/{id}') }, 'Stripe call failed');
+      if (!quiet) log.warn?.({ stripe: true, status: res.status, type: e.type, code: e.code, decline_code: e.decline_code, message: detail, method, path: path.replace(/\/[a-z]{2,4}_[0-9A-Za-z]{6,}/g, '/{id}') }, 'Stripe call failed');
       throw Object.assign(new Error(`Stripe: ${detail}`), { status: res.status, code: e.code || '', declineCode: e.decline_code || '', type: e.type || '', detail, refused: res.status === 401 || res.status === 403, paymentIntent: e.payment_intent || null });
     }
     return j;
@@ -145,6 +145,19 @@ export function createStripe({ env = process.env, fetchImpl = (...a) => fetch(..
   }
   const endSubscription = (id, { atEnd = true } = {}) => call(`/subscriptions/${encodeURIComponent(id)}`, { method: 'POST', expand: ['latest_invoice'], form: { cancel_at_period_end: Boolean(atEnd) } });
 
+  // May the key do what the plans need? Each is asked for something Stripe always turns down (a field that does not exist), so nothing is ever made:
+  // turned down for the field, the key is allowed; turned down for the key, it is not, and Stripe names the permission that is missing.
+  // → { mode: 'live'|'test', rows: [{ name, ok: true|false|null, needs, note }] }; null: Stripe did not say
+  const PLAN_NEEDS = [['Products', '/products'], ['Prices', '/prices'], ['Customers', '/customers'], ['Checkout Sessions', '/checkout/sessions'], ['Subscriptions', '/subscriptions'], ['Invoices (read)', '/invoices?limit=1', 'GET']];
+  async function planPermissions() {
+    if (!configured()) return null;
+    const rows = await Promise.all(PLAN_NEEDS.map(async ([name, path, method = 'POST']) => {
+      try { await call(path, { method, quiet: true, ...(method === 'POST' ? { form: { hub_permission_check: '1' } } : {}) }); return { name, ok: true, needs: '', note: '' }; }
+      catch (e) { return { name, ok: e.refused ? false : e.status === 400 ? true : null, needs: (/\brak_[a-z_]+\b/.exec(e.detail || '') || [''])[0], note: e.refused || e.status === 400 ? '' : String(e.status || 'no answer') }; }
+    }));
+    return { mode: live() ? 'live' : 'test', rows };
+  }
+
   // ---- taking a payment ----
   // → { id, status: 'succeeded' | 'pending' | 'declined', reason }. A card answers at once; a bank debit is pending until it settles.
   const piState = pi => {
@@ -171,5 +184,5 @@ export function createStripe({ env = process.env, fetchImpl = (...a) => fetch(..
     return bt && typeof bt === 'object' ? { feeCents: Number(bt.fee || 0), netCents: Number(bt.net || 0), payoutId: '' } : null;
   }
 
-  return { ensureProduct, startSubscription, startCheckoutPayment, readCheckout, readSubscription, changeSubscription, endSubscription, name: 'stripe', configured, live, webhookSecret, publishableKey, embedded, startIntent, registerDomain, startPayment, readPayment, updatePaymentAmount, ensureCustomer, startSetup, readSetup, readIntent, instrumentOf, removeInstrument, charge, status, fees, saveInstrument: async () => { throw new Error('Stripe details are added on the Stripe page'); } };
+  return { ensureProduct, startSubscription, startCheckoutPayment, readCheckout, readSubscription, changeSubscription, endSubscription, planPermissions, name: 'stripe', configured, live, webhookSecret, publishableKey, embedded, startIntent, registerDomain, startPayment, readPayment, updatePaymentAmount, ensureCustomer, startSetup, readSetup, readIntent, instrumentOf, removeInstrument, charge, status, fees, saveInstrument: async () => { throw new Error('Stripe details are added on the Stripe page'); } };
 }

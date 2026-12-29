@@ -1301,7 +1301,7 @@ app.get('/v1/admin/platform/health',{preHandler:[authenticate,adminOnly]},async 
   checks.splice(Math.max(1,checks.findIndex(c=>c.id==='shopify')+1),0,payCheck);
   // The parts of the platform that came after the first checks: AI readers, listening sources, sales email, chat, automations, GitHub sync, client stores.
   checks.push(await watch.check().catch(e=>({id:'copywatch',name:'Copy watch (library pulls, exports)',group:'security',status:'warn',summary:`The copy watch could not be read: ${String(e.message).slice(0,120)}`,facts:[]})));
-  checks.push(...await coverageChecks({pool,env:process.env,telemetry,getSetting}).catch(e=>[{id:'coverage',name:'More checks',group:'integration',status:'warn',summary:`The extra checks could not run: ${String(e.message).slice(0,160)}`,facts:[]}]));
+  checks.push(...await coverageChecks({pool,env:process.env,telemetry,getSetting,fresh:Boolean(req.query?.fresh)}).catch(e=>[{id:'coverage',name:'More checks',group:'integration',status:'warn',summary:`The extra checks could not run: ${String(e.message).slice(0,160)}`,facts:[]}]));
   const recentPayments=(await pool.query(`select py.id,py.kind,py.title,py.amount_cents,py.shopify_order_name,py.paid_at,py.source,c.name client_name from payments py join clients c on c.id=py.client_id order by py.paid_at desc limit 8`).catch(()=>({rows:[]}))).rows;
   const events=(await pool.query('select id,at,source,level,message from platform_events order by id desc limit 25').catch(()=>({rows:[]}))).rows;
   const config=[...configChecks({env:process.env,billing,shopifyConfigured,techPackProduct}),...coverageConfig({env:process.env})];

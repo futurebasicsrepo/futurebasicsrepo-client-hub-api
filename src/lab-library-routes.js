@@ -25,6 +25,7 @@ import { cleanPrint, printPrompt, fixturePrint, printName, PRINT_MODES } from '.
 import { brandHits, cleanGraphics, ensureBranding, GRAPHIC_PLACE } from './lab-concepts.js';
 import { BUILTIN_TECHNIQUES, TECHNIQUE_KINDS, TECHNIQUE_BASES, EFFECTS, cleanTechnique, cleanRules, cleanSurfaces, realPrompt } from './lab-library.js';
 import { SURFACES } from './lab-goods.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -53,7 +54,7 @@ export function registerLabLibraryRoutes(app, d) {
   // a room uses its own techniques and the built-in starter ones; Future Basics staff (req without a room) reach every one, every room's too
   const technique = async (id, req = null) => (UUID.test(String(id || '')) ? (await pool.query('select * from lab_techniques where id=$1 and not archived and ($2::uuid is null or client_id=$2 or (client_id is null and builtin))', [id, req ? own(req) : null])).rows[0] || null : null);
   const photosOf = async id => (await pool.query('select jpeg from lab_technique_photos where technique_id=$1 order by created_at limit 3', [id])).rows.map(r => r.jpeg);
-  const samples = new Map(), dayOf = () => new Date().toISOString().slice(0, 10), sampleCap = () => Number(env.LAB_DAILY_SAMPLES ?? 30);
+  const limits = createLabLimits({ env, lab }), samples = limits.tally('LAB_DAILY_SAMPLES');
 
   // ---- graphics ----
   app.get('/v1/lab/library/graphics', { preHandler: pre }, async req => {
@@ -81,7 +82,7 @@ export function registerLabLibraryRoutes(app, d) {
     if (hits.length) return bad(reply, `Leave other brands out (${hits.slice(0, 3).join(', ')}). Describe the look in your own words.`);
     if (!art) return bad(reply, 'Artwork cannot be drawn on this service', 501);
     if (!imageCfg().configured) return bad(reply, 'No image model is connected, so graphics cannot be drawn.', 503);
-    const count = Math.min(Math.max(Math.round(Number(b.count)) || 1, 1), 3), left = await art.capLeft(count); if (left !== true) return bad(reply, `The daily limit of ${left} artworks is reached. Raise LAB_DAILY_ART.`, 429);
+    const count = Math.min(Math.max(Math.round(Number(b.count)) || 1, 1), 3), over = await limits.picture(req, 'LAB_DAILY_ART', art.madeToday, { n: count }); if (over) return bad(reply, over, 429);
     try { await charge(req, { kind: 'graphic', units: count }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const t = await technique(b.techniqueId, req), style = ART_STYLES.includes(b.style) ? b.style : clip(b.style, 120);
     const program = { style: [style || 'a vintage, lived-in tee graphic', t?.art_guide ? `Designed for ${t.name.toLowerCase()}: ${t.art_guide}` : ''].filter(Boolean).join('. '), palette: [] };
@@ -89,7 +90,7 @@ export function registerLabLibraryRoutes(app, d) {
     const name = clip(b.name, 80) || clip(prompt, 60), ids = [], errors = [];
     for (let i = 0; i < count; i++) {
       const g = { name: count > 1 ? `${name} ${i + 1}` : name, kind: 'illustration', idea: count > 1 ? `${prompt} (Take ${i + 1} of ${count}: a different composition from the others.)` : prompt, texts, colors };
-      try { ids.push(await art.drawAndStore(g, { program, technique: t?.base || 'screen print', source: 'library', tags, techniqueId: t?.id || null, createdBy: actorOf(req), clientId: own(req) })); }
+      try { ids.push(await art.drawAndStore(g, { program, technique: t?.base || 'screen print', source: 'library', tags, techniqueId: t?.id || null, createdBy: actorOf(req), clientId: own(req), limited: !limits.onPlan(req) })); }
       catch (e) { errors.push(clip(e.message, 160)); }
     }
     if (!ids.length) return bad(reply, `The graphic could not be drawn: ${errors[0] || 'no reason given'}`, 502);
@@ -112,7 +113,7 @@ export function registerLabLibraryRoutes(app, d) {
     const threads = Math.min(8, Math.max(2, Math.round(Number(b.threads)) || 5)), name = clip(b.name, 80) || 'Photo';
     let ref; try { ref = await sharp(buf).flatten({ background: '#ffffff' }).resize({ width: 1024, height: 1024, fit: 'inside' }).png().toBuffer(); } catch { return bad(reply, 'The picture could not be read'); }
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected, so a photo cannot be redrawn. Upload it as it is, or a drawing of it.', 503);
-    if (art) { const left = await art.capLeft(1); if (left !== true) return bad(reply, `The daily limit of ${left} artworks is reached. Raise LAB_DAILY_ART.`, 429); }
+    if (art) { const over = await limits.picture(req, 'LAB_DAILY_ART', art.madeToday); if (over) return bad(reply, over, 429); }
     try { await charge(req, { kind: 'graphic', units: 1 }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const prompt = `Redraw this photo as artwork for machine embroidery. Keep the subject, its pose and what makes it recognisable, and any words in it, spelled the same. Use bold, simple flat shapes in at most ${threads} solid colours taken from the photo, with clean edges: no gradients, no shading, no photographic texture, no fine lines thinner than a pencil stroke, no tiny details. Plain white background, nothing else around the subject.`;
     let out; try { out = cfg.provider === 'fixture' ? await sharp(ref).png({ palette: true, colours: threads, dither: 0 }).toBuffer() : await editImpl({ images: [ref], prompt, cfg: { ...cfg, size: '1024x1024' } }); }
@@ -179,7 +180,7 @@ export function registerLabLibraryRoutes(app, d) {
     const hits = brandHits([p.subject, p.name].join(' '), (await pool.query('select name from lab_brands')).rows.map(r => r.name));
     if (hits.length) return bad(reply, `Leave other brands out (${hits.slice(0, 3).join(', ')}). Describe the look in your own words.`);
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected, so new prints cannot be made.', 503);
-    if (art) { const left = await art.capLeft(1); if (left !== true) return bad(reply, `The daily limit of ${left} artworks is reached. Raise LAB_DAILY_ART.`, 429); }
+    if (art) { const over = await limits.picture(req, 'LAB_DAILY_ART', art.madeToday); if (over) return bad(reply, over, 429); }
     try { await charge(req, { kind: 'graphic', units: 1 }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const names = rows.map(r => r.name), prompt = printPrompt(p, names), refs = await Promise.all(rows.map(r => sharp(r.png).flatten({ background: '#ffffff' }).resize({ width: 1024, height: 1024, fit: 'inside' }).png().toBuffer()));
     let out; try { out = cfg.provider === 'fixture' ? await fixturePrint(p, refs) : await editImpl({ images: refs, prompt, cfg: { ...cfg, size: '1024x1024' } }); }
@@ -226,7 +227,7 @@ export function registerLabLibraryRoutes(app, d) {
     await seeded();
     const rows = (await pool.query(`select id, key, kind, name, summary, base, surfaces, finish, rules, prompt, art_guide, factory_note, builtin, (sample is not null) has_sample, sample_at, updated_at, client_id, (select name from clients cl where cl.id=t.client_id) room_name from lab_techniques t where not archived and ($2::uuid is null or client_id=$2 or (client_id is null and builtin)) order by array_position($1::text[], kind), (client_id is null), builtin desc, name`, [TECHNIQUE_KINDS.map(k => k.id), own(req)])).rows;
     const photos = (await pool.query('select id, technique_id from lab_technique_photos order by created_at')).rows;
-    return { techniques: rows.map(r => ({ ...techShape(r, photos.filter(p => p.technique_id === r.id).map(p => p.id)), editable: own(req) ? r.client_id === own(req) : true })), kinds: TECHNIQUE_KINDS, effects: EFFECTS, baseTechniques: TECHNIQUE_BASES, surfaces: SURFACES, imageConnected: imageCfg().configured, samplesLeft: sampleCap() < 0 ? null : Math.max(0, sampleCap() - (samples.get(dayOf()) || 0)) };
+    return { techniques: rows.map(r => ({ ...techShape(r, photos.filter(p => p.technique_id === r.id).map(p => p.id)), editable: own(req) ? r.client_id === own(req) : true })), kinds: TECHNIQUE_KINDS, effects: EFFECTS, baseTechniques: TECHNIQUE_BASES, surfaces: SURFACES, imageConnected: imageCfg().configured, samplesLeft: samples.left(req) };
   });
   app.post('/v1/lab/library/techniques', { preHandler: pre }, async (req, reply) => {
     await seeded(); const b = req.body || {}, from = await technique(b.from, req);
@@ -267,12 +268,12 @@ export function registerLabLibraryRoutes(app, d) {
     if (!need(req, reply)) return; const t = await technique(req.params.id, req); if (!t) return bad(reply, 'Not found', 404);
     const buf = pictureOf(req.body?.image); if (!buf) return bad(reply, 'Send the mock-up to make real');
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected', 503);
-    const cap = sampleCap(); if (cap >= 0 && (samples.get(dayOf()) || 0) >= cap) return bad(reply, `The daily limit of ${cap} samples is reached. Raise LAB_DAILY_SAMPLES.`, 429);
+    { const over = await samples.over(req); if (over) return bad(reply, over, 429); }
     try { await charge(req, { kind: 'sample' }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     const photos = await photosOf(t.id), mock = await sharp(buf).png().toBuffer();
     let out; try { out = cfg.provider === 'fixture' ? await sharp(mock).modulate({ brightness: 1.05, saturation: 1.1 }).jpeg({ quality: 86 }).toBuffer() : await editImpl({ images: [mock, ...photos], prompt: realPrompt({ name: t.name, prompt: t.prompt, summary: t.summary }, { swatch: true, photos: photos.length }), cfg: { ...cfg, size: 'auto' } }); }
     catch (e) { return bad(reply, `The image model could not do it: ${clip(e.message, 200)}`, 502); }
-    samples.set(dayOf(), (samples.get(dayOf()) || 0) + 1);
+    samples.add(req);
     const jpeg = await sharp(out).jpeg({ quality: 86 }).toBuffer();
     await pool.query('update lab_techniques set sample=$2, sample_at=now() where id=$1', [t.id, jpeg]);
     return { image: `data:image/jpeg;base64,${jpeg.toString('base64')}` };

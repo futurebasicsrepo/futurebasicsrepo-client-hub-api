@@ -10,6 +10,7 @@ import { categoryLabel } from './lab.js';
 import { roomSalesRead } from './lab-sales-routes.js';
 import { roomDemand } from './lab-signals-routes.js';
 import { parseTrendsCsv, trendSignal, readMarket as realRead, cleanMarket, marketRead } from './lab-market.js';
+import { createLabLimits, onFreePlan } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -28,7 +29,7 @@ export function registerLabMarketRoutes(app, { pool, authenticate, adminOnly, la
   const own = req => lab?.scope?.(req) || null;
   const actorOf = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
   const roomOf = (req, named) => { const mine = own(req); if (mine) return mine; const v = String(named ?? req.query?.client ?? ''); return UUID.test(v) ? v : null; };
-  const cap = () => Number(env.LAB_DAILY_MARKET ?? 4);
+  const limits = createLabLimits({ env, lab }), cap = () => limits.cap('LAB_DAILY_MARKET');
   // What each running read is doing right now, for the page waiting on it: the search it is on or the page it is opening, and how many of
   // each so far. Kept in memory on the machine doing the read and dropped when it ends; the read itself is saved in the tables either way,
   // so a page that finds no note here (another machine, a restart) still shows the time so far and that it is running.
@@ -64,7 +65,9 @@ export function registerLabMarketRoutes(app, { pool, authenticate, adminOnly, la
     const b = req.body || {}, clientId = roomOf(req, b.client);
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
     if ((await pool.query(`select 1 from lab_market_reads where client_id is not distinct from $1 and status='running' and created_at > now() - ($2 || ' milliseconds')::interval`, [clientId, String(STALE_MS)])).rowCount) return bad(reply, 'A market read is already running for this room.', 409);
-    const n = cap(); if (n >= 0 && Number((await pool.query(`select count(*) n from lab_market_reads where client_id is not distinct from $1 and source='web' and status<>'failed' and created_at > now() - interval '24 hours'`, [clientId])).rows[0].n) >= n) return bad(reply, `This room has had its ${n} market reads for today. The signals it has stay; read again tomorrow.`, 429);
+    const readToday = async (where, v = []) => Number((await pool.query(`select count(*)::int n from lab_market_reads r where r.source='web' and r.status<>'failed' and r.created_at > now() - interval '24 hours' and ${where}`, v)).rows[0].n), room = () => readToday('r.client_id is not distinct from $1', [clientId]);
+    if (limits.onPlan(req)) { const over = await limits.words(req, 'LAB_DAILY_MARKET', { room, free: () => readToday(onFreePlan('r.client_id')) }); if (over) return bad(reply, over, 429); }
+    const n = cap(); if (n >= 0 && await room() >= n) return bad(reply, `This room has had its ${n} market reads for today. The signals it has stay; read again tomorrow.`, 429);
     const sub = await subject(clientId, b.terms);
     if (!sub.categories.length && !sub.terms.length) return bad(reply, 'Say what to look at (a few products or searches), or add sales or demand first so the read knows the room\'s categories.');
     const row = (await pool.query(`insert into lab_market_reads(client_id,source,label,status,terms,created_by) values($1,'web',$2,'running',$3,$4) returning id`, [clientId, clip([...sub.categories, ...sub.terms].join(', '), 200), JSON.stringify(sub), actorOf(req)])).rows[0];

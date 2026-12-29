@@ -20,6 +20,9 @@ export const TOPUPS = [[600, 1000], [1700, 2500], [3800, 5000], [8000, 10000], [
 // keep every plan above its cost even at the cheapest credit we sell (docs/lab-plans.md has the sums; test/lab-plans.test.js holds them)
 export const CREDITS = { concept: 50, graphic: 40, redraw: 30, studio: 30, sample: 30, view: 30, flat: 30, motif: 40, walk: 500, tryon: 100, last: 100 };
 export const COST_CENTS = { concept: 28, graphic: 22, redraw: 18, studio: 15, sample: 15, view: 15, flat: 15, motif: 22, walk: 320, tryon: 60, last: 60 };
+// What every Free room together may take of its month's credits in a day (LAB_DAILY_FREE_CREDITS; about $30 of pictures; a negative number: no
+// limit). A crowd of new rooms cannot run up a bill overnight; paid plans and bought credits are never held back by it.
+export const freeDay = (env = process.env) => { const raw = env.LAB_DAILY_FREE_CREDITS, v = raw == null || raw === '' ? NaN : Number(raw); return Number.isFinite(v) ? v : 5000; };
 export const planOf = id => PLANS.find(p => p.id === id) || PLANS[0];
 export const priceOf = (plan, every) => (every === 'year' ? plan.yearCents : plan.monthCents);
 
@@ -111,6 +114,8 @@ export function createLabPlans({ pool, env = process.env, log = console, stripe 
     const b = await balance(clientId, a);
     return { credits: true, plan: b.plan.id, used: b.usedMonth, included: b.included, left: b.left, month: b.month, topup: b.topup, resetsAt: b.resetsAt, overUnits: 0, aiPriceCents: 0, overCents: 0, billedUnits: 0, unbilledUnits: 0, unbilledCents: 0, unpaidCents: 0, owedCents: 0, capCents: 0, blocked: b.left <= 0, free: false, invoices: [] };
   }
+  // the month's credits the Free rooms have taken between them in the last day
+  const freeUsed = async (q = pool) => Number((await q.query(`select coalesce(sum(u.credits-u.topup_credits),0)::int n from lab_ai_usage u where u.credits > 0 and u.created_at > $2::timestamptz - interval '24 hours' and not exists(select 1 from lab_subscriptions s where s.client_id=u.client_id and s.status = any($1))`, [LIVE, now()])).rows[0].n);
   // spend before an AI picture: one room at a time, so two pressed together cannot both use the last credits. → the usage row's id
   async function spend(clientId, a, { kind, count = 1, userId = null, conceptId = null }) {
     const cost = (CREDITS[kind] ?? CREDITS.studio) * count, c = await pool.connect();
@@ -118,7 +123,10 @@ export function createLabPlans({ pool, env = process.env, log = console, stripe 
       await c.query('begin'); await c.query(`select pg_advisory_xact_lock(hashtext('lab-credits'), hashtext($1))`, [clientId]);
       const b = await balance(clientId, a, c);
       if (b.left < cost) throw err(`This takes ${cost} credits and your room has ${b.left}. Add credits or change plan at ${hubUrl}/pricing. Your ${b.plan.name} credits start again on ${b.resetsAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}.`, 402, { code: 'LAB_CREDITS', need: cost, left: b.left });
-      const s = split(cost, b), id = (await c.query(`insert into lab_ai_usage(client_id, access_id, user_id, kind, units, concept_id, credits, topup_credits) values($1,null,$2,$3,$4,$5,$6,$7) returning id`, [clientId, userId, kind, count, conceptId, cost, s.fromTopup])).rows[0].id;
+      // on Free, once the day's are gone only credits that were bought can be spent
+      const day = b.plan.id === 'free' ? freeDay(env) : -1, held = day >= 0 && Math.min(cost, b.month) > 0 && (await freeUsed(c)) + Math.min(cost, b.month) > day;
+      if (held && b.topup < cost) throw err(`Today's free pictures are all taken. Try again tomorrow, or open a paid plan at ${hubUrl}/pricing and make it now. CADs are still free.`, 429, { code: 'LAB_FREE_DAY' });
+      const s = held ? { fromMonth: 0, fromTopup: cost } : split(cost, b), id = (await c.query(`insert into lab_ai_usage(client_id, access_id, user_id, kind, units, concept_id, credits, topup_credits) values($1,null,$2,$3,$4,$5,$6,$7) returning id`, [clientId, userId, kind, count, conceptId, cost, s.fromTopup])).rows[0].id;
       await c.query('commit'); return { id, cost, left: b.left - cost };
     } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
   }
@@ -187,5 +195,5 @@ export function createLabPlans({ pool, env = process.env, log = console, stripe 
     const s = a?.sub || null, m = await meter(clientId, a);
     return { ...offer(), current: { plan: a.plan, name: planOf(a.plan).name, every: s?.live ? s.every : null, renewsAt: s?.live && !s.cancel_at_end ? s.period_end : null, endsAt: s?.live && s.cancel_at_end ? s.period_end : null, nextPlan: s?.live ? s.next_plan : null, payUrl: s && !s.live ? s.pay_url : null, unpaid: Boolean(s && !s.live && ['past_due', 'unpaid', 'incomplete'].includes(s.status)) }, meter: m };
   }
-  return { on, payable, offer, access, balance, meter, spend, choose, cancel, topup, land, landOpen, sweep, give, status, refresh, keep, packs: a => Boolean(planOf(a?.plan).packs) };
+  return { on, payable, offer, access, balance, meter, spend, choose, cancel, topup, land, landOpen, sweep, give, freeUsed, status, refresh, keep, packs: a => Boolean(planOf(a?.plan).packs) };
 }

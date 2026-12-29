@@ -31,6 +31,10 @@ Extra credits: 600 for $10, 1,700 for $25, 3,800 for $50, 8,000 for $100, 22,000
 - **A bigger plan starts at once** and Stripe charges the difference. **A smaller plan, or cancelling,** starts when the paid time ends, and can be undone until then. A yearly plan is not turned into a monthly one part way.
 - **A renewal the card refuses** puts the room on Free, with a link to pay; paid, the plan comes back. Bought credits stay. If Stripe does not answer, nobody is locked out.
 - **A room that already paid for 90 days** keeps every term it bought until the last day, then moves to Free. It cannot be sold a plan or credits meanwhile. A room with charges turned off stays free.
+- **The daily safety limits** (`LAB_DAILY_*`, `src/lab-limits.js`) are for our own work and the rooms on a paid 90 days. A room on a plan is outside the picture limits, because its credits are its limit, and nothing it makes (CADs included) uses up our day.
+- **Free has a ceiling of its own:** all the Free rooms together can take `LAB_DAILY_FREE_CREDITS` of their month's credits in 24 hours (5,000 when unset, about $30 of pictures; -1 for no limit). Past it, Free pictures wait until the next day and the room is told so. Paid plans, bought credits and CADs are never held back by it.
+- **Assistant work that takes no credits** has a number a day for each room on a plan: a drafted line plan, a graphic program and a market read, 1 each on Free (5, 5 and 4 on a paid plan); range previews, 5 on Free and 20 on a paid plan. The Free rooms also share one total (`FREE_ROOMS_DAY`).
+- **A picture's price covers one picture.** On a plan, a concept's graphics are described to the image model and drawn on the piece, and a graphic program's artworks are not drawn unasked: the plan page offers each with its price.
 - **Tech packs** are sold as before ($48 each, the first free, or the membership) and come with Studio.
 - **The flats page does not redraw a flat from its picture by itself** in a room on a plan: it offers it, with the price.
 
@@ -48,9 +52,8 @@ The Make page's prompt bar asks `GET /v1/public/make/say?say=…` (`src/make-dem
 
 ## Switching it on
 
-1. The Stripe key on the server needs permission to write **Products**, **Checkout Sessions**, **Customers** and **Subscriptions**.
-2. Raise the picture limits everyone shares (`LAB_DAILY_CONCEPTS`, 30 a day, and `LAB_DAILY_VIEWS`, 80): Free opens the Lab to every confirmed room.
-3. Check the licence of the bought flat sketches. Free gives any confirmed room the Lab's SVG and DXF downloads; the public pages only ever send pictures.
-4. Set `LAB_PLANS=on`, buy Starter once with a real card, check it on `/pricing` and in the ledger, then cancel it.
+1. Open **Platform health** and press Check now: the **Design Lab plans** card says whether the Stripe key is live and allowed to write **Products**, **Prices**, **Customers**, **Checkout Sessions** and **Subscriptions** and read **Invoices**. It asks Stripe with a field Stripe always turns down, so the check makes nothing there. A permission that is missing is named; turn it on for the key in Stripe.
+2. Check the licence of the bought flat sketches. Free gives any confirmed room the Lab's SVG and DXF downloads; the public pages only ever send pictures.
+3. Set `LAB_PLANS=on`, buy Starter once with a real card, check it on `/pricing` and in the ledger, then cancel it.
 
 Checked by `test/lab-plans.test.js` and journey J349 (`scripts/journeys/plans.mjs`), which starts a hub of its own with the plans on beside a stand-in for Stripe and buys on the page.

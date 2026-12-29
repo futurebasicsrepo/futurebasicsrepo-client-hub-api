@@ -7,6 +7,7 @@ import pg from 'pg';
 import { PLANS, TOPUPS, CREDITS, COST_CENTS, plansOn, priceOf, creditMonth, creditsLeft, split, createLabPlans } from '../src/lab-plans.js';
 import { createLabAccess, UNITS } from '../src/lab-access.js';
 import { createStripe } from '../src/stripe-payments.js';
+import { createLabLimits, counted, onFreePlan, limitOf, ROOM_DAY, FREE_ROOMS_DAY } from '../src/lab-limits.js';
 
 test('four plans, a saving for the year, and every credit sold for more than it costs us', () => {
   assert.deepEqual(PLANS.map(p => [p.name, p.monthCents, p.credits]), [['Free', 0, 250], ['Starter', 1900, 2000], ['Designer', 5900, 7000], ['Studio', 12900, 16000]]);
@@ -42,6 +43,7 @@ const pay = id => { const s = st.sessions[id]; s.status = 'complete'; s.payment_
 const renew = (sub, ok = true) => { const it = sub.items.data[0]; if (ok) { setPeriod(sub, new Date(it.current_period_end * 1000), it.price.recurring.interval); sub.latest_invoice = invoice(it.price.unit_amount); } else { sub.status = 'past_due'; sub.latest_invoice = invoice(it.price.unit_amount, 'open'); } };
 const reply = (status, j) => ({ ok: status < 300, status, json: async () => structuredClone(j) });
 const fetchImpl = async (url, o) => { const p = new URL(url).pathname.replace('/v1', ''), f = parse(o.body); st.seen.push([o.method, p, f]); let m; if (st.down) return reply(500, { error: { type: 'api_error', message: 'Stripe is down' } });
+  if (f.hub_permission_check) return reply(400, { error: { type: 'invalid_request_error', code: 'parameter_unknown', message: 'Received unknown parameter: hub_permission_check' } });
   if (p === '/customers') return reply(200, { id: `cus_${++st.n}` });
   if (p === '/products') { if (st.products.has(f.id)) return reply(400, { error: { type: 'invalid_request_error', code: 'resource_already_exists', message: 'exists' } }); st.products.add(f.id); return reply(200, { id: f.id }); }
   if (p === '/checkout/sessions') { const id = `cs_${++st.n}`; st.sessions[id] = { id, url: `https://checkout.stripe.test/${id}`, mode: f.mode, status: 'open', payment_status: 'unpaid', form: f }; return reply(200, st.sessions[id]); }
@@ -114,4 +116,46 @@ test('a room on the plans, from Free to Studio and back', { skip }, async () => 
   await assert.rejects(lab.checkout(old), e => e.code === 'LAB_PLANS'); assert.equal(await plans.give(old.id, 500, 'goodwill'), 500); assert.equal((await lab.status(old.id)).meter.left, 750);
   // switched off: exactly the Lab as it was sold before
   const off = createLabAccess({ pool, env: {}, plans: createLabPlans({ pool, env: {}, stripe, log: quiet }), log: quiet }); assert.equal((await off.status(a.id)).open, false); assert.equal((await off.status(a.id)).plans, undefined);
+});
+
+test('the daily limits: a room on a plan is outside the shared ones, and takes none of our day', { skip }, async () => {
+  const { pool } = db, ON = { LAB_PLANS: 'on' }, one = async (q, v) => (await pool.query(q, v)).rows[0], n = async (q, v) => Number((await one(q, v)).n);
+  const lab = { scope: req => req.room || null }, ours = {}, room = (plan, id = 'r1') => ({ room: id, lab: { access: { credits: true, plan } } }), paid90 = { room: 'r9', lab: { access: {} } };
+  assert.equal(limitOf('LAB_DAILY_ART', {}), 40); assert.equal(limitOf('LAB_DAILY_ART', { LAB_DAILY_ART: '' }), 40); assert.equal(limitOf('LAB_DAILY_ART', { LAB_DAILY_ART: '-1' }), -1);
+  const L = createLabLimits({ env: { ...ON, LAB_DAILY_CONCEPTS: '30' }, lab });
+  assert.equal(await L.picture(ours, 'LAB_DAILY_CONCEPTS', 29), null); assert.match(await L.picture(ours, 'LAB_DAILY_CONCEPTS', 30, { more: 'or review them' }), /limit of 30 concepts is reached\. Raise LAB_DAILY_CONCEPTS, or review them\./);
+  const client = await L.picture(paid90, 'LAB_DAILY_CONCEPTS', async () => 30); assert.match(client, /Try again tomorrow/); assert.doesNotMatch(client, /LAB_DAILY/, 'a client is never shown a server setting');
+  assert.equal(await L.picture(room('free'), 'LAB_DAILY_CONCEPTS', 1e6), null, 'its credits are its limit');
+  const t = createLabLimits({ env: { ...ON, LAB_DAILY_STUDIO_AI: '2' }, lab }).tally('LAB_DAILY_STUDIO_AI'); t.add(room('starter'), 50); assert.equal(t.left(ours), 2, 'a room on a plan uses none of our day'); assert.equal(t.left(room('starter')), null); t.add(ours, 2); assert.equal(t.left(ours), 0); assert.ok(await t.over(ours)); assert.equal(await t.over(room('free')), null);
+  // work a plan does not charge for has a number of its own for each room, and one for the Free rooms together
+  const w = createLabLimits({ env: ON, lab }).tally('LAB_DAILY_PROGRAMS'); w.wordsAdd(room('free')); assert.match(await w.wordsOver(room('free')), /had its graphic program for today.*paid plan/); assert.equal(await w.wordsOver(room('free', 'r2')), null); assert.equal(await w.wordsOver(room('studio')), null, 'a paid plan has more'); assert.equal(await w.wordsOver(ours), null);
+  for (let i = 0; i < FREE_ROOMS_DAY.LAB_DAILY_PROGRAMS; i++) w.wordsAdd(room('free', `x${i}`)); assert.match(await w.wordsOver(room('free', 'new')), /Free plan are used up/); assert.equal(await w.wordsOver(ours), null, 'and none of it is ours');
+  for (const [k, [free, paid]] of Object.entries(ROOM_DAY)) assert.ok(free < paid && free <= FREE_ROOMS_DAY[k]);
+  // the same in the tables: ours, a room on its paid 90 days and one we let in free count; a room on a plan does not, not even its CADs
+  const mk = async (name, free = false) => (await one(`insert into clients(name, slug, contact_email, lab_free) values($1,$2,$3,$4) returning id`, [name, name.toLowerCase(), `${name}@limits.test`, free])).id, piece = id => pool.query(`insert into lab_concepts(name, category, client_id) values('t','tops',$1)`, [id]);
+  await pool.query('delete from lab_concepts'); const onFree = await mk('LimFree'), days = await mk('LimDays'), letIn = await mk('LimLetIn', true), sub = await mk('LimSub');
+  await pool.query(`insert into lab_access(client_id, status, source, fee_cents, days, included_ai, ai_price_cents, unpaid_cap_cents, starts_at, ends_at) values($1,'active','shopify',49900,90,40,250,15000,now(),now()+interval '5 days')`, [days]); await pool.query(`insert into lab_subscriptions(client_id, plan, status, stripe_subscription) values($1,'starter','active','sub_lim')`, [sub]);
+  for (const id of [null, onFree, onFree, days, letIn, sub]) await piece(id);
+  const q = where => n(`select count(*)::int n from lab_concepts c where ${where}`); assert.equal(await q(counted('c.client_id', ON)), 3); assert.equal(await q(counted('c.client_id', {})), 6, 'with the plans off every row counts, as before'); assert.equal(await q(onFreePlan('c.client_id')), 2);
+});
+
+test('the pictures Free rooms make in a day stop at one number for all of them', { skip }, async () => {
+  const { pool } = db, env = { LAB_PLANS: 'on', LAB_DAILY_FREE_CREDITS: '100' }; NOW = new Date(); await pool.query('delete from lab_ai_usage');
+  const plans = createLabPlans({ pool, env, log: quiet, hubUrl: 'https://hub.test', now: () => NOW }), mk = async name => (await pool.query(`insert into clients(name, slug, contact_email) values($1,$2,$3) returning id`, [name, name.toLowerCase(), `${name}@day.test`])).rows[0].id, free = { plan: 'free', credits: true };
+  const a = await mk('DayA'), b = await mk('DayB'), c = await mk('DayC');
+  await plans.spend(a, free, { kind: 'concept' }); await plans.spend(b, free, { kind: 'concept' }); assert.equal(await plans.freeUsed(), 100);
+  await assert.rejects(plans.spend(c, free, { kind: 'view' }), e => e.status === 429 && e.code === 'LAB_FREE_DAY' && /Try again tomorrow, or open a paid plan at https:\/\/hub\.test\/pricing/.test(e.message)); assert.equal((await plans.balance(c, free)).left, 250, 'nothing is taken');
+  await plans.give(c, 60); await plans.spend(c, free, { kind: 'concept' }); let l = await plans.balance(c, free); assert.deepEqual([l.month, l.topup], [250, 10], 'bought credits are never held back'); await assert.rejects(plans.spend(c, free, { kind: 'view' }), /tomorrow/);
+  await pool.query(`insert into lab_subscriptions(client_id, plan, status, stripe_subscription, period_start, period_end) values($1,'starter','active','sub_day',$2::timestamptz,$2::timestamptz + interval '30 days')`, [c, NOW]);
+  const paidRoom = { plan: 'starter', credits: true, sub: { period_start: NOW, period_end: new Date(+NOW + 30 * DAY) } }; assert.ok((await plans.spend(c, paidRoom, { kind: 'view' })).left > 0, 'nor is a paid plan');
+  NOW = new Date(+NOW + 25 * 36e5); assert.equal(await plans.freeUsed(), 0, 'the next day it starts again'); await plans.spend(a, free, { kind: 'view' });
+});
+
+test('asking Stripe whether the key may sell plans, without making anything', async () => {
+  const seen = [], log = { warn: () => { throw new Error('a check is not a failure to log'); } }, deny = (path, s, m) => async (url, o) => { const u = new URL(url), p = u.pathname.replace('/v1', ''); seen.push([o.method, p, o.body || '']); if (p === path) { if (s === 0) throw new Error('no network'); return reply(s, { error: { message: m } }); } return o.method === 'GET' ? reply(200, { data: [] }) : reply(400, { error: { code: 'parameter_unknown', message: 'Received unknown parameter' } }); };
+  const ask = f => createStripe({ env: { STRIPE_SECRET_KEY: 'rk_live_x' }, fetchImpl: f, log }).planPermissions();
+  let r = await ask(deny('none')); assert.equal(r.mode, 'live'); assert.ok(r.rows.length === 6 && r.rows.every(x => x.ok === true)); assert.ok(seen.filter(x => x[0] === 'POST').every(x => x[2] === 'hub_permission_check=1'), 'every write carries a field Stripe turns down');
+  r = await ask(deny('/subscriptions', 403, "The provided key does not have the required permissions. Having the 'rak_subscription_write' permission would allow this request to continue.")); assert.deepEqual(r.rows.filter(x => !x.ok).map(x => [x.name, x.ok, x.needs]), [['Subscriptions', false, 'rak_subscription_write']]);
+  r = await ask(deny('/customers', 500, 'down')); assert.deepEqual(r.rows.filter(x => !x.ok).map(x => [x.name, x.ok, x.note]), [['Customers', null, '500']]); assert.equal((await ask(deny('/customers', 0))).rows.find(x => x.name === 'Customers').ok, null);
+  assert.equal(await createStripe({ env: {}, log }).planPermissions(), null);
 });

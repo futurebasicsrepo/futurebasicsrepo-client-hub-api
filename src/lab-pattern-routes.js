@@ -44,6 +44,7 @@ import { logoSvg } from './brand-kit.js';
 import { MARKS } from './lab-logos.js';
 import { partsFor } from './lab-materials-goods.js';
 import { footwearPattern, cleanFootwear, fwDefaults, sizeRun, lastOf, lastSvg, hideArea, FW_STYLES, VARIANTS, TOES, SYSTEMS, WIDTHS as SHOE_WIDTHS, UPPERS, LININGS, SIZE_LIMITS } from './lab-footwear.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -365,12 +366,12 @@ export function registerLabPatternRoutes(app, d) {
   // a photo-real picture of the plush or the shoe as it is patterned (the page's choices, saved or not, in the materials on its parts): its front (a
   // shoe's outside) drawn as tech flats goes to the image model, which draws the made sample from it. It becomes the concept's picture (an
   // approved concept goes back to draft, as when the picture changes in the studio); the old picture's views are dropped. LAB_DAILY_REDRAWS a day.
-  const renders = new Map();
+  const renders = createLabLimits({ env, lab }).tally('LAB_DAILY_REDRAWS');
   app.post('/v1/lab/concepts/:id/pattern/render', { preHandler: pre, bodyLimit: 4_000_000 }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404); if (L.kind !== 'plush' && L.kind !== 'footwear') return bad(reply, 'A photo-real picture is drawn from the pattern for a plush or a shoe');
     if (L.c.status === 'tech_pack') return bad(reply, 'This concept is already a tech pack', 409);
     const cfg = (d.imageCfg || imageConfig)(); if (!cfg.configured) return bad(reply, 'No image model is connected, so there is no picture to draw.', 503);
-    const day = new Date().toISOString().slice(0, 10), cap = Number(env.LAB_DAILY_REDRAWS ?? 30); if (cap >= 0 && (renders.get(day) || 0) >= cap) return bad(reply, `The daily limit of ${cap} pictures is reached. Raise LAB_DAILY_REDRAWS.`, 429);
+    const over = await renders.over(req); if (over) return bad(reply, over, 429);
     const spec = req.body?.spec ? cleanPatternSpec(L.kind, req.body.spec) : L.spec, L2 = { ...L, spec }, pat = patternOf(L2, null), looks = looksOf(L2);
     // drawn without the logos: an image model redraws lettering, so our marks are never sent to it (they are on the tech flats and the pack)
     const v = L.kind === 'plush' ? plushViews(pat, looks).front : footwearViews(pat, looks).lateral, b = v.box, pad = 1;
@@ -387,7 +388,7 @@ export function registerLabPatternRoutes(app, d) {
     let out;
     try { out = cfg.provider === 'fixture' ? await sharp(flat).flatten({ background: '#e6e7ea' }).jpeg({ quality: 88 }).toBuffer() : await openaiEdit({ images: [flat], prompt, cfg: { ...cfg, size: env.HERO_SIZE || cfg.size || '1024x1024' } }); }
     catch (e) { return bad(reply, `The picture could not be drawn: ${clip(e.message, 160)}`, 502); }
-    renders.set(day, (renders.get(day) || 0) + 1);
+    renders.add(req);
     const image = await sharp(out).rotate().resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer(), thumb = await sharp(image).resize({ width: 420, height: 420, fit: 'inside' }).jpeg({ quality: 72 }).toBuffer();
     const back = L.c.status === 'approved';
     await pool.query(`update lab_concepts set image=$2, thumb=$3, raw=$2, image_note='', status=case when $4 then 'draft' else status end, updated_at=now() where id=$1`, [L.c.id, image, thumb, back]);

@@ -17,6 +17,7 @@ import { hashToken } from './lab-share-routes.js';
 import { planRangeEdit, cleanRangeChanges, rangeView } from './lab-range.js';
 import { learnTaste, tasteStats, cleanTasteUse } from './lab-taste.js';
 import { pieceView, cleanVotes, voterKey, cleanEmail, pollResults, lookbookPdf } from './lab-lookbook.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -24,7 +25,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const WHICH = { in_play: `c.status <> 'rejected'`, approved: `c.status in ('approved','tech_pack')`, all: 'true' };
 
 export function registerLabRangeRoutes(app, d) {
-  const { pool, authenticate, adminOnly, getSetting, setSetting, editConcept, env = process.env, fetchImpl = fetch, askImpl = realAsk, notifyStaff = async () => false, locate = locateMarks, log = console } = d;
+  const { pool, authenticate, adminOnly, getSetting, setSetting, editConcept, env = process.env, fetchImpl = fetch, askImpl = realAsk, notifyStaff = async () => false, locate = locateMarks, lab = null, log = console } = d;
   const pre = [authenticate, adminOnly], bad = (reply, error, code = 422, extra = {}) => reply.code(code).send({ error, ...extra });
   const need = (req, reply, k = 'id') => UUID.test(String(req.params[k])) || (bad(reply, 'Not found', 404), false);
   const actorOf = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
@@ -51,18 +52,18 @@ export function registerLabRangeRoutes(app, d) {
   });
 
   // ---- one change across the range ----
-  const dailyRange = new Map();
+  const dailyRange = createLabLimits({ env, lab }).tally('LAB_DAILY_RANGE');
   app.post('/v1/lab/plans/:id/range/preview', { preHandler: pre }, async (req, reply) => {
     if (!need(req, reply)) return; const p = await plan(req.params.id); if (!p) return bad(reply, 'Not found', 404);
     const instruction = clip(req.body?.instruction, 400); if (instruction.length < 4) return bad(reply, 'Say what to change across the range, for example "make every tee 260 gsm and swap the accent to olive"');
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
-    const day = new Date().toISOString().slice(0, 10), cap = Number(env.LAB_DAILY_RANGE ?? 40); if (cap >= 0 && (dailyRange.get(day) || 0) >= cap) return bad(reply, `The daily limit of ${cap} range previews is reached. Raise LAB_DAILY_RANGE.`, 429);
+    const over = await dailyRange.wordsOver(req); if (over) return bad(reply, over, 429);
     const rows = await pieces(p.id, whichOf(req.body?.which)), editable = rows.filter(r => r.status !== 'tech_pack'), packs = rows.filter(r => r.status === 'tech_pack');
     if (!editable.length) return bad(reply, 'There is no concept in this range that can still be changed here. A tech pack is changed on the tech pack.', 409);
     const taste = (await getSetting('labTaste').catch(() => null)); 
     try {
       const out = await planRangeEdit({ instruction, concepts: editable, code: await loadCode(), taste: taste && taste.use !== false ? taste : null, plan: p, askImpl, env, fetchImpl });
-      dailyRange.set(day, (dailyRange.get(day) || 0) + 1);
+      dailyRange.wordsAdd(req);
       return { instruction, changes: out.changes, skipped: [...out.skipped, ...packs.map(r => ({ id: r.id, name: r.name, why: 'Already a tech pack: change it there' }))], costCents: out.costCents, pieces: rows.length };
     } catch (e) { return bad(reply, e.message, e.status || 502); }
   });

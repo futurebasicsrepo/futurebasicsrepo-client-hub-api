@@ -44,6 +44,7 @@ import { logoSvg, COLORS } from './brand-kit.js';
 import { finishArt } from './lab-art.js';
 import { saveEmbroidery, requestOf } from './lab-emb-saved.js';
 import { realPrompt } from './lab-library.js';
+import { createLabLimits, counted } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -156,9 +157,7 @@ export function registerLabStudioRoutes(app, d) {
   // the flat style a concept is drawn as: its saved flat's, or the one a catalogue product names; none known, a garment (cloth)
   const pieceStyle = c => (FLAT_STYLES[c.flat_style] ? c.flat_style : c.spec?.catalog && FLAT_STYLES[c.spec?.style] ? c.spec.style : 'tee');
   const fontList = async req => (await pool.query('select id, name, family, format, created_at from lab_fonts where ($1::uuid is null or client_id=$1) order by lower(name)', [own(req)])).rows.map(fontShape); // a room has only its own fonts; Future Basics staff see every font
-  const uses = new Map(), dayOf = () => new Date().toISOString().slice(0, 10);
-  const cap = () => Number(env.LAB_DAILY_STUDIO_AI ?? 60);
-  const left = () => { const c = cap(); return c < 0 ? null : Math.max(0, c - (uses.get(dayOf()) || 0)); };
+  const uses = createLabLimits({ env, lab }).tally('LAB_DAILY_STUDIO_AI');
 
   app.get('/v1/lab/concepts/:id/studio', { preHandler: pre }, async (req, reply) => {
     const c = await concept(req, reply); if (!c) return;
@@ -174,7 +173,7 @@ export function registerLabStudioRoutes(app, d) {
       doc: s?.doc || null, savedAt: s?.updated_at || null, savedBy: s?.by_name || '', appliedAt: s?.applied_at || null, canRestore: Boolean(s?.has_original),
       marks: [{ id: 'mark', label: 'Cue mark', svg: logoSvg('mark') }, { id: 'word', label: 'Wordmark', svg: logoSvg('word') }, { id: 'lockup', label: 'Wordmark and cue mark', svg: logoSvg('lockup') }],
       palette, graphics: (c.spec?.graphics || []).filter(g => g.art).map(g => ({ art: g.art, name: clip(g.name, 60) })), graphicNames: (c.spec?.graphics || []).map(g => clip(g.name, 60)).filter(Boolean),
-      ai: { connected: cfg.configured, model: cfg.model || null, left: left() }, fonts: await fontList(req),
+      ai: { connected: cfg.configured, model: cfg.model || null, left: uses.left(req) }, fonts: await fontList(req),
       // the techniques made on what this piece is (src/lab-flats.js techniqueFits): a garment's for a garment, a mug's for a mug
       techniques: (await pool.query(`select t.id, t.kind, t.name, t.summary, t.base, t.finish, t.rules, t.surfaces, (select count(*)::int from lab_technique_photos p where p.technique_id=t.id) photos from lab_techniques t where not archived and ($1::uuid is null or t.client_id=$1 or (t.client_id is null and t.builtin)) order by kind, builtin desc, name`, [own(req)]).catch(() => ({ rows: [] }))).rows.map(t => ({ ...t, rules: cleanRules(t.rules || {}, t.base), surfaces: cleanSurfaces(t.surfaces) || ['cloth'] })).filter(t => techniqueFits(t, pieceStyle(c))), placements: Object.entries(PLACEMENTS).map(([id, p]) => ({ id, label: p.label, w: p.w }))
     };
@@ -437,7 +436,7 @@ export function registerLabStudioRoutes(app, d) {
     if (hits.length) return bad(reply, `Leave other brands out of the prompt (${hits.slice(0, 3).join(', ')}). Describe the look in your own words.`);
     const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected', 503);
     try { await charge(req, { kind: 'studio', conceptId }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
-    if (left() === 0) return bad(reply, `The daily limit of ${cap()} studio AI edits is reached. Raise LAB_DAILY_STUDIO_AI.`, 429);
+    { const over = await uses.over(req); if (over) return bad(reply, over, 429); }
     let out;
     try {
       if (mode === 'art') out = cfg.provider === 'fixture' ? await fixtureArt(prompt) : await imageImpl(artPrompt(tech?.art_guide ? `${prompt}. Designed for ${tech.name.toLowerCase()}: ${tech.art_guide}` : prompt), { ...cfg, size: '1024x1024', format: 'png', background: 'transparent' });
@@ -455,7 +454,7 @@ export function registerLabStudioRoutes(app, d) {
         out = await sharp(out).resize(meta.width, meta.height, { fit: 'fill' }).png().toBuffer();
       }
     } catch (e) { return bad(reply, `The image model could not do it: ${clip(e.message, 200)}`, 502); }
-    uses.set(dayOf(), (uses.get(dayOf()) || 0) + 1);
+    uses.add(req);
     let artId = null;
     if (mode === 'art') {
       // a graphic made in the studio goes into the graphics library too, so it can be used on other pieces later
@@ -463,7 +462,7 @@ export function registerLabStudioRoutes(app, d) {
       artId = (await pool.query(`insert into lab_art(name,png,thumb,prompt,model,source,technique_id,concept_id,created_by) values($1,$2,$3,$4,$5,'studio',$6,$7,$8) returning id`, [clip(prompt, 80), a.png, a.thumb, prompt, cfg.model || cfg.provider, tech?.id || null, conceptId, actorOf(req)])).rows[0].id;
       out = a.png;
     }
-    return { image: `data:image/png;base64,${out.toString('base64')}`, mode, left: left(), art: artId };
+    return { image: `data:image/png;base64,${out.toString('base64')}`, mode, left: uses.left(req), art: artId };
   }
   app.post('/v1/lab/concepts/:id/studio/ai', { preHandler: pre, bodyLimit: 32_000_000 }, async (req, reply) => {
     const c = await concept(req, reply); if (!c) return;
@@ -547,7 +546,7 @@ export function registerLabStudioRoutes(app, d) {
     return {
       marks: [{ id: 'mark', label: 'Cue mark', svg: logoSvg('mark') }, { id: 'word', label: 'Wordmark', svg: logoSvg('word') }, { id: 'lockup', label: 'Wordmark and cue mark', svg: logoSvg('lockup') }],
       palette: COLORS.map(x => ({ name: x.name, hex: x.hex, from: 'brand' })).filter(x => /^#[0-9a-f]{6}$/i.test(x.hex || '')),
-      ai: { connected: cfg.configured, model: cfg.model || null, left: left() }, fonts: await fontList(req),
+      ai: { connected: cfg.configured, model: cfg.model || null, left: uses.left(req) }, fonts: await fontList(req),
       techniques: (await pool.query(`select t.id, t.kind, t.name, t.summary, t.base, t.finish, t.rules, (select count(*)::int from lab_technique_photos p where p.technique_id=t.id) photos from lab_techniques t where not archived and ($1::uuid is null or t.client_id=$1 or (t.client_id is null and t.builtin)) order by kind, builtin desc, name`, [own(req)]).catch(() => ({ rows: [] }))).rows.map(t => ({ ...t, rules: cleanRules(t.rules || {}, t.base) })), placements: Object.entries(PLACEMENTS).map(([id, p]) => ({ id, label: p.label, w: p.w }))
     };
   };
@@ -569,9 +568,9 @@ export function registerLabStudioRoutes(app, d) {
     const ready = { claude: (fx || Boolean(env.ANTHROPIC_API_KEY)) && !down.has('claude'), openai: (fx || eng.openai) && !down.has('openai'), google: (fx || eng.google) && !down.has('google') };
     return { ready, claude: fx && !env.ANTHROPIC_API_KEY ? fixtureClaude : claudeText, image: fx ? fixtureImage : (provider, prompt) => imageFrom(provider, prompt, { ...cfg, size: '1024x1024', format: 'png', ...(provider === 'openai' ? { background: 'transparent' } : {}) }), trace: traceVector };
   };
-  app.get('/v1/lab/library/studio/generate', { preHandler: pre }, async () => {
+  app.get('/v1/lab/library/studio/generate', { preHandler: pre }, async req => {
     const { ready } = genSetup();
-    return { engines: ENGINES.map(e => ({ ...e, ready: Boolean(ready[e.id]) })), seasons: SEASONS, styles: STYLES, left: left() };
+    return { engines: ENGINES.map(e => ({ ...e, ready: Boolean(ready[e.id]) })), seasons: SEASONS, styles: STYLES, left: uses.left(req) };
   });
   app.post('/v1/lab/library/studio/generate', { preHandler: pre, bodyLimit: 200_000 }, async (req, reply) => {
     const ask = cleanAsk(req.body || {});
@@ -579,10 +578,10 @@ export function registerLabStudioRoutes(app, d) {
     const hits = brandHits(`${ask.brief} ${ask.words}`, (await pool.query('select name from lab_brands')).rows.map(r => r.name));
     if (hits.length) return bad(reply, `Leave other brands out (${hits.slice(0, 3).join(', ')}). Describe the look in your own words.`);
     const deps = genSetup();
-    if (left() === 0) return bad(reply, `The daily limit of ${cap()} studio AI edits is reached. Raise LAB_DAILY_STUDIO_AI.`, 429);
+    { const over = await uses.over(req); if (over) return bad(reply, over, 429); }
     try { await charge(req, { kind: 'studio' }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
     let out; try { out = await generateGraphics(ask, deps); } catch (e) { return bad(reply, e.message, e.status || 502, { engines: e.engines || [] }); }
-    uses.set(dayOf(), (uses.get(dayOf()) || 0) + out.results.length);
+    uses.add(req, out.results.length);
     // each answer is kept as a draft graphic (out of the library until it is kept), so it can be traced again at another detail and opened later
     const results = [];
     for (const r of out.results) {
@@ -591,7 +590,7 @@ export function registerLabStudioRoutes(app, d) {
         [clip(r.title, 80), a.png, a.thumb, r.prompt, r.engine, [ask.season, ask.style].filter(Boolean), actorOf(req), own(req)])).rows[0].id;
       results.push({ art: id, engine: r.engine, title: r.title, prompt: r.prompt, svg: r.svg, colours: r.colours, width: r.width, height: r.height, paths: r.paths });
     }
-    return { results, engines: out.engines, directedBy: out.directedBy, left: left() };
+    return { results, engines: out.engines, directedBy: out.directedBy, left: uses.left(req) };
   });
   // the finished graphic: as a new one in the library, or in place of the one it started from
   const finished = async body => { const buf = pictureOf(body?.image); if (!buf) throw new Error('Send the finished picture'); try { return await finishArt(await sharp(buf).ensureAlpha().png().toBuffer()); } catch { throw new Error('The picture could not be read'); } };

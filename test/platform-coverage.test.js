@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readerVerdict, sourceVerdict, pipelineVerdict, salesEmailVerdict, chatVerdict, automationsVerdict, githubVerdict, storesVerdict, moneyVerdict, prototypesVerdict, leadSearchVerdict, payoutsVerdict, coverageConfig, redactSecrets, labRoomsVerdict, engineeringVerdict } from '../src/platform-coverage.js';
+import { readerVerdict, sourceVerdict, pipelineVerdict, salesEmailVerdict, chatVerdict, automationsVerdict, githubVerdict, storesVerdict, moneyVerdict, prototypesVerdict, leadSearchVerdict, payoutsVerdict, coverageConfig, redactSecrets, labRoomsVerdict, labPlansVerdict, engineeringVerdict } from '../src/platform-coverage.js';
 
 test('an AI reader is off without a key, down when refused, a warning when out of credit', () => {
   const base = { label: 'Grok (xAI)', keyName: 'XAI_API_KEY' };
@@ -132,6 +132,13 @@ test('Shopify Payments payouts: off until connected and read, a warning for a mi
   assert.equal(payoutsVerdict({ configured: true, st: { lastSyncAt: '2026-10-10T09:00:00Z' }, now }).status, 'warn');
   const v = payoutsVerdict({ configured: true, st: ok, p: { total: 4, fee30: 31250, gross30: 1_000_000 }, now });
   assert.equal(v.status, 'ok'); assert.match(v.summary, /4 payouts read.*\$313.*3\.1% of sales/);
+});
+
+test('the Lab plans: what stands between them and being sold', () => {
+  const rows = no => ['Products', 'Subscriptions'].map(name => ({ name, ok: name !== no })), v = o => labPlansVerdict({ on: true, perms: { mode: 'live', rows: rows() }, unpaid: 0, freeUsed: 10, freeDay: 5000, ...o });
+  assert.equal(v({}).status, 'ok'); assert.match(v({ on: false }).summary, /every permission/); assert.equal(v({ on: false }).status, 'off');
+  assert.match(v({ perms: { mode: 'live', rows: rows('Subscriptions') } }).summary, /not allowed: Subscriptions\. Turn it on/); assert.equal(v({ on: false, perms: { mode: 'live', rows: rows('Products') } }).status, 'off', 'nothing to warn about while they are off');
+  assert.equal(v({ perms: null }).status, 'warn'); assert.match(v({ perms: { mode: 'test', rows: rows() } }).summary, /test key/); assert.match(v({ freeUsed: 5000 }).summary, /wait until tomorrow/); assert.equal(v({ freeUsed: 9e9, freeDay: -1 }).status, 'ok'); assert.match(v({ unpaid: 2 }).summary, /2 plans not paid/);
 });
 
 test('Design Lab on client rooms: off until a room has it, a warning when AI usage sits unpaid, otherwise how much it is used', () => {

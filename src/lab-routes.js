@@ -24,6 +24,7 @@ import { calendarDigest, demandDigest } from './lab-signals.js';
 import { roomCalendar, roomDemand } from './lab-signals-routes.js';
 import { marketDigest } from './lab-market.js';
 import { roomMarket } from './lab-market-routes.js';
+import { createLabLimits, counted, onFreePlan } from './lab-limits.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -35,7 +36,7 @@ export async function seedLab(pool) {
 }
 
 export function registerLabRoutes(app, d) {
-  const { pool, authenticate, adminOnly, getSetting, setSetting, env = process.env, fetchImpl = fetch, askImpl = realAsk, crawlOpts, delayMs, art = null, lab = null, log = console } = d;
+  const { pool, authenticate, adminOnly, getSetting, setSetting, env = process.env, fetchImpl = fetch, askImpl = realAsk, crawlOpts, delayMs, art = null, lab = null, log = console } = d, limits = createLabLimits({ env, lab });
   const own = req => lab?.scope?.(req) || null; // a client's room sees its own plans; staff (null) see all
   const roomBrand = async cid => { const c = (await pool.query('select name from clients where id=$1', [cid])).rows[0]; return c ? { name: c.name } : null; };
   const pre = [authenticate, adminOnly], bad = (reply, error, code = 422) => reply.code(code).send({ error });
@@ -217,8 +218,9 @@ export function registerLabRoutes(app, d) {
     return reply.code(201).send(await loadPlan(r.id));
   });
   app.post('/v1/lab/plans/generate', { preHandler: pre }, async (req, reply) => {
-    const b = req.body || {}, name = clip(b.name, 100) || 'New line plan', cap = Number(env.LAB_DAILY_PLANS ?? 10);
-    if (cap >= 0 && Number((await pool.query(`select count(*) n from lab_plans where cost_cents > 0 and created_at > now() - interval '24 hours'`)).rows[0].n) >= cap) return bad(reply, `The daily limit of ${cap} generated plans is reached. Raise LAB_DAILY_PLANS or build the plan by hand.`, 429);
+    const b = req.body || {}, name = clip(b.name, 100) || 'New line plan';
+    const drafted = async (where, v = []) => Number((await pool.query(`select count(*)::int n from lab_plans p where p.cost_cents > 0 and p.created_at > now() - interval '24 hours' and ${where}`, v)).rows[0].n);
+    const over = await limits.words(req, 'LAB_DAILY_PLANS', { all: () => drafted(counted('p.client_id', env)), room: () => drafted('p.client_id=$1', [limits.room(req)]), free: () => drafted(onFreePlan('p.client_id')) }, { more: 'or build the plan by hand' }); if (over) return bad(reply, over, 429);
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
     const trends = await trendsFor(180); if (!trends.total) return bad(reply, 'The library is empty. Read some brands first, then plan from what they make.', 409);
     const cats = Array.isArray(b.categories) ? b.categories.map(String).filter(c => CATEGORY_IDS.includes(c)) : [];
@@ -245,19 +247,21 @@ export function registerLabRoutes(app, d) {
     const r = await pool.query('delete from lab_plans where id=$1', [req.params.id]); if (!r.rowCount) return bad(reply, 'Not found', 404); return { ok: true };
   });
   // the graphic program: a season's graphics as one system, which the concepts then draw on
-  const programs = new Map();
+  const programs = limits.tally('LAB_DAILY_PROGRAMS');
   app.post('/v1/lab/plans/:id/program', { preHandler: pre }, async (req, reply) => {
     if (!needId(req, reply)) return;
     const plan = (await pool.query('select * from lab_plans where id=$1', [req.params.id])).rows[0]; if (!plan) return bad(reply, 'Not found', 404);
-    const day = new Date().toISOString().slice(0, 10), cap = Number(env.LAB_DAILY_PROGRAMS ?? 12); if (cap >= 0 && (programs.get(day) || 0) >= cap) return bad(reply, `The daily limit of ${cap} graphic programs is reached. Raise LAB_DAILY_PROGRAMS.`, 429);
+    const over = await programs.wordsOver(req); if (over) return bad(reply, over, 429);
     if (!providerReady('anthropic', env)) return bad(reply, 'Claude is not connected (the service needs ANTHROPIC_API_KEY)', 503);
     const lines = (await pool.query('select name, category, role, status from lab_plan_lines where plan_id=$1 order by sort', [plan.id])).rows;
     if (!lines.some(l => l.status !== 'dropped')) return bad(reply, 'Add some pieces to the plan first: the graphics are designed for the pieces in it.', 409);
     let out; try { out = await generateProgram({ plan, lines, trends: await trendsFor(180), code: await loadCode(), note: req.body?.note, askImpl, env, fetchImpl }); } catch (e) { return bad(reply, e.message, 502); }
     if (!out.program) return bad(reply, 'The assistant did not come back with a usable graphic program. Try again, or change the note.', 502);
-    programs.set(day, (programs.get(day) || 0) + 1);
+    programs.wordsAdd(req);
+    // on a plan each artwork takes credits, so none is drawn unasked: the page offers each with its price
+    if (limits.onPlan(req)) out.program.motifs = out.program.motifs.map(m => ({ ...m, artStatus: null }));
     await pool.query('update lab_plans set program=$2, updated_at=now() where id=$1', [plan.id, JSON.stringify(out.program)]);
-    if (art) art.drawProgram(plan.id); // each motif's artwork is drawn in the background and appears as it lands
+    if (art && !limits.onPlan(req)) art.drawProgram(plan.id); // each motif's artwork is drawn in the background and appears as it lands
     return reply.code(201).send(await loadPlan(plan.id));
   });
   app.put('/v1/lab/plans/:id/program', { preHandler: pre }, async (req, reply) => {

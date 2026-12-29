@@ -124,6 +124,13 @@ test('a shoe picture gets no card and no flat logo: only a small, quiet lockup i
   assert.ok(await box(onDark, 0x1c) > 200, 'a white lockup sits bottom-left on a dark set'); assert.ok(await box(onLight, 0xe7) > 200, 'an ink lockup sits bottom-left on a light set');
 });
 
+test('a graphic with no artwork is described, so the image model draws it on the piece', () => {
+  const g = { name: 'Heron', idea: 'a heron standing in reeds', placement: 'front chest', technique: 'screen print', texts: ['LOW TIDE'] }, spec = ensureBranding({ description: 'd', graphics: [g] }, 'tops'), p = imagePrompt({ name: 'Tee', category: 'tops', spec });
+  assert.match(p, /on the front chest as a screen print, a heron standing in reeds, reading "LOW TIDE"/); assert.match(p, /beyond the graphics described/); assert.doesNotMatch(p, /No text, no lettering/);
+  const drawn = ensureBranding({ description: 'd', graphics: [{ ...g, art: '11111111-1111-4111-8111-111111111111' }] }, 'tops');
+  assert.doesNotMatch(imagePrompt({ name: 'Tee', category: 'tops', spec: drawn }, { printed: drawn.graphics }), /original drawings/, 'one whose artwork goes in is not described twice');
+});
+
 test('the picture is asked to leave the logo and graphic places plain, and still carries no text', () => {
   const p = imagePrompt({ name: 'Boxy tee', category: 'tops', twist: 't', spec: ensureBranding({ description: 'd', graphics: [{ name: 'G', idea: 'i', placement: 'front chest', technique: 'screen print', svg: '<svg viewBox="0 0 200 200"><rect width="9" height="9"/></svg>' }] }, 'tops') });
   assert.match(p, /completely plain and unmarked/); assert.match(p, /left chest/); assert.match(p, /front chest/); assert.match(p, /menswear and unisex/); assert.match(p, /No text, no lettering, no logos/);
