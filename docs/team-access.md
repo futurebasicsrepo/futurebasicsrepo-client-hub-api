@@ -73,3 +73,4 @@ A change takes effect straight away on the instance that saved it and within abo
 - Emails the platform sends to the whole team (a new message, a new lead) go to the notification address, not per person.
 - A person with Contacts and sales can see the client's name wherever a contact is linked to a client; they cannot open the client's room without Clients and projects.
 - A staff member who is also named in `MONEY_ACCESS_EMAILS` is an owner for this page too.
+- The Trading floor section is the owners' own and is not a module: it cannot be ticked for anyone ([trading-floor.md](trading-floor.md)).

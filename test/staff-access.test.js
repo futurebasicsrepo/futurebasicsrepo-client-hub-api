@@ -23,6 +23,7 @@ test('every staff route belongs to a module, and the module ids are unique and l
     '/v1/products/:id/files': 'clients', '/v1/projects/:id': 'clients', '/v1/invoices/:id/download': 'clients', '/v1/room-files/:id': 'clients',
     '/v1/admin/home': null, '/v1/staff-access/me': null, '/v1/staff-access': null, '/v1/money/invoices': null, '/v1/session': null, '/healthz': null
   };
+  assert.equal(moduleFor('/v1/trading/config'), 'owner', 'where the owners\' trading floor lives is for the owners, reading included');
   assert.equal(moduleFor('/v1/admin/tech-pack-billing', 'PUT'), 'owner'); assert.equal(moduleFor('/v1/admin/tech-pack-billing', 'GET'), 'clients', 'reading the payment gate stays with Clients and projects');
   for (const [pattern, want] of Object.entries(cases)) assert.equal(moduleFor(pattern), want, pattern);
 });

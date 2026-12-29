@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Trading floor</title>
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+@import url('/fonts/fonts.css');
+:root{--ink:#141416;--paper:#fff;--fog:#f5f5f2;--dim:#727278;--line:rgba(20,20,22,.14);--cue:#4bff9a;--night:#060a18;--night-text:#e9edff;--night-dim:#8792c2}
+*{box-sizing:border-box}html{background:var(--fog)}
+body{margin:0;color:var(--ink);font:400 14px/1.5 'Space Grotesk',system-ui,sans-serif;background:var(--fog);min-height:100vh}
+button{font:inherit}a{color:inherit}.hidden{display:none!important}
+header{height:72px;background:rgba(20,20,22,.96);color:#fff;padding:0 clamp(16px,4vw,48px);display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20;backdrop-filter:blur(16px)}
+.wordmark{display:flex;align-items:center;gap:12px;position:relative;text-decoration:none;color:inherit;text-transform:uppercase;letter-spacing:.08em;min-width:0}
+.wordmark:after{content:"";position:absolute;left:0;bottom:-7px;width:64px;height:2px;background:var(--cue)}
+.brand-logo{display:block;width:200px;max-width:34vw;height:auto;max-height:30px}.brand-suffix{font:500 10px 'IBM Plex Mono',monospace;white-space:nowrap}
+/* the floor on its own, in a new tab: the only thing this page adds to the header */
+.pop{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:8px;min-height:40px;border:1px solid rgba(20,20,22,.22);border-radius:999px;padding:7px 14px;text-decoration:none;color:var(--ink);font-weight:600;font-size:13px;white-space:nowrap}
+.pop:hover{background:var(--ink);color:#fff;border-color:var(--ink)}.pop svg{flex:none}
+main{display:block}
+.panel{background:#fff;border:1px solid var(--line);border-radius:22px;padding:22px 24px;max-width:560px;margin:26px clamp(14px,3vw,36px)}
+.panel h1{font-size:clamp(24px,4vw,32px);letter-spacing:-.03em;font-weight:500;margin:0 0 8px;line-height:1.1}.panel p{margin:0;color:#33333a;max-width:60ch}
+.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:999px;padding:8px 15px;text-decoration:none;cursor:pointer;font-weight:600;min-height:40px;margin-top:14px}
+.btn:hover{background:var(--ink);color:#fff}.btn.go{background:var(--cue);border-color:var(--cue);color:var(--ink)}.btn.go:hover{background:#7affb6;color:var(--ink)}
+/* The stage: the floor's own page, filling what is left of the window under the header and the tab row (--top, measured), so the
+   console never scrolls and the floor scrolls inside itself. It is the floor's night ground from the first frame, so nothing flashes white. */
+.stage{position:relative;background:var(--night);height:calc(100vh - var(--top,124px));height:calc(100dvh - var(--top,124px));min-height:320px;overflow:hidden}
+.stage iframe{display:block;width:100%;height:100%;border:0;background:var(--night)}
+.wait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;color:var(--night-dim);font-size:14px;background:var(--night);pointer-events:none}
+.wait b{color:var(--night-text);font-weight:500;font-size:17px}.wait a{pointer-events:auto;color:var(--night-text)}
+.wait i{width:9px;height:9px;border-radius:50%;background:var(--cue);animation:beat 1.1s ease-in-out infinite alternate}
+@keyframes beat{to{opacity:.25;transform:scale(.7)}}
+@media(prefers-reduced-motion:reduce){.wait i{animation:none}}
+@media(max-width:700px){.pop{width:40px;padding:0;justify-content:center}.pop span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+</style>
+<script src="/feedback.js"></script>
+<link rel="stylesheet" href="/cue.css">
+</head>
+<body>
+<header>
+  <a class="wordmark" href="/home" aria-label="Work home"><img class="brand-logo" src="https://thefuturebasics.com/cdn/shop/files/future_basics_true_vector_fixed.svg?v=1775278873&amp;width=360" alt="Future Basics"><span class="brand-suffix">/ Trading floor</span></a>
+  <a class="pop hidden" id="pop" href="/trading" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg><span id="popText">Open the floor on its own</span></a>
+</header>
+<main>
+  <div id="needSignin" class="panel hidden"><h1>Sign in to the work console first</h1><p>This page uses your work console sign-in. Open the console, sign in, then come back here.</p><a class="btn go" href="/admin">Open the work console</a></div>
+  <div id="denied" class="panel hidden"><h1>The trading floor is only for Danielle and Kyle</h1><p>It is not part of the team's work, so there is nothing here to ask for.</p><a class="btn" href="/home">Back to My day</a></div>
+  <div id="failed" class="panel hidden" role="alert"><h1>The trading floor could not be opened</h1><p id="failedWhy"></p><button type="button" class="btn" id="again" data-fb="off">Try again</button></div>
+  <div id="app" class="hidden">
+    <div class="stage" id="stageBox">
+      <iframe id="stage" title="Trading floor" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>
+      <div class="wait" id="wait" role="status"><i aria-hidden="true"></i><b id="waitText">Opening the floor</b><span id="waitMore"></span></div>
+    </div>
+    <!-- the Digest tab's count in the menu reads this (console-nav.js, badge): 1 while the floor has a digest that has not been opened -->
+    <span id="tradeNew" hidden></span>
+  </div>
+</main>
+<script src="/console-nav.js" defer></script>
+<script>
+// The trading floor in the work console. This page keeps nothing and decides nothing: it asks the service where the floor's three pages
+// are (owners only, GET /v1/trading/config) and shows the one the tab row asks for in a frame. The tabs are the address's #part:
+// the floor's own six sections, then the chart wall and the family page. The floor, shown in a frame, leaves its own tab row out and
+// says which section it is on, so the console's row and the floor never disagree.
+const $ = s => document.querySelector(s);
+const TOKEN = () => { try { return localStorage.getItem('fb.admin.token') || ''; } catch { return ''; } };
+const NAMES = { floor: 'Floor', digest: 'Digest', desks: 'Desks', record: 'Record', signals: 'Signals', accounts: 'Accounts', wall: 'Chart wall', family: 'Family' };
+const OPENING = { wall: 'Opening the chart wall', family: 'Opening the family page' };
+const ON_ITS_OWN = { wall: 'Open the wall on its own', family: 'Open the family page on its own' };
+let C = null, views = [], cur = '', shown = '', slow = 0;
+
+const show = id => { for (const p of ['needSignin', 'denied', 'failed', 'app']) $('#' + p).classList.toggle('hidden', p !== id); $('#pop').classList.toggle('hidden', id !== 'app'); };
+const tab = () => { const h = (location.hash || '').slice(1); return NAMES[h] ? h : 'floor'; };
+const kindOf = v => (views.includes(v) ? 'floor' : v);
+const urlOf = v => (kindOf(v) === 'floor' ? C.floor + '/#' + v : C[v] + '/');
+
+// the frame fills the window under whatever the console puts above it (its header, and the tab row once the menu has drawn it)
+function fit() { const box = $('#stageBox'); if (!box || $('#app').classList.contains('hidden')) return; document.documentElement.style.setProperty('--top', Math.round(box.getBoundingClientRect().top + scrollY) + 'px'); }
+function waiting(on, v) {
+  clearTimeout(slow); $('#wait').classList.toggle('hidden', !on); if (!on) return;
+  $('#waitText').textContent = OPENING[v] || 'Opening the floor'; $('#waitMore').textContent = '';
+  // a frame cannot say that its page failed to load, so after a while offer the same page in a tab of its own
+  slow = setTimeout(() => { const a = document.createElement('a'); a.href = urlOf(cur); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'open it in a tab of its own'; $('#waitMore').replaceChildren('This is taking longer than usual. You can ', a, '.'); }, 12000);
+}
+// show what the address asks for. Moving between the floor's own sections only changes the #part of the page already in the frame, so nothing reloads.
+function apply() {
+  if (!C) return; const v = tab(); if (v === cur) return;
+  cur = v; const kind = kindOf(v), f = $('#stage');
+  f.title = kind === 'floor' ? 'Trading floor: ' + NAMES[v] : NAMES[v]; $('#pop').href = urlOf(v); $('#popText').textContent = ON_ITS_OWN[v] || 'Open the floor on its own';
+  if (kind !== shown) waiting(true, v);
+  shown = kind; fit();
+  // the frame's page is replaced, not added to the browser's history: Back then steps through the tabs pressed, once each
+  try { f.contentWindow.location.replace(urlOf(v)); } catch { f.src = urlOf(v); }
+}
+// what the floor tells us from inside the frame. Only the floor's own page is listened to, and only for these three things.
+addEventListener('message', e => {
+  if (!C || e.origin !== C.floor || e.source !== $('#stage').contentWindow || !e.data || typeof e.data !== 'object') return;
+  const d = e.data;
+  if (typeof d.fbFloor === 'string' && views.includes(d.fbFloor)) { // the floor is on this section (it was opened there, or a link inside it led there)
+    const came = shown !== 'floor'; shown = 'floor'; // came: a link on the wall or the family page brought the floor back into the frame
+    if (cur !== d.fbFloor) { cur = d.fbFloor; $('#stage').title = 'Trading floor: ' + NAMES[cur]; $('#pop').href = urlOf(cur); $('#popText').textContent = 'Open the floor on its own'; history[came ? 'pushState' : 'replaceState'](null, '', '#' + cur); }
+  }
+  if (d.fbGo === 'wall' || d.fbGo === 'family') { history.pushState(null, '', '#' + d.fbGo); apply(); } // a link on the floor to the wall or the family page: open that tab instead
+  if ('fbDigest' in d) $('#tradeNew').textContent = d.fbDigest ? '1' : '';
+});
+$('#stage').addEventListener('load', () => waiting(false));
+for (const ev of ['hashchange', 'popstate', 'fb:nav']) addEventListener(ev, apply);
+addEventListener('resize', fit);
+
+async function start() {
+  if (!TOKEN()) return show('needSignin');
+  let r, j = {};
+  try { r = await fetch('/v1/trading/config', { headers: { Authorization: 'Bearer ' + TOKEN() } }); j = await r.json().catch(() => ({})); }
+  catch { $('#failedWhy').textContent = 'The work console could not be reached. Check the connection and try again.'; return show('failed'); }
+  if (r.status === 401) return show('needSignin');
+  if (r.status === 403) return show('denied');
+  if (!r.ok || !j.floor) { $('#failedWhy').textContent = (j.error || 'The work console did not say where the floor is.') + ' The floor itself keeps running either way.'; return show('failed'); }
+  C = j; views = Array.isArray(j.views) ? j.views : ['floor']; show('app'); fit(); apply();
+  // the menu draws its tab row a moment after the page: measure again once it is there, and whenever it changes height
+  if (window.ResizeObserver) { const ro = new ResizeObserver(fit); ro.observe(document.body); const t = setInterval(() => { const tabs = document.getElementById('fbTabs'); if (tabs) { ro.observe(tabs); clearInterval(t); fit(); } }, 200); setTimeout(() => clearInterval(t), 8000); }
+  else setInterval(fit, 1000);
+}
+$('#again').addEventListener('click', start);
+start();
+</script>
+</body>
+</html>

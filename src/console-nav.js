@@ -1,5 +1,6 @@
 // The work console's navigation, shared by every staff page. Two levels, the same on every page:
-//   - the sidebar on the left lists the eight sections (My day, Inbox, Clients, Sales, Design Lab, Money, Sites & health, Settings);
+//   - the sidebar on the left lists the sections (My day, Inbox, Clients, Sales, Design Lab, Money, Trading floor, Sites & health, Settings;
+//     Trading floor is the owners' own and shows only to them);
 //   - the section you are in shows its parts as one row of tabs across the top of the page (Sales: Today · Pipeline · Contacts…).
 // A page adds <script src="/console-nav.js" defer></script> and nothing else: this file draws both, shifts the page over, and on a phone turns the
 // sidebar into a drawer opened from a button in the page's header. It only shows once the page itself is signed in (the page's sign-in panel hides it).
@@ -17,6 +18,7 @@
     coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M14.6 9.6c-.4-1-1.4-1.6-2.6-1.6-1.5 0-2.6.8-2.6 2s1 1.7 2.6 2 2.6.8 2.6 2-1.1 2-2.6 2c-1.2 0-2.2-.6-2.6-1.6"/>',
     brand: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="M4 16.5l4.5-4.5 3.5 3.5 3-3 5 5"/>',
     pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
+    candles: '<path d="M6.5 3.5v3M6.5 15.5v4M12 5v4M12 17.5v3M17.5 3.5v2M17.5 12.5v5"/><rect x="4.5" y="6.5" width="4" height="9" rx="1"/><rect x="10" y="9" width="4" height="8.5" rx="1"/><rect x="15.5" y="5.5" width="4" height="7" rx="1"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'
   };
   // The sections, in the order the day goes, each with its parts (the tabs). Every place the menu led to before is still here. `words` are extra
@@ -59,6 +61,17 @@
       { label: 'Research', href: '/lab#research', module: 'lab', group: 'Research', also: ['/lab#library', '/lab#trends', '/lab#brands', '/lab#code'], words: 'pieces we found trends brands brand code what is moving' }] },
     { id: 'money', label: 'Money', icon: 'coin', items: [
       { label: 'Money', href: '/money', gated: 'money', words: 'invoices payouts ledger' }] },
+    // The owners' family trading floor (src/trading.html, docs/trading-floor.md): one page, its parts chosen by #part. The first six are the floor's own
+    // sections, then its chart wall and the family's sign-up page. Owners only: nobody else sees the section, and the service gives nobody else its addresses.
+    { id: 'trading', label: 'Trading floor', icon: 'candles', items: [
+      { label: 'Floor', href: '/trading#floor', owner: true, words: 'trading floor desks live stocks crypto agents robo investing family practice paper' },
+      { label: 'Digest', href: '/trading#digest', owner: true, badge: '#tradeNew', words: 'morning brief closing summary what happened today trading' },
+      { label: 'Desks', href: '/trading#desks', owner: true, words: 'analysts holdings positions sell plan watch list scorecard claude gpt grok' },
+      { label: 'Record', href: '/trading#record', owner: true, words: 'trades history journal download csv trading' },
+      { label: 'Signals', href: '/trading#signals', owner: true, words: 'news wire radar analyst calls congress funds disclosures' },
+      { label: 'Accounts', href: '/trading#accounts', owner: true, words: 'alpaca paper account floor rules real money' },
+      { label: 'Chart wall', href: '/trading#wall', owner: true, words: 'charts monitors graphs candles wall' },
+      { label: 'Family', href: '/trading#family', owner: true, words: 'family sign-up invites invite links members practice accounts' }] },
     { id: 'health', label: 'Sites & health', icon: 'pulse', items: [
       { label: 'Platform health', href: '/platform', key: 'platform', module: 'platform', words: 'status uptime sites watch' },
       { label: 'Platform map', href: '/platform/map', module: 'platform', words: 'architecture how it works diagram partners system map flows' },
@@ -74,7 +87,7 @@
       { label: 'Payment gate', href: '/admin#accessPanel', owner: true, words: 'tech pack billing free access' }] }
   ];
   const ITEMS = NAV.flatMap(n => n.items.map(it => ({ ...it, section: n.id })));
-  const DEFAULT_HASH = { '/sales': 'today', '/builds/admin': 'builds', '/lab': 'plans', '/admin': 'clientsHead' };
+  const DEFAULT_HASH = { '/sales': 'today', '/builds/admin': 'builds', '/lab': 'plans', '/admin': 'clientsHead', '/trading': 'floor' };
   const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const svg = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
   const pathOf = () => { const p = location.pathname.replace(/\/$/, '') || '/'; return p === '/' || p === '/home' ? '/home' : p.startsWith('/clients/') ? '/admin' : p; };
@@ -334,6 +347,7 @@ const autoCollapse = () => { if (!chosen()) { let touch = false; try { touch = m
     const p = pathOf(), need = PAGE_MODULE[p];
     if (need && !owner && !mods.has(need)) wall('This part of the console is not turned on for you', `Ask Kyle or Danielle to give you access to ${(me.labels && me.labels[need]) || need}.`);
     if (p === '/team' && !owner) wall('Only Danielle and Kyle can change who sees what', 'If you need access to something, ask one of them.');
+    if (p === '/trading' && !owner) wall('The trading floor is only for Danielle and Kyle', 'It is not part of the team\'s work, so there is nothing here to ask for.');
   }
   let accessDone = false; // the page may sign in after the menu is drawn: ask again, once, when a token turns up
   function access() {

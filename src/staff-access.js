@@ -48,6 +48,8 @@ export const PRESETS = [
 // the person's own access, Money (which has its own list) and the client-side routes a signed-in person uses for themselves.
 const RULES = [
   [/^\/v1\/staff-access/, null],
+  // the owners' family trading floor (trading-routes.js) is not a module anyone can be given: reading where it lives is for the owners too
+  [/^\/v1\/trading/, 'owner'],
   // changing what the tech pack payment gate charges is for the owners (anyone with Clients and projects may still read it)
   [/^\/v1\/admin\/tech-pack-billing/, 'owner', ['PUT', 'POST', 'PATCH', 'DELETE']],
   [/^\/v1\/money/, null],
