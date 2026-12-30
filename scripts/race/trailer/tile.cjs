@@ -1,9 +1,11 @@
 // the picture a link to the game shows (docs/race/theme/city-circuit-share.jpg): two shots from the game, made with rig.mjs-style cameras, and the words
+// lv-3: Las Vegas at dusk, the racer at point 612, the camera at [5.8, -3.3, 1.15] looking at [-.6, .1, .75], 46 degrees, 1300 x 1260 (high enough to see the driver's helmet)
+// sk-1: the San Francisco skate run from [470, -3.4, 0, 13], frame 10 of the flip, the camera at [-3.6, -1.5, .55] looking at [6, .4, 1.5], 62 degrees
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright'), fs = require('fs'), sharp = require('sharp');
 const uri = f => 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64'), mark = fs.readFileSync(require('path').join(__dirname, '../../../src/icons/wordmark-white.svg'), 'utf8').replace(/<\?xml[^>]*>/, '');
 (async () => { const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 2 });
  await p.setContent(`<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"><style>*{margin:0;box-sizing:border-box}body{width:1200px;height:630px;background:#0b0b0c;color:#fff;font-family:"Space Grotesk",sans-serif;position:relative;overflow:hidden}
- .p{position:absolute;inset:0;background-repeat:no-repeat}.l{background-image:url(${uri('raw/lv-0-0000.jpg')});background-size:930px auto;background-position:-118px -160px;clip-path:polygon(0 0,742px 0,602px 630px,0 630px)}
+ .p{position:absolute;inset:0;background-repeat:no-repeat}.l{background-image:url(${uri('raw/lv-3-0000.jpg')});background-size:872px auto;background-position:-129px -158px;clip-path:polygon(0 0,742px 0,602px 630px,0 630px)}
  .r{background-image:url(${uri(process.argv[2] || 'raw/sk-1-0010.jpg')});background-size:1080px auto;background-position:${process.argv[3] || '462px -236px'};clip-path:polygon(754px 0,1200px 0,1200px 630px,614px 630px)}
  .p:after{content:"";position:absolute;inset:0}.l:after{background:linear-gradient(180deg,rgba(11,11,12,.62),rgba(11,11,12,0) 46%),linear-gradient(0deg,rgba(11,11,12,.72),rgba(11,11,12,0) 30%)}.r:after{background:linear-gradient(180deg,rgba(11,11,12,.5),rgba(11,11,12,0) 42%),linear-gradient(0deg,rgba(11,11,12,.62),rgba(11,11,12,0) 30%)}
  .cut{position:absolute;inset:0;background:#fff;clip-path:polygon(742px 0,754px 0,614px 630px,602px 630px)}
