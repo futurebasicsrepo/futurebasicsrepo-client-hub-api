@@ -17,6 +17,7 @@ import { payoutRow, payoutTotals, needsScope } from './shopify-payouts.js';
 import { createStripe } from './stripe-payments.js';
 import { moneyAllowed, cleanInvoice, nextInvoiceNumber, invoiceState, aging, parseInvoiceCsv, METHODS, PAY_WITH, payChannelOf, askedSql } from './money.js';
 import { moneyInvoicePdf } from './money-pdf.js';
+import { paymentOf, longDate } from './contracts.js';
 import { receiptPdf, receiptEmail, receiptNumber } from './receipt-pdf.js';
 import { pdfName, disposition } from './pdf-name.js';
 import { qbConfig, signState, readState, authUrl, endpoints, exchangeCode, revoke, companyInfo, pushInvoice, invoiceLink, paymentsSince, methodOf, recordPayment as qbRecordPayment, ensureCustomer as qbEnsureCustomer, SCOPE, PAYMENT_SCOPE } from './quickbooks.js';
@@ -52,6 +53,15 @@ export function registerMoneyRoutes(app, d) {
   // What is still owed by the numbers alone, whatever status the invoice has (a paid invoice reads 0 otherwise).
   const rawOwed = r => invoiceState({ ...r, status: 'sent', due_on: iso(r.due_on) }, Number(r.paid_cents), today()).owedCents;
   const one = async id => (await pool.query(`${SELECT} where i.id=$1`, [id])).rows[0];
+  // An invoice for one payment of a signed agreement: which payment it is, when it falls due, whether it is too soon to ask for it, and, with automatic
+  // payments, what it will be taken from. Money shows it and asks before sending one early; the email says there is nothing to do.
+  async function agreementOf(r) {
+    if (!r?.contract_id || !r.contract_seq || ['paid', 'void'].includes(r.status)) return null;
+    const c = (await pool.query(`select status, content, client_signature, executed_at, delivered_on, autopay_paused_at from contracts where id=$1`, [r.contract_id])).rows[0]; if (c?.status !== 'executed') return null;
+    const p = paymentOf(c, Number(r.contract_seq), today()); if (!p) return null;
+    const auto = Boolean(c.content.plan.autopay), m = auto ? (await pool.query(`select label from contract_payment_methods where contract_id=$1 and status='active'`, [r.contract_id])).rows[0] : null;
+    return { ...p, auto, from: m?.label || '', paused: Boolean(c.autopay_paused_at) };
+  }
   const instructions = async () => String(((await getSetting('moneyPayment').catch(() => null)) || {}).instructions || '');
   const insertParams = (v, extra) => [v.number, v.company, v.contactName, v.contactEmail, v.address, v.issuedOn, v.terms, v.dueOn, JSON.stringify(v.lines), v.taxRatePct, v.chargeTax, JSON.stringify(v.credits), v.dueNowLabel, v.dueNowCents === v.balanceCents ? null : v.dueNowCents, v.subtotalCents, v.taxCents, v.totalCents, v.notes, v.currency, extra.status, extra.source, extra.by];
   const INSERT = `insert into money_invoices(number,company,contact_name,contact_email,address,issued_on,terms,due_on,lines,tax_rate,charge_tax,credits,due_now_label,due_now_cents,subtotal_cents,tax_cents,total_cents,notes,currency,status,source,created_by)
@@ -89,7 +99,7 @@ export function registerMoneyRoutes(app, d) {
   app.get('/v1/money/invoices/:id', { preHandler: pre }, async (req, reply) => {
     if (!needId(req, reply)) return; const r = await one(req.params.id); if (!r) return bad(reply, 'Not found', 404);
     const payments = (await pool.query('select id, source, method, amount_cents, paid_on, reference, note from money_payments where invoice_id=$1 order by paid_on, created_at', [r.id])).rows.map(p => ({ id: p.id, source: p.source, method: p.method, amountCents: Number(p.amount_cents), paidOn: iso(p.paid_on), reference: p.reference, note: p.note }));
-    return { invoice: view(r), payments };
+    return { invoice: { ...view(r), agreement: await agreementOf(r) }, payments };
   });
   app.put('/v1/money/invoices/:id', { preHandler: pre }, async (req, reply) => {
     if (!needId(req, reply)) return; const cur = await one(req.params.id); if (!cur) return bad(reply, 'Not found', 404);
@@ -132,7 +142,8 @@ export function registerMoneyRoutes(app, d) {
     const money = c => (Number(c) / 100).toLocaleString('en-US', { style: 'currency', currency: r.currency || 'USD' }), due = r.due_now_cents == null ? st.owedCents : Math.min(Number(r.due_now_cents), st.owedCents);
     const first = String(r.contact_name || '').trim().split(/\s+/)[0] || 'there', name = pdfName(r.company, `Invoice ${r.number}`);
     const pdf = await moneyInvoicePdf({ ...r, issued_on: iso(r.issued_on), due_on: iso(r.due_on) }, { instructions: await instructions() }, st);
-    const html = `<p>Hi ${emailEscape(first)},</p>${message ? `<p style="white-space:pre-wrap">${emailEscape(message)}</p>` : ''}<p>Here is invoice <b>${emailEscape(r.number)}</b> from Future Basics: <b>${emailEscape(money(due))}</b> ${r.due_on ? `due ${emailEscape(iso(r.due_on))}` : 'due now'}. The invoice is attached as a PDF.</p>`
+    const a = await agreementOf(r), taken = a?.early && a.auto && a.from && !a.paused; // sent ahead of its day, and the card or account on file will pay it
+    const html = `<p>Hi ${emailEscape(first)},</p>${message ? `<p style="white-space:pre-wrap">${emailEscape(message)}</p>` : ''}<p>Here is invoice <b>${emailEscape(r.number)}</b> from Future Basics: <b>${emailEscape(money(due))}</b> ${r.due_on ? `due ${emailEscape(iso(r.due_on))}` : 'due now'}. The invoice is attached as a PDF.</p>${taken ? `<p><b>You do not need to do anything.</b> We will take it from your ${emailEscape(a.from)} ${a.falls ? `on ${emailEscape(longDate(a.falls))}` : emailEscape(a.waits)}. If you would rather pay it now, use the button.</p>` : ''}`
       + (url ? `${hubButton(url, `Pay ${money(due)} now`)}${ours ? '<p style="font-size:13px;color:#717177">Pay with Apple Pay, a card or your bank. The receipt comes by email as soon as it is paid.</p>' : ''}` : '') + '<p style="font-size:12px;color:#717177">Questions? Just reply to this email.</p>';
     const sent = await sendHubEmail({ to, subject: `Invoice ${r.number} from Future Basics: ${money(due)} due`, html: hubEmailShell(`Invoice ${r.number}`, html), replyTo, attachments: [{ filename: name, content: pdf }] });
     if (!sent) return { error: 'The invoice could not be emailed: email is not set up on this server', status: 503 };

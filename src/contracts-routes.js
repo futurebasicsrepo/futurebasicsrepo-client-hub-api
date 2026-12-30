@@ -532,7 +532,7 @@ export function registerContractRoutes(app, d) {
       // the deposit and the balance are paid the same way: the contract's gateway on every invoice. A product contract always (it used to ask for the
       // deposit on our pay page and leave the balance to a Shopify link); digital work only when the contract names one (else as before, by the kind of work)
       const gateway = !c.plan.autopay && (GATEWAYS[c.plan.gateway] || isProduct(c.kind)) ? gatewayOf(r) : '';
-      const payNote = c.plan.method === 'invoice' || !c.plan.autopay ? '' : `Paid by ${c.plan.method === 'ach' ? 'ACH bank debit' : c.plan.method === 'card' ? 'card' : (r.client_signature?.method === 'card' ? 'card' : 'ACH bank debit')} on file${c.plan.autopay ? ' (automatic payments authorized)' : ''}.`;
+      const payNote = c.plan.method === 'invoice' || !c.plan.autopay ? '' : `Taken automatically from the ${c.plan.method === 'card' || (c.plan.method !== 'ach' && r.client_signature?.method === 'card') ? 'card' : 'bank account'} on file when it falls due. Nothing to do.`;
       // priced with sales tax: each payment is its share before tax plus the tax on it, so the invoice carries the tax as tax
       const taxed = c.fee?.charge === 'unit' && Number(c.fee.taxCents) > 0 && Number(c.fee.taxRatePct) > 0;
       const preTax = amount => { const base = Math.round(amount * 100 / (100 + Number(c.fee.taxRatePct))); for (const d of [0, 1, -1, 2, -2]) { const x = base + d; if (x > 0 && x + taxOf(x, c.fee.taxRatePct) === amount) return x; } return null; };

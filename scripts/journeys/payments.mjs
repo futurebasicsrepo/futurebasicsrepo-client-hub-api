@@ -1057,6 +1057,18 @@ await journey('J348', 'City Circuit, the racing game on the shop: the hub serves
     ok(/FBHome/.test(await (await fetch(BASE + '/race/home.js')).text()) && whole.status === 200 && whole.headers.get('content-type') === 'video/mp4' && size > 200_000 && whole.headers.get('accept-ranges') === 'bytes', 'the home screen, and the films behind it', [whole.status, size]);
     ok(two.status === 206 && (await two.arrayBuffer()).byteLength === 2 && two.headers.get('content-range') === `bytes 0-1/${size}` && end.status === 206 && (await end.arrayBuffer()).byteLength === 100 && past.status === 416, '   a film is sent in the pieces a phone asks for', [two.status, two.headers.get('content-range'), end.status, past.status]);
     ok((await fetch(BASE + '/race/film/car-tokyo.jpg')).status === 200 && (await fetch(BASE + '/race/film/skate-side.jpg')).headers.get('content-type') === 'image/jpeg', '   and the stills, and the garage\'s pictures'); }
+  // the Skate tab stays in the city being looked at (it used to open Philadelphia from anywhere, so San Francisco's run was never found)
+  if (playwright) {
+    const b = await playwright.chromium.launch(); try {
+      const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await c.addInitScript(() => { try { if (!localStorage.getItem('fbrace.progress')) localStorage.setItem('fbrace.progress', JSON.stringify({ wins: { philadelphia: { bestMs: 90000, pos: 1 } }, rewards: [], receipts: [], car: 'formula' })); } catch { /* private */ } });
+      const p = await c.newPage(), at = () => p.evaluate(() => document.querySelector('.fbr-page.on')?.dataset.page || ''), to = async want => { await p.waitForFunction(w => document.querySelector('.fbr-page.on')?.dataset.page === w, want, { timeout: 8000 }).catch(() => {}); return at(); };
+      await p.goto(BASE + '/race', { waitUntil: 'domcontentloaded' }); await p.waitForSelector('.fbr-page.on', { timeout: 20000 });
+      ok(await to('san-francisco') === 'san-francisco', '   the home screen opens at San Francisco, the next city to win', await at());
+      await p.tap('[data-mode="skate"]'); ok(await to('skate-san-francisco') === 'skate-san-francisco', '   Skate from San Francisco opens San Francisco\'s run', await at());
+      await p.tap('.fbr-page.on [data-town]:not([aria-pressed="true"])'); ok(await to('skate') === 'skate', '   the other city to skate is one tap away', await at());
+      await p.tap('[data-to="1"]'); await to('san-francisco'); await p.tap('.fbr-page.on [data-town]'); ok(await to('skate-san-francisco') === 'skate-san-francisco', '   and the race page has a button for its own run', await at());
+    } finally { await b.close(); }
+  }
   const three = await fetch(BASE + '/race/vendor/three/build/three.module.js'), addon = await fetch(BASE + '/race/vendor/three/examples/jsm/postprocessing/EffectComposer.js'), addonText = await addon.text();
   ok(three.status === 200 && three.headers.get('access-control-allow-origin') === '*' && /immutable/.test(three.headers.get('cache-control') || ''), 'three.js is served from the hub, to any site, and kept by the browser', three.status);
   ok(addon.status === 200 && !/from\s*['"]three['"]/.test(addonText) && addonText.includes("/race/vendor/three/build/three.module.js"), 'its add-ons name it by this address, so they load on the shop\'s page');

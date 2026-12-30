@@ -413,6 +413,10 @@
 .fbr-hud.pad :is(.fbr-face,.fbr-man,.fbr-stick){opacity:.35}
 .fbr .fbr-freely{margin-top:14px;padding:11px 18px;border:1.5px solid rgba(255,255,255,.7)!important;border-radius:999px;background:rgba(20,20,22,.35)!important;color:#fff!important;font:600 15px/1 var(--sans);cursor:pointer;pointer-events:auto}
 .fbr .fbr-freely:focus-visible{outline:2.5px solid #fff;outline-offset:3px}
+.fbr-towns{display:inline-flex;gap:3px;margin:0 0 16px;padding:3px;border-radius:999px;background:rgba(14,14,17,.5);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);pointer-events:auto}
+.fbr .fbr-towns button{min-height:38px;padding:0 15px;border-radius:999px;font:600 15px/1 var(--sans);color:rgba(255,255,255,.86);cursor:pointer}
+.fbr .fbr-towns button[aria-pressed=true]{background:#fff;color:#141416}
+.fbr .fbr-towns button:focus-visible{outline:2.5px solid #fff;outline-offset:3px}
 @media (max-height:500px) and (orientation:landscape){.fbr-face{width:min(196px,54vh)}.fbr-man{bottom:max(16px,env(safe-area-inset-bottom));right:calc(max(12px,env(safe-area-inset-right)) + min(196px,54vh) + 8px)}.fbr .fbr-skate:not(.soccer) .fbr-hop{bottom:max(14px,env(safe-area-inset-bottom))}.fbr-skate .fbr-bal{bottom:84px}}
 .fbr-skate .fbr-tip{left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:12px 18px;border-radius:16px;background:rgba(20,20,22,.74);text-shadow:none}
 @media (max-height:500px) and (orientation:landscape){.fbr-skate .fbr-tip{top:auto;bottom:84px}.fbr-skate .fbr-speed{left:calc(max(14px,env(safe-area-inset-left)) + clamp(88px,25vw,128px) + 14px);bottom:max(18px,env(safe-area-inset-bottom))}}

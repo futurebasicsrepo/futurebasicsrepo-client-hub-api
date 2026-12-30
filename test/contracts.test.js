@@ -328,3 +328,20 @@ test('rates instead of a fixed fee: the agreement leads with the rates and never
   const buf = await contractPdf(r, { status: 'draft', hash: '', sentAt: null, clientSignature: null, providerSignature: null, declined: null, events: [] });
   assert.equal(buf.slice(0, 5).toString(), '%PDF-');
 });
+
+test('an agreement invoice knows which payment it is and whether it is too soon to ask for it', async () => {
+  const { paymentOf } = await import('../src/contracts.js');
+  const plan = buildPlan({ type: 'monthly', totalCents: 600000, months: 5, firstDueOn: '2027-01-15', depositPct: null, depositCents: 100000, method: 'card', autopay: true }).plan;
+  const c = { content: { kind: 'website', plan }, client_signature: { at: '2026-12-30T18:18:47Z' } };
+  const dep = paymentOf(c, 1, '2026-12-30'), last = paymentOf(c, 6, '2026-12-30');
+  assert.deepEqual([dep.seq, dep.of, dep.falls, dep.early], [1, 6, '2026-12-30', false], 'the deposit is due the day it is signed');
+  assert.deepEqual([last.seq, last.of, last.falls, last.early], [6, 6, '2027-05-15', true], 'the last month is months away');
+  assert.equal(paymentOf(c, 6, '2027-05-15').early, false, 'and is asked for on its day');
+  assert.equal(paymentOf(c, 7, '2026-12-30'), null); assert.equal(paymentOf(null, 1), null);
+  // with payment terms it is the invoice date that counts, not the due date
+  const net = { ...c, content: { kind: 'website', plan: buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-01', method: 'card', autopay: true, netDays: 30 }).plan } };
+  assert.equal(paymentOf(net, 1, '2026-12-31').early, true); assert.equal(paymentOf(net, 1, '2027-01-01').early, false, 'sent on its invoice date is not early');
+  // a balance that waits for an event is early until the event is recorded
+  const order = { content: { kind: 'product', plan: buildPlan({ type: 'split', totalCents: 300000, depositPct: 50, method: 'card', autopay: true, balanceOn: 'ship' }).plan, timeline: { completionOn: '2027-01-10' } }, client_signature: { at: '2027-01-01T00:00:00Z' } };
+  const bal = paymentOf(order, 2, '2027-02-01'); assert.equal(bal.early, true, 'an estimated date does not make it due'); assert.ok(bal.waits); assert.equal(paymentOf({ ...order, delivered_on: '2027-02-01' }, 2, '2027-02-01').early, false);
+});
