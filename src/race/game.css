@@ -72,6 +72,9 @@
 .fbr-gas{right:0;bottom:0;width:57%}
 .fbr-brake{left:0;top:0;width:43%;border-color:var(--cue)!important}
 .fbr-btns i.on{transform:scale(.94)}
+/* the ring round a pedal is how far down it is */
+.fbr-hud:not(.fbr-skate) .fbr-btns i::after{content:"";position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(#fff calc(var(--p,0)*360deg),transparent 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))}
+.fbr-hud:not(.fbr-skate) .fbr-brake::after{background:conic-gradient(var(--cue) calc(var(--p,0)*360deg),transparent 0)!important}
 .fbr-gas.on{background:rgba(255,255,255,.94);color:var(--ink)}
 .fbr-brake.on{background:var(--cue)}
 .fbr-keys{display:none}

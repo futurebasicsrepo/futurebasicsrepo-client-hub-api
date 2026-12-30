@@ -10,8 +10,8 @@ look are original, and the car names are made up (no car maker's model names, no
 2. Races five rivals for one lap of a circuit laid on that city's real streets, past its landmarks (see "The cities" below). It is
    driven with two thumbs. The left thumb has a stick that starts wherever the thumb lands on the left half of the screen, and **the stick
    turns the car**: pushed right over, it turns as hard as the tyres hold at that speed, so a corner taken too fast runs wide. The right
-   thumb has Gas and Brake, and can roll from one to the other without lifting. Off the gas the car rolls and slows. On a keyboard: arrows
-   or WASD, space to brake, C for the camera. It plays upright or with the phone on its side.
+   thumb has Gas and Brake, and can roll from one to the other without lifting, or slide down to ease off. Off the gas the car rolls and slows. On a
+   keyboard: arrows or WASD, space to brake, C for the camera. A controller works too: the left stick and the two triggers. It plays upright or with the phone on its side.
    Two settings in the home screen's settings sheet, kept on the device: **Steering** (Manual to begin with; Assisted makes the car follow the road while
    the stick picks its line across it) and **Braking aid** (on to begin with: the car slows itself for a corner it would not make).
    Facing back down the road for more than a couple of seconds puts the car back on it, pointing the right way.
@@ -183,6 +183,21 @@ hood views.
 and after the flag a replay from a kerbside post, alongside, ahead of the nose, behind the wing, above, and from the car. It plays behind
 the result; **Watch replay** clears the panel away and a tap brings it back. Every camera is kept over the road and its pavements.
 
+### Driving
+
+The car is driven through `pedals`, `cornering` and `step` in `game.js`. Nothing in it is a switch.
+
+- **The pedals squeeze in** over about a quarter of a second and come off faster. On a phone, a pedal is all the way down where the thumb lands; sliding the
+  thumb down eases it off to a quarter. The ring round the button shows how far down it is. A controller's triggers are read as they are.
+- **Seven gears.** The engine pulls hardest two thirds of the way up each one and lets go for a moment at a change. Off the gas it holds the car
+  back, more in a low gear.
+- **The stick turns the wheel, the wheel loads the tyres, the tyres turn the car.** Each takes a moment, longer at speed. Let go and it straightens.
+  Under about 45 km/h the turning circle says how tight it can turn, not the grip.
+- **The tyres share their grip.** Hard braking leaves less for the corner. Weight on the front (braking) helps the car turn in; power pushes it wide, and out of a
+  slow corner it swings the tail.
+- **You feel it:** the body dips, squats and leans, the camera hangs back on the gas, closes up on the brake and tilts into a corner.
+- It is the same drive at any frame rate (`ease`), and the rivals and the fairness tests are unchanged.
+
 ### Sliding
 
 The car's body turns further than the way it is going (`run.slip`): a little in any hard turn, more under braking and in the rain. It
@@ -220,6 +235,8 @@ Philadelphia is drawn from the real city, not made-up blocks. `node scripts/race
   place no building may stand: `test/race.test.js` walks every point of the course and fails if one does.
 - **The camera** stays over the road (`overRoad` in `game.js`). At a corner the chase camera would otherwise swing out past the kerb and
   into the building on the corner; the same test checks that it never ends up inside one.
+- **Where the photograph lies:** the map service keeps a picture's dots square in degrees, so it covers more ground north to south than was asked for.
+  `build-real.mjs` works out what it really covers and writes that down. A test compares the box with the picture's shape.
 - **The ground** (`philadelphia-ground.jpg`, and a small one for slower phones): an aerial photograph from USGS NAIP, which is public domain,
   laid exactly under the course. The city's sun is set to the same side as the shadows in the photograph.
 - **Building fronts** (`front-*.jpg`): nine photographed fronts (brick, stone, limestone, offices, glass) from ambientCG and Poly Haven, which
@@ -239,12 +256,27 @@ Philadelphia's landmarks have models of their own in `city.js` (the `kind` of ea
 - **Cathedral Basilica** (`basilica`): brownstone, four giant columns under a pediment, the green copper dome on its drum, a gold cross.
 - **The Franklin Institute** (`institute`): tall windows between pilasters, wide steps up to six columns and a pediment.
 - **Philadelphia Museum of Art** (`artmuseum`): golden stone under blue-green tile, eight columns across the middle, a wing each side
-  ending in a temple front, and the steps (the crowd stands on them, so their size is fixed in both places).
+  ending in a temple front, and the steps (the crowd stands on them, so `people` in `places.js` uses the same `treads`).
 - **Swann Fountain** (`swann`) and **LOVE Park** (`lovepark`): basins of reflecting water, a geyser, bronze figures throwing arcs of water;
   the park's paving stops short of the road, and its sculpture stays a plain red block (the real one is an artist's work).
 
 Their stone is drawn in code once per colour (`ashlar`, `bays`). A landmark's `clear` is the radius of real buildings its model replaces.
 `run.eye = [x, y, z, lookX, lookY, lookZ, fov]` on the race in progress looks from anywhere (the landmark pictures use it).
+
+### The places
+
+Two places have a file of their own, `src/race/places.js`, because the ground itself has to change there. `city.js` asks it how high the ground is, where
+not to plant or build, and what to put up.
+
+- **Philadelphia, the Museum of Art.** The museum stands 11 m up on its hill, over seventy-two steps in four flights with a landing after each of the
+  first three (`treads`). At the top is the forecourt with its pool; at the foot, a boxer in bronze that people stop for. The oval in front has the
+  mounted monument and two fountains. No tree is planted by chance between the road and the steps. After dark the museum is floodlit.
+- **San Francisco, the Embarcadero.** The bay is a surface of water wherever the aerial photograph shows water, and everywhere past its edge. Ten
+  numbered piers stand in it, each a long shed behind an arched front, with the Ferry Building, Pier 39's boardwalk, six old streetcars on two
+  tracks on the city's side, sailing boats, two ferries, a marina and gulls. The road has palms on the water's side, and no street trees, so the bay can be seen.
+  Telegraph Hill has its houses and trees.
+- **Both hills wear the ground's own photograph**, so the real paths and lawns run up them (`drape` in `city.js`).
+- Every model is our own drawing. The streetcars' colours and the statues are made up for the game.
 
 ### The people and the street
 
@@ -617,6 +649,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The taproom | `src/race/bar.js` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
+| The museum's hill and steps; the Embarcadero's bay, piers and streetcars | `src/race/places.js` |
 | Cars parked along an everyday street | `src/race/parked.js` |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |

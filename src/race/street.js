@@ -6,7 +6,7 @@
  * directions, so a crown is bright on one side and deep on the other, and it throws a shadow shaped like a tree. Two triangles each, where the
  * drawn crowns took seventy.
  *
- *   FBStreet.trees(T, scene, { base, sun, list, green }) → Promise (true when the pictures arrived)    list: [x, y, height, kind, seed]
+ *   FBStreet.trees(T, scene, { base, sun, list, green }) → Promise (true when the pictures arrived)    list: [x, y, height, kind, seed, the ground's height there]
  */
 (function () {
   'use strict';
@@ -31,7 +31,7 @@
       if (pics.some(p => !p[0])) return false;
       sets.forEach((set, k) => { if (!set.length) return; const [tree, leaf] = pics[k], g = new T.InstancedBufferGeometry(), at = [], turn = [];
         g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); g.setAttribute('normal', new T.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-        for (const [x, y, h, , s] of set) { at.push(x, y, -0.05, h / KINDS[k].fill); turn.push(s * 6.283, 0.82 + 0.36 * ((s * 7.3) % 1), (s * 13.7) % 1, 0); }
+        for (const [x, y, h, , s, z = 0] of set) { at.push(x, y, z - 0.05, h / KINDS[k].fill); turn.push(s * 6.283, 0.82 + 0.36 * ((s * 7.3) % 1), (s * 13.7) % 1, 0); }
         g.setAttribute('iAt', new T.InstancedBufferAttribute(new Float32Array(at), 4)); g.setAttribute('iTurn', new T.InstancedBufferAttribute(new Float32Array(turn), 4)); g.instanceCount = set.length;
         const U = { uTree: { value: tree }, uLeaf: { value: leaf || tree }, uSunW: { value: o.sun }, uGreen: { value: o.green } };
         const mat = new T.MeshStandardMaterial({ roughness: 0.8, metalness: 0, envMapIntensity: 0.55, side: T.DoubleSide, alphaTest: 0.42, alphaToCoverage: true });

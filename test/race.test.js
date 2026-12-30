@@ -495,6 +495,24 @@ test('the tyres slide: the tail hangs out in a hard turn, further under braking 
   const wet = G.inRain(G.CARS.formula); assert.ok(wet.grip < G.CARS.formula.grip && wet.brake < G.CARS.formula.brake && G.CARS.formula.wet === undefined, 'rain takes grip from a copy, not from the car itself');
 });
 
+test('the driving: pedals squeeze in and can be held part way, the wheel and the tyres take a moment, and braking, power and turning share the grip', () => {
+  const track = G.buildTrack(circuits[0]), alone = (v = 0, id = 'formula') => { const me = G.CARS[id], { cars, rival } = G.makeGrid(track, me, 0, id), p = cars.find(k => k.me), run = { track, cars: [p], clock: 0, rival, mine: track.profile(me), aid: { brake: false } }; p.v = v; return { run, p, go(secs, input) { for (let i = 0; i < Math.round(secs * 60); i++) G.step(run, 1 / 60, input, track.profile(rival)); return this; } }; };
+  // the pedals: neither is a switch, both come in within half a second, and half a pedal is about half the pull and half the stop
+  { const a = alone(20).go(1 / 60, { x: 0, g: 1, b: 0 }); assert.ok(a.run.thr > 0 && a.run.thr < 0.15); a.go(0.5, { x: 0, g: 1, b: 0 }); assert.equal(a.run.thr, 1); assert.ok(a.run.load > 0.2, 'the weight goes back on the gas'); a.go(0.05, { x: 0, g: 1, b: 1 }); assert.ok(a.run.brk > 0 && a.run.brk < 0.6 && a.run.thr < 1, 'the brake squeezes in and the gas comes off'); a.go(0.4, { x: 0, g: 0, b: 1 }); assert.ok(a.run.load < -0.5, 'and forward on the brake'); }
+  { const gain = g => { const a = alone(20).go(0.5, { x: 0, g, b: 0 }), v = a.p.v; return a.go(0.5, { x: 0, g, b: 0 }).p.v - v; }, stop = b => { const a = alone(50).go(0.3, { x: 0, g: 0, b }), v = a.p.v; return v - a.go(0.4, { x: 0, g: 0, b }).p.v; }; assert.ok(gain(0.5) > gain(1) * 0.3 && gain(0.5) < gain(1) * 0.65, `half gas ${gain(0.5).toFixed(1)}, full ${gain(1).toFixed(1)} m/s in half a second`); assert.ok(stop(0.5) > stop(1) * 0.4 && stop(0.5) < stop(1) * 0.7); }
+  // it goes up through all seven gears and back down, one at a time
+  { const a = alone(), seen = [1]; for (let t = 0; t < 700; t++) { a.go(1 / 60, { x: 0, g: 1, b: 0 }); a.p.idx = 0; a.p.x = track.P[0].x; a.p.y = track.P[0].y; if (a.run.gr !== seen[seen.length - 1]) seen.push(a.run.gr); } assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7]); a.go(3, { x: 0, g: 0, b: 1 }); assert.ok(a.p.v < 5 && a.run.gr <= 2); }
+  // the turn builds and dies away: no jump in how fast the nose is coming round from one frame to the next, whatever the thumb does
+  { const a = alone(45), rate = []; let h = a.p.h; for (let i = 0; i < 90; i++) { a.go(1 / 60, { x: i < 30 ? 1 : i < 60 ? -1 : 0, g: 1, b: 0 }); rate.push((h - a.p.h) * 60); h = a.p.h; } let jump = 0; for (let i = 1; i < 90; i++) jump = Math.max(jump, Math.abs(rate[i] - rate[i - 1])); assert.ok(rate[0] < rate[12] * 0.3 && rate[12] > 0.45, `first frame ${rate[0].toFixed(2)}, a fifth of a second in ${rate[12].toFixed(2)} rad/s`); assert.ok(jump < 0.32, `the biggest jump was ${jump.toFixed(2)} rad/s`); assert.ok(Math.abs(rate[89]) < 0.03, 'let go, it runs straight'); }
+  // the tyres share their grip: hard on the brake the car turns less than rolling free
+  { const turn = b => { const a = alone(60).go(0.35, { x: 1, g: 0, b }); return a.run.lat; }; assert.ok(turn(1) < turn(0) * 0.95 && turn(1) > turn(0) * 0.7, `on the brake ${turn(1).toFixed(1)}, off it ${turn(0).toFixed(1)} m/s²`); }
+  // power out of a slow corner hangs the tail out further than a fast one taken at the same lock; and a parked car does not spin where it stands
+  { const tail = v => alone(v, 'san-francisco').go(0.4, { x: 1, g: 1, b: 0 }).run.slip; assert.ok(tail(20) > tail(60) * 1.15, `slow ${tail(20).toFixed(3)}, fast ${tail(60).toFixed(3)}`); const a = alone(0), h = a.p.h; a.go(1, { x: 1, g: 0, b: 0 }); assert.ok(Math.abs(a.p.h - h) < 0.01); }
+  // the same drive at 30 and 120 frames a second ends in the same place, near enough
+  { const end = fps => { const a = alone(30); for (let i = 0; i < 2 * fps; i++) G.step(a.run, 1 / fps, { x: i < fps / 2 ? 0.3 : 0, g: 1, b: 0 }, track.profile(a.run.rival)); return a.p; }, a = end(30), b = end(120); assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 4 && Math.abs(a.v - b.v) < 1.5, `${Math.hypot(a.x - b.x, a.y - b.y).toFixed(1)} m and ${Math.abs(a.v - b.v).toFixed(2)} m/s apart`); }
+  const g = src('race/game.js'); assert.match(g, /getGamepads/); assert.match(g, /t\.p = clamp\(1 - /); assert.match(src('race/game.css'), /\.fbr-btns i::after\{[^}]*--p/);
+});
+
 test('the road cars: six different bodies with wheels in their arches, and the name on everything is the logo itself, not a typeface', () => {
   const w = {}; for (const f of ['race/wordmark.js', 'race/roadcars.js']) new Function('window', 'document', src(f))(w, {});
   // every city gives a car of its own, no two the same body, and each body holds its own wheels: inside its length, above the road, apart from each other
@@ -524,7 +542,32 @@ test('the picture: the grandstand is never in the road, and the race waits for a
   // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
   assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
   // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
-  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js', 'chart.js', 'crowd.js', 'voice.js', 'green.js', 'falls.js', 'bar.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js', 'chart.js', 'crowd.js', 'voice.js', 'green.js', 'falls.js', 'bar.js', 'places.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+});
+
+test('the places: the museum stands on its hill over its seventy-two steps, the piers stand in the bay, and nothing of either is in the road', () => {
+  const w = {}; vm.runInNewContext(src('race/places.js'), { window: w, document: {}, console }); const L = w.FBPlaces, HALF = 13; assert.equal(L.plan('tokyo', {}), null);
+  const plan = id => { const c = circuits.find(x => x.id === id), track = G.buildTrack(c); return { c, track, place: L.plan(id, { track, city: c, half: HALF }), clear: (x, y, r = 0) => !track.P.some(p => Math.hypot(p.x - x, p.y - y) < HALF + r) }; };
+  // the steps: seventy-two, all the same height, going down to the street without a gap
+  assert.equal(L.treads.length, 72); L.treads.forEach(([a, b, z], i) => { assert.ok(b > a); if (i) { const p = L.treads[i - 1]; assert.ok(Math.abs(a - p[1]) < 1e-9 && Math.abs(p[2] - z - 11 / 72) < 1e-9); } }); assert.ok(Math.abs(L.treads[71][2]) < 1e-9 && L.stepZ(0) === 11 && L.stepZ(999) === 0);
+  { const { c, track, place, clear } = plan('philadelphia'), m = c.landmarks.find(l => l.kind === 'artmuseum'), at = track.toXY(...m.at); assert.ok(Math.abs(place.height(at.x, at.y) - place.up) < 0.01, 'the museum stands on level ground');
+    for (const p of track.P) assert.equal(place.height(p.x, p.y), 0, 'the road is not under the hill');
+    let s = 5; const q = () => ((s = (s * 16807) % 2147483647) / 2147483647), folk = place.people(q), trees = place.trees(q, () => true); assert.ok(folk.length > 220 && trees.length > 120, `${folk.length} people, ${trees.length} trees`);
+    for (const [x, y] of [...folk, ...trees]) assert.ok(clear(x, y), `something at ${x.toFixed(0)}, ${y.toFixed(0)} is in the road`); assert.ok(folk.some(f => f[2] === place.up) && folk.some(f => f[2] === 0) && folk.some(f => f[2] > 2 && f[2] < 9), 'people at the top, on the way up and at the foot'); }
+  { const { track, place, clear } = plan('san-francisco'); assert.ok(L.PIERS.length >= 10); for (const p of track.P) assert.equal(place.height(p.x, p.y), 0, 'the road is not under Telegraph Hill');
+    for (const [no, ax, ay, bx, by, wide] of L.PIERS) { const n = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / n, ny = (bx - ax) / n; for (let t = 0; t <= 1; t += 0.1) for (const e of [-0.5, 0, 0.5]) assert.ok(clear(ax + (bx - ax) * t + nx * wide * e, ay + (by - ay) * t + ny * wide * e, 0.5), `pier ${no} reaches the road`); }
+    for (const [ax, ay, bx, by, deep] of L.HEADS) { const n = Math.hypot(bx - ax, by - ay), nx = (by - ay) / n, ny = -(bx - ax) / n; for (let t = 0; t <= 1; t += 0.1) for (const e of [0, 1]) assert.ok(clear(ax + (bx - ax) * t + nx * deep * e, ay + (by - ay) * t + ny * deep * e, 0.5), `the offices at ${ax}, ${ay} reach the road`); }
+    let s = 9; const q = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (const [x, y, , , , z] of place.trees(q, () => true)) assert.ok(z >= 3 && clear(x, y), 'the hill\'s trees stand on the hill'); }
+  // the game fetches it, the hub serves it, and the city asks it
+  assert.match(src('race/game.js'), /'\/places\.js'/); assert.match(src('race-routes.js'), /'\/race\/places\.js'/); assert.match(src('race/city.js'), /FBPlaces\.plan\(city\.id/);
+});
+
+test('the photograph from the air lies under the streets it shows: its box on the plan has the shape of the picture as the map service sends it', async () => {
+  // the service keeps the dots square in degrees, so a picture as wide as it is tall covers more metres north to south than east to west
+  const { default: sharp } = await import('sharp'); let seen = 0;
+  for (const f of readdirSync(new URL('../src/race/real/', import.meta.url)).filter(f => f.endsWith('.json') && !f.includes('hill'))) { const d = JSON.parse(src('race/real/' + f)), g = d.ground; if (!g) continue; seen++; const c = circuits.find(x => x.id === d.id) || runs.find(x => x.id === d.id), k = Math.cos((c ? c.center[0] : 37.79) * Math.PI / 180);
+    for (const file of [g.file, g.small]) { const m = await sharp(readFileSync(new URL('../src/race/real/' + file, import.meta.url))).metadata(), wide = (g.x1 - g.x0) / (111320 * k) / m.width, tall = (g.y1 - g.y0) / 110540 / m.height; assert.ok(Math.abs(wide / tall - 1) < 0.004, `${file}: a dot is ${(wide / tall).toFixed(3)} times as wide as it is tall`); } }
+  assert.ok(seen >= 4);
 });
 
 // ---------- hopping off the board: pick-up soccer ----------

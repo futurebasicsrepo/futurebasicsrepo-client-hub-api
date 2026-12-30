@@ -20,7 +20,7 @@ const SIDE = [{ cam: [-8.0, 3.4, .75, 18, 2.2, 1.9, 46], cam2: [-6.2, 2.7, .95, 
 // (a front shot needs about 14 points of straight road). In Las Vegas the second shot is from beside the car: at dusk the headlights bleach the
 // road in front of it.
 const BESIDE = { up: { cam: [2.4, -6.2, .7, 1.9, .4, .2, 62], cam2: [.6, -5.6, .8, 1.0, .4, .2, 62] }, side: { cam: [2.6, -6.4, .7, 4.2, .4, .75, 40], cam2: [.6, -5.8, .8, 3.0, .4, .75, 40] } };
-const CITIES = { philadelphia: ['golden', 505, 150], 'san-francisco': ['clear', 462, 490], 'las-vegas': ['dusk', 576, 618, BESIDE], paris: ['clear', 196, 60], tokyo: ['storm', 44, 170], 'hong-kong': ['storm', 204, 286], london: ['rain', 604, 156] };
+const CITIES = { philadelphia: ['golden', 197, 150], 'san-francisco': ['clear', 72, 3], 'las-vegas': ['dusk', 576, 618, BESIDE], paris: ['clear', 196, 60], tokyo: ['storm', 44, 170], 'hong-kong': ['storm', 204, 286], london: ['rain', 604, 156] };
 // the skate runs: each shot puts the skater somewhere (metres along the street, metres left of its middle, turned by, speed), lets so many frames
 // go by, and says what is pressed: hands(me, u) with u the metres gone since. `up` and `side` are the same moments from different places.
 const KEEP = 'x: -(me.bal * 2.4 + me.balV * 0.9)', RAIL = `(me, u) => me.mode === 'grind' ? { ${KEEP} } : { y: 1, grind: u > 6 }`, FLIP = n => `(me, u) => ({ y: ${n}, x: ${n < 0 ? 1 : 0}, flip: u > 9 && u < 9.6 })`;

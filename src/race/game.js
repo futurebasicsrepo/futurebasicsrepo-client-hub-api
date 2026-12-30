@@ -156,10 +156,33 @@
   }
   // Rain: every car on the grid has less grip and longer brakes, by the same share, so a wet race is slower but no less fair
   const inRain = s => ({ ...s, grip: s.grip * 0.88, brake: s.brake * 0.9, pull: s.pull * 0.96, wet: true });
+  // Seven gears. Where in its gear a car is, 0 to 1; it changes up at the top of one and down a little below the bottom, so it does not hunt between two
+  const GEARS = 7, gearFloor = g => Math.pow((g - 1) / GEARS, 1 / 0.9), revsIn = (fr, g) => clamp((fr - gearFloor(g)) / (gearFloor(g + 1) - gearFloor(g)), 0, 1);
+  const ease = (k, dt) => 1 - Math.exp(-k * dt); // the share of the way to go in one step: the same drive at any frame rate
+  const lean = (from, to, up, down, dt) => (to > from ? Math.min(to, from + up * dt) : Math.max(to, from - down * dt));
+  // How the player's car is driven, from the thumbs to the road.
+  //   run.thr, run.brk  the pedals, 0 to 1: they squeeze in and come off again over a moment, and can be held part way
+  //   run.load          where the weight is: +1 over the back wheels (on the gas), -1 over the front (on the brake)
+  //   run.lat           how hard the car is turning, m/s² to the right: the tyres take a moment to load up, longer the faster it goes
+  // The tyres have so much grip and share it: what goes into braking or pulling away is not there for the corner.
+  function pedals(run, dt, input, s, v, top, assist) {
+    const gas = clamp(Number(input.g) || 0, 0, 1), foot = clamp(Number(input.b) || 0, 0, 1), brk = Math.max(foot, assist ? 0.85 : 0);
+    run.brk = lean(run.brk || 0, brk, 6.5, 9, dt); run.thr = lean(run.thr || 0, brk > 0.02 ? 0 : gas, 3.8, 7, dt);
+    const fr = v / s.top; let gr = run.gr || 1; if (gr < GEARS && fr >= gearFloor(gr + 1)) { gr++; if (run.thr > 0.2) run.shift = 0.07; } else if (gr > 1 && fr < gearFloor(gr) - 0.022) gr--; run.gr = gr; run.rev = revsIn(fr, gr); run.shift = Math.max(0, (run.shift || 0) - dt);
+    // the engine pulls hardest two thirds of the way up each gear, and lets go for a moment at each change
+    const pull = s.pull * 1.12 * (run.tow ? 1.3 : 1) * (0.93 + 0.12 * Math.sin(Math.PI * Math.min(1, run.rev * 0.75))) * (run.shift > 0 ? 0.35 : 1) * (1 - (v / top) ** 2);
+    // off the gas the engine holds the car back, more in a low gear
+    const drag = (COAST + v * 0.09) * (1 + 0.25 * (1 - (gr - 1) / 6)), along = pull * run.thr - drag * (1 - run.thr) - s.brake * run.brk * (0.94 + 0.1 * fr);
+    run.load = lerp(run.load || 0, clamp(along / s.brake, -1, 1), ease(7, dt)); return along;
+  }
+  // what is left for the corner, and how well the front bites: weight over the front turns the car in, power pushes it wide
+  const cornering = (run, s, v) => s.grip * 1.06 * Math.sqrt(1 - 0.3 * run.brk * run.brk) * (1 - 0.07 * run.thr * clamp(1 - v / 55, 0, 1)) * (1 - 0.06 * clamp(run.load, -1, 1)) * (1 - clamp(Math.abs(run.slip || 0) - 0.2, 0, 0.3) * 0.8);
   // one step: the player from their thumbs, the rivals along the line. input: { x, g, b }: the stick from -1 (full left) to 1 (full right), the gas
-  // and the brake; bump(ms) is told when the player hits the wall
+  // and the brake from 0 to 1 (held part way they are part on); bump(ms) is told when the player hits the wall
   function step(run, dt, input, profile, bump = () => {}) {
     const { track, cars } = run, P = track.P, me = cars[cars.length - 1], s = me.spec;
+    // the braking aid (a setting, on to begin with) also brakes for a corner the car would not make: a little late, so braking early by hand is still the quick way round
+    const safe = run.mine && (run.aid || {}).brake !== false ? run.mine[(me.idx + 1) % track.n] * 0.98 : Infinity, assist = me.v > safe, topNow = s.top * (run.tow ? 1.07 : 1) * (run.dusty ? 0.93 : 1), along = pedals(run, dt, input, s, me.v, topNow, assist);
     const n = track.n, here = P[me.idx], off0 = (me.x - here.x) * -here.ty + (me.y - here.y) * here.tx, aid = run.aid || {};
     if (aid.steer) {
       // Assisted steering (a setting): the stick moves the line the car is holding across the road, faster the further it is pushed, and the
@@ -168,29 +191,27 @@
       run.line = clamp((run.line ?? off0) + run.steer * STEER * dt, -(HALF - 0.9), HALF - 0.9);
       const A = P[(me.idx + Math.max(1, Math.round((7 + me.v * 0.28) / 8))) % n];
       let d = Math.atan2(A.y + A.tx * run.line - me.y, A.x - A.ty * run.line - me.x) - me.h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-      const turn = Math.min(2.4, s.grip / Math.max(me.v, 7)); me.h += clamp(d * 8, -turn, turn) * dt;
+      const turn = Math.min(2.4, cornering(run, s, me.v) / Math.max(me.v, 7)); run.yaw = lerp(run.yaw || 0, clamp(d * 8, -turn, turn), ease(22, dt)); me.h += run.yaw * dt; run.lat = -run.yaw * me.v;
     } else {
-      // The stick turns the car. Pushed right over it turns as hard as the tyres can hold at this speed, so a corner taken too fast runs wide
-      // whatever the stick does: the driver slows for it. Small movements near the middle are gentle, for holding a line down a straight.
-      const want = clamp(Number(input.x) || 0, -1, 1); run.wheel = lerp(run.wheel ?? 0, Math.sign(want) * Math.pow(Math.abs(want), 1.4), Math.min(1, dt * 10));
-      me.h -= run.wheel * Math.min(2.2, s.grip / Math.max(me.v, 7)) * Math.min(1, me.v / 5) * dt; run.steer = -run.wheel; run.line = off0;
+      // The stick turns the wheel, and the wheel loads the tyres, and the tyres turn the car: each takes a moment, and at speed the wheel is heavier
+      // and the car slower to answer. Let go and it comes back to straight by itself. Right over, the car turns as hard as the tyres can hold at this
+      // speed, so a corner taken too fast runs wide whatever the stick does. Small movements near the middle are gentle, for a line down a straight.
+      const want = clamp(Number(input.x) || 0, -1, 1), aim = Math.sign(want) * Math.pow(Math.abs(want), 1.4), was = run.wheel ?? 0, fast = clamp(me.v / 80, 0, 1), back = Math.abs(aim) < Math.abs(was) || aim * was < 0;
+      run.wheel = lerp(was, aim, ease(back ? 22 : lerp(16, 12, fast), dt)); const hold = Math.min(cornering(run, s, me.v), me.v * me.v / 5.5); // under about 45 km/h it is the turning circle, not the grip, that says how tight
+      run.lat = lerp(run.lat || 0, run.wheel * hold, ease(lerp(36, 23, fast), dt)); me.h -= run.lat / Math.max(me.v, 1.5) * dt; run.steer = -run.wheel; run.line = off0;
       // facing back down the road for more than a couple of seconds: the car is put back on it, pointing the right way
       const fwd = Math.cos(me.h) * here.tx + Math.sin(me.h) * here.ty; run.wrong = fwd < -0.25; run.wrongFor = run.wrong ? (run.wrongFor || 0) + dt : 0;
-      if (run.wrongFor > 2.5) { me.x = here.x; me.y = here.y; me.h = run.wasH = Math.atan2(here.ty, here.tx); run.slip = run.slipV = 0; me.v = Math.min(me.v, 8); run.wheel = 0; run.wrongFor = 0; run.wrong = false; }
+      if (run.wrongFor > 2.5) { me.x = here.x; me.y = here.y; me.h = run.wasH = Math.atan2(here.ty, here.tx); run.slip = run.slipV = run.lat = 0; me.v = Math.min(me.v, 8); run.wheel = 0; run.wrongFor = 0; run.wrong = false; }
     }
-    // The tyres slide. The harder the car is turning for its speed the further its tail hangs out; braking into the turn, and rain, let it go
-    // further. It swings like a weight on a spring, so flicking the stick the other way throws the tail across. A big slide costs a little speed.
-    { let dh = me.h - (run.wasH ?? me.h); while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; if (Math.abs(dh) > 0.4) dh = 0; run.wasH = me.h; const load = clamp(-dh / Math.max(dt, 1e-3) * Math.max(me.v, 7) / s.grip, -1.1, 1.1), loose = (0.07 + (input.b ? 0.13 : 0) + (s.wet ? 0.06 : 0)) * clamp((me.v - 6) / 24, 0, 1), want = load * Math.abs(load) * loose;
+    // The tyres slide. The harder the car is turning for its speed the further its tail hangs out; braking into the turn, a heavy foot on the way
+    // out of a slow one, and rain, let it go further. It swings like a weight on a spring, so flicking the stick the other way throws the tail across. A big slide costs a little speed.
+    { let dh = me.h - (run.wasH ?? me.h); while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; if (Math.abs(dh) > 0.4) dh = 0; run.wasH = me.h; const load = clamp(-dh / Math.max(dt, 1e-3) * Math.max(me.v, 7) / s.grip, -1.1, 1.1), loose = (0.07 + run.brk * 0.13 + run.thr * 0.22 * clamp(1 - me.v / 42, 0, 1) * (s.pull / 17) + (s.wet ? 0.06 : 0)) * clamp((me.v - 5) / 17, 0, 1), want = load * Math.abs(load) * loose;
       run.slipV = (run.slipV || 0) + ((want - (run.slip || 0)) * 70 - (run.slipV || 0) * 10) * Math.min(dt, 0.034); run.slip = clamp((run.slip || 0) + run.slipV * Math.min(dt, 0.034), -0.5, 0.5); me.v -= Math.max(0, Math.abs(run.slip) - 0.1) * me.v * 0.35 * dt; }
     // tucked in behind a rival the air is thinner: a tow, worth a little more speed until the player pulls out to pass
     run.tow = cars.some(k => !k.me && k.prog - me.prog >= 1 && k.prog - me.prog <= 5 && (k.x - me.x) ** 2 + (k.y - me.y) ** 2 < 44 * 44 && Math.abs((k.x - me.x) * -here.ty + (k.y - me.y) * here.tx) < 2.6);
     // the last couple of metres by each kerb are dusty: fine for a pass, slower to sit on, so hugging one edge all race is not a way to win
     run.dusty = Math.abs(off0) > 5.6;
-    const top = s.top * (run.tow ? 1.07 : 1) * (run.dusty ? 0.93 : 1);
-    // The gas and the brake are the player's. Off the gas the car rolls on and slows by itself. With the braking aid on (a setting, on to
-    // begin with) the car also brakes for a corner it would not make: a little late, so braking early by hand is still the quick way round
-    const safe = run.mine && aid.brake !== false ? run.mine[(me.idx + 1) % n] * 0.98 : Infinity, braking = input.b || me.v > safe;
-    me.v += (braking ? -s.brake * (input.b ? 1 : 0.85) : input.g ? s.pull * (run.tow ? 1.3 : 1) * (1 - (me.v / top) ** 2) : -(COAST + me.v * 0.09)) * dt; me.v = clamp(me.v, 0, top); run.assist = braking && !input.b;
+    me.v = clamp(me.v + along * dt, 0, Math.max(topNow, me.v - 8 * dt)); run.assist = assist && !input.b;
     // a car is solid: right behind a rival and in its line, the player goes at its speed until they pull out to pass
     // (measured along the road and across it, not from the car's nose, so a rival cannot be driven through on the inside of a corner)
     const ch = Math.cos(me.h), sh = Math.sin(me.h), sMe = here.s + (me.x - here.x) * here.tx + (me.y - here.y) * here.ty, ahead = k => { let g = (k.s ?? P[k.idx].s) - sMe; if (g > track.len / 2) g -= track.len; if (g < -track.len / 2) g += track.len; return g; };
@@ -278,7 +299,7 @@
     async function ready(c, kind) {
       const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
       await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
@@ -311,7 +332,7 @@
       const player = cars[RIVALS], profile = track.profile(rival); if (look && look.steady) for (const k of cars) look.steady(k.model); // the cars travel with the camera, so the shutter leaves them sharp
       const tv = window.FBTV && look ? window.FBTV.director(track, (x, y, i) => overRoad(track, x, y, i, HALF + 1.5)) : null, film = tv ? window.FBTV.tape(cars) : null;
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause fbr-cam" data-cam aria-label="Change the camera view">Cam</button><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
-        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span>${RADIO}</p>
+        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas, slide down to ease off · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span>${RADIO}</p>
         <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
       H.clear(); radioButton(); q('[data-quit]').onclick = () => home(c.id);
@@ -321,22 +342,24 @@
       const nextView = () => { view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]; store.set('fbrace.view', view); }; q('[data-cam]').onclick = nextView;
       // The controls. Left thumb: a stick. It starts wherever the thumb lands on the left half of the screen, and how far it is pushed is how
       // fast the car moves across the road. Right thumb: Gas and Brake, and it can roll from one to the other without lifting.
-      // On a keyboard: arrows or WASD, with space as a second brake.
+      // A pedal is pressed all the way where the thumb lands; sliding the thumb down from there eases it off, for holding a corner on part gas.
+      // On a keyboard: arrows or WASD, with space as a second brake. On a controller: the left stick and the two triggers.
       const held = { x: 0, g: 0, b: 0 }, stickEl = q('[data-stick]'), knob = stickEl.firstElementChild, btn = { g: q('[data-g]'), b: q('[data-b]') }, presses = new Map();
       const stick = { id: null, ox: 0, oy: 0 }, reach = () => Math.max(38, stickEl.offsetWidth * 0.38);
       const moveStick = e => { const R = reach(); let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; if (Math.abs(dx) > R) { stick.ox = e.clientX - Math.sign(dx) * R; dx = Math.sign(dx) * R; } // pushed past the edge, the stick comes with the thumb, so turning back answers at once
         const len = Math.hypot(dx, dy), k = len > R ? R / len : 1, x = dx / R; held.x = Math.abs(x) < 0.1 ? 0 : (x - Math.sign(x) * 0.1) / 0.9; knob.style.transform = `translate(${(dx * k).toFixed(1)}px,${(dy * k).toFixed(1)}px)`; };
       const overBtn = e => { let best = null, bd = Infinity; for (const k of ['g', 'b']) { const r = btn[k].getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)); if (d < r.width * 0.72 && d < bd) { bd = d; best = k; } } return best; };
-      const syncBtns = () => { let g = 0, b = 0; presses.forEach(k => { if (k === 'g') g = 1; else if (k === 'b') b = 1; }); if ((g && !held.g) || (b && !held.b)) buzz(8); held.g = g; held.b = b; btn.g.classList.toggle('on', !!(g || keys.g)); btn.b.classList.toggle('on', !!(b || keys.b)); };
+      const syncBtns = () => { let g = 0, b = 0; presses.forEach(t => { if (t.k === 'g') g = Math.max(g, t.p); else if (t.k === 'b') b = Math.max(b, t.p); }); if ((g && !held.g) || (b && !held.b)) buzz(8); held.g = g; held.b = b; btn.g.classList.toggle('on', !!(g || keys.g)); btn.b.classList.toggle('on', !!(b || keys.b)); };
       const down = e => { if (e.target.closest && e.target.closest('[data-quit],[data-cam],[data-radio]')) return; e.preventDefault(); hold(hud, e); const box = root.getBoundingClientRect(), k = overBtn(e);
         if (!k && stick.id == null && e.clientX < box.left + box.width / 2) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; const sr = stickEl.getBoundingClientRect(), home = stickEl.classList.contains('on') ? null : sr; if (home) { stick.hx = sr.left + sr.width / 2; stick.hy = sr.top + sr.height / 2; } stickEl.style.transform = `translate(${(e.clientX - stick.hx).toFixed(1)}px,${(e.clientY - stick.hy).toFixed(1)}px)`; stickEl.classList.add('on'); moveStick(e); }
-        else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, k); syncBtns(); } };
-      const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e); if (k && k !== presses.get(e.pointerId)) { presses.set(e.pointerId, k); syncBtns(); } } };
+        else if (k || e.clientX >= box.left + box.width / 2) { presses.set(e.pointerId, { k, y: e.clientY, p: 1 }); syncBtns(); } };
+      const move = e => { if (e.pointerId === stick.id) moveStick(e); else if (presses.has(e.pointerId)) { const k = overBtn(e), t = presses.get(e.pointerId); if (k && k !== t.k) { t.k = k; t.y = e.clientY; } t.y = Math.min(t.y, e.clientY + 8); t.p = clamp(1 - (e.clientY - t.y - 14) / 44, 0.25, 1); syncBtns(); } };
       const up = e => { if (e.pointerId === stick.id) { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); } if (presses.delete(e.pointerId)) syncBtns(); };
       hud.addEventListener('pointerdown', down); hud.addEventListener('pointermove', move); hud.addEventListener('pointerup', up); hud.addEventListener('pointercancel', up); hud.addEventListener('pointerleave', up);
       const letGo = () => { stick.id = null; held.x = 0; knob.style.transform = ''; stickEl.style.transform = ''; stickEl.classList.remove('on'); presses.clear(); syncBtns(); }, off = hands(hud, up, letGo, () => [...presses.keys(), ...(stick.id != null ? [stick.id] : [])]);
       const keys = {}, key = e => { if ((e.key === 'c' || e.key === 'C') && e.type === 'keydown' && !e.repeat) return nextView(); if ((e.key === 'r' || e.key === 'R') && e.type === 'keydown' && !e.repeat && radio) return radio.tune(); const k = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'g', w: 'g', W: 'g', ArrowDown: 'b', s: 'b', S: 'b', ' ': 'b' }[e.key]; if (!k) return; keys[k] = e.type === 'keydown'; e.preventDefault(); hud.classList.add('keys'); syncBtns(); if (stick.id == null) knob.style.transform = keys.l === keys.r ? '' : `translate(${keys.l ? -reach() : reach()}px,0)`; };
-      const input = () => ({ x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0), g: held.g || keys.g, b: held.b || keys.b });
+      let padCam = false; const pad = () => { let g = null; for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && p.connected && p.buttons.length >= 8) { g = p; break; } if (!g) return null; const v = i => (g.buttons[i] ? g.buttons[i].value : 0), x = g.axes[0] || 0, c = v(3) > 0.5; if (c && !padCam) nextView(); padCam = c; return { x: Math.abs(x) < 0.12 ? v(15) - v(14) : (x - Math.sign(x) * 0.12) / 0.88, g: v(7) > 0.04 ? v(7) : v(0), b: v(6) > 0.04 ? v(6) : v(2) }; };
+      const input = () => { const p = pad(); return { x: stick.id != null ? held.x : (keys.r ? 1 : 0) - (keys.l ? 1 : 0) || (p ? p.x : 0), g: Math.max(held.g, keys.g ? 1 : 0, p ? p.g : 0), b: Math.max(held.b, keys.b ? 1 : 0, p ? p.b : 0) }; };
       window.addEventListener('keydown', key); window.addEventListener('keyup', key);
 
       gl.style.display = gmap ? 'none' : 'block'; mapEl.style.display = gmap ? 'block' : 'none';
@@ -358,7 +381,7 @@
         const dt = Math.min(0.05, (now - last) / 1000); last = now;
         if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, ms => { buzz(ms); if (audio && ms >= 20) audio.hit('wall'); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
         // smoke off the rear tyres under hard braking, dust off the kerb's edge
-        if (look) { const hard = run.go && !run.over && player.v > 22 && (held.b || keys.b || run.assist); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
+        if (look) { const hard = run.go && !run.over && ((player.v > 22 && run.brk > 0.6) || Math.abs(run.slip || 0) > 0.13 || (run.thr > 0.6 && player.v > 1 && player.v < 13)); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
         // after the flag the race is shown again from the cameras round the course, from the tape
         if (film && run.go && !run.over) film.add(run.clock);
         let reel = null; if (film && run.over && !gmap) { run.after = (run.after || 0) + dt; if (run.after > 1.6 && film.end - film.start > 4000) { const long = (film.end - film.start) / 1000; run.play = (run.play ?? Math.max(0, long - 45)) + dt; if (run.play > long) { run.play = 0; tv.reset(); } reel = film.at(film.start + run.play * 1000); } }
@@ -366,16 +389,18 @@
         // the cars on the road
         for (const k of cars) { const yaw = k.yaw = k.me ? k.h - (run.slip || 0) : k.h; if (reel) continue; k.model.position.set(k.x, k.y, 0); k.model.rotation.z = yaw;
           // what the model shows of the driving: wheels turning and steering, the body leaning, the brake lights
-          if (k.model.userData.update) { let turn = k.h - (k.ph ?? k.h); while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI; const braking = k.me ? Boolean(held.b || keys.b || run.assist) : k.v < (k.pv ?? k.v) - 0.03; k.show = { v: k.v, steer: clamp(turn / Math.max(dt, 1e-3) * 1.6 - (k.me ? (run.slip || 0) * 2.2 : 0), -1, 1), braking: braking && run.go }; k.model.userData.update(dt, k.show); k.ph = k.h; k.pv = k.v; } }
+          if (k.model.userData.update) { let turn = k.h - (k.ph ?? k.h); while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI; const braking = k.me ? run.brk > 0.08 : k.v < (k.pv ?? k.v) - 0.03; k.show = { v: k.v, steer: k.me && run.wheel !== undefined ? clamp(-run.wheel - (run.slip || 0) * 2.6, -1, 1) : clamp(turn / Math.max(dt, 1e-3) * 1.6 - (k.me ? (run.slip || 0) * 2.2 : 0), -1, 1), braking: braking && run.go, ...(k.me && run.go ? { load: run.load, lat: clamp((run.lat || 0) / k.spec.grip, -1.1, 1.1) } : {}) }; k.model.userData.update(dt, k.show); k.ph = k.h; k.pv = k.v; } }
         // the camera, behind and above, swinging round a little later than the car does
         let d = player.h - run.cam; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; run.cam += d * Math.min(1, dt * 5);
+        // the driver's head feels the car: thrown back on the gas, forward on the brake, and leant by the corner, a moment after the car itself
+        { const k = Math.min(1, dt * 5), on = run.go && !run.over; run.gx = lerp(run.gx || 0, on ? run.load || 0 : 0, k); run.gy = lerp(run.gy || 0, on ? clamp((run.lat || 0) / player.spec.grip, -1, 1) : 0, k); }
         const fx = Math.cos(run.cam), fy = Math.sin(run.cam);
         if (gmap) gmap.follow(track.toLatLng(player.x + fx * 14, player.y + fy * 14), 90 - run.cam * 180 / Math.PI, player.v);
         else { // on a tall screen the view is opened up and lifted, so the skyline and what stands beside the road are in the picture
           const tall = camera.aspect < 1, sp = player.v, V = view === 'far' ? { back: (tall ? 10.5 : 9) + sp * 0.05, high: (tall ? 5.3 : 4.1) + sp * 0.012, ahead: tall ? 18 : 10, lookZ: tall ? 2.4 : 0.2, fov: (tall ? 80 : 60) + sp * 0.16 }
             : view === 'cockpit' ? { back: 0.78, high: 1.31, ahead: 12, lookZ: tall ? 0.1 : 0.35, fov: (tall ? 88 : 68) + sp * 0.1 }
             : view === 'hood' ? { back: -0.7, high: 1.02, ahead: 40, lookZ: 0.7, fov: (tall ? 84 : 66) + sp * 0.1 }
-            : { back: (tall ? 7.6 : 6.6) + sp * 0.028, high: (tall ? 3.1 : 2.4) + sp * 0.005, ahead: tall ? 5 : 6, lookZ: tall ? 0 : 0.2, fov: (tall ? 74 : 58) + sp * 0.14 }, back = V.back, high = V.high, ahead = V.ahead;
+            : { back: (tall ? 7.6 : 6.6) + sp * 0.028, high: (tall ? 3.1 : 2.4) + sp * 0.005, ahead: tall ? 5 : 6, lookZ: tall ? 0 : 0.2, fov: (tall ? 74 : 58) + sp * 0.14 }, back = V.back + (view === 'chase' || view === 'far' ? run.gx * (run.gx > 0 ? 1.1 : 0.8) : view === 'cockpit' ? run.gx * 0.05 : 0), high = V.high, ahead = V.ahead;
           if (player.model.visible !== (view !== 'hood')) player.model.visible = view !== 'hood'; if (view === 'hood') run.cam = player.h; if (view === 'cockpit') run.cam = player.yaw ?? player.h; /* bolted to the car */
           // before the lights go out the camera comes down from above and in front of the car, round to its place behind it
           run.intro = (run.intro || 0) + dt; const e = run.t0 < 0 || run.go ? 1 : clamp(run.intro / 3.8, 0, 1), ease = 1 - Math.pow(1 - e, 3), swing = (1 - ease) * 2.6, dist = lerp(30, back, ease), ox = Math.cos(run.cam + Math.PI + swing), oy = Math.sin(run.cam + Math.PI + swing);
@@ -383,7 +408,7 @@
           const shake = run.go && !run.over ? (clamp((player.v - 55) / 40, 0, 1) * 0.035 + (run.dusty ? 0.05 : 0)) : 0, jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
           // before the lights: two shots along the grid, then the driver's own camera (tv.js)
           const shot = run.tvwant && tv ? { ...tv.kinds[run.tvwant].at(player, run.tvU ?? 0.5, run.tvM ||= tv.kinds[run.tvwant].set(player, 1), 1), tv: true } /* one shot held, for a picture */ : reel ? tv.replay(run.play, reel[cars.length - 1], openGrid) : tv && !run.go && !run.eye ? tv.grid(e / 0.82, player) : null; if (shot && shot.cut) look.cut(); if (run.shot && !shot) { look.cut(); run.t0 = -1e9; } run.shot = shot; if (Boolean(shot) !== run.onAir) { run.onAir = Boolean(shot); hud.classList.toggle('tv', run.onAir); }
-          const eye = overRoad(track, player.x + ox * dist + jx, player.y + oy * dist, player.idx); /* at a corner the camera would swing out past the kerb and into the building on it */ camera.position.set(eye.x, eye.y, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov; run.scene = scene; run.setView ||= v => { view = v; }; run.tape = film; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ if (shot) { camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to[0], shot.to[1], shot.to[2]); camera.fov = shot.fov * (tall ? 1.35 : 1); player.model.visible = true; } if (run.view !== view) { run.view = view; look && look.cut && look.cut(); }
+          const eye = overRoad(track, player.x + ox * dist + jx, player.y + oy * dist, player.idx); /* at a corner the camera would swing out past the kerb and into the building on it */ camera.position.set(eye.x, eye.y, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov + run.gx * 2.2; camera.rotateZ(-run.gy * (view === 'cockpit' || view === 'hood' ? 0.03 : 0.022)); run.scene = scene; run.setView ||= v => { view = v; }; run.tape = film; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ if (shot) { camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to[0], shot.to[1], shot.to[2]); camera.fov = shot.fov * (tall ? 1.35 : 1); player.model.visible = true; } if (run.view !== view) { run.view = view; look && look.cut && look.cut(); }
           camera.updateProjectionMatrix(); const star = reel ? reel[cars.length - 1] : player; if (storm) storm.update(dt, reel ? cars.map((k, i) => Object.assign(k.ghost ||= { me: k.me, model: k.model }, reel[i])) : cars.map(k => Object.assign(k.ghost ||= { me: k.me, model: k.model }, { x: k.x, y: k.y, h: k.yaw ?? k.h, v: k.v })), camera, now / 1000, { x: star.x, y: star.y, h: star.yaw ?? star.h });
           if (look) { look.follow(star.x, star.y); look.render(camera, { dt, speed: shot ? 0 : clamp((player.v - 28) / 62, 0, 1), drops: wet && !shot && (view === 'cockpit' || view === 'hood') ? 0.9 : 0, focus: shot ? shot.focus : 0, lens: shot ? shot.lens * 0.02 : 0 }); } else renderer.render(scene, camera); }
         // the dials
@@ -392,12 +417,12 @@
         if (run.go && !run.over) q('[data-time]').textContent = fmt(run.clock);
         const flag = run.go && !run.over ? (run.wrong ? 'Wrong way' : run.held ? 'Blocked · pull out' : run.tow ? 'Slipstream' : run.dusty ? 'Dusty edge' : '') : ''; if (flag !== run.flag) { run.flag = flag; const el = q('[data-flag]'); el.textContent = flag; el.className = 'fbr-flag' + (flag ? ' on' : '') + (run.held || run.wrong ? ' warn' : ''); }
         // seven gears: the rev bar and the engine's note climb through each one and drop at the change
-        { const fr = clamp(player.v / player.spec.top, 0, 1), gr = Math.min(7, 1 + Math.floor(Math.pow(fr, 0.9) * 7)), a = Math.pow((gr - 1) / 7, 1 / 0.9), b = Math.pow(gr / 7, 1 / 0.9), rev = clamp(0.3 + 0.7 * (fr - a) / (b - a), 0, 1);
+        { const gr = run.gr || 1, rev = run.revs = lerp(run.revs ?? 0.3, clamp(0.3 + 0.7 * (run.rev || 0), 0, 1), Math.min(1, dt * 22));
           // on the grid the gas revs the engine in neutral
-          const gas = Boolean(held.g || keys.g); run.idle = lerp(run.idle ?? 0.14, gas ? 0.86 + Math.random() * 0.1 : 0.14, Math.min(1, dt * (gas ? 7 : 4))); const shown = run.go ? rev : run.idle;
+          const gas = input().g > 0.1; for (const [k, v] of [['g', run.thr || 0], ['b', run.brk || 0]]) if (Math.abs(v - (btn[k].at ?? -1)) > 0.02 || (v === 0 && btn[k].at)) { btn[k].at = v; btn[k].style.setProperty('--p', v.toFixed(2)); } run.idle = lerp(run.idle ?? 0.14, gas ? 0.86 + Math.random() * 0.1 : 0.14, Math.min(1, dt * (gas ? 7 : 4))); const shown = run.go ? rev : run.idle;
           if (gr !== run.gear) { run.gear = gr; q('[data-gear]').textContent = run.go ? gr : 'N'; } q('[data-rev]').style.transform = `scaleX(${shown.toFixed(3)})`; q('[data-rev]').classList.toggle('hot', shown > 0.9);
           if (audio) audio.weather(wet && !run.over ? 1 : 0, run.go && !run.over ? player.v / 80 : 0, run.go && !run.over ? Math.max(0, Math.abs(run.slip || 0) - 0.07) * 6 : 0);
-          if (audio) { audio.engine({ rev: run.go ? rev : run.idle, throttle: gas && !held.b && !keys.b && !run.assist ? 1 : 0, gr: run.go ? gr : 0, v: run.go ? player.v : 0, run: !run.over });
+          if (audio) { audio.engine({ rev: run.go ? rev : run.idle, throttle: run.go ? run.thr || 0 : gas ? 1 : 0, gr: run.go ? gr : 0, v: run.go ? player.v : 0, run: !run.over });
             // the rival nearest the player, heard on its own side, rising as it closes and falling as it goes
             let by = null, far = 70; if (run.go && !run.over) for (const k of cars) if (!k.me) { const d = Math.hypot(k.x - player.x, k.y - player.y); if (d < far) { far = d; by = k; } }
             if (by) { const c = Math.cos(player.h), sn = Math.sin(player.h), across = (by.x - player.x) * sn - (by.y - player.y) * c, was = by.heard && now - by.heardAt < 200 ? by.heard : far, tf = clamp(by.v / by.spec.top, 0, 1), tg = Math.min(7, 1 + Math.floor(Math.pow(tf, 0.9) * 7)), lo = Math.pow((tg - 1) / 7, 1 / 0.9), hi = Math.pow(tg / 7, 1 / 0.9); by.closing = lerp(by.closing || 0, clamp((was - far) / Math.max(dt, 0.004), -90, 90), 0.2); by.heard = far; by.heardAt = now; audio.rival({ kind: by.sounds, far, side: clamp(across / Math.max(far, 2.5), -1, 1), closing: by.closing, rev: clamp(0.3 + 0.7 * (tf - lo) / (hi - lo), 0, 1) }); } else audio.rival(null); } }
