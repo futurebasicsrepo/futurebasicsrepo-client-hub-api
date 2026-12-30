@@ -114,13 +114,13 @@ test('every circuit runs on named streets past real landmarks, and each landmark
 });
 
 test('the picture: the renderer, the cars and the city each load as a script, and detail steps down in order', () => {
-  const w = {}; for (const f of ['race/look.js', 'race/wordmark.js', 'race/roadcars.js', 'race/cars.js', 'race/city.js']) new Function('window', 'document', src(f))(w, {});
+  const w = {}; for (const f of ['race/look.js', 'race/wordmark.js', 'race/roadcars.js', 'race/stable.js', 'race/bikes.js', 'race/cars.js', 'race/city.js']) new Function('window', 'document', src(f))(w, {});
   assert.equal(typeof w.FBLook.create, 'function'); assert.equal(typeof w.FBLook.road, 'function'); assert.equal(typeof w.FBCars.build, 'function'); assert.equal(typeof w.FBCity.build, 'function');
   // from least detail to most: sharper, then effects, then bigger shadows. The lowest still draws; nothing is ever below it.
   const L = w.FBLook.LEVELS; assert.equal(L.length, 4); for (let i = 1; i < L.length; i++) assert.ok(L[i].dpr >= L[i - 1].dpr && L[i].shadow >= L[i - 1].shadow && Number(L[i].post) >= Number(L[i - 1].post), `level ${i} is not less than level ${i - 1}`);
   assert.equal(L[0].post, false); assert.equal(L[0].shadow, 0);
   // every car the game can give has a body to draw: the open-wheel racer, the quad, or one of the road cars
-  for (const [id, c] of Object.entries(G.CARS)) { const shape = c.shape === 'formula' ? 'open' : c.shape; assert.ok(shape === 'open' || shape === 'quad' || w.FBRoad.SHAPES[shape], `${id}: no body for a ${c.shape}`); }
+  for (const [id, c] of Object.entries(G.CARS)) { const shape = c.shape === 'formula' ? 'open' : c.shape; assert.ok(shape === 'open' || shape === 'quad' || w.FBRoad.SHAPES[shape] || w.FBBike.SHAPES[shape], `${id}: no body for a ${c.shape}`); }
   // the race is driven with a stick on the left and Gas and Brake on the right, and fits a phone held on its side
   const game = src('race/game.js'), css = src('race/game.css'); assert.match(game, /data-stick/); assert.match(game, /data-g>Gas</); assert.match(game, /data-b>Brake</); assert.doesNotMatch(game, /fbr-pads/);
   // the car race's Gas and Brake share .fbr-btns with the soccer buttons: a rule that hides them must name the skate run or a passing state, never every HUD
@@ -263,6 +263,51 @@ test('each city\'s car is a different drive, and rivals are matched to the car t
     assert.ok(rival.top < car.top * 1.05 && rival.top > car.top * 0.8, `${id}: rivals are paced to the player's car`);
     assert.ok(cars.find(k => k.me).prog <= Math.min(...cars.filter(k => !k.me).map(k => k.prog)), 'the player starts at the back of the grid');
   }
+});
+
+test('the garage: two to begin with, one for a podium in each city and one more for winning it; like races like, and nothing in it is out of reach', () => {
+  assert.equal(G.FLEET.length, CARS.length); assert.deepEqual([...G.FLEET].sort(), [...CARS].sort()); assert.deepEqual(Object.values(G.CARS).filter(c => c.first).map(c => c.first).sort(), [...CITIES].sort(), 'each city has one car for first place');
+  // the grid is the player's own class: motorcycles race motorcycles, big cars big cars, and no two of a kind line up in the same paint
+  const track = G.buildTrack(circuits[0]); for (const id of CARS) for (let level = 0; level < 7; level++) { const { cars } = G.makeGrid(track, G.CARS[id], level, id), rivals = cars.filter(k => !k.me); assert.equal(rivals.length, 5); if (id === 'formula') continue; assert.ok(rivals.every(k => k.spec.shape !== 'formula'), `${id}: an open-wheel car on a road car's grid`);
+    if (G.classOf(id) === 'bike') assert.ok(rivals.every(k => ['hairpin', 'blacktop'].includes(k.spec.shape)), id); if (G.classOf(id) === 'big') assert.ok(rivals.filter(k => ['boulevard', 'highfield'].includes(k.spec.shape)).length >= 2, id); assert.ok(new Set(rivals.map(k => k.spec.shape + k.spec.color)).size >= 4, `${id}, round ${level + 1}: a grid of twins`); }
+  // whatever is chosen, a race can be won in it
+  const racer = () => { let target = null; return hands((run, player, cars) => { const sP = run.track.P[player.idx].s, gap = k => { let g = k.s - sP; if (g > run.track.len / 2) g -= run.track.len; if (g < -run.track.len / 2) g += run.track.len; return g; }, a = cars.filter(k => !k.me && !k.done && k.s != null && gap(k) > -6 && gap(k) < 40).sort((x, y) => gap(x) - gap(y))[0]; if (!a) target = null; else if (gap(a) > 9) target = a.off; else if (target == null || Math.abs(target - a.off) < 4) target = a.off > 0 ? a.off - 4.8 : a.off + 4.8; return target == null ? (run.off || 0) * 0.5 : Math.max(-6.2, Math.min(6.2, target)); }); };
+  for (const id of ['kessel', 'ironbridge', 'blacktop', 'boulevard', 'volata', 'hairpin', 'spigolo', 'highfield']) { const c = circuits.find(x => x.id === (G.CARS[id].first || 'paris')), r = race(c, id, racer(), {}); assert.ok(r.finished && r.pos <= 3, `${id} in ${c.id}: P${r.pos}`); }
+});
+
+test('a crash costs what it should: a brush is a scrape, nose first stops the car, both cars feel it, and the race can still be finished', () => {
+  const track = G.buildTrack(circuits[0]), at = (angle, v, aid = { brake: false }) => { const me = G.CARS.tokyo, { cars, rival } = G.makeGrid(track, me, 0, 'tokyo'), p = cars.find(k => k.me), run = { track, cars: [p], clock: 5000, rival, mine: track.profile(me), aid }, z = track.P[30], seen = []; p.idx = p.prog = 30; p.x = z.x - z.ty * 11.5; p.y = z.y + z.tx * 11.5; p.h = run.wasH = Math.atan2(z.ty, z.tx) + angle; p.v = v; const prof = track.profile(rival); let least = v; for (let i = 0; i < 40; i++) { run.clock += 1000 / 60; G.step(run, 1 / 60, { x: 0, g: 0, b: 0 }, prof, e => seen.push(e)); least = Math.min(least, p.v); } return { run, p, least, hit: seen.find(e => e.kind === 'wall'), seen }; };
+  const brush = at(0.08, 40), crash = at(0.9, 40); assert.ok(brush.hit && crash.hit, 'the wall was not met');
+  assert.ok(brush.hit.dv < 6 && crash.hit.dv > 20, `a brush took up ${brush.hit.dv.toFixed(1)} m/s, a crash ${crash.hit.dv.toFixed(1)}`); assert.ok(brush.least > 20 && crash.least < 12, `left with ${brush.least.toFixed(0)} and ${crash.least.toFixed(0)} m/s of 40`);
+  assert.equal(crash.hit.part, 'front'); assert.ok(crash.run.dmg.front > 0.3 && crash.run.dmg.front <= 1); assert.ok(brush.run.dmg.front < 0.1 && brush.hit.part === 'left', 'it was the left side that touched');
+  // what damage is worth: a wreck is slower and grips less, and is still in the race. Looks only bends it; off does neither
+  const speed = (dmg, damage) => { const me = G.CARS.tokyo, { cars, rival } = G.makeGrid(track, me, 0, 'tokyo'), p = cars.find(k => k.me), run = { track, cars: [p], clock: 0, rival, mine: track.profile(me), aid: { steer: true, brake: false, damage }, dmg }; for (let i = 0; i < 900; i++) G.step(run, 1 / 60, { x: 0, g: 1, b: 0 }, track.profile(rival)); return p.prog; }, wreck = () => ({ front: 1, rear: 1, left: 1, right: 0.2 });
+  const whole = speed(undefined, 'full'), bent = speed(wreck(), 'full'); assert.ok(bent < whole && bent > whole * 0.85, `a wreck got ${bent} points round, a sound car ${whole}`); assert.ok(Math.abs(speed(wreck(), 'looks') - whole) <= 1); assert.equal(at(0.9, 40, { brake: false, damage: 'off' }).run.dmg, undefined);
+  // into the back of a slower car: the speed is shared, neither goes through the other, and each is told where it was hit
+  { const me = G.CARS.tokyo, { cars, rival } = G.makeGrid(track, me, 0, 'tokyo'), p = cars.find(k => k.me), k = cars[0], run = { track, cars: [k, p], clock: 5000, rival, mine: track.profile(me), aid: { steer: true, brake: false } }, put = (q, i, v) => { const z = track.P[i]; Object.assign(q, { idx: i, prog: i, s: z.s, lane: 0, at: 0, off: 0, x: z.x, y: z.y, h: Math.atan2(z.ty, z.tx), v }); }; put(p, 30, 45); put(k, 33, 12); run.line = 0; const seen = []; for (let i = 0; i < 90; i++) { run.clock += 1000 / 60; G.step(run, 1 / 60, { x: 0, g: 1, b: 0 }, track.profile(rival), e => seen.push(e)); }
+    const hit = seen.find(e => e.kind === 'car'); assert.ok(hit && hit.dv > 5 && hit.part === 'front' && hit.k === k && hit.kat[0] < 0, 'no knock, or not where it was'); assert.ok(k.prog >= p.prog, 'it went through the car ahead'); assert.ok(k.v > 12); }
+});
+
+test('what is felt: a knock lasts by how hard it was, a kerb is a run of small pulses, a knock is not cut short by one, and off is off', () => {
+  const w = {}; new Function('window', 'document', 'navigator', 'performance', src('race/feel.js'))(w, undefined, {}, { now: () => 0 }); const long = k => w.FBFeel.pattern(k).reduce((a, b) => a + b, 0); assert.ok(long(0.05) < 20 && long(0.3) > long(0.05) && long(0.6) > long(0.3) && long(1) > long(0.6) && long(1) < 320);
+  let t = 0, on = true; const sent = [], F = w.FBFeel.create({ on: () => on, now: () => t, nav: { vibrate: p => { sent.push(p); return true; }, getGamepads: () => [] } }); assert.equal(F.has.phone, 'full');
+  F.hit(1); const n = sent.length; for (let i = 0; i < 6; i++) { t += 16; F.rough(0.016, 0.8); } assert.equal(sent.length, n, 'the kerb cut the knock short'); t += 400; for (let i = 0; i < 60; i++) { t += 16; F.rough(0.016, 0.8); } const pulses = sent.length - n; assert.ok(pulses > 5 && pulses < 20, `${pulses} pulses in a second of kerb`); on = false; F.hit(1); F.rough(1, 1); F.tick(); F.buzz(50); assert.equal(sent.length, n + pulses, 'it is turned off');
+  // a controller has two motors; an iPhone has no motor a page can run, only the tap of a switch; a desktop has nothing, and nothing breaks
+  const played = [], pad = { connected: true, vibrationActuator: { playEffect: (k, o) => { played.push(o); return Promise.resolve(); } } }, P = w.FBFeel.create({ now: () => t, nav: { getGamepads: () => [pad] } }); P.hit(0.1); P.hit(1); assert.ok(played[1].strongMagnitude > played[0].strongMagnitude && played[1].duration > played[0].duration);
+  const phone = w.FBFeel.create({ now: () => t, nav: { maxTouchPoints: 5, userAgent: 'iPhone' } }); assert.equal(phone.has.phone, 'tap'); for (const f of [phone, w.FBFeel.create({ now: () => t, nav: {} })]) { f.hit(1); f.buzz([10, 20]); f.tick(); f.still(); }
+  // the setting is on the page, and the buzz the whole game uses goes through it
+  assert.match(src('race/home.js'), /data-feel/); assert.match(src('race/home.js'), /data-damage/); assert.equal((src('race/game.js').match(/navigator\.vibrate/g) || []).length, 0, 'something still buzzes round the setting');
+});
+
+test('the driver\'s seat: every vehicle has an inside of its own, with clocks that can be drawn from any state of the car', () => {
+  const w = {}, calls = []; const pen = new Proxy({}, { get: (o, k) => (k in o ? o[k] : /Gradient$/.test(String(k)) ? () => ({ addColorStop() {} }) : (...a) => { calls.push(k); for (const v of a) if (typeof v === 'number') assert.ok(Number.isFinite(v), `${String(k)} was given ${v}`); }), set: (o, k, v) => { o[k] = v; return true; } });
+  for (const f of ['wordmark', 'roadcars', 'stable', 'bikes', 'cabin']) new Function('window', 'document', src(`race/${f}.js`))(w, {}); const C = w.FBCabin, shapes = { coupe: 'san-francisco', super: 'las-vegas', hatch: 'paris', gt: 'tokyo', sedan: 'hong-kong', mini: 'london' };
+  for (const [id, c] of Object.entries(G.CARS)) { if (c.shape === 'formula') continue; assert.ok(C.BARS[c.shape] || C.CABINS[shapes[c.shape] || c.shape], `${id} has no inside`); }
+  // the driver sits on the right where they drive on the left
+  assert.deepEqual(Object.keys(C.CABINS).filter(k => C.CABINS[k].right).sort(), ['highfield', 'hong-kong', 'london', 'tokyo']);
+  const dmg = { front: 0, rear: 0, left: 0, right: 0 }, state = (o = {}) => ({ v: 0, rev: 0, gear: 'N', time: 0, pos: 1, lap: 1, laps: 1, wheel: 0, thr: 0, brk: 0, hot: 0, used: 0, slide: 0, lean: 0, dmg, gap: null, street: '', map() {}, ...o });
+  for (const [name, S] of Object.entries(C.CLOCKS)) for (const s of [state(), state({ v: 340, rev: 1, gear: '7', time: 754321, pos: 6, hot: 1, used: 1, slide: 1, lean: -0.9, gap: 12.3, dmg: { front: 1, rear: 1, left: 1, right: 1 }, thr: 1, brk: 1 })]) { calls.length = 0; S.still(pen, { glow: 0xffffff, right: true }); S.live(pen, s, { glow: 0xffffff, right: true }); assert.ok(calls.includes('fillText'), `${name} says nothing`); }
+  const g = src('race/game.js'); assert.match(g, /'\/cabin\.js'/); assert.match(g, /cabin\.shatter/); assert.match(src('race/game.css'), /\.fbr-hud\.inside \.fbr-speed/); for (const f of ['stable', 'bikes', 'cabin', 'crash', 'feel', 'garage']) { assert.ok(src('race-routes.js').includes(`'/race/${f}.js'`), `${f}.js is not served`); assert.ok(g.includes(`/${f}.js'`), `${f}.js is not loaded`); }
 });
 
 // ---------- the skate run ----------
@@ -513,19 +558,19 @@ test('the driving: pedals squeeze in and can be held part way, the wheel and the
   const g = src('race/game.js'); assert.match(g, /getGamepads/); assert.match(g, /t\.p = clamp\(1 - /); assert.match(src('race/game.css'), /\.fbr-btns i::after\{[^}]*--p/);
 });
 
-test('the road cars: six different bodies with wheels in their arches, and the name on everything is the logo itself, not a typeface', () => {
-  const w = {}; for (const f of ['race/wordmark.js', 'race/roadcars.js']) new Function('window', 'document', src(f))(w, {});
+test('the road cars: twelve different bodies with wheels in their arches, and the name on everything is the logo itself, not a typeface', () => {
+  const w = {}; for (const f of ['race/wordmark.js', 'race/roadcars.js', 'race/stable.js', 'race/bikes.js']) new Function('window', 'document', src(f))(w, {});
   // every city gives a car of its own, no two the same body, and each body holds its own wheels: inside its length, above the road, apart from each other
-  const road = Object.values(G.CARS).map(c => c.shape).filter(s => s !== 'formula' && s !== 'quad'); assert.equal(road.length, 6); assert.equal(new Set(road).size, 6, 'two cities give the same body');
-  for (const s of road) { const S = w.FBRoad.SHAPES[s], F = w.FBRoad.lines(S); assert.ok(S.front + S.r < S.L / 2 + 0.05 && S.rear - S.r > -S.L / 2 - 0.05, `${s}: a wheel stands outside the body`); assert.ok(S.front - S.rear > 2 && S.front - S.rear < 3.1, `${s}: wheelbase ${S.front - S.rear}`); assert.ok(S.low > 0.1 && S.low < S.r, `${s}: the sill is not between the road and the hub`);
-    for (const wx of [S.front, S.rear]) assert.ok(F.top(wx) > S.r * 2, `${s}: the wheel comes through the wing`); }
+  const road = Object.values(G.CARS).map(c => c.shape).filter(s => s !== 'formula' && s !== 'quad' && !w.FBBike.SHAPES[s]); assert.equal(road.length, 12); assert.equal(new Set(road).size, 12, 'two cars have the same body');
+  for (const s of road) { const S = w.FBRoad.SHAPES[s], F = w.FBRoad.lines(S); assert.ok(S.front + S.r < S.L / 2 + 0.05 && S.rear - S.r > -S.L / 2 - 0.05, `${s}: a wheel stands outside the body`); assert.ok(S.front - S.rear > 2 && S.front - S.rear < 3.2, `${s}: wheelbase ${S.front - S.rear}`); assert.ok(S.low > 0.1 && S.low < S.r, `${s}: the sill is not between the road and the hub`);
+    for (const wx of [S.front, S.rear]) { assert.ok(F.top(wx) > S.r * 2, `${s}: the wheel comes through the wing`); assert.ok(F.wide(wx) <= S.W + 0.06, `${s}: wider at the wheels than it says it is`); } }
   // the logo: the same outline as the hub's own file, and nothing in the game types the name in a font instead
   const own = src('icons/wordmark-white.svg').match(/ d="([^"]+)"/)[1], flat = d => d.replace(/\s+/g, ' ').trim(); assert.equal(flat(w.FBWord.OUTLINE), flat(own), 'src/race/wordmark.js is not the logo in src/icons/wordmark-white.svg');
   for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'city.js', 'fronts.js', 'tv.js', 'storm.js']) assert.doesNotMatch(src(`race/${f}`), /fillText\([^)]*future basics/i, `${f} types the name in a font`);
   for (const f of ['cars.js', 'roadcars.js', 'look.js', 'skate.js', 'street.js', 'park.js', 'pitch.js', 'court.js', 'folk.js']) assert.match(src(`race/${f}`), /FBWord/, `${f} does not draw the logo`); assert.match(readFileSync(new URL('../scripts/race/skater/textures.mjs', import.meta.url), 'utf8'), /wordmark-white\.svg/);
   for (const f of ['wordmark.js', 'roadcars.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`'/${f}'`), `${f} is not loaded`); }
   // the cars are ours: none carries a maker's name
-  assert.doesNotMatch(src('race/roadcars.js') + JSON.stringify(G.CARS), /mustang|lamborghini|ferrari|nissan|skyline|gt-?r\b|renault|toyota|ae86|mazda|porsche|austin|cooper/i);
+  assert.doesNotMatch(src('race/roadcars.js') + src('race/stable.js') + src('race/bikes.js') + src('race/cabin.js') + src('race/garage.js') + JSON.stringify(G.CARS), /mustang|lamborghini|lambo\b|ferrari|nissan|skyline|gt-?r\b|renault|toyota|ae86|mazda|porsche|austin|cooper|\bford\b|cadillac|escalade|range ?rover|land ?rover|harley|ducati|yamaha|kawasaki|suzuki|\b911\b|\bgt40\b/i);
 });
 
 test('a slow device: a rival is always drawn where it is, however long a frame takes, so none is left on the grid and nothing unseen holds the player up', () => {
@@ -542,7 +587,7 @@ test('the picture: the grandstand is never in the road, and the race waits for a
   // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
   assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
   // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
-  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js', 'chart.js', 'crowd.js', 'voice.js', 'green.js', 'falls.js', 'bar.js', 'places.js', 'bits.js', 'europe.js', 'nights.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
+  for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'city.js', 'cars.js', 'roadcars.js', 'stable.js', 'bikes.js', 'cabin.js', 'crash.js', 'feel.js', 'garage.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js', 'chart.js', 'crowd.js', 'voice.js', 'green.js', 'falls.js', 'bar.js', 'places.js', 'bits.js', 'europe.js', 'nights.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
 });
 
 test('the places: the museum stands on its hill over its seventy-two steps, the piers stand in the bay, and nothing of either is in the road', () => {
@@ -736,7 +781,7 @@ test('the radio: every recording is accounted for, in the public domain, and ser
   const made = [], kept = {}, was = globalThis.Audio; globalThis.Audio = class { constructor() { made.push(this); this.paused = true; } setAttribute() {} addEventListener() {} play() { this.paused = false; } pause() { this.paused = true; } };
   try { let on = false; const r = w.FBRadio.create({ assets: '/race', store: { get: (k, d) => kept[k] ?? d, set: (k, v) => { kept[k] = v; } }, on: () => on }); r.play(); assert.equal(made.length, 0); on = true; r.play(); assert.ok(r.playing && /^\/race\/radio\/gp-[a-z]+\.m4a$/.test(made[0].src)); const seen = []; for (let i = 0; i < 5; i++) { r.tune(); seen.push(kept['fbrace.radio']); } assert.deepEqual(seen, ['disco', 'late', 'ragtime', 'off', 'grandprix']); r.pause(); kept['fbrace.radio'] = 'late'; r.play(); assert.equal(r.station.id, 'late', 'what the settings say'); assert.equal(made.length, 1); }
   finally { globalThis.Audio = was; }
-  for (const [id, c] of Object.entries(G.CARS)) { const E = w.FBSound.ENGINES[c.shape]; assert.ok(E, `${id} has no engine`); assert.ok(E.beat.length === E.cyl && E.red > E.idle * 2 && E.pipes.length === 3, id); } assert.equal(new Set(Object.values(w.FBSound.ENGINES).map(e => JSON.stringify(e))).size, 8);
+  for (const [id, c] of Object.entries(G.CARS)) { const E = w.FBSound.ENGINES[c.shape]; assert.ok(E, `${id} has no engine`); assert.ok(E.beat.length === E.cyl && E.red > E.idle * 2 && E.pipes.length === 3, id); } assert.equal(new Set(Object.values(w.FBSound.ENGINES).map(e => JSON.stringify(e))).size, Object.keys(G.CARS).length);
   for (const f of ['sound.js', 'radio.js']) { assert.ok(src('race-routes.js').includes(`'/race/${f}'`), `${f} is not served`); assert.ok(src('race/game.js').includes(`/${f}'`), `${f} is not loaded`); } assert.match(src('race/home.js'), /data-radio/); assert.doesNotMatch(src('race/game.js'), /audio\.rev\(/);
 });
 
@@ -798,7 +843,7 @@ test('the weather is left to chance: mostly dry, never rain twice running or the
 test('the home screen has a film and a still for every city and the skate run, both ways up, and a picture of every car', () => {
   const names = readdirSync(new URL('../src/race/film/', import.meta.url)), cuts = ['up', 'side']; let all = 0;
   for (const id of [...circuits.map(c => c.id), 'skate', ...runs.map(c => 'skate-' + c.city)]) for (const cut of cuts) for (const kind of ['mp4', 'jpg']) { const name = `${id}-${cut}.${kind}`; assert.ok(names.includes(name), `${name} is missing: node scripts/race/film.mjs --only ${id}-${cut}`); const size = statSync(new URL(`../src/race/film/${name}`, import.meta.url)).size; all += size; assert.ok(size < (kind === 'mp4' ? 1.6e6 : 0.2e6), `${name} is ${(size / 1e6).toFixed(1)} MB: too much for a menu on mobile data`); }
-  for (const id of Object.keys(G.CARS)) assert.ok(names.includes(`car-${id}.jpg`), `car-${id}.jpg is missing`); assert.ok(all < 24e6);
+  for (const id of Object.keys(G.CARS)) for (const kind of ['car', 'thumb']) assert.ok(names.includes(`${kind}-${id}.jpg`), `${kind}-${id}.jpg is missing: node scripts/race/film.mjs --only =car-${id}`); assert.ok(all < 24e6);
   // a film is an mp4 a phone can start before it has all of it: its index comes before its pictures
   for (const n of names.filter(x => x.endsWith('.mp4'))) { const b = readFileSync(new URL(`../src/race/film/${n}`, import.meta.url)), at = t => b.indexOf(Buffer.from(t)); assert.ok(at('moov') > 0 && at('moov') < at('mdat'), `${n} has to be downloaded whole before it plays`); }
   // no weight of its own on the reset, or it strips the padding off every button that sets one (it did)

@@ -76,7 +76,7 @@
       const el = show($(`<section class="fbr-screen fbr-home"><div class="fbr-pages">${pages.map(panel).join('')}</div>
         <header class="fbr-head">${X.shop ? `<a class="fbr-brand" href="${X.shop}/" aria-label="City Circuit. Back to the Future Basics shop"><span><i>‹</i> Future Basics</span>City Circuit</a>` : '<p class="fbr-brand"><span>Future Basics</span>City Circuit</p>'}${pages.length > X.ORDER.length ? '<div class="fbr-modes" role="tablist"><button role="tab" data-mode="race">Race</button><button role="tab" data-mode="skate">Skate</button><i></i></div>' : ''}<div class="fbr-tools"><button data-sound></button><button data-settings aria-label="Settings">${ICON.set}</button></div></header>
         <button class="fbr-nudge l" data-prev aria-label="Previous city">${ICON.back}</button><button class="fbr-nudge r" data-forward aria-label="Next city">${ICON.next}</button>
-        <footer class="fbr-dock"><div class="fbr-acts"><button class="fbr-play" data-play><span data-words></span>${ICON.go}</button><button class="fbr-shed" data-garage aria-label="Garage, ${1 + X.ORDER.filter(X.won).length} of 8 cars">${ICON.car}<span>${1 + X.ORDER.filter(X.won).length}/8</span></button></div>
+        <footer class="fbr-dock"><div class="fbr-acts"><button class="fbr-play" data-play><span data-words></span>${ICON.go}</button><button class="fbr-shed" data-garage aria-label="Garage, ${X.fleet.filter(X.owned).length} of ${X.fleet.length} vehicles">${ICON.car}<span>${X.fleet.filter(X.owned).length}/${X.fleet.length}</span></button></div>
           <nav class="fbr-ticks" aria-label="Cities">${pages.map((p, i) => `<button data-to="${i}" class="${p.kind === 'race' && X.won(p.id) ? 'won' : ''} ${p.kind}" aria-label="${esc(p.kind === 'skate' ? 'Skate run, ' + p.c.name : p.c.name + (X.won(p.id) ? ', won' : X.open(p.id) ? '' : ', locked'))}"><i></i></button>`).join('')}</nav>
           <div class="fbr-line1">${worth()}</div><p class="fbr-credit">Map data © OpenStreetMap contributors, USGS, IGN${X.google ? ', Google' : ''}</p></footer></section>`));
       const q = s => el.querySelector(s), all = s => [...el.querySelectorAll(s)], rail = q('.fbr-pages'), dock = q('.fbr-dock'), play = q('[data-play]'), words = q('[data-words]');
@@ -90,7 +90,7 @@
         play.classList.toggle('shut', !can); play.classList.remove('in'); void play.offsetWidth; play.classList.add('in'); play.lastElementChild.outerHTML = can ? ICON.go : ICON.lock;
         words.textContent = p.kind === 'skate' ? 'Skate' : can ? (X.won(p.id) ? 'Race again' : 'Race') : `Win ${pages[i - 1].c.name} first`;
         q('[data-prev]').disabled = i === 0; q('[data-forward]').disabled = i === pages.length - 1; roll(i); shot(i + 1); shot(i - 1); lay(i);
-        const shed = q('.fbr-shed'), t = p.kind === 'skate' && X.story; if (shed) { const n = t ? t.crew().length : 1 + X.ORDER.filter(X.won).length; shed.innerHTML = `${t ? ICON.crew : ICON.car}<span>${n}/8</span>`; shed.setAttribute('aria-label', t ? `Crew, ${n} of 8 people` : `Garage, ${n} of 8 cars`); shed.dataset.go = t ? 'crew' : 'garage'; }
+        const shed = q('.fbr-shed'), t = p.kind === 'skate' && X.story; if (shed) { const n = t ? t.crew().length : X.fleet.filter(X.owned).length, all8 = t ? t.CAST.length : X.fleet.length; shed.innerHTML = `${t ? ICON.crew : ICON.car}<span>${n}/${all8}</span>`; shed.setAttribute('aria-label', t ? `Crew, ${n} of ${all8} people` : `Garage, ${n} of ${all8} vehicles`); shed.dataset.go = t ? 'crew' : 'garage'; }
       };
       let rest = 0; rail.addEventListener('scroll', () => { const p = rail.scrollLeft / width(); lay(p); clearTimeout(rest); const near = Math.round(p); if (Math.abs(p - near) < 0.02) { if (near !== at) { buzz(8); land(near); } } else rest = setTimeout(() => { const k = Math.round(rail.scrollLeft / width()); if (k !== at) land(k); }, 140); }, { passive: true });
       const fit = () => { if (!el.isConnected) return removeEventListener('resize', fit); el.style.setProperty('--dock', dock.offsetHeight + 'px'); for (const s of shots.values()) s.fresh = false; rail.scrollTo({ left: at * width(), behavior: 'instant' }); shot(at); roll(at); lay(at); };
@@ -106,15 +106,8 @@
       const key = e => { if (!el.isConnected) return removeEventListener('keydown', key); if (el.querySelector('.fbr-sheet')) return; if (e.key === 'ArrowRight') to(at + 1); else if (e.key === 'ArrowLeft') to(at - 1); else if (e.key === 'Enter' && !(e.target.closest && e.target.closest('button,a'))) play.click(); }; addEventListener('keydown', key);
     }
 
-    // ---------- the garage: every car, photographed in the game in its own city ----------
-    function garage() {
-      behind(); const n = 1 + X.ORDER.filter(X.won).length, el = show($(`<section class="fbr-screen fbr-garage"><header class="fbr-bar"><button class="fbr-back" data-back aria-label="Back">${ICON.back}</button><h2>Garage</h2><p>${n} of 8 cars</p></header><div class="fbr-cars"></div></section>`)), list = el.querySelector('.fbr-cars');
-      ['formula', ...X.ORDER].forEach((id, i) => { const c = X.CARS[id], has = X.owned(id), on = X.car() === id, bar = (t, v, max) => `<span>${t}<i style="--v:${Math.round(v / max * 100)}%"></i></span>`;
-        const b = $(`<button class="fbr-car ${has ? '' : 'locked'} ${on ? 'on' : ''}" style="--i:${i}" aria-pressed="${on}" data-car="${id}"><img src="${assets}/film/car-${id}.jpg" alt="" loading="${i < 3 ? 'eager' : 'lazy'}" decoding="async"><span class="tag">${on ? 'Racing this' : has ? 'Race this' : ICON.lock + 'Win ' + esc(X.circuits().find(x => x.id === id).name)}</span>
-          <span class="n"><span><b>${esc(c.name)}</b><small>${esc(c.kind)}</small></span><span class="fbr-stats">${bar('Speed', c.top, 90)}${bar('Pull', c.pull, 21)}${bar('Grip', c.grip, 30)}</span></span></button>`);
-        b.onclick = () => { if (!has) { buzz(20); return open(id); } buzz(10); X.setCar(id); list.querySelectorAll('.fbr-car').forEach(x => { const y = x === b; x.classList.toggle('on', y); x.setAttribute('aria-pressed', String(y)); if (!x.classList.contains('locked')) x.querySelector('.tag').textContent = y ? 'Racing this' : 'Race this'; }); }; list.append(b); });
-      el.querySelector('[data-back]').onclick = () => open(pages[at] && pages[at].id);
-    }
+    // ---------- the garage is a room of its own (garage.js) ----------
+    function garage() { behind(); const was = pages[at] && pages[at].id; if (!window.FBGarage) return open(was); window.FBGarage.open(X, { back: to => open(to || was) }); }
 
     // ---------- the crew: everybody there is to meet, how far along things are with them, and what they have given to wear ----------
     function crew() {
@@ -134,13 +127,15 @@
       const s = $(`<div class="fbr-sheet" role="dialog" aria-modal="true" aria-label="Settings"><button class="fbr-scrim" data-close aria-label="Close"></button><div class="fbr-card"><i class="fbr-grab"></i><h2>Settings</h2>
         <div class="fbr-set" data-steer><div><b>Steering</b><span>Assisted follows the road for you</span></div>${seg('steer', store.get('fbrace.steer', 'manual'), [['manual', 'Manual'], ['assist', 'Assisted']])}</div>
         <div class="fbr-set" data-brake><div><b>Braking aid</b><span>Slows the car for corners</span></div>${seg('brake', store.get('fbrace.brake', true) !== false, [[true, 'On'], [false, 'Off']])}</div>
+        <div class="fbr-set wide" data-damage><div><b>Damage</b><span>Full also slows a bent car a little</span></div>${seg('damage', store.get('fbrace.damage', 'full'), [['full', 'Full'], ['looks', 'Looks only'], ['off', 'Off']])}</div>
+        <div class="fbr-set" data-feel><div><b>Vibration</b><span>${X.feel && X.feel().has.phone === 'full' ? 'Knocks, kerbs and gear changes' : X.feel && X.feel().has.phone === 'tap' ? 'Light taps, where your iPhone allows it' : 'On a phone or a game controller'}</span></div>${seg('feel', store.get('fbrace.feel', true) !== false, [[true, 'On'], [false, 'Off']])}</div>
         <div class="fbr-set wide" data-sky><div><b>Weather</b><span>Random changes it every race</span></div>${seg('sky', store.get('fbrace.sky', 'random'), Object.entries(X.SKIES))}</div>
         ${window.FBRadio ? `<div class="fbr-set wide" data-radio><div><b>Radio</b><span>Public domain music, 1907 to now</span></div>${seg('radio', store.get('fbrace.radio', window.FBRadio.STATIONS[0].id), [...window.FBRadio.STATIONS.map(x => [x.id, x.name]), ['off', 'Off']])}</div>` : ''}
         <button class="fbr-done" data-close>Done</button></div></div>`);
       el.append(s); requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('in'))); const was = document.activeElement;
       const shut = () => { s.classList.remove('in'); removeEventListener('keydown', esc1); setTimeout(() => s.remove(), 360); if (was && was.focus) was.focus({ preventScroll: true }); }, esc1 = e => { if (e.key === 'Escape') shut(); }; addEventListener('keydown', esc1);
       s.querySelectorAll('[data-close]').forEach(b => { b.onclick = shut; }); s.querySelector('.fbr-done').focus({ preventScroll: true });
-      s.querySelectorAll('[data-seg]').forEach(g => g.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; const k = g.dataset.seg, v = b.dataset.v; store.set('fbrace.' + k, k === 'brake' ? v === 'true' : v); buzz(8); g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
+      s.querySelectorAll('[data-seg]').forEach(g => g.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; const k = g.dataset.seg, v = b.dataset.v; store.set('fbrace.' + k, k === 'brake' || k === 'feel' ? v === 'true' : v); buzz(k === 'feel' ? [20, 40, 30] : 8); g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
     }
 
     // ---------- while a city is built ----------

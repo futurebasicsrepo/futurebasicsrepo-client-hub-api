@@ -53,6 +53,14 @@
 .fbr-cam{width:auto!important;padding:0 12px;font-family:var(--mono);font-size:10px!important;letter-spacing:.16em;text-transform:uppercase}
 .fbr-pause{width:44px;border-radius:14px;background:rgba(20,20,22,.78)!important;color:#fff!important;font-size:16px}
 .fbr-mini{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 66px);right:12px;width:110px;height:110px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.25))}
+/* from the driver's seat the car's own instruments say how fast, in what gear and how high the revs are */
+.fbr-hud.inside .fbr-speed{opacity:0;visibility:hidden}
+.fbr-hud.inside .fbr-flag{bottom:auto;top:31%}
+@media (max-height:500px) and (orientation:landscape),(min-width:820px){.fbr-hud.inside .fbr-flag{top:27%}}
+.fbr-hurt{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 184px);right:20px;width:26px;height:42px;opacity:0;transform:scale(.8);transition:opacity .3s,transform .3s var(--ease);filter:drop-shadow(0 1px 3px rgba(0,0,0,.5));pointer-events:none}
+.fbr-hurt.on{opacity:1;transform:none}
+.fbr-hurt path{fill:rgba(255,255,255,.5);transition:fill .3s}.fbr-hurt .f{fill:var(--front)}.fbr-hurt .b{fill:var(--rear)}.fbr-hurt .l{fill:var(--left)}.fbr-hurt .r{fill:var(--right)}
+.fbr-flash{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .5s ease-out;background:radial-gradient(75% 55% at var(--x,50%) var(--y,50%),rgba(255,244,232,.8),rgba(255,120,60,.28) 45%,rgba(255,80,40,0) 75%)}
 .fbr-speed{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:baseline;gap:8px;padding:6px 12px;border-radius:14px;background:rgba(20,20,22,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .fbr-speed{flex-wrap:wrap;justify-content:center;row-gap:5px;max-width:132px;pointer-events:none}
 .fbr-speed u{flex:0 0 100%;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden;text-decoration:none}
@@ -105,14 +113,14 @@
 .fbr-where b::before{content:'◆ ';font-size:11px}
 @media (min-width:820px){.fbr-where{right:176px}.fbr-where b{font-size:16px}}
 /* filmed from round the course (the grid, the replay): the driving controls step out of the picture */
-.fbr-hud.tv :is(.fbr-stick,.fbr-btns,.fbr-speed,.fbr-flag,.fbr-where){opacity:0;transition:opacity .3s}
+.fbr-hud.tv :is(.fbr-hurt,.fbr-stick,.fbr-btns,.fbr-speed,.fbr-flag,.fbr-where){opacity:0;transition:opacity .3s}
 /* the result over the replay */
 .fbr-screen.fbr-glass{--ink:#fff;--dim:#d3d3d8;--line:rgba(255,255,255,.34);background:linear-gradient(to top,rgba(8,9,12,.92) 0,rgba(8,9,12,.74) 46%,rgba(8,9,12,.12) 100%);color:#fff}
 .fbr-glass .fbr-go{background:#fff!important;color:#141416!important}
 .fbr-glass .fbr-ghost{background:rgba(12,13,17,.5)!important;color:#fff!important}
 .fbr-glass.watch{background:none;cursor:pointer}.fbr-glass.watch>*{opacity:0;pointer-events:none}
 .fbr-glass.watch::after{content:"Replay · tap for your result";position:absolute;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:rgba(12,13,17,.72);color:#fff;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-@media (min-width:820px){.fbr-flag{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 104px)}.fbr-screen{justify-content:center;max-width:none;padding-left:max(48px,calc(50% - 440px));padding-right:max(48px,calc(50% - 440px))}.fbr-garage{justify-content:flex-start}.fbr-mini{width:150px;height:150px}}
+@media (min-width:820px){.fbr-flag{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 104px)}.fbr-screen{justify-content:center;max-width:none;padding-left:max(48px,calc(50% - 440px));padding-right:max(48px,calc(50% - 440px))}.fbr-garage{justify-content:flex-start}.fbr-mini{width:150px;height:150px}.fbr-hurt{top:calc(max(12px,env(safe-area-inset-top)) + 226px)}}
 /* a phone held on its side: short and wide. Each screen fits without its top being cut off, and in a race the map moves to the top middle, out from under the right thumb */
 @media (max-height:500px) and (orientation:landscape){
   .fbr-screen{justify-content:flex-start;gap:10px;padding-top:max(14px,env(safe-area-inset-top));padding-bottom:max(14px,env(safe-area-inset-bottom));padding-left:max(28px,env(safe-area-inset-left));padding-right:max(28px,env(safe-area-inset-right))}
@@ -121,6 +129,7 @@
   .fbr-lede{font-size:15px;max-width:44em}
   .fbr-btn{min-height:46px}
   .fbr-mini{top:max(8px,env(safe-area-inset-top));right:auto;left:50%;margin-left:-46px;width:92px;height:92px}
+  .fbr-hurt{top:calc(max(8px,env(safe-area-inset-top)) + 24px);right:auto;left:calc(50% + 56px)}
   .fbr-lights{top:34%}
   .fbr-tip{top:calc(34% + 60px);font-size:13px}
   .fbr-flag{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 84px)}
@@ -449,3 +458,32 @@
 /* before a pop: the ring round Ollie fills as she gets down, and lights at the moment to let go */
 .fbr-face [data-b="ollie"]::after{content:"";position:absolute;inset:-6px;border-radius:50%;pointer-events:none;background:conic-gradient(#fff calc(var(--c,0)*360deg),transparent 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))}
 .fbr-face [data-b="ollie"].now::after{background:#f6c343;box-shadow:0 0 0 3px rgba(246,195,67,.35)}
+
+/* the garage: a dark room, the car in the middle of it, what it is and what it does underneath (garage.js) */
+.fbr-shop{padding:0;gap:0;transform:none;color:#fff;background:radial-gradient(120% 70% at 50% 34%,#24262c 0,#121317 46%,#09090b 82%);justify-content:flex-end;--l:max(20px,env(safe-area-inset-left));--r:max(20px,env(safe-area-inset-right))}
+.fbr-floor{position:absolute;inset:0 0 auto;height:calc(100% - var(--under,330px));z-index:0}
+.fbr-floor canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;opacity:0;transition:opacity .5s}.fbr-floor canvas:active{cursor:grabbing}
+.fbr-floor img{position:absolute;left:0;right:0;top:50%;width:100%;max-height:70%;transform:translateY(-50%);object-fit:cover;-webkit-mask:radial-gradient(60% 58% at 50% 50%,#000 40%,transparent 100%);mask:radial-gradient(60% 58% at 50% 50%,#000 40%,transparent 100%);transition:opacity .4s}
+.fbr-shop.live .fbr-floor canvas{opacity:1}.fbr-shop.live .fbr-floor img{opacity:0}
+.fbr-shop .fbr-bar{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;align-items:center;gap:6px;padding:max(12px,env(safe-area-inset-top)) var(--r) 12px calc(var(--l) - 12px);pointer-events:none}.fbr-shop .fbr-bar>*{pointer-events:auto}
+.fbr-shop .fbr-back{border:0!important;display:grid;place-items:center}.fbr-shop .fbr-back svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.fbr-shop h2{margin:0;font-size:22px;font-weight:600;letter-spacing:-.03em}.fbr-shop .fbr-bar p{margin:0 0 0 auto;font-size:14px;color:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}
+.fbr-shop .fbr-nudge{display:grid;top:calc((100% - var(--under,330px)) * .5);z-index:3}
+.fbr-spec{position:relative;z-index:2;display:grid;gap:13px;padding:0 var(--r) max(14px,env(safe-area-inset-bottom)) var(--l)}
+.fbr-who{display:grid;gap:3px}.fbr-kind{margin:0;font-size:14px;color:rgba(255,255,255,.72)}.fbr-shop h1{margin:0;font-size:clamp(34px,10vw,54px);line-height:.98;font-weight:600;letter-spacing:-.045em}
+.fbr-how{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;font-size:12px;color:rgba(255,255,255,.74)}.fbr-how span{display:grid;gap:6px}.fbr-how i{position:relative;height:4px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden}.fbr-how i::after{content:"";position:absolute;inset:0;border-radius:4px;background:#fff;transform-origin:left;transform:scaleX(var(--v,0));transition:transform .6s var(--ease)}
+.fbr-paints{display:flex;gap:4px;margin:-4px -7px}.fbr-paints button{all:unset;cursor:pointer;width:36px;height:36px;display:grid;place-items:center;border-radius:50%}.fbr-paints button::before{content:"";width:22px;height:22px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28);transition:transform .25s var(--ease)}.fbr-paints button[aria-pressed="true"]::before{transform:scale(.82);box-shadow:0 0 0 3px #121317,0 0 0 5px #fff}.fbr-paints[hidden]{display:none}
+.fbr-need{margin:0;font-size:16px;min-height:0}.fbr-need:empty{display:none}
+.fbr-do{display:flex;gap:10px}.fbr-do .fbr-play{flex:1;justify-content:center}.fbr-do .fbr-play.on{background:rgba(255,255,255,.14);color:#fff}
+.fbr-sit{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:56px;padding:0 18px;border-radius:16px;border:0;background:rgba(255,255,255,.12);color:#fff;font:600 16px/1 var(--sans);cursor:pointer;transition:background .2s,opacity .3s}.fbr-sit:disabled{opacity:.4}.fbr-sit svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round}
+.fbr-rail{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 calc(var(--r)*-1) 0 calc(var(--l)*-1);padding:2px var(--r) 2px var(--l);overscroll-behavior-x:contain}.fbr-rail::-webkit-scrollbar{display:none}
+.fbr-rail button{all:unset;cursor:pointer;position:relative;flex:none;width:84px;aspect-ratio:16/10;border-radius:11px;overflow:hidden;background:#1a1b1f;opacity:.62;transition:opacity .25s,transform .3s var(--ease)}.fbr-rail img{width:100%;height:100%;object-fit:cover;display:block}.fbr-rail button.on{opacity:1;box-shadow:0 0 0 2px #fff}.fbr-rail button.locked img{filter:grayscale(1) brightness(.55)}.fbr-rail svg{position:absolute;right:6px;top:6px;width:15px;height:15px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.fbr-rail button.mine::after{content:"";position:absolute;left:7px;bottom:7px;width:8px;height:8px;border-radius:50%;background:var(--cue)}
+.fbr-shop :is(.fbr-rail,.fbr-paints) button:focus-visible,.fbr-sit:focus-visible{outline:2.5px solid #fff;outline-offset:3px}
+.fbr-shop.inside .fbr-floor{height:100%;z-index:1}.fbr-shop.inside :is(.fbr-who,.fbr-how,.fbr-paints,.fbr-need,.fbr-rail,.fbr-nudge,[data-take]){display:none}.fbr-shop.inside .fbr-do{justify-content:center}
+@media (max-height:500px) and (orientation:landscape){.fbr-shop{--under:0px;flex-direction:row;align-items:flex-end;justify-content:flex-start}.fbr-floor{height:calc(100% - 74px);left:28%}.fbr-shop .fbr-nudge{display:none}.fbr-spec{width:100%;grid-template-columns:minmax(230px,34%) 1fr;gap:9px 24px}.fbr-spec>*{grid-column:1}.fbr-shop h1{font-size:32px}.fbr-spec .fbr-rail{grid-column:1/-1}.fbr-rail button{width:76px}.fbr-sit,.fbr-do .fbr-play{min-height:46px;padding:0 16px;font-size:15px;white-space:nowrap}.fbr-shop:not(.inside) .fbr-floor canvas{-webkit-mask:linear-gradient(90deg,transparent,#000 22%);mask:linear-gradient(90deg,transparent,#000 22%)}.fbr-paints button{width:30px;height:30px}}
+@media (min-width:820px) and (min-height:501px){.fbr-shop{--under:150px;--l:max(44px,env(safe-area-inset-left));--r:max(44px,env(safe-area-inset-right))}.fbr-spec{grid-template-columns:minmax(300px,380px) 1fr}.fbr-spec>*{grid-column:1}.fbr-spec .fbr-rail{grid-column:1/-1;padding-top:8px}.fbr-rail button{width:112px}.fbr-shop h1{font-size:64px}}
+.fbr-shop .fbr-w{display:inline-block;overflow:hidden;vertical-align:top;padding:0 .06em .12em 0;margin-bottom:-.12em}.fbr-shop .fbr-w>span{display:inline-block;transform:none;opacity:1;animation:fbr-lift .6s var(--ease) both;animation-delay:calc(var(--i)*60ms)}
+@keyframes fbr-lift{from{transform:translateY(105%)}to{transform:none}}
+.fbr-shop .fbr-nudge svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.fbr-shop .fbr-nudge{width:44px;height:44px;bottom:auto;background:rgba(255,255,255,.08)}.fbr-shop .fbr-nudge.l{left:14px;right:auto}.fbr-shop .fbr-nudge.r{right:14px}
+@media (min-height:501px),(orientation:portrait){.fbr-shop:not(.inside) .fbr-floor canvas{-webkit-mask:linear-gradient(#000 78%,transparent);mask:linear-gradient(#000 78%,transparent)}}
+@media (prefers-reduced-motion:reduce){.fbr-shop .fbr-w>span{animation:none}.fbr-how i::after{transition:none}}

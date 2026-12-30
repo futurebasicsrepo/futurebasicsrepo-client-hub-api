@@ -10,7 +10,8 @@
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 
 export const CITIES = ['philadelphia', 'san-francisco', 'las-vegas', 'paris', 'tokyo', 'hong-kong', 'london'];
-export const CARS = ['formula', ...CITIES]; // the starter, and the car each city unlocks
+export const CARS = ['formula', ...CITIES, 'kessel', 'ironbridge', 'blacktop', 'boulevard', 'volata', 'hairpin', 'spigolo', 'highfield'];
+// 'formula' and 'kessel' are there from the start; a podium in a city gives the car with the city's name, and first place there gives one more (src/race/game.js)
 export const TIERS = [{ tier: 'first', percent: 10, needs: 1 }, { tier: 'all', percent: 20, needs: CITIES.length }];
 export const CODE_DAYS = 30;       // how long a code lasts
 const RUN_HOURS = 2, RECEIPT_DAYS = 14, CUSTOMER_HOURS = 48;

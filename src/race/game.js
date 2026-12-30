@@ -24,7 +24,23 @@
     tokyo: { name: 'Bayshore R', kind: 'Twin-turbo coupe', shape: 'gt', color: 0x8d99ae, top: 86, pull: 19, grip: 28, brake: 32 },
     'hong-kong': { name: 'Harbour Drift', kind: 'Drift sedan', shape: 'sedan', color: 0xd62828, top: 72, pull: 16, grip: 24, brake: 28 },
     london: { name: 'Mews Sprint', kind: 'City hatch', shape: 'mini', color: 0x0b6e4f, top: 60, pull: 15, grip: 29, brake: 29 },
+    // One more is there from the start, and seven are for winning outright: `first` is the city whose race has to be won, not only finished in the first three (stable.js, bikes.js)
+    kessel: { name: 'Kessel 6', kind: 'Rear-engined coupe', shape: 'kessel', color: 0xd9d9ca, accent: 0x1c1c1e, top: 84, pull: 18, grip: 28.5, brake: 34 },
+    ironbridge: { name: 'Ironbridge GT', kind: 'Endurance GT', shape: 'ironbridge', color: 0x16357a, accent: 0xf08c1d, top: 92, pull: 18, grip: 29, brake: 33, first: 'philadelphia' },
+    blacktop: { name: 'Blacktop Twin', kind: 'Big twin motorcycle', shape: 'blacktop', color: 0x17171c, accent: 0xc0964a, top: 58, pull: 14, grip: 19, brake: 21, half: 0.55, first: 'san-francisco' },
+    boulevard: { name: 'Boulevard XL', kind: 'Full-size SUV', shape: 'boulevard', color: 0x17171c, accent: 0xc9c9d1, top: 64, pull: 12.5, grip: 19.5, brake: 23, half: 1.08, first: 'las-vegas' },
+    volata: { name: 'Volata V8', kind: 'Mid-engined berlinetta', shape: 'volata', color: 0xb3121d, accent: 0xf2efea, top: 91, pull: 19, grip: 28.5, brake: 33, first: 'paris' },
+    hairpin: { name: 'Hairpin 1000', kind: 'Superbike', shape: 'hairpin', color: 0xf3eeea, accent: 0xc1121f, top: 88, pull: 23, grip: 26, brake: 27, half: 0.5, first: 'tokyo' },
+    spigolo: { name: 'Spigolo 12', kind: 'V12 flagship', shape: 'spigolo', color: 0xd4e02f, accent: 0x1c1c1e, top: 94, pull: 19.5, grip: 27.5, brake: 33, first: 'hong-kong' },
+    highfield: { name: 'Highfield', kind: 'Luxury four-by-four', shape: 'highfield', color: 0x9c8f78, accent: 0x121416, top: 68, pull: 13, grip: 21, brake: 25, half: 1.05, first: 'london' },
   };
+  // the garage, in the order it is walked round: the two that are there from the start, then what each city gives, for a podium and for first place
+  const FLEET = ['formula', 'kessel', ...ORDER.flatMap(id => [id, ...Object.keys(CARS).filter(k => CARS[k].first === id)])];
+  // Who lines up against what: like with like. A grid is five of the player's own class, starting further along the list in each city; short classes
+  // go round again in other paint
+  const CLASS = { quad: ['philadelphia', 'london', 'paris'], road: ['tokyo', 'san-francisco', 'hong-kong', 'paris', 'london', 'kessel'], fast: ['volata', 'ironbridge', 'las-vegas', 'kessel', 'spigolo', 'tokyo'], big: ['boulevard', 'highfield', 'san-francisco'], bike: ['hairpin', 'blacktop'] };
+  const classOf = id => (id === 'philadelphia' ? 'quad' : ['volata', 'ironbridge', 'las-vegas', 'spigolo', 'kessel'].includes(id) ? 'fast' : id === 'boulevard' || id === 'highfield' ? 'big' : id === 'hairpin' || id === 'blacktop' ? 'bike' : 'road');
+  const PAINTS = [0x1d4ed8, 0xe07a1f, 0x0b6e4f, 0xf2efe6, 0x7b2ff7, 0x8d99ae, 0xf2c12e, 0x15171c]; // what the second and third of a kind are painted
   const SKIES = { random: 'Random', clear: 'Clear', golden: 'Golden hour', overcast: 'Overcast', dusk: 'Dusk', rain: 'Rain', storm: 'Rain at night' }; // the weather setting; each is drawn by storm.js
   const HALF = 8, WALL = 5, RIVALS = 5, GRID_GAP = 9;
   const STEER = 8.5, COAST = 1.6; // the stick pushed right over moves the car's line 8.5 m a second; off the gas a car loses 1.6 m/s², and more the faster it is going
@@ -147,9 +163,9 @@
   // Rivals start ahead in pairs with the player at the back. They are matched to the car the player chose (so any car can win, and a
   // faster car is a faster race), and each city's rivals are closer to its full pace than the last city's: 90% in the first, 97% in the seventh.
   function makeGrid(track, me, level, mine) {
-    const pool = ['formula', ...ORDER].filter(id => id !== mine), cars = [], f = 0.9 + level * 0.012, rival = { top: me.top * f, grip: me.grip * f * f, brake: me.brake * f, pull: me.pull * 0.96 };
+    const kin = mine === 'formula' ? ['formula'] : CLASS[classOf(mine)].filter((id, i, all) => id !== mine || all.length < 3), pool = Array.from({ length: RIVALS }, (_, i) => { const id = kin[(i + level) % kin.length], again = i >= kin.length || id === mine; return again && mine !== 'formula' ? { ...CARS[id], color: PAINTS[(i * 3 + level) % PAINTS.length] } : CARS[id]; }), cars = [], f = 0.9 + level * 0.012, rival = { top: me.top * f, grip: me.grip * f * f, brake: me.brake * f, pull: me.pull * 0.96 };
     for (let i = 0; i <= RIVALS; i++) {
-      const isMe = i === RIVALS, spec = isMe ? me : CARS[pool[i % pool.length]], back = (i + 1) * GRID_GAP, idx = ((track.n - Math.round(back / 8)) % track.n + track.n) % track.n, p = track.P[idx], lane = (i % 2 ? 1 : -1) * 3;
+      const isMe = i === RIVALS, spec = isMe ? me : pool[i], back = (i + 1) * GRID_GAP, idx = ((track.n - Math.round(back / 8)) % track.n + track.n) % track.n, p = track.P[idx], lane = (i % 2 ? 1 : -1) * 3;
       cars.push({ me: isMe, spec, x: p.x - p.ty * lane, y: p.y + p.tx * lane, h: Math.atan2(p.ty, p.tx), v: 0, idx, prog: -Math.round(back / 8), lane, pace: 1 - i * 0.015, done: 0 });
     }
     return { cars, rival };
@@ -177,10 +193,22 @@
   }
   // what is left for the corner, and how well the front bites: weight over the front turns the car in, power pushes it wide
   const cornering = (run, s, v) => s.grip * 1.06 * Math.sqrt(1 - 0.3 * run.brk * run.brk) * (1 - 0.07 * run.thr * clamp(1 - v / 55, 0, 1)) * (1 - 0.06 * clamp(run.load, -1, 1)) * (1 - clamp(Math.abs(run.slip || 0) - 0.2, 0, 0.3) * 0.8);
+  // Knocks. `dv` is how much speed the knock took up, in m/s, square on to what was hit: a brush is 1 or 2, running into the back of a car
+  // that is braking 10, a wall head on 40. Under 3 it only scuffs. Each side of the car keeps its own count, from 0 (as new) to 1 (wrecked).
+  // run.aid.damage: 'full' (to begin with) bends the car and hurts how it drives, 'looks' only bends it, 'off' does neither.
+  const SOFT = 3, hurtBy = dv => clamp((dv - SOFT) / 34, 0, 0.55), PARTS = ['front', 'rear', 'left', 'right'];
+  function knock(run, part, dv) { if ((run.aid || {}).damage === 'off') return 0; const d = run.dmg ||= { front: 0, rear: 0, left: 0, right: 0 }, by = hurtBy(dv) * (1 - 0.35 * d[part]); d[part] = Math.min(1, d[part] + by); return by; }
+  // What the damage does. A bent nose lets the front lift and the engine run hot: less top speed, less bite. A bent side drags a wheel: less grip,
+  // and the car pulls that way. It is never enough to put a race out of reach: a wreck still has seven eighths of its speed.
+  function hurt(run, s) { const d = run.dmg; if (!d || (run.aid || {}).damage === 'looks') return s; const all = d.front + d.rear + d.left + d.right; if (all < 0.05) return s;
+    return Object.assign(run.hurtSpec ||= {}, s, { top: s.top * (1 - 0.08 * d.front - 0.05 * d.rear), pull: s.pull * (1 - 0.08 * d.front), grip: s.grip * (1 - 0.05 * d.front - 0.04 * d.rear - 0.07 * Math.max(d.left, d.right)), brake: s.brake * (1 - 0.06 * d.front) }); }
+  const pullOf = run => (run.dmg && (run.aid || {}).damage !== 'looks' ? (run.dmg.right - run.dmg.left) * 0.07 : 0);
+
   // one step: the player from their thumbs, the rivals along the line. input: { x, g, b }: the stick from -1 (full left) to 1 (full right), the gas
-  // and the brake from 0 to 1 (held part way they are part on); bump(ms) is told when the player hits the wall
+  // and the brake from 0 to 1 (held part way they are part on). bump(e) is told of every knock: { kind: 'wall' | 'car' | 'scrape', dv, by (how much
+  // it hurt), part, at: [ahead, left] where on the player's car, k and kat: the rival it met and where on that car }
   function step(run, dt, input, profile, bump = () => {}) {
-    const { track, cars } = run, P = track.P, me = cars[cars.length - 1], s = me.spec;
+    const { track, cars } = run, P = track.P, me = cars[cars.length - 1], s = hurt(run, me.spec);
     // the braking aid (a setting, on to begin with) also brakes for a corner the car would not make: a little late, so braking early by hand is still the quick way round
     const safe = run.mine && (run.aid || {}).brake !== false ? run.mine[(me.idx + 1) % track.n] * 0.98 : Infinity, assist = me.v > safe, topNow = s.top * (run.tow ? 1.07 : 1) * (run.dusty ? 0.93 : 1), along = pedals(run, dt, input, s, me.v, topNow, assist);
     const n = track.n, here = P[me.idx], off0 = (me.x - here.x) * -here.ty + (me.y - here.y) * here.tx, aid = run.aid || {};
@@ -196,7 +224,7 @@
       // The stick turns the wheel, and the wheel loads the tyres, and the tyres turn the car: each takes a moment, and at speed the wheel is heavier
       // and the car slower to answer. Let go and it comes back to straight by itself. Right over, the car turns as hard as the tyres can hold at this
       // speed, so a corner taken too fast runs wide whatever the stick does. Small movements near the middle are gentle, for a line down a straight.
-      const want = clamp(Number(input.x) || 0, -1, 1), aim = Math.sign(want) * Math.pow(Math.abs(want), 1.4), was = run.wheel ?? 0, fast = clamp(me.v / 80, 0, 1), back = Math.abs(aim) < Math.abs(was) || aim * was < 0;
+      const want = clamp((Number(input.x) || 0) + pullOf(run) * clamp(me.v / 20, 0, 1), -1, 1), aim = Math.sign(want) * Math.pow(Math.abs(want), 1.4), was = run.wheel ?? 0, fast = clamp(me.v / 80, 0, 1), back = Math.abs(aim) < Math.abs(was) || aim * was < 0;
       run.wheel = lerp(was, aim, ease(back ? 22 : lerp(16, 12, fast), dt)); const hold = Math.min(cornering(run, s, me.v), me.v * me.v / 5.5); // under about 45 km/h it is the turning circle, not the grip, that says how tight
       run.lat = lerp(run.lat || 0, run.wheel * hold, ease(lerp(36, 23, fast), dt)); me.h -= run.lat / Math.max(me.v, 1.5) * dt; run.steer = -run.wheel; run.line = off0;
       // facing back down the road for more than a couple of seconds: the car is put back on it, pointing the right way
@@ -215,17 +243,28 @@
     // a car is solid: right behind a rival and in its line, the player goes at its speed until they pull out to pass
     // (measured along the road and across it, not from the car's nose, so a rival cannot be driven through on the inside of a corner)
     const ch = Math.cos(me.h), sh = Math.sin(me.h), sMe = here.s + (me.x - here.x) * here.tx + (me.y - here.y) * here.ty, ahead = k => { let g = (k.s ?? P[k.idx].s) - sMe; if (g > track.len / 2) g -= track.len; if (g < -track.len / 2) g += track.len; return g; };
-    run.held = false;
-    // Closer than a car's length (4.5 m) it is pushed back, so the nose never rides up into the car ahead.
+    run.held = false; run.shove = (run.shove || 0) * Math.exp(-4.5 * dt); // shove: thrown sideways by a knock, m/s to the left
+    // Closer than a car's length (4.5 m) it is pushed back, so the nose never rides up into the car ahead. Arriving there much faster than the car
+    // ahead is running into the back of it: the two share the speed, and both are the worse for it.
     // The gap to pass through has to be on the line the player is holding as well as where the car is now, so a car that only drifts wide in
     // a corner does not slip by: passing takes a thumb.
-    for (const k of cars) { if (k.me) continue; const g = ahead(k), ko = k.off ?? k.lane; if (g > 0 && g < 6 && (Math.abs(ko - off0) < 2.2 || Math.abs(ko - run.line) < 2.2) && (me.v > k.v || g < 4.5)) { me.v = Math.min(me.v, Math.max(k.v * 0.99, me.v - 60 * dt)); if (g < 4.5) me.v = Math.min(me.v, Math.max(0, k.v - (4.5 - g) * 3)); run.held = true; } }
-    me.x += ch * me.v * dt; me.y += sh * me.v * dt;
+    const across0 = me.v * (ch * -here.ty + sh * here.tx);
+    for (const k of cars) { if (k.me) continue; const g = ahead(k), ko = k.off ?? k.lane, d = off0 - ko, wide = (s.half || 1.02) + (k.spec.half || 1.02);
+      // door to door: neither is behind the other, so they lean on each other and are thrown apart
+      if (run.clock > 2500 && Math.abs(g) < 3.1 && Math.abs(d) < wide) { const sg = Math.sign(d) || 1, deep = wide - Math.abs(d), dv = Math.max(0, -sg * across0) + (k.at !== undefined ? Math.max(0, sg * (k.lane - k.at) * 1.6) : 0), room = HALF - 1.1 - Math.abs(ko), give = sg * ko < 0 && room < deep * 0.5 ? clamp(room, 0, deep * 0.5) : deep * 0.5;
+        me.x += -here.ty * sg * (deep - give); me.y += here.tx * sg * (deep - give); if (k.at !== undefined) { k.at -= sg * give; k.lane = clamp(k.lane - sg * (give + 0.25), -6.9, 6.9); }
+        if (dv > 0.8 && run.clock - (k.metAt ?? -1e9) > 380) { k.metAt = run.clock; const part = sg > 0 ? 'right' : 'left', by = knock(run, part, dv * 1.5); run.shove += sg * Math.min(3.2, dv * 0.55); run.slipV = (run.slipV || 0) + sg * Math.min(1.6, dv * 0.22) * (g > 0 ? 1 : -1); k.wob = (k.wob || 0) - sg * Math.min(0.16, 0.03 + dv * 0.02); me.v *= 1 - Math.min(0.08, dv * 0.012); k.v *= 1 - Math.min(0.10, dv * 0.016); bump({ kind: 'car', dv: dv * 1.5, by, part, at: [clamp(g / 2, -1.7, 1.7), -sg * 0.95], k, kat: [clamp(-g / 2, -1.7, 1.7), sg * 0.95] }); }
+        continue; }
+      if (g > 0 && g < 6 && (Math.abs(ko - off0) < 2.2 || Math.abs(ko - run.line) < 2.2) && (me.v > k.v || g < 4.5)) {
+        const dv = me.v - k.v; if (g < 4.7 && dv > 2.2 && Math.abs(d) < 2.2 && run.clock - (k.metAt ?? -1e9) > 380) { k.metAt = run.clock; const by = knock(run, 'front', dv * 1.15); me.v -= dv * 0.72; k.v += dv * 0.34; k.wob = (k.wob || 0) + (Math.sign(-d) || 1) * Math.min(0.2, dv * 0.012); run.slipV = (run.slipV || 0) + (Math.sign(d) || 1) * Math.min(1.2, dv * 0.07); bump({ kind: 'car', dv: dv * 1.15, by, part: 'front', at: [2.1, clamp(-d / 2, -0.7, 0.7)], k, kat: [-2.1, clamp(d / 2, -0.7, 0.7)] }); }
+        if (g < 4.7 || me.v - k.v < 5) me.v = Math.min(me.v, Math.max(k.v * 0.99, me.v - 60 * dt)); if (g < 4.5) me.v = Math.min(me.v, Math.max(0, k.v - (4.5 - g) * 3)); run.held = true; } }
+    me.x += (ch * me.v - here.ty * run.shove) * dt; me.y += (sh * me.v + here.tx * run.shove) * dt;
     const before = me.idx; me.idx = track.near(me.x, me.y, me.idx); let moved = me.idx - before; if (moved > n / 2) moved -= n; if (moved < -n / 2) moved += n; me.prog += moved;
     const p = P[me.idx], off = (me.x - p.x) * -p.ty + (me.y - p.y) * p.tx, out = Math.abs(off) - HALF; run.off = off;
-    // off the road the verge drags a fast car down to about 85 km/h. The wall is a hard edge: the first touch costs a fifth of the speed, and
-    // the car then scrapes along it, slowing, until it is steered away.
-    if (out > 0) { me.v -= Math.max(0, me.v - 24) * Math.min(1, dt * 1.3); if (out > WALL - 0.05) { const sgn = Math.sign(off), pull = out - (WALL - 0.05); me.x -= -p.ty * pull * sgn; me.y -= p.tx * pull * sgn; if (!run.wall) { me.v *= 0.8; bump(25); } me.v -= Math.max(0, me.v - 12) * Math.min(1, dt * 2); run.wall = true; let a = Math.atan2(p.ty, p.tx) - me.h; while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; me.h += a * Math.min(1, dt * 8); } else run.wall = false; } else run.wall = false;
+    // Off the road the verge drags a fast car down to about 85 km/h. The wall is a hard edge, and what it costs is how hard the car goes in: the
+    // speed it had toward the wall is what is lost. Side on it is a scrape and a shower of sparks; nose first it is a crash, which stops the car
+    // short, throws it back off and swings its tail round. Then it scrapes along, slowing, until it is steered away.
+    if (out > 0) { me.v -= Math.max(0, me.v - 24) * Math.min(1, dt * 1.3); if (out > WALL - 0.05) { const sgn = Math.sign(off), pull = out - (WALL - 0.05); me.x -= -p.ty * pull * sgn; me.y -= p.tx * pull * sgn; const into = Math.max(0, me.v * (ch * -p.ty + sh * p.tx) * sgn), part = sgn > 0 ? 'left' : 'right'; if (!run.wall) { const dv = into, nose = into > me.v * 0.5, on = nose ? 'front' : part, by = dv > 0.8 ? knock(run, on, dv) + (nose ? 0 : knock(run, 'front', dv * 0.6)) : 0; me.v *= 1 - clamp(0.06 + dv / 26, 0.06, 0.72); run.shove = -sgn * Math.min(6, dv * 0.32); run.slipV = (run.slipV || 0) + sgn * Math.min(2.6, dv * 0.16); bump({ kind: 'wall', dv, by, part: on, at: nose ? [2.1, sgn * 0.45] : [1.55, sgn * 0.95] }); } else { run.rub = (run.rub || 0) + dt; if (run.rub > 0.12 && me.v > 6) { run.rub = 0; if (run.dmg && (run.aid || {}).damage !== 'off') run.dmg[part] = Math.min(1, run.dmg[part] + 0.0016 * me.v / 20); bump({ kind: 'scrape', dv: me.v / 14, by: 0, part, at: [Math.random() * 3 - 1.4, sgn * 0.97] }); } } me.v -= Math.max(0, me.v - 12) * Math.min(1, dt * 2); run.wall = true; let a = Math.atan2(p.ty, p.tx) - me.h; while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; me.h += a * Math.min(1, dt * 8); } else run.wall = false; } else run.wall = false;
     // The rival just ahead defends: while the player is closing from a way back it moves across to cover their line. Inside 8 m it has made
     // its move and holds, which is the player's chance: close up, then pull out. A player who never steers stays behind it.
     const front = cars.filter(k => !k.me && !k.done).map(k => [ahead(k), k]).filter(e => e[0] > 0).sort((x, y) => x[0] - y[0])[0];
@@ -238,10 +277,11 @@
       let i = k.idx, on = k.s - P[i].s; if (on < -track.len / 2) on += track.len; for (let g = 0; g < 40 && on >= P[i].d; g++) { on -= P[i].d; i = (i + 1) % track.n; k.prog++; } // how far it is past the point it was on, carried from point to point, so a slow frame that jumps several of them (or the line itself) loses nothing
       k.idx = i; const a = P[i], f = clamp((k.s - a.s) / a.d, 0, 1);
       k.at = lerp(k.at ?? k.lane, k.lane, Math.min(1, dt * 1.6)); const ln = k.at + Math.sin(run.clock / 2600 + k.pace * 40) * 0.5; k.off = ln;
-      k.x = a.x + a.tx * a.d * f - a.ty * ln; k.y = a.y + a.ty * a.d * f + a.tx * ln; k.h = Math.atan2(a.ty, a.tx);
+      k.x = a.x + a.tx * a.d * f - a.ty * ln; k.y = a.y + a.ty * a.d * f + a.tx * ln; if (k.wob) { k.wobT = (k.wobT || 0) + dt; k.wob *= Math.exp(-1.9 * dt); if (Math.abs(k.wob) < 0.004) k.wob = k.wobT = 0; } k.h = Math.atan2(a.ty, a.tx) + (k.wob ? k.wob * Math.cos(k.wobT * 9) : 0); // knocked, it fishtails and gathers itself up
       if (!k.done && k.prog >= track.total) k.done = run.clock;
       // and a rival is held up by the player the same way: after a moment stuck behind, it moves over to the other side to get by
       const fwd = -ahead(k), lat = off - k.off;
+      if (fwd > 3.1 && fwd < 4.7 && Math.abs(lat) < 2 && k.v > me.v + 3 && run.clock - (k.metAt ?? -1e9) > 600) { const dv = k.v - me.v; k.metAt = run.clock; const by = knock(run, 'rear', dv * 0.7); me.v += dv * 0.4; k.v -= dv * 0.6; run.slipV = (run.slipV || 0) + (Math.sign(lat) || 1) * Math.min(1, dv * 0.05); bump({ kind: 'car', dv: dv * 0.7, by, part: 'rear', at: [-2.1, clamp(-lat / 2, -0.7, 0.7)], k, kat: [2.1, clamp(lat / 2, -0.7, 0.7)] }); }
       if (fwd > 0 && fwd < 4.5 && Math.abs(lat) < 2.2) k.v = Math.min(k.v, Math.max(0, me.v - (4.5 - fwd) * 3));
       if (fwd > 0 && fwd < 6 && Math.abs(lat) < 2.2 && k.v > me.v) { k.v = Math.max(me.v * 0.99, k.v - 60 * dt); k.stuck = (k.stuck || 0) + dt; if (k.stuck > 0.7) { k.lane = (run.off > 0 ? -1 : 1) * 3.4; k.stuck = 0; } } else k.stuck = 0;
     }
@@ -266,23 +306,24 @@
     const save = () => store.set('fbrace.progress', prog);
     // the crew: kept with the rest of the progress on this device. gearOn: what the player has put on, from what the crew gave them
     let tale0 = null; const story = () => (window.FBStory ? tale0 ||= window.FBStory.create(prog.story ||= {}, save) : null), gearOn = () => { const on = {}, t = story(); if (t) for (const k of ['cap', 'tee']) { const id = prog.gear && prog.gear[k]; if (id && t.joined(id)) on[k] = t.person(id).gear.color; } return on; };
-    const won = id => Boolean(prog.wins[id]), open = id => { const i = ORDER.indexOf(id); return i <= 0 || won(ORDER[i - 1]); }, owned = id => id === 'formula' || won(id);
+    const won = id => Boolean(prog.wins[id]), open = id => { const i = ORDER.indexOf(id); return i <= 0 || won(ORDER[i - 1]); }, owned = id => { const c = CARS[id]; return Boolean(c) && (id === 'formula' || id === 'kessel' || (c.first ? prog.wins[c.first]?.pos === 1 : won(id))); };
     const call = async (path, body) => { if (!api) return null; try { const r = await fetch(api + '/v1/public/race' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, customer: opts.customer || undefined }) }); return r.ok ? await r.json() : { error: (await r.json().catch(() => ({}))).error || 'The reward service did not answer' }; } catch { return { error: 'offline' }; } };
-    const takeProgress = p => { if (!p) return; for (const [id, w] of Object.entries(p.wins || {})) if (!prog.wins[id] || w.bestMs < prog.wins[id].bestMs) prog.wins[id] = w; if (p.rewards) prog.rewards = p.rewards; save(); };
+    const takeProgress = p => { if (!p) return; for (const [id, w] of Object.entries(p.wins || {})) { const was = prog.wins[id]; prog.wins[id] = was ? { ...was, bestMs: Math.min(was.bestMs, w.bestMs), pos: Math.min(was.pos || 9, w.pos || 9) } : w; } if (p.rewards) prog.rewards = p.rewards; save(); };
 
     root.classList.add('fbr'); root.innerHTML = '';
     const ui = $(`<div class="fbr-ui"></div>`), stage = $(`<div class="fbr-stage" aria-hidden="true"><div class="fbr-map"></div><canvas class="fbr-gl"></canvas></div>`);
     root.append(stage, ui);
     const show = (el) => { ui.innerHTML = ''; ui.append(el); requestAnimationFrame(() => el.classList.add('in')); return el; };
-    const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch { /* not on this device */ } };
+    let feeling = null; const feel = () => feeling ||= window.FBFeel ? window.FBFeel.create({ on: () => store.get('fbrace.feel', true) !== false }) : { buzz() {}, hit() {}, rough() {}, tick() {}, still() {}, has: {} }, buzz = ms => feel().buzz(ms); // feel.js
+    const calm = () => { try { return matchMedia('(prefers-reduced-motion:reduce)').matches; } catch { return false; } };
 
     // ----- screens -----
     // the home screen: a page per city over its own film (home.js); home(id) opens it at a city, home() at the next one to win
     let H = null; const home = id => { if (radio) radio.pause(); if (audio) audio.quiet(); return H.open(typeof id === 'string' ? id : undefined); };
     // the trees, walls and street objects are pictures that come over the network: the loading screen waits for them, but not for long
     const settled = scene => Promise.race([Promise.all(scene.userData.fbWait || []), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {});
-    const menu = () => window.FBHome.create({ $, root, ui, show, assets, shop, store, buzz, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, runs: () => runs, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
-      reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], get story() { return story(); }, gear: () => prog.gear || {}, setGear: (k, id) => { prog.gear = { ...prog.gear, [k]: id }; save(); }, sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); } });
+    const menu = () => window.FBHome.create({ $, root, ui, show, assets, shop, store, buzz, feel, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, runs: () => runs, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
+      reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], get story() { return story(); }, gear: () => prog.gear || {}, setGear: (k, id) => { prog.gear = { ...prog.gear, [k]: id }; save(); }, sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); }, fleet: FLEET, parts, blip, paint: id => (prog.paint || {})[id], setPaint: (id, c) => { prog.paint = { ...prog.paint }; if (c == null) delete prog.paint[id]; else prog.paint[id] = c; save(); } });
     const shape = c => { const xs = c.points.map(p => p[1]), ys = c.points.map(p => p[0]), k = Math.cos(c.center[0] * Math.PI / 180), w = (Math.max(...xs) - Math.min(...xs)) * k, h = Math.max(...ys) - Math.min(...ys), s = 84 / Math.max(w, h); return c.points.filter((_, i) => i % 3 === 0).map(p => `${(50 + ((p[1] - (Math.max(...xs) + Math.min(...xs)) / 2) * k) * s).toFixed(1)},${(50 - (p[0] - (Math.max(...ys) + Math.min(...ys)) / 2) * s).toFixed(1)}`).join(' '); };
     function reward(r) {
       const url = `${shop}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`;
@@ -295,11 +336,15 @@
     }
 
     // ----- a race -----
-    // three.js and the game's other files, fetched the first time a race or a skate run starts
+    // three.js and the game's other files, fetched the first time a race or a skate run starts. The garage needs only the cars, and may have come first
+    let whole = false; const got = new Map(), bring = list => Promise.all(list.map(f => { if (!got.has(f)) got.set(f, load(assets + f).catch(() => { got.delete(f); })); return got.get(f); })), engine = async () => (T ||= await import(assets + THREE_PATH));
+    const parts = async () => { try { await engine(); await bring(['/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/cabin.js', '/cars.js', '/sound.js']); return window.FBCars ? T : null; } catch { return null; } };
+    // the engine of the car just chosen, blipped once
+    const blip = shape => { if (sound === false) return; const a = makeAudio(shape); if (!a) return; audio = a; const t0 = performance.now(), tick = () => { const t = (performance.now() - t0) / 1000; if (audio !== a || t > 1.7) { if (audio === a) a.quiet(); return; } const k = t < 0.18 ? t / 0.18 : Math.exp(-(t - 0.18) * 2.6); a.engine({ rev: 0.14 + 0.72 * k, throttle: t < 0.22 ? 1 : 0, gr: 0, v: 0, run: t < 1.5 }); setTimeout(tick, 25); }; tick(); };
     async function ready(c, kind) {
       const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
-      await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      await L.step(0.08); if (whole) return L;
+      try { await engine(); await bring(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/cabin.js', '/sound.js']); whole = true; return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
@@ -309,7 +354,7 @@
       const p0 = round.points[0], p1 = round.points[Math.min(12, round.points.length - 1)], way = Math.atan2((p1[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180), p1[0] - p0[0]) * 180 / Math.PI;
       const c = sky ? { ...round, theme: window.FBStorm.dress(sky, round.theme || {}, way) } : round, wet = Boolean(sky && c.theme.wet);
       stopRace();
-      const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = wet ? inRain(CARS[myId]) : CARS[myId];
+      const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', mine = { ...CARS[myId], color: (prog.paint || {})[myId] ?? CARS[myId].color }, me = wet ? inRain(mine) : mine;
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
@@ -317,28 +362,29 @@
       // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       await L.step(0.52, 'Laying the road'); const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
-      if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } await settled(scene); }
+      const seen = new Set(scene.children); if (look) { window.FBLook.road(T, look, track, c, track.profile(CARS.formula), real); if (window.FBCabin) { scene.traverse(x => { if (x.isLight) x.layers.enable(window.FBCabin.LAYER); }); for (const x of scene.children) if (!seen.has(x) || (x.isMesh && x.renderOrder === -100)) x.traverse(y => y.layers.enable(window.FBCabin.LAYER)); } await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/' }) : null; } catch (e) { scene.userData.city = null; } await settled(scene); }
       await L.step(0.92, 'Rolling out the grid'); const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
       const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.2, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
       const dark = Boolean(look && c.theme && c.theme.night);
       // in the open-wheel car it is an open-wheel grid, each car in its own team's colours; in a city's car the rivals are the other cities' cars
-      const teams = window.FBCars ? window.FBCars.LIVERIES : [], openGrid = me.shape === 'formula';
+      const teams = window.FBCars ? [{ ...window.FBCars.LIVERIES[0], ...(me.shape === 'formula' ? { base: me.color } : {}) }, ...window.FBCars.LIVERIES.slice(1)] : [], openGrid = me.shape === 'formula';
       audio = makeAudio(me.shape);
-      cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.sounds = open ? 'formula' : k.spec.shape; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, lit: Boolean(sky), plain: !k.me, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
+      cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.sounds = open ? 'formula' : k.spec.shape; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, lit: Boolean(sky), plain: !k.me, wreck: true, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
       // the rain, and the light of the street on everything (the road and the pavements are made wet first, so they are not taken for dry ground)
       let storm = null; if (sky && look && (wet || dark)) { const lit = scene.userData.city || {}; storm = window.FBStorm.create(T, look, track, { day: !dark, dry: !wet, lamps: lit.lamps, heads: dark ? lit.heads : [], lit: c.theme.lit, neon: c.theme.neon, small: look.level < 2 }); if (wet) for (const [m, deep] of look.wetOnes || []) storm.wet(m, deep); storm.dress(scene); look.storm = storm; }
-      const player = cars[RIVALS], profile = track.profile(rival); if (look && look.steady) for (const k of cars) look.steady(k.model); // the cars travel with the camera, so the shutter leaves them sharp
+      const player = cars[RIVALS], profile = track.profile(rival); let cabin = null; if (look && window.FBCabin) { try { cabin = window.FBCabin.build(T, me, { model: player.model, night: dark, wet, livery: teams[0], level: look.level }); } catch (e) { cabin = null; } for (const k of cars) if (!k.me) k.model.traverse(x => x.layers.enable(window.FBCabin.LAYER)); } // the inside of the player's own car (cabin.js)
+      if (look && look.steady) for (const k of cars) look.steady(k.model); if (cabin) { try { cabin.show(true); look.renderer.compile(scene, camera); } catch { /* it is made ready the first time it is seen */ } cabin.show(false); } // the cars travel with the camera, so the shutter leaves them sharp
       const tv = window.FBTV && look ? window.FBTV.director(track, (x, y, i) => overRoad(track, x, y, i, HALF + 1.5)) : null, film = tv ? window.FBTV.tape(cars) : null;
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause fbr-cam" data-cam aria-label="Change the camera view">Cam</button><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
-        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas, slide down to ease off · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><p class="fbr-where"><b data-sight></b><span data-street></span>${RADIO}</p>
+        <canvas class="fbr-mini" width="220" height="220"></canvas><div class="fbr-lights"><i></i><i></i><i></i><i></i><i></i></div><p class="fbr-tip"><span class="fbr-touch">The stick steers · hold Gas, slide down to ease off · Brake for corners</span><span class="fbr-keys">Arrows or WASD to drive · Space to brake</span><br>${sky ? `<b>${window.FBStorm.WEATHER[sky].name}${wet ? ' · less grip, brake early' : ''}</b>` : 'Close up, then pull out to pass'}</p><p class="fbr-flag" data-flag></p><i class="fbr-flash" data-flash aria-hidden="true"></i><svg class="fbr-hurt" data-hurt viewBox="0 0 40 64" role="img" aria-label="No damage"><path class="f" d="M9 17C9 7 13 3 20 3s11 4 11 14l-3 3H12z"/><path class="l" d="M8 21l4 2v20l-4 2z"/><path class="r" d="M32 21l-4 2v20l4 2z"/><path class="b" d="M9 49l3-3h16l3 3c0 9-3 12-11 12S9 58 9 49z"/></svg><p class="fbr-where"><b data-sight></b><span data-street></span>${RADIO}</p>
         <div class="fbr-speed"><u><s data-rev></s></u><i data-gear>N</i><b data-kmh>0</b><span class="fbr-mono">km/h</span></div><div class="fbr-stick" data-stick><i></i></div><div class="fbr-btns"><i class="fbr-brake" data-b>Brake</i><i class="fbr-gas" data-g>Gas</i></div></section>`));
       const q = s => hud.querySelector(s), mini = q('.fbr-mini').getContext('2d'), lights = [...hud.querySelectorAll('.fbr-lights i')];
       H.clear(); radioButton(); q('[data-quit]').onclick = () => home(c.id);
       // three views, as a racing game has: close behind the car (to begin with), further back and higher, and from the nose
-      // (and over the driver's head, in the open-wheel car)
-      const VIEWS = ['chase', 'cockpit', 'far', 'hood'].filter(v => v !== 'cockpit' || (openGrid && window.FBCars)); let view = VIEWS.includes(store.get('fbrace.view', 'chase')) ? store.get('fbrace.view', 'chase') : 'chase';
+      // (and from the driver's own seat: cabin.js)
+      const VIEWS = ['chase', 'cockpit', 'far', 'hood'].filter(v => v !== 'cockpit' || cabin); let view = VIEWS.includes(store.get('fbrace.view', 'chase')) ? store.get('fbrace.view', 'chase') : 'chase';
       const nextView = () => { view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]; store.set('fbrace.view', view); }; q('[data-cam]').onclick = nextView;
       // The controls. Left thumb: a stick. It starts wherever the thumb lands on the left half of the screen, and how far it is pushed is how
       // fast the car moves across the road. Right thumb: Gas and Brake, and it can roll from one to the other without lifting.
@@ -368,8 +414,23 @@
       size(); window.addEventListener('resize', size);
       if (gmap) gmap.attach(scene, camera, T);
 
-      const run = { c: round, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now(), aid: { steer: store.get('fbrace.steer', 'manual') === 'assist', brake: store.get('fbrace.brake', true) !== false } };
-      race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.quiet(); } };
+      const run = { c: round, track, cars, clock: 0, go: false, over: false, steer: 0, cam: player.h, token: null, level, rival, mine: track.profile(me), t0: performance.now(), aid: { steer: store.get('fbrace.steer', 'manual') === 'assist', brake: store.get('fbrace.brake', true) !== false, damage: store.get('fbrace.damage', 'full') } };
+      const bits = look && window.FBCrash ? window.FBCrash.debris(T, scene) : null, gentle = calm(), hurtEl = q('[data-hurt]'), flashEl = q('[data-flash]');
+      // the course and the cars on it, for a screen in a dashboard
+      const chart = (g, x, y, w, h, col) => { const P = track.P, B = track.box; if (!B) return; const s = Math.min(w, h) / 220, X = p => x + w / 2 + (p.x - B.cx) * B.s * s, Y = p => y + h / 2 - (p.y - B.cy) * B.s * s; g.lineJoin = 'round'; g.lineWidth = 7 * s + 2; g.strokeStyle = 'rgba(255,255,255,.85)'; g.beginPath(); for (let i = 0; i <= track.n; i += 3) { const p = P[i % track.n]; g[i ? 'lineTo' : 'moveTo'](X(p), Y(p)); } g.closePath(); g.stroke(); for (const k of cars) { g.fillStyle = k.me ? '#ff3b30' : col; g.beginPath(); g.arc(X(k), Y(k), (k.me ? 9 : 6) * s + 1, 0, 6.3); g.fill(); } };
+      // A knock, as it is seen, heard and felt: bodywork bends where it was hit (on both cars), pieces fly, the camera is thrown, and a hard one is
+      // shown for a moment in slow motion (the race's clock slows with it, so it costs nothing)
+      const PUSH = { front: [-1, 0, 0], rear: [1, 0, 0], left: [0, -1, 0], right: [0, 1, 0] };
+      const struck = e => { const c = Math.cos(player.yaw ?? player.h), sn = Math.sin(player.yaw ?? player.h), side = -Math.sign(e.at[1] || 0) * (e.part === 'front' || e.part === 'rear' ? 0.3 : 1), x = player.x + c * e.at[0] - sn * e.at[1], y = player.y + sn * e.at[0] + c * e.at[1], vx = Math.cos(player.h) * player.v, vy = Math.sin(player.h) * player.v;
+        if (e.kind === 'scrape') { run.rough = Math.max(run.rough || 0, 0.75); if (audio) audio.rub(e.dv / 5, side); if (look) look.fx.sparks(x, y, -c, -sn, 4); return; }
+        const hard = clamp(e.dv / 26, 0, 1); feel().hit(hard); if (audio) audio.crash(hard, side); if (look && e.dv > 1.5) look.fx.sparks(x, y, -c, -sn, Math.round(4 + hard * 14)); run.jolt = Math.max(run.jolt || 0, hard); run.joltTo = -Math.sign(e.at[1] || 1);
+        if (!gentle && e.dv > 4) { flashEl.style.setProperty('--x', `${50 + side * 50}%`); flashEl.style.setProperty('--y', e.part === 'rear' ? '100%' : e.part === 'front' ? '0%' : '55%'); flashEl.style.transition = 'none'; flashEl.style.opacity = clamp(0.2 + hard, 0, 0.9); void flashEl.offsetWidth; flashEl.style.transition = ''; flashEl.style.opacity = 0; }
+        if (run.aid.damage !== 'off' && e.dv > 3) { const f = clamp(0.05 + (e.dv - 3) / 40, 0, 0.8), hitOn = (k, at, part, share, colour) => { const m = k.model.userData; if (!m.hit) return; const way = [...PUSH[part]]; if (part === 'front' || part === 'rear') way[1] = -at[1] * 0.35; else way[0] = -0.25; const got = m.hit([at[0], at[1], k.high || 0.55], way, f * share); if (bits) for (const p of got.fell) bits.toss(p, Math.cos(k.h) * k.v, Math.sin(k.h) * k.v); };
+          hitOn(player, e.at, e.part, 1); if (e.k) hitOn(e.k, e.kat, { front: 'rear', rear: 'front', left: 'right', right: 'left' }[e.part], 0.8);
+          if (bits && e.dv > 5) bits.burst(x, y, 0.55, vx, vy, Math.round(3 + hard * 24), player.spec.shape === 'formula' ? 0xc1121f : player.spec.color); }
+        if (cabin && run.aid.damage !== 'off' && e.part === 'front' && e.dv > 11) cabin.shatter(hard, side); // the windscreen
+        if (!gentle && e.dv > 15 && now0() - (run.slowAt || -1e9) > 5000) { run.slow = 0.62; run.slowAt = now0(); } }, now0 = () => performance.now();
+      race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); off(); if (cabin) cabin.dispose(); if (renderer) renderer.dispose(); if (look) look.dispose(); if (gmap) gmap.detach(); if (audio) audio.quiet(); feel().still(); } };
       call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
 
       // the lights: five on, one a second, then all out
@@ -378,8 +439,13 @@
       let last = performance.now();
       const frame = now => {
         if (race?.run !== run) return; raf = requestAnimationFrame(frame); if (noPicture(look, () => startRace(c))) { last = now; return; }
-        const dt = Math.min(0.05, (now - last) / 1000); last = now;
-        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, ms => { buzz(ms); if (audio && ms >= 20) audio.hit('wall'); if (look) { const p = track.P[player.idx], sg = Math.sign(run.off || 1); look.fx.sparks(player.x - p.ty * sg * 0.9, player.y + p.tx * sg * 0.9, -p.tx, -p.ty); } }); }
+        let dt = Math.min(0.05, (now - last) / 1000); last = now; if (run.slow > 0) { run.slow -= dt; dt *= 0.26 + 0.74 * clamp(1 - run.slow / 0.2, 0, 1); } // in the thick of a crash
+        if (run.go && !run.over) { run.clock += dt * 1000; step(run, dt, input(), profile, struck);
+          // what comes up through the seat: dust and kerbs, tyres sliding, a scrape along a wall, and a tick at each change of gear
+          run.rough = Math.max((run.rough || 0) - dt * 5, run.dusty && player.v > 8 ? 0.18 + player.v / 260 : 0, Math.abs(run.slip || 0) > 0.12 ? Math.abs(run.slip) * 1.6 : 0); feel().rough(dt, run.rough); if (run.gr !== run.felt) { if (run.felt) feel().tick(); run.felt = run.gr; }
+          const d = run.dmg; if (d && look && run.aid.damage !== 'off' && d.front > 0.35 && Math.random() < dt * (6 + d.front * 26)) { const c = Math.cos(player.h), sn = Math.sin(player.h); look.fx.steam(player.x + c * 1.6, player.y + sn * 1.6, 0.8, d.front); }
+          if (d) { const key = ['front', 'rear', 'left', 'right'].map(k => Math.round(d[k] * 20)).join(); if (key !== run.dmgKey) { run.dmgKey = key; const most = Math.max(d.front, d.rear, d.left, d.right); if (most > 0.04) hurtEl.classList.add('on'); hurtEl.setAttribute('aria-label', `Damage ${Math.round(most * 100)}%`); for (const k of ['front', 'rear', 'left', 'right']) hurtEl.style.setProperty('--' + k, d[k] < 0.04 ? 'rgba(255,255,255,.5)' : `hsl(${Math.round(46 - 46 * Math.min(1, d[k] * 1.5))} 95% ${Math.round(58 - d[k] * 8)}%)`); } } }
+        if (bits) bits.update(dt); run.jolt = (run.jolt || 0) * Math.exp(-5.5 * dt);
         // smoke off the rear tyres under hard braking, dust off the kerb's edge
         if (look) { const hard = run.go && !run.over && ((player.v > 22 && run.brk > 0.6) || Math.abs(run.slip || 0) > 0.13 || (run.thr > 0.6 && player.v > 1 && player.v < 13)); if ((hard || (run.dusty && player.v > 20)) && Math.random() < 0.5) { const c = Math.cos(player.h), sn = Math.sin(player.h), sd = Math.random() < 0.5 ? 0.8 : -0.8; look.fx.smoke(player.x - c * 1.6 - sn * sd, player.y - sn * 1.6 + c * sd, run.dusty && !hard); } look.fx.update(dt); }
         // after the flag the race is shown again from the cameras round the course, from the tape
@@ -398,17 +464,24 @@
         if (gmap) gmap.follow(track.toLatLng(player.x + fx * 14, player.y + fy * 14), 90 - run.cam * 180 / Math.PI, player.v);
         else { // on a tall screen the view is opened up and lifted, so the skyline and what stands beside the road are in the picture
           const tall = camera.aspect < 1, sp = player.v, V = view === 'far' ? { back: (tall ? 10.5 : 9) + sp * 0.05, high: (tall ? 5.3 : 4.1) + sp * 0.012, ahead: tall ? 18 : 10, lookZ: tall ? 2.4 : 0.2, fov: (tall ? 80 : 60) + sp * 0.16 }
-            : view === 'cockpit' ? { back: 0.78, high: 1.31, ahead: 12, lookZ: tall ? 0.1 : 0.35, fov: (tall ? 88 : 68) + sp * 0.1 }
+            : view === 'cockpit' && cabin ? { back: 0, high: 1.2, ahead: 12, lookZ: 1, fov: (tall ? cabin.view.tall : cabin.view.fov) + sp * 0.05 }
             : view === 'hood' ? { back: -0.7, high: 1.02, ahead: 40, lookZ: 0.7, fov: (tall ? 84 : 66) + sp * 0.1 }
-            : { back: (tall ? 7.6 : 6.6) + sp * 0.028, high: (tall ? 3.1 : 2.4) + sp * 0.005, ahead: tall ? 5 : 6, lookZ: tall ? 0 : 0.2, fov: (tall ? 74 : 58) + sp * 0.14 }, back = V.back + (view === 'chase' || view === 'far' ? run.gx * (run.gx > 0 ? 1.1 : 0.8) : view === 'cockpit' ? run.gx * 0.05 : 0), high = V.high, ahead = V.ahead;
+            : { back: (tall ? 7.6 : 6.6) + sp * 0.028, high: (tall ? 3.1 : 2.4) + sp * 0.005, ahead: tall ? 5 : 6, lookZ: tall ? 0 : 0.2, fov: (tall ? 74 : 58) + sp * 0.14 }, back = V.back + (view === 'chase' || view === 'far' ? run.gx * (run.gx > 0 ? 1.1 : 0.8) : 0), high = V.high, ahead = V.ahead;
           if (player.model.visible !== (view !== 'hood')) player.model.visible = view !== 'hood'; if (view === 'hood') run.cam = player.h; if (view === 'cockpit') run.cam = player.yaw ?? player.h; /* bolted to the car */
           // before the lights go out the camera comes down from above and in front of the car, round to its place behind it
           run.intro = (run.intro || 0) + dt; const e = run.t0 < 0 || run.go ? 1 : clamp(run.intro / 3.8, 0, 1), ease = 1 - Math.pow(1 - e, 3), swing = (1 - ease) * 2.6, dist = lerp(30, back, ease), ox = Math.cos(run.cam + Math.PI + swing), oy = Math.sin(run.cam + Math.PI + swing);
           // a little shake at speed and on the dusty edge
-          const shake = run.go && !run.over ? (clamp((player.v - 55) / 40, 0, 1) * 0.035 + (run.dusty ? 0.05 : 0)) : 0, jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
+          const shake = run.go && !run.over ? (clamp((player.v - 55) / 40, 0, 1) * 0.035 + (run.dusty ? 0.05 : 0) + run.jolt * (gentle ? 0.12 : 0.55)) : 0, jx = (Math.random() - 0.5) * shake, jz = (Math.random() - 0.5) * shake;
           // before the lights: two shots along the grid, then the driver's own camera (tv.js)
           const shot = run.tvwant && tv ? { ...tv.kinds[run.tvwant].at(player, run.tvU ?? 0.5, run.tvM ||= tv.kinds[run.tvwant].set(player, 1), 1), tv: true } /* one shot held, for a picture */ : reel ? tv.replay(run.play, reel[cars.length - 1], openGrid) : tv && !run.go && !run.eye ? tv.grid(e / 0.82, player) : null; if (shot && shot.cut) look.cut(); if (run.shot && !shot) { look.cut(); run.t0 = -1e9; } run.shot = shot; if (Boolean(shot) !== run.onAir) { run.onAir = Boolean(shot); hud.classList.toggle('tv', run.onAir); }
-          const eye = overRoad(track, player.x + ox * dist + jx, player.y + oy * dist, player.idx); /* at a corner the camera would swing out past the kerb and into the building on it */ camera.position.set(eye.x, eye.y, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov + run.gx * 2.2; camera.rotateZ(-run.gy * (view === 'cockpit' || view === 'hood' ? 0.03 : 0.022)); run.scene = scene; run.setView ||= v => { view = v; }; run.tape = film; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ if (shot) { camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to[0], shot.to[1], shot.to[2]); camera.fov = shot.fov * (tall ? 1.35 : 1); player.model.visible = true; } if (run.view !== view) { run.view = view; look && look.cut && look.cut(); }
+          const eye = overRoad(track, player.x + ox * dist + jx, player.y + oy * dist, player.idx); /* at a corner the camera would swing out past the kerb and into the building on it */ camera.position.set(eye.x, eye.y, lerp(16, high, ease) + jz); camera.lookAt(player.x + fx * ahead * ease, player.y + fy * ahead * ease, lerp(0.8, V.lookZ, ease)); camera.fov = V.fov + run.gx * 2.2; camera.rotateZ((gentle ? 0 : run.jolt * (run.joltTo || 0) * 0.07) - run.gy * (view === 'cockpit' || view === 'hood' ? 0.03 : 0.022)); run.scene = scene; run.setView ||= v => { view = v; }; run.tape = film; /* for looking at what is drawn (the pictures and the speed checks use it) */ if (run.eye) { camera.position.set(run.eye[0], run.eye[1], run.eye[2]); camera.lookAt(run.eye[3], run.eye[4], run.eye[5]); camera.fov = run.eye[6] || 50; } /* run.eye: look from anywhere (the pictures of landmarks use it) */ if (shot) { camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to[0], shot.to[1], shot.to[2]); camera.fov = shot.fov * (tall ? 1.35 : 1); player.model.visible = true; } if (run.view !== view) { run.view = view; look && look.cut && look.cut(); }
+          const inside = Boolean(cabin && view === 'cockpit' && !shot && !run.eye); if (cabin) { if (inside !== cabin.on) { cabin.show(inside); hud.classList.toggle('inside', inside); camera.near = inside ? cabin.view.near : 0.2; look.cut(); }
+            if (inside) { // the driver's eyes: where their head is, thrown about by the car, looking a little into the corner
+              const b = player.model.userData.body.rotation, yaw = player.yaw ?? player.h, c = Math.cos(yaw), sn = Math.sin(yaw), e = cabin.eyeAt(), to = yaw + run.gy * -0.05, dn = cabin.view.down + (tall ? cabin.view.low : 0), fore = -run.gx * 0.022, left = run.gy * 0.018;
+              camera.position.set(e.x + c * fore - sn * left + jx * 0.25, e.y + sn * fore + c * left, e.z + jz * 0.25); camera.lookAt(camera.position.x + Math.cos(to) * 10, camera.position.y + Math.sin(to) * 10, camera.position.z - 10 * dn); camera.rotateX(-b.y * 0.6); camera.rotateZ(-b.x * (cabin.view.lean ?? 0.7) + (gentle ? 0 : run.jolt * (run.joltTo || 0) * 0.05));
+              const ahead = cars.filter(k => !k.me && k.prog > player.prog).sort((x, y) => x.prog - y.prog)[0], d = run.dmg || (run.noDmg ||= { front: 0, rear: 0, left: 0, right: 0 });
+              cabin.update(dt, { v: player.v * 3.6, rev: run.go ? run.revs ?? 0.3 : run.idle ?? 0.14, gear: run.go ? String(run.gr || 1) : 'N', time: run.clock, pos: placeOf(cars, player), lap: Math.min(track.laps, Math.floor(Math.max(0, player.prog) / track.n) + 1), laps: track.laps, wheel: run.go ? clamp(run.wheel !== undefined ? run.wheel + (run.slip || 0) * 1.2 : -(run.steer || 0) * 0.5, -1, 1) : 0, thr: run.thr || 0, brk: run.brk || 0, hot: clamp(0.25 + d.front * 0.7, 0, 1), used: clamp(player.prog / track.total, 0, 1), slide: clamp(Math.abs(run.slip || 0) * 4, 0, 1), lean: b.x, dmg: d, gap: ahead && run.go ? (ahead.prog - player.prog) * 8 / Math.max(player.v, 8) : null, tow: run.tow, dirty: run.held, wet, flag: run.wrong, street: run.street, map: chart });
+              cabin.mirror(look.renderer, scene); } }
           camera.updateProjectionMatrix(); const star = reel ? reel[cars.length - 1] : player; if (storm) storm.update(dt, reel ? cars.map((k, i) => Object.assign(k.ghost ||= { me: k.me, model: k.model }, reel[i])) : cars.map(k => Object.assign(k.ghost ||= { me: k.me, model: k.model }, { x: k.x, y: k.y, h: k.yaw ?? k.h, v: k.v })), camera, now / 1000, { x: star.x, y: star.y, h: star.yaw ?? star.h });
           if (look) { look.follow(star.x, star.y); look.render(camera, { dt, speed: shot ? 0 : clamp((player.v - 28) / 62, 0, 1), drops: wet && !shot && (view === 'cockpit' || view === 'hood') ? 0.9 : 0, focus: shot ? shot.focus : 0, lens: shot ? shot.lens * 0.02 : 0 }); } else renderer.render(scene, camera); }
         // the dials
@@ -651,12 +724,13 @@
 
     async function finish(run, pos, ms) {
       const c = run.c, podium = pos <= 3, first = !won(c.id), car = CARS[c.id]; buzz(podium ? [60, 40, 120] : 40); if (audio) { audio.quiet(); audio.beep(podium ? 1040 : 300, 0.5); }
-      if (podium && (!prog.wins[c.id] || ms < prog.wins[c.id].bestMs)) { prog.wins[c.id] = { bestMs: Math.round(ms), pos }; save(); }
+      const prize = pos === 1 && prog.wins[c.id]?.pos !== 1 ? Object.values(CARS).find(x => x.first === c.id) : null; // winning outright gives another car
+      if (podium) { const was = prog.wins[c.id]; prog.wins[c.id] = { bestMs: Math.min(was ? was.bestMs : Infinity, Math.round(ms)), pos: Math.min(was ? was.pos || 9 : 9, pos) }; save(); }
       const out = podium ? await call('/finish', { run: run.token, city: c.id, timeMs: Math.round(ms), position: pos }) : null;
       if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== c.id), { city: c.id, receipt: out.receipt }]; save(); } }
       const got = out && out.reward, all = ORDER.every(won), nextId = ORDER[ORDER.indexOf(c.id) + 1];
       const el = show($(`<section class="fbr-screen fbr-won ${podium ? '' : 'lost'}"><p class="fbr-mono">${c.name} · ${fmt(ms)}</p><h2 class="fbr-big">P${pos}</h2>
-        <p class="fbr-lede">${podium ? (first ? `Podium. You unlocked the <b>${car.name}</b>${nextId ? ` and <b>${circuits.find(x => x.id === nextId).name}</b>` : ''}.` : 'Podium again. Your best time is kept.') : 'Off the podium. Brake where the line turns red, and get on the power early.'}</p>
+        <p class="fbr-lede">${podium ? (first ? `Podium. You unlocked the <b>${car.name}</b>${nextId ? ` and <b>${circuits.find(x => x.id === nextId).name}</b>` : ''}.` : prize ? '' : 'Podium again. Your best time is kept.') + (prize ? ` First place: the <b>${prize.name}</b> is yours too.` : '') : 'Off the podium. Brake where the line turns red, and get on the power early.'}</p>
         ${got ? `<button class="fbr-reward" data-reward><span class="fbr-mono">You won · ${got.percent}% off</span><b>${got.code}</b><span>Tap to use it</span></button>`
           : podium && !signedIn ? `<a class="fbr-reward" href="${signIn()}"><span class="fbr-mono">${all ? '20' : '10'}% off is waiting</span><b>Sign in to get your code</b><span>Your win is saved on this device</span></a>`
           : podium && out && out.error ? `<p class="fbr-mono fbr-foot">Your win is saved. The code could not be made just now: open the race again later.</p>` : ''}
@@ -723,12 +797,12 @@
     // ----- begin: the circuits, then what the hub knows about this player (and any wins waiting to be claimed) -----
     (async () => {
       show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">City Circuit</p><div class="fbr-spin"></div></section>`));
-      try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {}), load(assets + '/story.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
+      try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {}), load(assets + '/story.js').catch(() => {}), load(assets + '/feel.js').catch(() => {}), load(assets + '/garage.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
       home();
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
-  window.FBRace = { mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
+  window.FBRace = { classOf, FLEET, mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
 })();

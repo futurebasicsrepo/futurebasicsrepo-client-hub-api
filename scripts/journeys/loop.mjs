@@ -138,6 +138,10 @@ await journey('J64', 'the bar is 90: the exchange goes on round after round unti
   await waitLoop(m.token, m.id);
   const run = async () => { const go = await adm(`/v1/admin/products/${m.id}/tech-pack/loop`, { method: 'POST', body: {} }); let lp; for (let i = 0; i < 120; i++) { lp = (await adm(`/v1/admin/products/${m.id}/tech-pack/check`)).json.loop; if (lp && lp.id === go.json.id && lp.status !== 'running') break; await sleep(400); } return lp; };
   const setPack = async (fabric) => { const d = (await adm(`/v1/admin/products/${m.id}/tech-pack`)).json.techPack.data; d.style.fabricSummary = fabric; d.bom.forEach(r => { r.spec = (r.spec || '').replace(/\s*\[needs-fix\]/g, ''); r.notes = ''; }); await adm(`/v1/admin/products/${m.id}/tech-pack`, { method: 'PUT', body: { data: d } }); };
+  // a pack that passes has a 3D model made from it, saved a moment after its exchange says it is done: that is waited for, or it would be counted against the next pack
+  const models = () => Number(sql(`select count(*) from tech_pack_models where product_id='${m.id}'`)), sent = lp => lp.events.some(e => /to make the 3D model/.test(e.text)); let due = 0;
+  const settled = async lp => { if (sent(lp)) due++; for (let i = 0; i < 40 && (models() < due || Number(sql(`select count(*) from tech_pack_models where product_id='${m.id}' and status='running'`))); i++) await sleep(300); };
+  await settled((await adm(`/v1/admin/products/${m.id}/tech-pack/check`)).json.loop); // the first draft's own
   // a pack that improves each round: 60 → 72 → 84 → 95, so it takes three rounds, and only then is it ready
   await setPack('[climb] Mesh upper');
   const up = await run();
@@ -145,7 +149,7 @@ await journey('J64', 'the bar is 90: the exchange goes on round after round unti
   ok(up.events.filter(e => e.kind === 'verdict').map(e => e.score).join() === '60,72,84,95', 'every test is on the record: 60, 72, 84, 95', up.events.filter(e => e.kind === 'verdict').map(e => e.score));
   ok(/^Ready: 95\/100, above the bar of 90/.test(up.events.at(-1).text) && up.events.some(e => /Round 2/.test(e.text)), 'it says ready only at the end, and shows the later rounds', up.events.at(-1).text);
   ok(up.events.filter(e => e.kind === 'verdict').slice(1, 3).every(e => /Still short of 90/.test(e.text)), 'and the tests below the bar say they are still short of 90');
-  const modelsBefore = sql(`select count(*) from tech_pack_models where product_id='${m.id}'`);
+  await settled(up); ok(models() === due, 'each exchange that passed and sent its render off has its 3D model, and no other', [due, models()]); const modelsBefore = models();
   // a pack that never improves: two rounds with no gain and it stops, calling itself not ready
   await setPack('[stuck] Mesh upper');
   const st = await run();
@@ -155,7 +159,7 @@ await journey('J64', 'the bar is 90: the exchange goes on round after round unti
   const q = (await adm('/v1/admin/dashboard')).json.queues, mine = (q.approvals || []).filter(x => x.kind === 'check' && x.productId === m.id);
   ok(mine.length === 1 && /not ready \(62\/100, the bar is 90\)/.test(mine[0].title), 'the console queue lists it as not ready, with the score and the bar', mine.map(x => x.title));
   ok(Number(sql(`select count(*) from notifications where entity_id='${m.id}' and title like 'Needs a person:%'`)) === 0, 'and it is not a message: only a pack far from its photo is');
-  ok(sql(`select count(*) from tech_pack_models where product_id='${m.id}'`) === modelsBefore, 'and no 3D model is made from a pack below the bar');
+  ok(models() === modelsBefore && !sent(st), 'and no 3D model is made from a pack below the bar', [modelsBefore, models()]);
   // staff see it on the screen too
   if (playwright) {
     const { chromium } = playwright, browser = await chromium.launch();
