@@ -304,7 +304,7 @@
 
   // The page was closed under the player if the note of what they were playing is still there when it loads (see begun, below): where to open it, and
   // how much detail to ask for next time (was: what was asked for last time, null if nothing had gone wrong yet). A note over two hours old is let go.
-  const reopen = (note, was, now = Date.now()) => (!note || !note.page || !note.kind || now - note.at > 72e5 ? null : { page: note.page, kind: note.kind, level: was == null || was > 1 ? 1 : 0 });
+  const reopen = (note, was, now = Date.now()) => (!note || !note.page || !note.kind || now - note.at > 72e5 ? null : { page: note.page, kind: note.kind, level: was == null || was > 2 ? 2 : 1 });
 
   // ---------- the game ----------
   function mount(root, opts = {}) {
@@ -369,7 +369,7 @@
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
-      let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin), most: easier('race') }).catch(() => null);
+      let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin), most: easier('race'), pace: pulse() }).catch(() => null);
       // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       await L.step(0.52, 'Laying the road'); const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
@@ -537,7 +537,7 @@
       // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
       const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
       const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + (c.skate.sun ? c.skate.sun[0] : 125) + 360) % 360, c.skate.sun ? c.skate.sun[1] : 21], sunColor: 0xffd9ad, sunPower: c.skate.sun ? 2.55 : 3.1, fill: 1.5, exposure: c.skate.sun ? 0.86 : 0.95, bloom: c.skate.sun ? 0.15 : 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
-      const look = await window.FBLook.create(T, { canvas: gl, assets, theme, crowded: true, quality: pin == null ? null : Number(pin), most: easier('skate') }).catch(() => null); if (!look) return fail();
+      const look = await window.FBLook.create(T, { canvas: gl, assets, theme, crowded: true, quality: pin == null ? null : Number(pin), most: easier('skate'), pace: pulse() }).catch(() => null); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       await L.step(0.52, 'Laying the street'); const KINDS = { soccer: window.FBPitch, hoops: window.FBCourt, bar: window.FBBar, talk: window.FBFolk }, cast = story() ? story().of(place) : [], folk = window.FBFolk ? cast.filter(p => !p.game).map(p => ({ kind: 'talk', at: p.at, side: p.side, off: p.off || 9.9, person: p })) : [], spots = (window.FBPitch && window.FBPlayer ? [...c.skate.spots || [], ...folk] : []).filter(d => KINDS[d.kind] && (!KINDS[d.kind].needs || window[KINDS[d.kind].needs])).map(d => ({ def: d, person: d.person || cast.find(p => p.game === d.kind) || null, kind: KINDS[d.kind], at: window.FBPitch.place(course, S.at, d, ground && ground.at, KINDS[d.kind].size), done: false })); // where she can hop off and play
       const stairs = course.steps.map(f => { const p = S.at(course, f.at), x = p.x - p.ty * f.off, y = p.y + p.tx * f.off, L = (f.deck || 8) / 2 + 9, w = (f.w || 6) / 2 + 2.2; return (a, b) => { const dx = a - x, dy = b - y; return Math.abs(dx * p.tx + dy * p.ty) < L && Math.abs(dy * p.tx - dx * p.ty) < w; }; }); // the flights of steps keep their ground clear
@@ -715,7 +715,11 @@
     // says so, and carries on when the picture is back; from then on, and for the next week, the game asks less of that device. If the picture
     // is not back in a few seconds the player can start again on a fresh canvas.
     let veil = null, veilAt = 0;
-    const easier = kind => { const lv = [store.get('fbrace.easier', null), kind ? store.get('fbrace.easier-' + kind, null) : null].filter(e => e && Date.now() - e.at < 7 * 864e5).map(e => e.level); return lv.length ? Math.min(...lv) : null; };
+    // How often this browser gives a frame when there is little to draw: about 17 ms, or 33 in Low Power Mode, which is not to be taken for a slow phone.
+    // Counted on the menu and while a run loads, never during one.
+    const beats = []; let beat = 0; const count = now => { if (!race) { const d = now - beat; if (beat && d > 4 && d < 120) { beats.push(d); if (beats.length > 80) beats.shift(); } beat = now; } else beat = 0; requestAnimationFrame(count); }; requestAnimationFrame(count);
+    const pulse = () => (beats.length < 24 ? 0 : [...beats].sort((a, b) => a - b)[Math.floor(beats.length * 0.2)]);
+    const easier = kind => { const lv = [store.get('fbrace.lighter', null), kind ? store.get('fbrace.lighter-' + kind, null) : null].filter(e => e && Date.now() - e.at < 7 * 864e5).map(e => e.level); return lv.length ? Math.min(...lv) : null; };
     // A phone short of memory does more than take the picture away: it closes the whole page and loads it afresh, with nothing said, and the player who
     // chose a city is back on the home screen at another one. So what is being played is written down while it is, and crossed out when it is left
     // or the page goes out of sight. A page that begins with a note still there was closed under the player: it opens where they were, says so,
@@ -723,10 +727,10 @@
     let noted = null; const NOTE = 'fbrace.playing', begun = (page, kind) => { noted = page ? { page, kind, at: Date.now() } : null; store.set(NOTE, noted); };
     window.addEventListener('pagehide', () => store.set(NOTE, null)); window.addEventListener('pageshow', () => { if (noted) store.set(NOTE, noted); });
     document.addEventListener('visibilitychange', () => { if (noted) store.set(NOTE, document.hidden ? null : noted); });
-    const closed = () => { const n = store.get(NOTE, null); store.set(NOTE, null); const go = reopen(n, n && easier(n.kind)); if (go) store.set('fbrace.easier-' + go.kind, { level: go.level, at: Date.now() }); return go; };
+    const closed = () => { const n = store.get(NOTE, null); store.set(NOTE, null); const go = reopen(n, n && easier(n.kind)); if (go) store.set('fbrace.lighter-' + go.kind, { level: go.level, at: Date.now() }); return go; };
     function noPicture(look, again) {
       if (!look || !look.lost) { if (veil) { veil.remove(); veil = null; } return false; }
-      if (!veil) { veilAt = performance.now(); store.set('fbrace.easier', { level: Math.max(0, Math.min(look.level, easier() ?? 9)), at: Date.now() }); veil = $(`<div class="fbr-veil" role="status"><p>Bringing the picture back</p><button class="fbr-btn fbr-go" data-fresh hidden>Start again</button></div>`); ui.append(veil); veil.querySelector('[data-fresh]').onclick = () => { stopRace(); again(); }; }
+      if (!veil) { veilAt = performance.now(); store.set('fbrace.lighter', { level: Math.max(0, Math.min(look.level, easier() ?? 9)), at: Date.now() }); veil = $(`<div class="fbr-veil" role="status"><p>Bringing the picture back</p><button class="fbr-btn fbr-go" data-fresh hidden>Start again</button></div>`); ui.append(veil); veil.querySelector('[data-fresh]').onclick = () => { stopRace(); again(); }; }
       if (audio) audio.quiet(); if (performance.now() - veilAt > 4000) { veil.querySelector('p').textContent = 'Your browser stopped the picture'; veil.querySelector('[data-fresh]').hidden = false; }
       return true;
     }

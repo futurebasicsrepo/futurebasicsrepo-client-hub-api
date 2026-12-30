@@ -601,7 +601,7 @@ test('the picture: the grandstand is never in the road, and the race waits for a
     for (let u = -s.len / 2; u <= s.len / 2; u += 1) for (const v of [-0.75, 4, 8, 11.2]) { const x = s.x + cs * u - sn * v, y = s.y + sn * u + cs * v, near = Math.min(...track.P.map(q => { const t = Math.max(0, Math.min(q.d, (x - q.x) * q.tx + (y - q.y) * q.ty)); return Math.hypot(x - q.x - q.tx * t, y - q.y - q.ty * t); })); assert.ok(near > 10, `${c.id}: the grandstand is ${near.toFixed(1)} m from the middle of the road`); } }
   const look = src('race/look.js'), game = src('race/game.js'); assert.match(look, /webglcontextlost/); assert.match(look, /webglcontextrestored/); assert.equal((game.match(/if \(noPicture\(look/g) || []).length, 2, 'the race and the skate run both wait');
   // a change of quality resizes the canvas, which wipes it: only at the start of a frame, never after one is drawn
-  assert.doesNotMatch(look, /level--; slow = 0; warm = \d+; apply\(\)/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
+  assert.match(look, /if \(weigh\(keep, ms, capped\)\) \{ level = keep\.level; down = true; \}/); assert.match(look, /if \(down\) \{ down = false; apply\(\); \}/);
   // no comment has swallowed the end of a line of code (it happened: the picture was never given its size)
   for (const f of ['look.js', 'game.js', 'park.js', 'skate.js', 'gear.js', 'city.js', 'cars.js', 'roadcars.js', 'stable.js', 'bikes.js', 'cabin.js', 'crash.js', 'feel.js', 'garage.js', 'street.js', 'storm.js', 'tv.js', 'fronts.js', 'hills.js', 'cable.js', 'parked.js', 'soccer.js', 'hoops.js', 'player.js', 'pitch.js', 'court.js', 'story.js', 'folk.js', 'roam.js', 'pads.js', 'chart.js', 'crowd.js', 'voice.js', 'green.js', 'falls.js', 'bar.js', 'places.js', 'bits.js', 'europe.js', 'nights.js']) for (const [i, line] of src(`race/${f}`).split('\n').entries()) { const m = /[;{}] \/\/ (.*)$/.exec(line); if (m) assert.doesNotMatch(m[1], /\);\s\S*\w+\.\w+\(.*\);/, `${f}:${i + 1}: code after a comment`); }
 });
@@ -910,15 +910,29 @@ test('the map of a skate run: everybody and everything to go to is on it, and th
 
 test('a page the browser closed under the player opens where they were, and asks for less', () => {
   const now = 1e12, note = { page: 'skate-san-francisco', kind: 'skate', at: now - 6e4 }, go = (...a) => ({ ...G.reopen(...a) });
-  assert.deepEqual(go(note, null, now), { page: 'skate-san-francisco', kind: 'skate', level: 1 }); assert.equal(G.reopen(note, 3, now).level, 1); assert.equal(G.reopen(note, 1, now).level, 0, 'closed again: the least there is'); assert.equal(G.reopen(note, 0, now).level, 0);
+  assert.deepEqual(go(note, null, now), { page: 'skate-san-francisco', kind: 'skate', level: 2 }); assert.equal(G.reopen(note, 3, now).level, 2); assert.equal(G.reopen(note, 2, now).level, 1, 'closed again: a step less'); assert.equal(G.reopen(note, 1, now).level, 1, 'and never the emergency level, which looks like another game');
   assert.equal(G.reopen(null, null, now), null); assert.equal(G.reopen({ ...note, at: now - 73e5 }, null, now), null, 'an old note is let go'); assert.equal(G.reopen({ at: now }, null, now), null);
   const g = src('race/game.js'); assert.match(g, /begun\(round\.id, 'race'\)/); assert.match(g, /begun\(page, 'skate'\)/); assert.match(g, /function stopRace\(\) \{ begun\(null\)/); assert.match(g, /'pagehide', \(\) => store\.set\(NOTE, null\)/);
   assert.match(g, /onclick = \(\) => home\(page\)/, 'a skate run that cannot load goes back to its own page');
 });
 
-test('a skate run on a phone is drawn lighter than a race', () => {
-  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const light = Boolean\(o\.crowded\) && hand\(\); if \(light\) renderer\.capabilities\.maxTextureSize/); assert.match(look, /samples: light \? LIGHT\.samples : 4/);
+test('a skate run on a phone holds less than it might, and looks as good as a race', () => {
+  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const light = Boolean\(o\.crowded\) && hand\(\); if \(light\) renderer\.capabilities\.maxTextureSize/);
+  assert.doesNotMatch(look, /LIGHT\.(dpr|samples|shadow)/, 'its sharpness, edges and shadows are not cut'); assert.match(look, /composer\.renderTarget1\.samples = 0/); assert.match(look, /composer\.readBuffer = composer\.renderTarget2/, 'the street is always drawn into the picture that has edges and depth');
   for (const f of ['player', 'crowd', 'bar']) assert.match(src(`race/${f}.js`), /smaller\(g\)/, f);
+});
+
+test('graphics: Low Power Mode is not taken for a slow phone, and a slow phone loses sharpness a little at a time, not its light', () => {
+  const w = {}; new Function('window', 'document', src('race/look.js'))(w, {}); const { weigh, STEPS } = w.FBLook, play = (secs, ms, capped) => { const s = { slow: 0, warm: 0, trim: 0, level: 3 }, said = []; let t = 0; for (let i = 0; t < secs * 1000; i++) { const d = typeof ms === 'function' ? ms(i) : ms; t += d; const r = weigh(s, d, capped); if (r) said.push(r); } return { ...s, said }; };
+  // an iPhone in Low Power Mode: thirty frames a second, for ten minutes (it used to fall to the lowest level in a quarter of a minute)
+  const low = play(600, 33.4, true); assert.deepEqual([low.level, low.trim], [3, 0]);
+  assert.deepEqual([play(600, 16.7, false).trim, play(600, i => (i % 3 ? 16.7 : 33.4), false).trim], [0, 0], 'a phone keeping up, with a late frame now and then');
+  // a phone that manages thirty without help: two small steps at most, and it stays there
+  const mid = play(600, 33.4, false); assert.equal(mid.level, 3); assert.equal(mid.trim, 2);
+  // one that cannot: all the steps of sharpness go first, then a level, never the emergency one
+  const old = play(20, 66, false); assert.equal(old.trim, STEPS.length - 1); assert.ok(old.said.indexOf('level') === -1 || old.said.indexOf('level') >= STEPS.length - 1); assert.equal(play(3600, 90, false).level, 1);
+  assert.ok(STEPS.every((v, i) => !i || STEPS[i - 1] - v <= 0.15), 'no step is a jump'); assert.equal(play(60, i => (i % 40 ? 16.7 : 400), false).trim, 0, 'a hitch while something loads counts for nothing');
+  const g = src('race/game.js'); assert.equal((g.match(/pace: pulse\(\)/g) || []).length, 2, 'the race and the skate run both say how fast this browser gives frames'); assert.doesNotMatch(g, /fbrace\.easier/, 'what older versions decided about a device is forgotten');
 });
 
 test('the home screen and a run do not dress their parts under the same name', () => {

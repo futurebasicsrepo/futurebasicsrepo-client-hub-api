@@ -100,9 +100,15 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
 - **Camera**: four views from the Cam button: chase, the driver's seat ("From the driver's seat", below), far and hood. The HUD shows a
   rev bar and the gear, and the engine note climbs through seven gears.
 
-**Detail steps down on slow devices.** `look.js` watches the frame time and gives up detail one step at a time: sharpness, then glow
-and blur, then shadows. The race never slows down to keep the picture. `localStorage['fbrace.quality']` (0 to 3) pins a level for
-testing. At level 0 the walls and road also leave out their finest wear.
+**The look stays; only sharpness gives.** A run is built at a level (`LEVELS` in `look.js`) and keeps it: its light, shadows, glow and
+blur never go part-way through. If frames come too slowly for a few seconds the picture eases a step in sharpness (`STEPS`, about a seventh
+each, three at most). Only a device that cannot hold twenty-odd frames a second even then loses a level, and never the last one.
+`localStorage['fbrace.quality']` (0 to 3) pins a level for testing. Level 0 is for testing and pinned use only.
+
+**Low Power Mode is not a slow phone.** An iPhone in Low Power Mode gives a web page thirty frames a second at most. The menu counts how often
+frames come with little to draw (`pulse` in `game.js`), and in a run, before the first step down, the game holds the picture for seven frames
+and counts again. If frames come no faster with nothing to draw, thirty a second is taken as full speed. (Before this, every phone in Low Power
+Mode fell to the lowest level in about fifteen seconds: no shadows, three quarters of a point to a pixel, and a stutter at each step.)
 
 The loading screen waits up to five seconds for the trees, wall surfaces and street objects, so they do not appear mid-race.
 
@@ -226,19 +232,19 @@ one: an old tune in a new recording is not free. Only the track being played is 
 
 - **Never more than 2.6 million points a frame** (`MOST` in `look.js`), however big the screen: a laptop's full screen at its full sharpness is
   five million.
-- **Detail steps down** after a second or so of slow frames, faster when they are very slow. The change is made before the next frame is drawn:
-  resizing the canvas wipes it, and a wiped frame is seen as a black blink.
+- **Sharpness eases** after about four seconds of slow frames ("The look stays; only sharpness gives", above). The change is made before the next
+  frame is drawn: resizing the canvas wipes it, and a wiped frame is seen as a black blink.
 - **A browser can take the picture away** when the graphics chip is overloaded or short of memory. The page then shows through as white while the
   race runs on. The game waits (`noPicture` in `game.js`), says so, and carries on at a lower detail when the picture is back. After four seconds
-  it offers to start again on a fresh canvas. That device is given less for a week (`fbrace.easier`).
+  it offers to start again on a fresh canvas. That device is given less for a week (`fbrace.lighter`).
 - **A phone short of memory closes the whole page** and loads it afresh, with nothing said. The player who chose a city was then back on the home
   screen at the next city to win. So the run being played is noted (`fbrace.playing`), and the note is crossed out when the run is left or the
   page goes out of sight. A page that loads and finds a note opens on that run, says so, and asks less of the device for that kind of run for a
   week (`reopen` in `game.js`).
-- **A skate run holds more than a race** (its people, their skins, the street's furniture). On a phone (`hand` in `look.js`) it is drawn at up
-  to 1.6 points a pixel with 2× edges and a 1,024 shadow, no picture is larger than 1,536, and the people she passes wear 512 skins
-  (`smaller` in `player.js`). San Francisco went from about 560 MB on the graphics chip to about 360; a race holds about 440. Measure again
-  before adding to a skate run.
+- **A skate run holds more than a race** (its people, their skins, the street's furniture). On a phone (`hand` in `look.js`) no picture in it is
+  larger than 1,536 and the people she passes wear 512 skins (`smaller` in `player.js`). It is drawn as sharp as a race, with the same edges and
+  shadows: that costs little now that only one of the two pictures the passes hand to and fro has smooth edges and depth. San Francisco holds
+  about 410 MB on the graphics chip (560 before any of this) and a race about 390. Measure again before adding to a skate run.
 - **One bad point** (infinite, or not a number) would be spread over the whole screen by the glow, so the shutter pass leaves such points out.
 
 ### The weather
