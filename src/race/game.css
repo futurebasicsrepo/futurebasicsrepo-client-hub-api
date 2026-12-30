@@ -391,7 +391,7 @@
 .fbr-man{right:max(12px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + clamp(172px,48vw,214px) + 8px);width:96px;height:44px;border-radius:22px;pointer-events:none}
 .fbr-face .lit{border-color:#f6c343;color:#f6c343;box-shadow:0 0 0 4px rgba(246,195,67,.22)}
 .fbr-face i.on,.fbr-man.on{background:rgba(255,255,255,.95);color:#141416;border-color:#fff;transform:scale(.93)}
-.fbr-hud:not(.soccer) .fbr-btns.fbr-btns,.fbr-hud.soccer :is(.fbr-face,.fbr-man),.fbr-goal[hidden]{display:none}
+.fbr-skate:not(.soccer) .fbr-btns.fbr-btns,.fbr-hud.soccer :is(.fbr-face,.fbr-man),.fbr-goal[hidden]{display:none}
 .fbr-skate{--pads:calc(max(16px,env(safe-area-inset-bottom)) + clamp(172px,48vw,214px) + 64px)}
 .fbr-skate .fbr-bal{bottom:var(--pads)}
 .fbr .fbr-skate:not(.soccer) .fbr-hop{bottom:calc(var(--pads) + 4px)}

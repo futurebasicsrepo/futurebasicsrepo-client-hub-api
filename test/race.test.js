@@ -123,6 +123,8 @@ test('the picture: the renderer, the cars and the city each load as a script, an
   for (const [id, c] of Object.entries(G.CARS)) { const shape = c.shape === 'formula' ? 'open' : c.shape; assert.ok(shape === 'open' || shape === 'quad' || w.FBRoad.SHAPES[shape], `${id}: no body for a ${c.shape}`); }
   // the race is driven with a stick on the left and Gas and Brake on the right, and fits a phone held on its side
   const game = src('race/game.js'), css = src('race/game.css'); assert.match(game, /data-stick/); assert.match(game, /data-g>Gas</); assert.match(game, /data-b>Brake</); assert.doesNotMatch(game, /fbr-pads/);
+  // the car race's Gas and Brake share .fbr-btns with the soccer buttons: a rule that hides them must name the skate run or a passing state, never every HUD
+  for (const [, sel, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/display:none|visibility:hidden/.test(body)) for (const one of sel.split(/,(?![^(]*\))/)) if (/\.fbr-btns\b/.test(one)) assert.match(one, /\.fbr-skate|\.fbr-hud\.(soccer|talk|mapped|replay)\b/, `hides Gas and Brake in the car race: ${one.trim()}`);
   assert.match(css, /\.fbr-stick\{[^}]*left:/); assert.match(css, /\.fbr-btns\{[^}]*right:/); assert.match(css, /@media \(max-height:500px\) and \(orientation:landscape\)/); assert.match(css, /min-height:min\(520px,100dvh\)/);
   // four views from one button, the two driving settings on the home screen, and the photographed sky and road beside the game's other files
   assert.match(game, /VIEWS = \['chase', 'cockpit', 'far', 'hood'\]/); assert.match(game, /data-cam/); assert.match(src('race/home.js'), /data-steer/); assert.match(src('race/home.js'), /data-brake/); assert.match(game, /fbrace\.steer', 'manual'/);
