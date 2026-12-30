@@ -156,11 +156,26 @@ driver's eyes are, and the model's own roof, helmet and arms are put away while 
 `step` in `game.js` measures a knock by the speed it took up, square on to what was hit (`dv`, m/s). Along a wall that is a scrape; nose first it is a crash
 that stops the car, throws it back and swings its tail. Two cars that touch share the speed and are pushed apart.
 
+- **The wall stops the bodywork.** `reach` is how far a vehicle stands out from its middle toward the wall, from its size (`BODY`, metres ahead, behind and to
+  the side, measured from the models) and the way it is turned, so a nose stops at the barrier and does not go through it. After a knock the car is carried
+  round along the wall for half a second, so one crash is one crash. A new vehicle needs its line in `BODY`.
+
 - **Damage** is kept for the front, rear, left and right, 0 to 1 (`run.dmg`). A wreck is a little slower, grips a little less and pulls to its bent side.
   It never puts a race out of reach, and every race starts with the car mended. The setting is Full, Looks only, or Off.
 - **What is seen** is `src/race/crash.js`: the skin folds where it was hit, paint is scraped to metal, lamps go out, glass cracks, wings, splitters and mirrors
   hang and then come off, and pieces stay in the road. The windscreen cracks in the driver's view, and a bent nose steams, then smokes.
 - **A hard knock** is shown for half a second in slow motion. The race's clock slows with it, so it costs no time. Not for a player who has asked for less motion.
+
+### The driver and the board
+
+`src/race/gear.js` makes the things seen closest up. Both are our own designs.
+
+- **The helmet** (`lid`) is one shell with a chin bar, an eyeport with a rubber seal, a dark visor on two pivots with our wordmark along the top, vents and a lip at
+  the back. The driver, both motorcycle riders and the quad rider (with a peak) wear it in their own colours. A mesh marked `userData.whole` keeps its painted picture
+  when the car's parts are merged (`fuse` in `cars.js`).
+- **The skateboard** (`board`) is a deck of seven plies: round at the nose and tail, bent up into a kick at each end, dished across, grip on top and the graphic under
+  it, on trucks with bushings, bolts and round-edged wheels.
+- **Clothes** (`loosen`) are eased a few millimetres off the body, so an elbow does not show through a sleeve.
 
 ### What you feel
 
@@ -744,6 +759,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The cars: the racer, the quad, and what all cars share | `src/race/cars.js` |
 | The road cars, and the motorcycles | `src/race/roadcars.js`, `src/race/stable.js`, `src/race/bikes.js` |
 | The garage; the view from the driver's seat | `src/race/garage.js`; `src/race/cabin.js` |
+| Helmets and the skateboard | `src/race/gear.js` |
 | Crashes, and what is felt | `src/race/crash.js`; `src/race/feel.js` |
 | What the skate run is skated on: ledges, rails, ramps, crates, cones | `src/race/park.js` |
 | The sounds: engines, road, board | `src/race/sound.js` |
