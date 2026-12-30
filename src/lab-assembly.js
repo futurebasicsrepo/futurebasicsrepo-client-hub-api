@@ -372,6 +372,7 @@ function cleanMark(m) {
   if (m.kind === 'icon') { if (!MARK_ICONS.includes(m.icon)) return null; o.icon = m.icon; }
   if (m.kind === 'text') { o.text = clip(m.text, 60); if (!o.text) return null; }
   if (['line', 'bar', 'ring'].includes(m.kind)) o.w = r2(num(m.w, .1, 2000, m.kind === 'ring' ? .5 : 10));
+  if (m.kind === 'logo' && Number(m.w) > 0) o.w = r2(num(m.w, 1, 2000, 40)); // the most room it may take
   if (m.kind === 'ticks') { o.n = Math.round(num(m.n, 2, 120, 11)); o.from = r1(num(m.from, -360, 360, -135)); o.to = r1(num(m.to, -360, 360, 135)); o.w = r2(num(m.w, .2, 60, 1.5)); if (m.flat) o.flat = true; if (m.even) o.even = true; }
   for (const [k, lo, hi] of [['rot', -360, 360], ['lift', -200, 200]]) if (Number(m[k])) o[k] = r2(num(m[k], lo, hi, 0));
   if (m.align === 'left' || m.align === 'right') o.align = m.align;
@@ -707,7 +708,7 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
       elec('encoder', { at: [xk, -D / 2 + 10, zk], through: ['front'], fix: 'press', order: 5, dir: [0, -1, 0], lvl: 3.6 });
       add({ id: 'knob', name: 'Dial knob', shape: 'cyl', axis: 'y', size: [kd, kn, kd], at: [xk, -D / 2 - kn / 2, zk], look: 'knob', colour: '#c8cbcf', resin: 'aluminium 6061', process: 'CNC machined', cost: 1.1, finish: 'anodised', fix: 'press', order: 9, dir: [0, -1, 0], lvl: 5 });
       if (kd + 8 < Math.min(W / 2 - xk, xk - xd - lw / 2) * 2) mark('front', { kind: 'ticks', face: '-y', at: [xk, zk - zc], h: kd + 7, w: 1.8, n: 21, from: -135, to: 135, colour: '#6d6a63' }); }
-    if (Hs > 60) { mark('front', logo('-y', [xd - lw / 2, -Hs / 2 + 9], 3.4, { colour: '#4a4843', align: 'left' })); mark('back', icon('charge', '+y', [W * .3, zb + w + 3.6 + 6 - zc], 4, { colour: '#4a4843' })); }
+    if (Hs > 60) { mark('front', logo('-y', [xd - lw / 2, -Hs / 2 + 9], 3.4, { colour: '#4a4843', align: 'left', w: lw })); mark('back', icon('charge', '+y', [W * .3, zb + w + 3.6 + 6 - zc], 4, { colour: '#4a4843' })); }
     if (Hs > 60 && W > 100) part('back').holes = [0, 1, 2, 3, 4, 5].map(i => ({ at: [r1(W * .02 + i * 5), db / 2 - w / 2, r1(Hs * .22)], size: [1.8, w, 16], axis: 'y' })); // the warm air's way out, and the sensor's way in
     if (kn) back(kn / 2);
   } else if (arch === 'cdplayer') {
@@ -742,7 +743,7 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     const zp = r1(fh + Hc * .76), xp = -W / 2 + 22, pf = -D / 2 + 1.5, TH = ['panel', 'cover', 'chassis'];
     if (zp - 8 > zf + so + cm[2]) { elec('button', { name: 'Tact switch (power)', size: [6, 3.5, 6], at: [xp, yin + 1.75, zp], parent: 'chassis', order: 4, dir: [0, -1, 0], lvl: .6 });
       add({ id: 'power', name: 'Power button', shape: 'cyl', axis: 'y', look: 'keymetal', colour: '#d5d8db', size: [13, yin + D / 2, 13], at: [xp, (yin - D / 2) / 2, zp], resin: 'aluminium 6061', process: 'CNC machined', cost: .4, finish: 'anodised', through: TH, fix: 'press', order: 9, dir: [0, -1, 0], lvl: 2.4, marks: [icon('power', '-y', [0, 0], 5.4, { how: 'laser', colour: INKD })] });
-      mark('panel', logo('-y', [xp + 13, zp - fh - Hc / 2], 5.2, { how: 'laser', colour: INKD, align: 'left' })); }
+      mark('panel', logo('-y', [xp + 13, zp - fh - Hc / 2], 5.2, { how: 'laser', colour: INKD, align: 'left', w: 110 })); }
     mark('panel', { kind: 'line', face: '-y', at: [0, -Hc / 2 + 5], h: .5, w: W - 16, how: 'engraved', colour: '#7b7f84' });
     if (kn) { const xl = lx + cm[0] / 2, xr = dx - 50, xj = r1(xl + 22), xk = r1((xj + 8 + xr) / 2), zk = r1(fh + Hc * .5), kd = e2(Math.min(44, Hc * .56, (xr - xj) * .6));
       elec('jack', { size: [8, 14, 8], at: [xj, pf + 7, zk], through: TH, fix: 'press', order: 4, dir: [0, -1, 0], lvl: 1.9 }); elec('hpamp', { at: [px - pw * .05, py + pd * .22, top + .5], parent: 'pcb', order: 3, lvl: 1.3 });
@@ -817,7 +818,7 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     elec('encoder', { at: [xk, yf + 10, zk], parent: 'baffle', through: ['baffle'], fix: 'press', order: 7, dir: [0, -1, 0], lvl: 1.6 });
     add({ id: 'knob', name: 'Volume knob', shape: 'cyl', axis: 'y', look: 'knob', colour: '#c8cbcf', size: [kd, gr, kd], at: [xk, yf - gr / 2, zk], resin: 'aluminium 6061', process: 'CNC machined', cost: 1.2, finish: 'anodised', fix: 'press', order: 9, dir: [0, -1, 0], lvl: 3.2 });
     pipe('light', 'Light pipe (power)', 'y', 3, bf + .4, [-W / 2 + 16, yf + bf / 2, zk], ['baffle'], { dir: [0, -1, 0], lvl: 2.2 }); elec('led', { size: [2, .6, 2], at: [-W / 2 + 16, yf + bf + .3 + .3, zk], parent: 'baffle', fix: 'adhesive', order: 5, dir: [0, -1, 0], lvl: .8 });
-    mark('baffle', { kind: 'ticks', face: '-y', at: [xk, zk - zb - Hs / 2], h: kd + 7, w: 1.8, n: 21, from: -135, to: 135 }); if (W >= 150) mark('baffle', logo('-y', [-W / 2 + 22, zk - zb - Hs / 2], 3.6, { align: 'left' }));
+    mark('baffle', { kind: 'ticks', face: '-y', at: [xk, zk - zb - Hs / 2], h: kd + 7, w: 1.8, n: 21, from: -135, to: 135 }); if (W >= 150) mark('baffle', logo('-y', [-W / 2 + 22, zk - zb - Hs / 2], 3.6, { align: 'left', w: W - 22 - 24 - kd }));
     mark('cab', { kind: 'text', text: 'LINE IN', face: '+y', at: [-W * .12, zb + t + 25 - zb - Hs / 2], h: 2.6 }, { kind: 'text', text: 'AC 100-240 V', face: '+y', at: [W * .2, zb + t + 31 - zb - Hs / 2], h: 2.6 });
     const so4 = [[-(bw / 2 - 5), pz - bhh / 2 + 5], [bw / 2 - 5, pz - bhh / 2 + 5], [bw / 2 - 5, pz + bhh / 2 - 5], [-(bw / 2 - 5), pz + bhh / 2 - 5]], sol = yb - t - (py + .8);
     add({ id: 'standoffs', name: `Standoff, M3 × ${Math.round(sol)}, threaded into the back`, shape: 'cyl', axis: 'y', size: [5.5, sol, 5.5], at: [so4[0][0], py + .8 + sol / 2, so4[0][1]], resin: 'bought in', process: 'bought in', cost: .05, qty: 4, spots: so4.slice(1).map(q => [q[0] - so4[0][0], 0, q[1] - so4[0][1]]), fix: 'press', order: 2, lvl: 4.2 });
@@ -933,7 +934,7 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     screw('screws-band', 'Screw, M2 × 6 (band to the arms)', 2, 6, 'z', [[-xs, 0, zb], [xs, 0, zb]], { through: [], lvl: 3.6 });
     const kl = ox + .9 - (rx + .6 + 3.5); add({ id: 'keys', name: 'Buttons', shape: 'cyl', axis: 'x', look: 'key', colour: '#3a3c40', size: [kl, 6.4, 6.4], at: [ox + .9 - kl / 2, -10, kz + 1.6], resin: 'silicone (LSR)', process: 'LSR moulding', qty: 3, spots: k3.map(q => [0, q[1], -q[2]]), through: ['cup-r'], fix: 'press', order: 7, dir: [1, 0, 0], lvl: 2, marks: ['minus', 'play', 'plus'].map((k, i) => icon(k, '+x', [0, 0], 3.2, { spot: i })) });
     const ll = ox - (rx + .6 + .6); pipe('light', 'Light pipe (charge)', 'x', 1.8, ll, [ox - ll / 2, 17, kz + 3], ['cup-r'], { dir: [1, 0, 0], lvl: 2 });
-    for (const k of ['l', 'r']) { mark(`plate-${k}`, logo(k === 'l' ? '-x' : '+x', [0, 0], cw * .034, { how: 'laser', colour: '#4c4f53', lift: -.45 })); mark(`baffle-${k}`, { kind: 'text', text: k.toUpperCase(), face: k === 'l' ? '+x' : '-x', at: [0, 0], h: 17, colour: '#e9e7e1' }); for (const f of ['-y', '+y']) void f; mark(`slider-${k}`, ...[-1, 1].flatMap(sx => [0, 1, 2, 3].map(i => ({ kind: 'line', face: sx < 0 ? '-x' : '+x', at: [0, (i - 1.5) * 2.4], h: .5, w: 5, how: 'engraved', colour: '#6f7276' })))); }
+    for (const k of ['l', 'r']) { mark(`plate-${k}`, logo(k === 'l' ? '-x' : '+x', [0, 0], cw * .034, { how: 'laser', colour: '#4c4f53', lift: -.45, w: cw * .4 })); mark(`baffle-${k}`, { kind: 'text', text: k.toUpperCase(), face: k === 'l' ? '+x' : '-x', at: [0, 0], h: 17, colour: '#e9e7e1' }); for (const f of ['-y', '+y']) void f; mark(`slider-${k}`, ...[-1, 1].flatMap(sx => [0, 1, 2, 3].map(i => ({ kind: 'line', face: sx < 0 ? '-x' : '+x', at: [0, (i - 1.5) * 2.4], h: .5, w: 5, how: 'engraved', colour: '#6f7276' })))); }
   } else if (arch === 'smartspeaker') {
     // a smart speaker: a round base on its foot holding the main board on three bosses, the Wi-Fi module, the amplifier and the DC input; a
     // fabric grille with the up-firing driver hung under its top; a light ring that shows all the way round; and a top cap with its board
