@@ -51,3 +51,7 @@ test('the picker\'s pictures are there, and are what the toys look like now (els
     const a = await raw(await drawn(of(), size)), b = await raw(new URL(`../src/plush-pictures/${name}.webp`, import.meta.url).pathname); let d = 0; for (let k = 3; k < a.length; k += 4) d += Math.abs(a[k] - b[k]) + Math.abs(a[k - 2] * a[k] - b[k - 2] * b[k]) / 255; assert.ok(d / (a.length / 4) < 4, `${name} is out of date (${(d / (a.length / 4)).toFixed(1)})`);
   }
 });
+test('the longest hair is never cut off by the edge of its picture', () => {
+  const s = plushPattern({ shape: 'build', height: 12, build: PLUSH_PRESETS.unicorn.build }).build.soft;
+  for (const view of ['front', 'back', 'side']) { const p = softPicture(s, { view, px: 220, pile: 'fur' }); let edge = 0; for (let x = 0; x < p.w; x++) edge = Math.max(edge, p.a[x], p.a[(p.h - 1) * p.w + x]); for (let y = 0; y < p.h; y++) edge = Math.max(edge, p.a[y * p.w], p.a[y * p.w + p.w - 1]); assert.ok(edge < 40, `${view}: ${edge}`); }
+});
