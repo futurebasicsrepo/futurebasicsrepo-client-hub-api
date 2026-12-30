@@ -360,6 +360,27 @@ function roomOf(par, parts) {
 
 // ---- cleaning what the page sends ---------------------------------------------------------------------------------------------------------------
 const ID = /^[a-z0-9-]{1,32}$/, WAYS = ['+x', '-x', '+y', '-y', '+z', '-z'];
+// what is put on a part's surface once it is made: the symbols on its buttons, a logo, a port's label, a scale, a light that shows through.
+//   face: the side it is on; at: [right, up] in mm from the middle of that side, as someone facing it sees it; h: its height in mm (a dot's or a
+//   ring's diameter; for a line or a bar how thick it is, w how long); spot: which piece, for a part with more than one (0 is the first)
+//   how: printed on, marked by laser, cut or moulded in, or lit from behind. A logo is the product's own name: nothing is drawn until it has one
+export const MARKS = ['logo', 'text', 'icon', 'dot', 'ring', 'line', 'bar', 'ticks'], MARK_HOWS = { print: 'pad print', laser: 'laser marked', engraved: 'engraved', moulded: 'moulded in', lit: 'lit from behind' };
+export const MARK_ICONS = ['power', 'play', 'pause', 'stop', 'next', 'prev', 'eject', 'record', 'plus', 'minus', 'micoff', 'link', 'charge', 'sun', 'headphones', 'speaker', 'dot', 'up', 'down', 'left', 'right', 'menu', 'source', 'home', 'snooze'];
+function cleanMark(m) {
+  if (!m || !MARKS.includes(m.kind) || !WAYS.includes(m.face)) return null;
+  const o = { kind: m.kind, face: m.face, at: [0, 1].map(k => r2(num(m.at?.[k], -2000, 2000, 0))), h: r2(num(m.h, .2, 400, 3)), how: MARK_HOWS[m.how] ? m.how : 'print', colour: /^#[0-9a-f]{6}$/i.test(m.colour || '') ? m.colour.toLowerCase() : '#f2f1ed' };
+  if (m.kind === 'icon') { if (!MARK_ICONS.includes(m.icon)) return null; o.icon = m.icon; }
+  if (m.kind === 'text') { o.text = clip(m.text, 60); if (!o.text) return null; }
+  if (['line', 'bar', 'ring'].includes(m.kind)) o.w = r2(num(m.w, .1, 2000, m.kind === 'ring' ? .5 : 10));
+  if (m.kind === 'ticks') { o.n = Math.round(num(m.n, 2, 120, 11)); o.from = r1(num(m.from, -360, 360, -135)); o.to = r1(num(m.to, -360, 360, 135)); o.w = r2(num(m.w, .2, 60, 1.5)); if (m.flat) o.flat = true; if (m.even) o.even = true; }
+  for (const [k, lo, hi] of [['rot', -360, 360], ['lift', -200, 200]]) if (Number(m[k])) o[k] = r2(num(m[k], lo, hi, 0));
+  if (m.align === 'left' || m.align === 'right') o.align = m.align;
+  if (Number(m.spot) > 0) o.spot = Math.round(num(m.spot, 1, 200, 1));
+  return o;
+}
+// what a part's marks are, for the parts list, and what they add to its price: a pad-print pass for each colour on each side, a laser pass for each side
+export function marksText(p) { const by = new Map(); for (const m of p.marks || []) { const k = MARK_HOWS[m.how]; (by.get(k) || by.set(k, new Set()).get(k)).add(m.kind === 'text' ? `"${m.text}"` : m.kind === 'logo' ? 'logo' : m.kind === 'icon' ? `${m.icon} symbol` : m.kind === 'ticks' ? 'scale' : m.kind === 'dot' ? (m.how === 'lit' ? 'indicator' : 'dot') : 'lines'); } return [...by].map(([k, v]) => `${k}: ${[...v].join(', ')}`).join('; '); }
+const marksCost = p => { const seen = new Set((p.marks || []).filter(m => m.how === 'print' || m.how === 'laser').map(m => `${m.how}${m.face}${m.how === 'print' ? m.colour : ''}`)); return [...seen].reduce((t, k) => t + (k[0] === 'p' ? .03 : .04), 0); };
 export function cleanPart(q = {}, i = 0) {
   const shape = SHAPES[q.shape] ? q.shape : 'box', resin = RESINS[q.resin] ? q.resin : 'ABS', process = PROCESSES[q.process] ? q.process : resin === 'bought in' ? 'bought in' : 'injection moulding';
   const size = [0, 1, 2].map(k => r1(num(q.size?.[k], .3, 2000, 20))), at = [0, 1, 2].map(k => r1(num(q.at?.[k], -3000, 3000, 0)));
@@ -401,6 +422,9 @@ export function cleanPart(q = {}, i = 0) {
   // openings of its own, that nothing passes through (a sip opening, a vent): where from its centre, how large, along which axis, round or square;
   // and for a cover that slides over one: the part the opening is in, and how far the cover moves to open it
   if (Array.isArray(q.holes)) { const hs = q.holes.slice(0, 8).map(c => ({ at: v3(c?.at, -3000, 3000, 0), size: v3(c?.size, .2, 3000, 1), axis: AXN.includes(c?.axis) ? c.axis : 'z', ...(c?.round ? { round: true } : {}) })); if (hs.length) p.holes = hs; }
+  if (Array.isArray(q.marks) && !q.elec) { const ms = q.marks.slice(0, 60).map(cleanMark).filter(Boolean); if (ms.length) p.marks = ms; }
+  // a pad with several keys moulded on it: how many across and down, and the symbol on each
+  if (q.pad && Number(q.pad.cols) > 0) p.pad = { cols: Math.round(num(q.pad.cols, 1, 16, 1)), rows: Math.round(num(q.pad.rows, 1, 16, 1)), ...(/^#[0-9a-f]{6}$/i.test(q.pad.accent || '') ? { accent: q.pad.accent.toLowerCase(), accentAt: Math.round(num(q.pad.accentAt, 0, 255, 0)) } : {}), icons: (Array.isArray(q.pad.icons) ? q.pad.icons : []).slice(0, 64).map(x => (MARK_ICONS.includes(x) || /^[0-9A-Z+-]{1,3}$/.test(String(x)) ? String(x) : 'dot')) };
   if (q.slides && ID.test(String(q.slides.over || ''))) p.slides = { over: q.slides.over, by: v3(q.slides.by, -500, 500, 0) };
   if (Array.isArray(q.through)) { const t = [...new Set(q.through.map(String).filter(x => ID.test(x)))].slice(0, 4); if (t.length) p.through = t; }
   if (Array.isArray(q.spots) && p.qty > 1) { const sp = q.spots.slice(0, p.qty - 1).map(a => v3(a, -3000, 3000, 0)); if (sp.length) p.spots = sp; }
@@ -581,6 +605,11 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
   const screw = (id, name, d, len, axis, pts, o = {}) => add({ id, name, shape: 'cyl', axis, size: axis === 'x' ? [len, d, d] : axis === 'y' ? [d, len, d] : [d, d, len], at: pts[0], resin: 'bought in', process: 'bought in', cost: .02, qty: pts.length, spots: pts.slice(1).map(q => q.map((v, k) => v - pts[0][k])), fix: 'screws', order: 8, lvl: 2, ...o });
   const boss = (id, pts, d) => { const h = part(id); h.bosses = [...(h.bosses || []), ...pts.map(q => ({ at: q.map((v, k) => r2(v - h.at[k])), d }))]; };
   let made = null; // [w, d, h]: the size asked for, as built
+  // marks on a part once it is there; a light pipe through a wall; and controls that stand forward of the front: the product is built that
+  // much shallower and moved back, so the whole stays in the depth asked for
+  const mark = (id, ...ms) => { const p = part(id); if (p) p.marks = [...(p.marks || []), ...ms]; }, INKD = '#2a2b2e', logo = (face, at, h, o = {}) => ({ kind: 'logo', face, at, h, how: 'print', ...o }), icon = (name, face, at, h, o = {}) => ({ kind: 'icon', icon: name, face, at, h, ...o });
+  const pipe = (id, name, axis, d, len, at, through, o = {}) => add({ id, name, shape: 'cyl', axis, size: axis === 'x' ? [len, d, d] : axis === 'y' ? [d, len, d] : [d, d, len], at, resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', colour: '#bfffe0', draft: .5, through, fix: 'press', order: 6, ...o });
+  const back = by => { for (const p of parts) p.at[1] = r2(p.at[1] + by); };
   // snap hooks for a cover that closes on another housing half: tried at places round the rim (the middle of each wall first), and kept where
   // a hook is joined, finds a wall to catch on, is clear of every other part and has room to bend; sized so the resin takes the bend
   const snapOn = (ia, ib, want = 4) => { const a = part(ia), b = part(ib), lim = a && SNAP_STRAIN[a.resin]; if (!a || !b || !lim || !floored(a) || !floored(b) || axisOf(a) !== axisOf(b)) return;
@@ -602,8 +631,8 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
   if (arch === 'puck') {
     // a round device: a bottom housing on its foot with the cell and the board on three bosses, a light ring between the halves that shows
     // all the way round, and a top cover carrying the speaker under its grille, with the keys through it
-    const D = num(dims.w, 50, 300, 96), H = num(dims.h, 25, 200, 48), w = 2, zb = 1.5, sh = e2(Math.max(5, Math.min(12, H * .25))), ht = e2(Math.max((H - zb - 3) * .36, sh + w + 1)), hb = e2(H - zb - 3 - ht), rad = radio === 'none' ? 'mcu' : radio === 'wifi' ? 'wifi' : 'ble', side = (D - 2 * w) * .68, mA = fitCell(mah || 2000, [side, side, Math.max(4, hb - w - 6)], Boolean(mah)), cell = cellOf(mA);
-    made = [D, D, H];
+    const nb = Math.round(num(buttons ?? undefined, 0, 6, 3)), D = num(dims.w, 50, 300, 96), H0 = num(dims.h, 25, 200, 48), up = nb && H0 >= 28 ? .8 : 0, H = r1(H0 - up), w = 2, zb = 1.5, sh = e2(Math.max(5, Math.min(12, H * .25))), ht = e2(Math.max((H - zb - 3) * .36, sh + w + 1)), hb = e2(H - zb - 3 - ht), rad = radio === 'none' ? 'mcu' : radio === 'wifi' ? 'wifi' : 'ble', side = (D - 2 * w) * .68, mA = fitCell(mah || 2000, [side, side, Math.max(4, hb - w - 6)], Boolean(mah)), cell = cellOf(mA);
+    made = [D, D, H0];
     add({ id: 'bottom', name: 'Bottom housing', shape: 'cup', size: [D, D, hb], at: [0, 0, zb + hb / 2], wall: w, open: '+', resin: 'PC/ABS', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 1, fix: 'place', order: 1, lvl: 0, main: true });
     add({ id: 'foot', name: 'Non-slip foot', shape: 'cyl', size: [D - 12, D - 12, 1.5], at: [0, 0, .75], resin: 'silicone (LSR)', process: 'LSR moulding', fix: 'adhesive', order: 9, dir: [0, 0, -1], lvl: 1.2 });
     const pz = zb + w + .2 + cell.size[2] + 2.3, top = pz + 1.6, pr = (D - 2 * w - 3) / 2 - 4, pb = [45, 165, 285].map(a => [pr * Math.cos(a * Math.PI / 180), pr * Math.sin(a * Math.PI / 180)]);
@@ -620,14 +649,15 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     elec('speaker', { size: [sd, sd, sh], at: [0, 0, ceil - .5 - sh / 2], parent: 'top', order: 5, lvl: 3, dir: [0, 0, 1] });
     add({ id: 'pipe', name: 'Light ring', shape: 'ring', size: [D, D, 3], at: [0, 0, zb + hb + 1.5], wall: w + 1.2, resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, fix: 'press', order: 4, lvl: 2.2 });
     add({ id: 'top', name: 'Top cover with grille', shape: 'cup', size: [D, D, ht], at: [0, 0, H - ht / 2], wall: w, open: '-', resin: 'PC/ABS', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 0, fix: 'snap', order: 6, lvl: 4, main: true });
-    const nb = Math.round(num(buttons ?? undefined, 0, 6, 3)), kr = D / 2 - 12, ky = Math.min(D * .28, kr * .7), sp = Math.min(14, D * .17, nb > 1 ? Math.max(5.5, 2 * Math.sqrt(kr * kr - ky * ky) / (nb - 1)) : 14), kd = Math.min(9, sp - 2.5); // as many as asked, in a row that stays on the flat of the cover
-    for (let i = 0; i < nb; i++) add({ id: `key${i + 1}`, name: `Button ${i + 1}`, shape: 'cyl', size: [kd, kd, w + .2], at: [(i - (nb - 1) / 2) * sp, ky, H - (w + .2) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'press', order: 5, parent: null, lvl: 5.2 });
+    const kr = D / 2 - 12, ky = Math.min(D * .28, kr * .7), sp = Math.min(14, D * .17, nb > 1 ? Math.max(5.5, 2 * Math.sqrt(kr * kr - ky * ky) / (nb - 1)) : 14), kd = Math.min(9, sp - 2.5); // as many as asked, in a row that stays on the flat of the cover
+    for (let i = 0; i < nb; i++) add({ id: `key${i + 1}`, name: `Button ${i + 1}`, shape: 'cyl', look: 'key', colour: '#e9e5dc', marks: [icon(({ 1: ['play'], 2: ['minus', 'plus'], 3: ['minus', 'play', 'plus'], 4: ['power', 'minus', 'play', 'plus'], 5: ['power', 'minus', 'play', 'plus', 'link'] }[nb] || ['power', 'prev', 'minus', 'play', 'plus', 'next'])[i], '+z', [0, 0], kd * .52, { colour: INKD })], size: [kd, kd, w + .2 + up], at: [(i - (nb - 1) / 2) * sp, ky, H0 - (w + .2 + up) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'press', order: 5, parent: null, lvl: 5.2 });
     screw('screws-spk', `Screw, M2 × ${Math.round(sh + 1.5)} (speaker)`, 2, sh + 1.7, 'z', [[-sx, 0, ceil - .5 - sh + (sh + 1.7) / 2], [sx, 0, ceil - .5 - sh + (sh + 1.7) / 2]], { order: 5, lvl: 2.6 });
+    mark('bottom', logo('-y', [0, 0], Math.min(3, hb * .12), { colour: INKD })); if (hb > 22) mark('bottom', icon('charge', '+x', [0, top + 1.6 + 5.6 - (zb + hb / 2)], 3.4, { colour: INKD }));
   } else if (arch === 'handheld') {
     // a handheld: two shells closed by four screws that come up through the bottom's bosses and the board into the top's bosses, the cell
     // under the board, the keypad and the status window through the top, the USB-C port at the bottom end
-    const W = num(dims.w, 25, 200, 46), Lg = num(dims.d, 50, 300, 128), H = num(dims.h, 8, 80, 18), w = 1.6, rad = radio === 'none' ? 'mcu' : radio === 'wifi' ? 'wifi' : 'ble', hb = e2(H / 2), room = [W - 2 * w - 2, Lg - 2 * w - 13, hb - w - .5], mA = fitCell(mah || 1200, room, Boolean(mah)), cell = cellOf(mA);
-    made = [W, Lg, H];
+    const W = num(dims.w, 25, 200, 46), Lg = num(dims.d, 50, 300, 128), H0 = num(dims.h, 8, 80, 18), up = H0 >= 14 && Math.round(num(buttons ?? undefined, 0, 12, 4)) ? .8 : 0, H = r1(H0 - up), w = 1.6, rad = radio === 'none' ? 'mcu' : radio === 'wifi' ? 'wifi' : 'ble', hb = e2(H / 2), room = [W - 2 * w - 2, Lg - 2 * w - 13, hb - w - .5], mA = fitCell(mah || 1200, room, Boolean(mah)), cell = cellOf(mA);
+    made = [W, Lg, H0];
     add({ id: 'bottom', name: 'Bottom housing', shape: 'shell', size: [W, Lg, hb], at: [0, 0, hb / 2], r: 8, wall: w, open: '+', lip: { into: 'top' }, resin: 'PC/ABS', finish: 'soft-touch paint', draft: 1.5, undercuts: 1, order: 1, lvl: 0, main: true });
     const pz = hb + .2, bxs = W / 2 - w - 4, bys = Lg / 2 - w - 5, sl = e2(Math.min(hb + 4.2, 20)), sp4 = [[-bxs, -bys], [bxs, -bys], [bxs, bys], [-bxs, bys]];
     screw('screws', `Screw, M2 × ${Math.round(sl)} self-tapping`, 2, sl, 'z', sp4.map(q => [...q, pz + 1 + 3 - sl / 2]), { parent: 'pcb', through: ['bottom', 'pcb'], dir: [0, 0, -1], lvl: 2 });
@@ -642,38 +672,52 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     elec(rad, { at: [0, my, top + ms[2] / 2], parent: 'pcb', order: 3, lvl: 1.7 });
     elec('usbc', { at: [0, -(Lg / 2 - w - 3.75 + .2), pz - 1.6 + .1], parent: 'pcb', order: 3, lvl: 1.7 }); elec('charger', { at: [ms[0] / 2 + 4, my, top + .5], parent: 'pcb', order: 3, lvl: 1.7 });
     elec('reg', { at: [-(ms[0] / 2 + 4), my, top + .5], parent: 'pcb', order: 3, lvl: 1.7 }); elec('led', { at: [0, ly, top + .3], parent: 'pcb', order: 3, lvl: 1.7 });
-    if (nb) { for (let i = 0; i < nb; i++) elec('button', { at: [(i % 2 ? 1 : -1) * W * .18, key0 - Math.floor(i / 2) * 12, top + 1.75], parent: 'pcb', order: 3, lvl: 1.7 }); add({ id: 'keypad', name: 'Keypad', shape: 'box', size: [W * .6, rows * 12, w + .4], r: 2, at: [0, key0 - (rows - 1) * 6, H - (w + .4) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'place', order: 4, lvl: 2.6 }); }
-    add({ id: 'lens', name: 'Status window', shape: 'box', size: [10, 4, w], r: 1, at: [0, ly, H - w / 2], resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, through: ['top'], fix: 'adhesive', order: 7, lvl: 4.2 });
+    if (nb) { for (let i = 0; i < nb; i++) elec('button', { at: [(i % 2 ? 1 : -1) * W * .18, key0 - Math.floor(i / 2) * 12, top + 1.75], parent: 'pcb', order: 3, lvl: 1.7 }); add({ id: 'keypad', name: 'Keypad', shape: 'box', size: [W * .6, rows * 12, w + .4 + up], r: 2, at: [0, key0 - (rows - 1) * 6, H0 - (w + .4 + up) / 2], look: 'key', colour: '#dcd7cc', pad: { cols: 2, rows, accent: '#e0562f', icons: ['power', 'source', 'plus', 'minus', 'play', 'next', 'home', 'menu', 'up', 'down', 'left', 'right'] }, resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'place', order: 4, lvl: 2.6 }); }
+    add({ id: 'lens', name: 'Status window', look: 'lacquer', colour: '#151817', shape: 'box', size: [10, 4, w], r: 1, at: [0, ly, H - w / 2], resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, through: ['top'], fix: 'adhesive', order: 7, lvl: 4.2 });
     add({ id: 'top', name: 'Top housing', shape: 'shell', size: [W, Lg, H - hb], at: [0, 0, hb + (H - hb) / 2], r: 8, wall: w, open: '-', resin: 'PC/ABS', finish: 'soft-touch paint', draft: 1.5, undercuts: 0, fix: 'snap', order: 6, lvl: 3.4, main: true });
     boss('top', sp4.map(q => [...q, pz + 1]), 2);
+    mark('lens', { kind: 'bar', face: '+z', at: [0, 0], h: 1.2, w: 5, how: 'lit', colour: '#4bff9a' });
+    const low = rows ? key0 - (rows - 1) * 12 - 6 : ly - 6; if (low + Lg / 2 > 34) { mark('top', logo('+z', [0, -Lg / 2 + 13], Math.min(3, W * .056))); const g0 = (low - Lg / 2 + 13) / 2, n = Math.min(7, Math.floor((low + Lg / 2 - 13) / 7) - 2); for (let i = 0; i < n; i++) mark('top', { kind: 'bar', face: '+z', at: [0, g0 + (i - (n - 1) / 2) * 5], h: 1.1, w: W * .42, how: 'moulded', colour: '#141517' }); }
+    if (H - hb > 8) mark('top', icon('charge', '-y', [0, -(H - hb) * .12], 2.6));
   } else if (arch === 'desk') {
     // a desk device: front and back shells on four feet, closed by four screws from the back that run through the back's bosses and the
     // board into the front's; the display behind its lens in the front, the board standing at the back with the USB-C through the back wall
-    const W = num(dims.w, 60, 400, 140), D = num(dims.d, 30, 300, 70), H = num(dims.h, 40, 300, 86), w = 2, zb = 1.5, Hs = e2(H - zb), zc = zb + Hs / 2, rad = radio === 'none' ? 'mcu' : radio === 'ble' ? 'ble' : 'wifi', disp = display === 'oled' || (display !== 'lcd' && (H < 75 || W < 80)) ? 'oled' : 'lcd';
-    const df = e2(D * .4), db = D - df, ds = ELEC[disp].size;
-    made = [W, D, H];
+    const W = num(dims.w, 60, 400, 140), D0 = num(dims.d, 30, 300, 70), H0 = num(dims.h, 40, 300, 86), nb = Math.min(Math.round(num(buttons ?? undefined, 0, 5, 3)), Math.floor((W - 40) / 15)), up = nb > 0 && H0 >= 50 ? .8 : 0, H = r1(H0 - up), w = 2, zb = 1.5, Hs = e2(H - zb), zc = zb + Hs / 2, rad = radio === 'none' ? 'mcu' : radio === 'ble' ? 'ble' : 'wifi', disp = display === 'oled' || (display !== 'lcd' && (H < 75 || W < 80)) ? 'oled' : 'lcd';
+    // the display to the left with the dial beside it when there is the width and the depth for both, else in the middle
+    const ds = ELEC[disp].size, lw = Math.min(W - 24, ds[1] + 10), lh = Math.min(Hs - 24, ds[0] + 10), kd = e2(Math.min(32, W - lw - 40, Hs * .42)), kn = kd >= 16 && D0 >= 52 ? 12 : 0, D = D0 - kn, xd = kn ? r1(-W / 2 + 12 + lw / 2) : 0, xk = kn ? r1((xd + lw / 2 + W / 2 - 6) / 2) : 0;
+    const df = e2(D * .4), db = D - df;
+    made = [W, D0, H0];
     add({ id: 'front', name: 'Front housing', shape: 'shell', axis: 'y', size: [W, df, Hs], at: [0, -D / 2 + df / 2, zc], r: 6, wall: w, open: '+', resin: 'PC/ABS', finish: 'SPI B-1 (semi-gloss)', draft: 1, undercuts: 0, fix: 'snap', order: 6, dir: [0, -1, 0], lvl: 3, main: true });
-    add({ id: 'lens', name: 'Display lens', shape: 'box', axis: 'y', size: [Math.min(W - 24, ds[1] + 10), w, Math.min(Hs - 24, ds[0] + 10)], r: 2, at: [0, -D / 2 + w / 2, zc + Math.max(0, Math.min(4, (Hs - 2 * w - ds[0]) / 2 - .5))], resin: 'PC clear', finish: 'SPI A-2 (high gloss)', draft: .5, through: ['front'], fix: 'adhesive', order: 7, dir: [0, -1, 0], lvl: 4.4 });
-    add({ id: 'display', name: ELEC[disp].name, shape: 'box', axis: 'y', size: [ds[1], ds[2], ds[0]], r: .5, at: [0, -D / 2 + w + ds[2] / 2 + .2, zc + Math.max(0, Math.min(4, (Hs - 2 * w - ds[0]) / 2 - .5))], resin: 'bought in', process: 'bought in', cost: ELEC[disp].cost, elec: { kind: disp }, fix: 'adhesive', order: 5, parent: 'front', dir: [0, -1, 0], lvl: 2 });
+    add({ id: 'lens', name: 'Display lens', shape: 'box', axis: 'y', size: [lw, w, lh], r: .8, at: [xd, -D / 2 + w / 2, zc + Math.max(0, Math.min(4, (Hs - 2 * w - ds[0]) / 2 - .5))], resin: 'PC clear', finish: 'SPI A-2 (high gloss)', draft: .5, through: ['front'], fix: 'adhesive', order: 7, dir: [0, -1, 0], lvl: 4.4 });
+    add({ id: 'display', name: ELEC[disp].name, shape: 'box', axis: 'y', size: [ds[1], ds[2], ds[0]], r: .5, at: [xd, -D / 2 + w + ds[2] / 2 + .2, zc + Math.max(0, Math.min(4, (Hs - 2 * w - ds[0]) / 2 - .5))], resin: 'bought in', process: 'bought in', cost: ELEC[disp].cost, elec: { kind: disp }, fix: 'adhesive', order: 5, parent: 'front', dir: [0, -1, 0], lvl: 2 });
     const py = D / 2 - w - 7.5 - 1.1; /* the board stands at the back, so the USB-C port reaches the back wall */ add({ id: 'pcb', name: 'Main board', shape: 'pcb', axis: 'y', size: [W - 2 * w - 4, 1.6, Hs - 2 * w - 4], r: 5, at: [0, py, zc], fix: 'screws', fixQty: 4, order: 3, parent: 'back', dir: [0, 1, 0], lvl: 1, layers: 4 });
     const bk = py + .8; elec(rad, { size: [ELEC[rad].size[0], ELEC[rad].size[2], ELEC[rad].size[1]], axis: 'y', at: [W * .25, bk + ELEC[rad].size[2] / 2, zb + Hs * .62], parent: 'pcb', order: 3, dir: [0, 1, 0], lvl: 1.3 });
     elec('usbc', { size: [9, 7.5, 3.2], at: [-W * .3, bk + 3.75, zb + w + 3.6], parent: 'pcb', order: 3, dir: [0, 1, 0], lvl: 1.3 });
     elec('reg', { size: [3, 1, 3], axis: 'y', at: [-W * .2, bk + .5, zc], parent: 'pcb', order: 3, dir: [0, 1, 0], lvl: 1.3 }); elec('env', { size: [2.5, .9, 2.5], axis: 'y', at: [-W * .32, bk + .45, zb + Hs * .7], parent: 'pcb', order: 3, dir: [0, 1, 0], lvl: 1.3 });
-    elec('button', { size: [6, 6, 3.5], at: [W * .3, Math.min(D * .05, py - 4.3), H - w - .3 - 1.75], parent: 'back', order: 4, dir: [0, 0, 1], lvl: 1.6 });
+    const by = r1(Math.min((-D / 2 + df + py) / 2, py - 4.3)), kb = Array.from({ length: Math.max(0, nb - 1) }, (_, i) => [(i + 1) * 15, 0, 0]), bx = -(nb - 1) * 7.5; // a row of buttons in the top, each on its switch
+    if (nb > 0) elec('button', { name: 'Tact switches (top buttons)', qty: nb, spots: kb, size: [6, 6, 3.5], at: [bx, by, H - w - .3 - 1.75], parent: 'back', order: 4, dir: [0, 0, 1], lvl: 1.6 });
     add({ id: 'back', name: 'Back housing', shape: 'shell', axis: 'y', size: [W, db, Hs], at: [0, D / 2 - db / 2, zc], r: 6, wall: w, open: '-', lip: { into: 'front' }, resin: 'PC/ABS', finish: 'SPI B-1 (semi-gloss)', draft: 1, undercuts: 1, fix: 'place', order: 1, dir: [0, 1, 0], lvl: 0, main: true });
     const cx = W / 2 - w - 5, cz = Hs / 2 - w - 5, c4 = [[cx, zc + cz], [-cx, zc + cz], [-cx, zc - cz], [cx, zc - cz]], sl = e2(Math.min(D / 2 - py + 5, 30));
     screw('screws', `Screw, M2 × ${Math.round(sl)} self-tapping`, 2, sl, 'y', c4.map(q => [q[0], D / 2 - sl / 2, q[1]]), { parent: 'pcb', through: ['back', 'pcb'], dir: [0, 1, 0], lvl: 2.5 });
     boss('back', c4.map(q => [q[0], py + .8, q[1]]), 2); boss('front', c4.map(q => [q[0], py - .8, q[1]]), 2);
     const fx = W * .35, fy = D * .3;
     add({ id: 'feet', name: 'Foot pad', shape: 'cyl', size: [10, 10, 1.5], at: [fx, fy, .75], resin: 'silicone (LSR)', process: 'LSR moulding', qty: 4, spots: [[-2 * fx, 0, 0], [-2 * fx, -2 * fy, 0], [0, -2 * fy, 0]], fix: 'adhesive', order: 9, dir: [0, 0, -1], lvl: 1.2 });
+    if (nb > 0) { const cd = by - (-D / 2 + df) > 6 && D / 2 - by > 12 ? 8 : 5; add({ id: 'keys', name: 'Top buttons', shape: 'box', r: 1.4, look: 'key', colour: '#e0562f', size: [11, cd, w + .3 + up], at: [bx, by, H0 - (w + .3 + up) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', qty: nb, spots: kb, through: ['back'], fix: 'press', order: 5, lvl: 2.2, marks: ['sun', 'play', 'source', 'snooze', 'menu'].slice(0, nb).map((k, i) => icon(k, '+z', [0, 0], cd * .62, { spot: i })) }); }
+    if (kn) { const zk = r1(zc + Math.min(4, Hs * .05));
+      elec('encoder', { at: [xk, -D / 2 + 10, zk], through: ['front'], fix: 'press', order: 5, dir: [0, -1, 0], lvl: 3.6 });
+      add({ id: 'knob', name: 'Dial knob', shape: 'cyl', axis: 'y', size: [kd, kn, kd], at: [xk, -D / 2 - kn / 2, zk], look: 'knob', colour: '#c8cbcf', resin: 'aluminium 6061', process: 'CNC machined', cost: 1.1, finish: 'anodised', fix: 'press', order: 9, dir: [0, -1, 0], lvl: 5 });
+      if (kd + 8 < Math.min(W / 2 - xk, xk - xd - lw / 2) * 2) mark('front', { kind: 'ticks', face: '-y', at: [xk, zk - zc], h: kd + 7, w: 1.8, n: 21, from: -135, to: 135, colour: '#6d6a63' }); }
+    if (Hs > 60) { mark('front', logo('-y', [xd - lw / 2, -Hs / 2 + 9], 3.4, { colour: '#4a4843', align: 'left' })); mark('back', icon('charge', '+y', [W * .3, zb + w + 3.6 + 6 - zc], 4, { colour: '#4a4843' })); }
+    if (Hs > 60 && W > 100) part('back').holes = [0, 1, 2, 3, 4, 5].map(i => ({ at: [r1(W * .02 + i * 5), db / 2 - w / 2, r1(Hs * .22)], size: [1.8, w, 16], axis: 'y' })); // the warm air's way out, and the sensor's way in
+    if (kn) back(kn / 2);
   } else if (arch === 'cdplayer') {
     // a hi-fi component: a stamped steel chassis on four feet inside a steel cover that wraps over it, an aluminium front panel; the CD
     // loader's face comes through the panel, the mains supply sits at the back left, the main board at the back right with the line
     // outputs through the back, the display behind its window, and the buttons' caps reach through the panel to their switches
-    const W = num(dims.w, 290, 500, 430), D = num(dims.d, 230, 450, 300), H = num(dims.h, 60, 160, 88), w = 1, so = 6, fh = 10, rad = radio === 'ble' ? 'ble' : radio === 'wifi' ? 'wifi' : 'mcu', cm = ELEC.cdmech.size, ant = rad !== 'mcu' ? 12 : 0;
+    const W = num(dims.w, 290, 500, 430), D0 = num(dims.d, 230, 450, 300), kn = W >= 360 ? 14 : 0, D = D0 - kn, H = num(dims.h, 60, 160, 88), w = 1, so = 6, fh = 10, rad = radio === 'ble' ? 'ble' : radio === 'wifi' ? 'wifi' : 'mcu', cm = ELEC.cdmech.size, ant = rad !== 'mcu' ? 12 : 0;
     const Hc = e2(H - fh), yf = -D / 2 + 9.5, yb = D / 2 - ant, Dc = e2(yb - yf), yc = (yf + yb) / 2, cw = W - 2.4, cd = Dc - 2.4, ch = Hc - 1.2, x0c = -cw / 2, yf2 = yc - cd / 2, yb2 = yc + cd / 2; // the cover's box, and the chassis 1.2 mm inside it all round
     const steel = { resin: 'steel SPCC', process: 'stamping', finish: 'spray paint', r: 1, wall: w };
-    made = [W, D, H];
+    made = [W, D0, H];
     add({ id: 'chassis', name: 'Chassis', shape: 'shell', size: [cw, cd, ch], at: [0, yc, fh + ch / 2], open: '+', ...steel, fix: 'place', order: 1, lvl: 0, main: true });
     const fx = W * .4, fy = Dc * .35, feet = [[fx, yc + fy], [-fx, yc + fy], [-fx, yc - fy], [fx, yc - fy]];
     add({ id: 'feet', name: 'Foot', shape: 'cup', size: [36, 36, fh], at: [...feet[0], fh / 2], wall: 2, open: '+', resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, qty: 4, spots: feet.slice(1).map(q => [q[0] - feet[0][0], q[1] - feet[0][1], 0]), fix: 'screws', fixQty: 1, order: 2, dir: [0, 0, -1], lvl: 1 });
@@ -693,7 +737,19 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     add({ id: 'cover', name: 'Top cover', shape: 'shell', size: [W, Dc, Hc], at: [0, yc, fh + Hc / 2], open: '-', ...steel, fix: 'screws', fixQty: 6, order: 7, lvl: 3.2, main: true });
     add({ id: 'panel', name: 'Front panel', shape: 'box', axis: 'y', size: [W, 8, Hc], r: 1, at: [0, yf - 4, fh + Hc / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: r2(4 + W * H / 1e4 * 1.2), finish: 'anodised', fix: 'screws', fixQty: 4, order: 8, dir: [0, -1, 0], lvl: 1.6 });
     add({ id: 'window', name: 'Display window', shape: 'box', axis: 'y', size: [100, yin - (yf - 8), 20], r: 2, at: [dx, (yin + yf - 8) / 2, dz], resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, parent: 'panel', through: ['panel', 'cover', 'chassis'], fix: 'adhesive', order: 9, dir: [0, -1, 0], lvl: 2.4 });
-    add({ id: 'caps', name: 'Button caps', shape: 'box', axis: 'y', size: [12, yin + D / 2, 8], r: 1, at: [kx, (yin - D / 2) / 2, kz], resin: 'aluminium 6061', process: 'CNC machined', cost: .3, finish: 'anodised', qty: 5, spots: k5, through: ['panel', 'cover', 'chassis'], fix: 'press', order: 9, dir: [0, -1, 0], lvl: 2.4 });
+    add({ id: 'caps', name: 'Button caps', shape: 'box', axis: 'y', size: [12, yin + D / 2, 8], r: 1, at: [kx, (yin - D / 2) / 2, kz], resin: 'aluminium 6061', process: 'CNC machined', cost: .3, finish: 'anodised', qty: 5, spots: k5, through: ['panel', 'cover', 'chassis'], fix: 'press', order: 9, dir: [0, -1, 0], lvl: 2.4, marks: ['play', 'pause', 'stop', 'next', 'eject'].map((k, i) => icon(k, '-y', [0, 0], 3.8, { spot: i, how: 'laser', colour: INKD })) });
+    // the power button above the tray; on a full-width one the volume knob on its encoder and the headphone socket between the tray and the display
+    const zp = r1(fh + Hc * .76), xp = -W / 2 + 22, pf = -D / 2 + 1.5, TH = ['panel', 'cover', 'chassis'];
+    if (zp - 8 > zf + so + cm[2]) { elec('button', { name: 'Tact switch (power)', size: [6, 3.5, 6], at: [xp, yin + 1.75, zp], parent: 'chassis', order: 4, dir: [0, -1, 0], lvl: .6 });
+      add({ id: 'power', name: 'Power button', shape: 'cyl', axis: 'y', look: 'keymetal', colour: '#d5d8db', size: [13, yin + D / 2, 13], at: [xp, (yin - D / 2) / 2, zp], resin: 'aluminium 6061', process: 'CNC machined', cost: .4, finish: 'anodised', through: TH, fix: 'press', order: 9, dir: [0, -1, 0], lvl: 2.4, marks: [icon('power', '-y', [0, 0], 5.4, { how: 'laser', colour: INKD })] });
+      mark('panel', logo('-y', [xp + 13, zp - fh - Hc / 2], 5.2, { how: 'laser', colour: INKD, align: 'left' })); }
+    mark('panel', { kind: 'line', face: '-y', at: [0, -Hc / 2 + 5], h: .5, w: W - 16, how: 'engraved', colour: '#7b7f84' });
+    if (kn) { const xl = lx + cm[0] / 2, xr = dx - 50, xj = r1(xl + 22), xk = r1((xj + 8 + xr) / 2), zk = r1(fh + Hc * .5), kd = e2(Math.min(44, Hc * .56, (xr - xj) * .6));
+      elec('jack', { size: [8, 14, 8], at: [xj, pf + 7, zk], through: TH, fix: 'press', order: 4, dir: [0, -1, 0], lvl: 1.9 }); elec('hpamp', { at: [px - pw * .05, py + pd * .22, top + .5], parent: 'pcb', order: 3, lvl: 1.3 });
+      elec('encoder', { at: [xk, pf + 10, zk], through: TH, fix: 'press', order: 4, dir: [0, -1, 0], lvl: 1.9 });
+      add({ id: 'knob', name: 'Volume knob', shape: 'cyl', axis: 'y', look: 'knob', colour: '#d5d8db', size: [kd, kn + 1.4, kd], at: [xk, pf - (kn + 1.4) / 2, zk], resin: 'aluminium 6061', process: 'CNC machined', cost: 1.8, finish: 'anodised', fix: 'press', order: 10, dir: [0, -1, 0], lvl: 3.4 });
+      mark('panel', { kind: 'ticks', face: '-y', at: [xk, zk - fh - Hc / 2], h: kd + 8, w: 2, n: 31, from: -140, to: 140, how: 'laser', colour: INKD }, icon('headphones', '-y', [xj, zk - fh - Hc / 2 + 12], 5, { how: 'laser', colour: INKD }), { kind: 'ring', face: '-y', at: [xj, zk - fh - Hc / 2], h: 13, w: .5, how: 'laser', colour: INKD }); }
+    mark('cover', { kind: 'text', text: 'LINE OUT', face: '+y', at: [-(px + pw * .25), top + 7 + 12 - fh - Hc / 2], h: 2.6 }, { kind: 'text', text: 'AC 100-240 V', face: '+y', at: [-(x0c + w + 6 + 130), zf + so + 20 + 16 - fh - Hc / 2], h: 2.6 });
     const st = (cx, cy, hw, hd) => [[cx - hw, cy - hd], [cx + hw, cy - hd], [cx + hw, cy + hd], [cx - hw, cy + hd]], so12 = [...st(px0, py0, 44, 24), ...st(lx, lyc + 6, 68, 58), ...st(px, py, pw / 2 - 5, pd / 2 - 5)];
     add({ id: 'standoffs', name: 'Standoff, M3 × 6, pressed into the chassis', shape: 'cyl', size: [5.5, 5.5, so], at: [...so12[0], zf + so / 2], resin: 'bought in', process: 'bought in', cost: .04, qty: 12, spots: so12.slice(1).map(q => [q[0] - so12[0][0], q[1] - so12[0][1], 0]), fix: 'press', order: 2, lvl: .6 });
     screw('screws-floor', 'Screw, M3 × 10 (supply, loader and board, up through the chassis and its standoffs)', 3, 10, 'z', so12.map(q => [...q, fh + 5]), { through: ['chassis', 'pcb'], dir: [0, 0, -1], lvl: 2 });
@@ -701,6 +757,7 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     screw('screws-vfd', 'Screw, M3 × 6 (display)', 3, 6, 'y', [[dx - 52.5, yf + 3, dz], [dx + 52.5, yf + 3, dz]], { through: ['cover', 'chassis'], dir: [0, -1, 0], lvl: 1.2 });
     screw('screws-panel', 'Screw, M3 × 8 (front panel)', 3, 8, 'y', [[-W * .45, yin - .3 - 4, fh + 8], [W * .45, yin - .3 - 4, fh + 8], [-W * .45, yin - .3 - 4, H - 8], [W * .45, yin - .3 - 4, H - 8]], { through: ['cover', 'chassis'], dir: [0, 1, 0], lvl: 1.2 });
     screw('screws-cover', 'Screw, M3 × 6 (cover)', 3, 6, 'x', [-1, 1].flatMap(sx => [-.3, 0, .3].map(k => [sx * (W / 2 - 3), yc + k * Dc, fh + Hc * .5])), { through: ['cover', 'chassis'], dir: [1, 0, 0], lvl: 3.6 });
+    if (kn) back(kn / 2);
   } else if (arch === 'cassette') {
     // a portable cassette player standing up: the transport behind a clear door in the front, two AA cells beside it, the board on three
     // bosses behind both, the keys through the top, the headphone jack on top and the volume wheel through the right side, a belt clip
@@ -718,19 +775,23 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     elec('jack', { at: [W / 2 - w - 14, kyc + 2, Hs - 7], order: 5, dir: [0, 0, 1], lvl: .8 });
     elec('pot', { size: [6, 6, 16], at: [W / 2 - 3, kyc + 3, Hs * .7], through: ['back', 'front'], order: 5, dir: [1, 0, 0], lvl: .8 });
     elec('button', { name: 'Tact switches (play, stop, rewind, fast-forward, record)', qty: 5, spots: [1, 2, 3, 4].map(i => [i * kw / 5, 0, 0]), at: [kx - kw * .4, kyc, kz0 - .1 - 1.75], order: 5, dir: [0, 0, 1], lvl: .6 });
-    add({ id: 'keys', name: 'Keys', shape: 'shell', size: [kw, 8, H - kz0], r: 1.5, at: [kx, kyc, (H + kz0) / 2], wall: 1.5, open: '-', resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, through: ['back', 'front'], fix: 'place', order: 6, dir: [0, 0, 1], lvl: 1.4 });
+    add({ id: 'keys', name: 'Keys', pad: { cols: 5, rows: 1, accent: '#e0562f', accentAt: 4, icons: ['play', 'stop', 'prev', 'next', 'record'] }, shape: 'shell', size: [kw, 8, H - kz0], r: 1.5, at: [kx, kyc, (H + kz0) / 2], wall: 1.5, open: '-', resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, through: ['back', 'front'], fix: 'place', order: 6, dir: [0, 0, 1], lvl: 1.4 });
     add({ id: 'front', name: 'Front housing', shape: 'shell', axis: 'y', size: [W, df, Hs], r: 6, at: [0, (y0 + ym) / 2, Hs / 2], wall: w, open: '+', resin: 'ABS', finish: 'SPI B-1 (semi-gloss)', draft: 1, undercuts: 1, fix: 'snap', order: 7, dir: [0, -1, 0], lvl: 2.6, main: true });
-    add({ id: 'door', name: 'Cassette door with window', shape: 'box', axis: 'y', size: [ms[0] - 16, w, ms[2] - 12], r: 3, at: [mx, y0 + w / 2, mz], resin: 'PC clear', finish: 'SPI A-2 (high gloss)', draft: .5, undercuts: 1, through: ['front'], fix: 'snap', order: 8, dir: [0, -1, 0], lvl: 3.4 });
+    add({ id: 'door', name: 'Cassette door with window', shape: 'box', axis: 'y', size: [ms[0] - 16, w, ms[2] - 12], r: .8, at: [mx, y0 + w / 2, mz], resin: 'PC clear', finish: 'SPI A-2 (high gloss)', draft: .5, undercuts: 1, through: ['front'], fix: 'snap', order: 8, dir: [0, -1, 0], lvl: 3.4 });
     add({ id: 'clip', name: 'Belt clip', shape: 'box', axis: 'y', size: [36, 2.5, 50], r: 3, at: [0, D / 2 - 1.25, Hs * .55], resin: 'POM (acetal)', finish: 'SPI C-1 (matte)', draft: 1, fix: 'screws', fixQty: 2, order: 9, dir: [0, 1, 0], lvl: 2.6 });
     const b3 = [[-(bw / 2 - 5), pz + bh / 2 - 5], [bw / 2 - 5, pz + bh / 2 - 5], [0, pz - bh / 2 + 4]];
     boss('back', b3.map(q => [q[0], by + .5, q[1]]), 2);
     screw('screws-board', 'Screw, M2 × 5 (board)', 2, 5, 'y', b3.map(q => [q[0], by - .5 - 1 + 2.5, q[1]]), { parent: 'pcb', through: ['pcb'], dir: [0, -1, 0], lvl: 1 });
     screw('screws-deck', 'Screw, M2 × 18 (transport)', 2, 18, 'y', [[mx - ms[0] / 2 + 4, y0 + .6 + 9, mz], [mx + ms[0] / 2 - 4, y0 + .6 + 9, mz], [mx, y0 + .6 + 9, mz + ms[2] / 2 - 3]], { dir: [0, 1, 0], lvl: 2 });
     screw('screws-clip', 'Screw, M2 × 4 countersunk (belt clip)', 2, 4, 'y', [[-10, D / 2 - 2, Hs * .55 + 15], [10, D / 2 - 2, Hs * .55 + 15]], { through: ['clip'], dir: [0, 1, 0], lvl: 3.2 });
+    const dr = mx + (ms[0] - 16) / 2, fr = W / 2 - 5 - dr, z0 = mz - (ms[2] - 12) / 2; // the front right of the door, and what is under it
+    if (fr > 30) mark('front', logo('-y', [dr + 6, Hs / 2 - 13], Math.min(3.1, fr * .07), { colour: INKD, align: 'left' }), { kind: 'text', text: 'STEREO', face: '-y', at: [dr + 6, Hs / 2 - 19], h: 2, colour: '#8a857a', align: 'left' });
+    if (z0 > 14) ['#e0562f', '#e3a23c', '#3f7f86'].forEach((colour, i) => mark('front', { kind: 'line', face: '-y', at: [0, z0 - 5.4 - i * 2.4 - Hs / 2], h: 1.7, w: W - 14, colour }));
+    mark('back', icon('headphones', '+z', [W / 2 - w - 25, kyc + 2 - (ym + yb) / 2], 4, { colour: INKD }), { kind: 'ticks', flat: true, face: '+x', at: [kyc + 3 - (ym + yb) / 2 + 6, Hs * .7 - Hs / 2], h: 14, w: 2, n: 11, rot: 90, colour: INKD });
   } else if (arch === 'speaker') {
     // a powered bookshelf speaker: an MDF cabinet open at the front, closed by the baffle that carries the woofer and tweeter behind a
     // grille; the amplifier board stands on standoffs off the back, with the mains inlet, line input, volume and bass port through the back
-    const W = num(dims.w, 130, 400, 170), D = num(dims.d, 190, 450, 230), H = num(dims.h, 220, 600, 280), t = 15, bf = 18, gr = 10, kn = 16, zb = 2, Hs = H - zb, y0 = -D / 2, yb = D / 2 - kn, cdp = e2(yb - y0 - gr - bf), rad = radio === 'none' ? 'mcu' : radio === 'wifi' ? 'wifi' : 'ble';
+    const W = num(dims.w, 130, 400, 170), D = num(dims.d, 190, 450, 230), H = num(dims.h, 220, 600, 280), t = 15, bf = 18, gr = 16, zb = 2, Hs = H - zb, y0 = -D / 2, yb = D / 2, cdp = e2(yb - y0 - gr - bf), rad = radio === 'none' ? 'mcu' : radio === 'wifi' ? 'wifi' : 'ble';
     const area = 2 * (W * Hs + D * Hs + W * D) / 1e6, wd = Math.max(70, Math.min(130, W - 34, Hs - 2 * t - 100)), tz = H - t - 46, wz = Math.max(zb + t + 5 + wd / 2, Math.min(zb + Hs * .36, tz - 45 - wd / 2 - 5)); // the tweeter at the top, the woofer below it with 5 mm between
     made = [W, D, H];
     add({ id: 'cab', name: 'Cabinet', shape: 'shell', axis: 'y', size: [W, cdp, Hs], r: 3, at: [0, yb - cdp / 2, zb + Hs / 2], wall: t, open: '-', resin: 'MDF', process: 'CNC routed', cost: r2(4.5 + area * 11), finish: 'none', fix: 'glue', order: 1, lvl: 0, main: true });
@@ -744,15 +805,20 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     front('amp2', -W * .16, pz - bhh * .18); front(rad, W * .15, pz + bhh * .27); front('dac', W * .16, pz - bhh * .13); front('reg', -W * .2, pz + bhh * .3);
     elec('iec', { at: [-W * .2, yb - 10, zb + t + 16], parent: 'cab', fix: 'snap', order: 3, dir: [0, 1, 0], lvl: 1.2 });
     elec('rca', { at: [W * .12, yb - 7, zb + t + 14], parent: 'cab', fix: 'press', order: 3, dir: [0, 1, 0], lvl: 1.2 });
-    elec('encoder', { at: [W * .12, yb - 10, zb + t + 34], through: ['cab'], fix: 'press', order: 3, dir: [0, 1, 0], lvl: 1.2 });
-    add({ id: 'knob', name: 'Volume knob', shape: 'cyl', axis: 'y', size: [24, kn, 24], at: [W * .12, yb + kn / 2, zb + t + 34], resin: 'aluminium 6061', process: 'CNC machined', cost: 1.2, finish: 'anodised', fix: 'press', order: 9, lvl: 5.4 });
     const pl = Math.min(110, cdp - 30), pdia = Math.min(50, W - 2 * t - 50);
     add({ id: 'port', name: 'Bass port tube', shape: 'ring', axis: 'y', size: [pdia, pl, pdia], wall: 2.5, at: [-W / 2 + t + 8 + pdia / 2, yb - pl / 2, H - t - 8 - pdia / 2], resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, through: ['cab'], fix: 'glue', order: 4, lvl: 6 });
     add({ id: 'baffle', name: 'Baffle', shape: 'box', axis: 'y', size: [W, bf, Hs], r: 3, at: [0, y0 + gr + bf / 2, zb + Hs / 2], resin: 'MDF', process: 'CNC routed', cost: r2(1.5 + W * Hs / 1e6 * 11), finish: 'none', fix: 'glue', order: 6, dir: [0, -1, 0], lvl: 1.2 });
     const wdep = Math.min(70, cdp - t - 70), yf = y0 + gr, wb = e2(wd * .82); // each driver's flange lies on the baffle's face, its body goes through
     elec('woofer', { axis: 'y', size: [wd, wdep, wd], flange: { body: wb, t: 4, end: '-' }, at: [0, yf - 4 + wdep / 2, wz], parent: 'baffle', through: ['baffle'], fix: 'screws', fixQty: 4, order: 7, dir: [0, -1, 0], lvl: 1.8 });
     elec('tweeter', { axis: 'y', size: [80, 40, 80], flange: { body: 60, t: 3, end: '-' }, at: [0, yf - 3 + 20, tz], parent: 'baffle', through: ['baffle'], fix: 'screws', fixQty: 4, order: 7, dir: [0, -1, 0], lvl: 1.8 });
-    add({ id: 'grille', name: 'Grille (cloth on a frame)', shape: 'shell', axis: 'y', size: [W - 4, gr, Hs - 4], r: 3, at: [0, y0 + gr / 2, zb + Hs / 2], wall: 2, open: '+', resin: 'ABS', finish: 'none', draft: 1, fix: 'press', order: 10, dir: [0, -1, 0], lvl: 2.8 });
+    // on the front: a turned ring round the woofer, the volume knob on its encoder in the bottom corner clear of it, and the power light
+    const xk = W / 2 - 22, zk = zb + t + 8, kd = e2(Math.min(26, 2 * (Math.hypot(xk, wz - zk) - wd / 2 - 6)));
+    add({ id: 'trim', name: 'Woofer trim ring', shape: 'ring', axis: 'y', size: [wd + 6.4, 5, wd + 6.4], wall: 3, at: [0, yf - 2.5, wz], look: 'satin', colour: '#b8bbbf', resin: 'aluminium 6061', process: 'CNC machined', cost: 1.9, finish: 'anodised', fix: 'adhesive', order: 8, dir: [0, -1, 0], lvl: 2.8 });
+    elec('encoder', { at: [xk, yf + 10, zk], parent: 'baffle', through: ['baffle'], fix: 'press', order: 7, dir: [0, -1, 0], lvl: 1.6 });
+    add({ id: 'knob', name: 'Volume knob', shape: 'cyl', axis: 'y', look: 'knob', colour: '#c8cbcf', size: [kd, gr, kd], at: [xk, yf - gr / 2, zk], resin: 'aluminium 6061', process: 'CNC machined', cost: 1.2, finish: 'anodised', fix: 'press', order: 9, dir: [0, -1, 0], lvl: 3.2 });
+    pipe('light', 'Light pipe (power)', 'y', 3, bf + .4, [-W / 2 + 16, yf + bf / 2, zk], ['baffle'], { dir: [0, -1, 0], lvl: 2.2 }); elec('led', { size: [2, .6, 2], at: [-W / 2 + 16, yf + bf + .3 + .3, zk], parent: 'baffle', fix: 'adhesive', order: 5, dir: [0, -1, 0], lvl: .8 });
+    mark('baffle', { kind: 'ticks', face: '-y', at: [xk, zk - zb - Hs / 2], h: kd + 7, w: 1.8, n: 21, from: -135, to: 135 }); if (W >= 150) mark('baffle', logo('-y', [-W / 2 + 22, zk - zb - Hs / 2], 3.6, { align: 'left' }));
+    mark('cab', { kind: 'text', text: 'LINE IN', face: '+y', at: [-W * .12, zb + t + 25 - zb - Hs / 2], h: 2.6 }, { kind: 'text', text: 'AC 100-240 V', face: '+y', at: [W * .2, zb + t + 31 - zb - Hs / 2], h: 2.6 });
     const so4 = [[-(bw / 2 - 5), pz - bhh / 2 + 5], [bw / 2 - 5, pz - bhh / 2 + 5], [bw / 2 - 5, pz + bhh / 2 - 5], [-(bw / 2 - 5), pz + bhh / 2 - 5]], sol = yb - t - (py + .8);
     add({ id: 'standoffs', name: `Standoff, M3 × ${Math.round(sol)}, threaded into the back`, shape: 'cyl', axis: 'y', size: [5.5, sol, 5.5], at: [so4[0][0], py + .8 + sol / 2, so4[0][1]], resin: 'bought in', process: 'bought in', cost: .05, qty: 4, spots: so4.slice(1).map(q => [q[0] - so4[0][0], 0, q[1] - so4[0][1]]), fix: 'press', order: 2, lvl: 4.2 });
     screw('screws-board', 'Screw, M3 × 6 (amplifier board)', 3, 6, 'y', so4.map(q => [q[0], py - .8 - 1 + 3, q[1]]), { parent: 'pcb', through: ['pcb'], dir: [0, -1, 0], lvl: 5 });
@@ -782,7 +848,7 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     elec('dcjack', { at: [bx + 40, D / 2 - 7, onb + 5.5], parent: 'pcb', order: 3, dir: [0, 1, 0], lvl: .8 });
     const kx = -W / 2 + 40, ky = -D / 2 + t + 12, keys = [[16, 0, 0], [32, 0, 0]];
     elec('button', { name: 'Speed and start switches (33, 45, start)', qty: 3, spots: keys, at: [kx, ky, ceil - .3 - 1.75], parent: 'plinth', order: 4, lvl: .8 });
-    add({ id: 'caps', name: 'Button caps', shape: 'cyl', size: [11, 11, t + 3.3], at: [kx, ky, ceil - .3 + (t + 3.3) / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: .3, finish: 'anodised', qty: 3, spots: keys, through: ['plinth'], fix: 'press', order: 9, lvl: 1.2 });
+    add({ id: 'caps', name: 'Button caps', shape: 'cyl', look: 'keymetal', colour: '#c8cbcf', marks: ['33', '45', ''].map((k, i) => (k ? { kind: 'text', text: k, face: '+z', at: [0, 0], h: 3.2, spot: i, how: 'laser', colour: INKD } : icon('play', '+z', [0, 0], 4.6, { spot: i, how: 'laser', colour: INKD }))), size: [12, 12, t + 3.3], at: [kx, ky, ceil - .3 + (t + 3.3) / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: .3, finish: 'anodised', qty: 3, spots: keys, through: ['plinth'], fix: 'press', order: 9, lvl: 1.2 });
     add({ id: 'platter', name: 'Platter', look: 'platter', shape: 'ring', size: [pd, pd, pt], wall: (pd - 7.4) / 2, at: [px, 0, zt + 4 + pt / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: 14, finish: 'brushed', fix: 'place', order: 5, lvl: 1.6 });
     add({ id: 'mat', name: 'Platter mat (felt)', look: 'mat', colour: '#1d1e20', shape: 'ring', size: [pd - 6, pd - 6, 3], wall: (pd - 6 - 7.4) / 2, at: [px, 0, zt + 4 + pt + 1.5], resin: 'EVA foam', process: 'die cut', fix: 'place', order: 6, lvl: 2.2 });
     // the tonearm: a turned base and column, the bearing on it, and an S-shaped tube from the bearing's face to the headshell, with a stub and
@@ -815,6 +881,18 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     screw('screws-top', 'Screw, M3 × 16 (bearing, motor, pillar)', 3, 16, 'z', [...tri.map(q => [px + q[0] * 9, q[1] * 9, zt - 8]), [mx - 9, my, zt - 8], [mx + 9, my, zt - 8], ...tri.map(q => [ax + q[0] * pr, ay + q[1] * pr, zt - 2])], { through: ['plinth'], lvl: 1.8 });
     screw('screws-cart', 'Screw, M2.5 × 8 (cartridge)', 2.5, 8, 'z', [[cx - 6.35, cy, az - 1.5], [cx + 6.35, cy, az - 1.5]], { through: ['headshell'], lvl: 3 });
     screw('screws-hinge', 'Screw, M3 × 30 (hinges)', 3, 30, 'z', [[W * .32 - 9, D / 2 - 3, zt + 7], [W * .32 + 9, D / 2 - 3, zt + 7], [-W * .32 - 9, D / 2 - 3, zt + 7], [-W * .32 + 9, D / 2 - 3, zt + 7]], { through: ['hinge'], dir: [0, 1, 0], lvl: 2.4 });
+    // the pitch slider at the front right with its scale; the arm's rest and its lift lever; the centre for 45s in its corner; the power light
+    const sx = W / 2 - 24, sy = -D / 2 + 86, metal = { look: 'satin', colour: '#c3c6ca', resin: 'aluminium 6061', process: 'CNC machined', finish: 'anodised' };
+    elec('pot', { name: 'Pitch slider (potentiometer)', size: [9, 96, 9], at: [sx, sy, ceil - .3 - 4.5], parent: 'plinth', fix: 'screws', fixQty: 2, order: 2, lvl: .8 });
+    screw('screws-pitch', 'Screw, M3 × 16 (pitch slider)', 3, 16, 'z', [[sx, sy - 42, zt - 8], [sx, sy + 42, zt - 8]], { through: ['plinth'], lvl: 1.8 });
+    add({ id: 'pitch', name: 'Pitch slider plate', shape: 'box', size: [26, 104, 1.4], r: 3, at: [sx, sy, zt + .7], look: 'soft', colour: '#1a1b1d', resin: 'aluminium 6061', process: 'stamping', finish: 'anodised', fix: 'adhesive', order: 8, lvl: 2, marks: [{ kind: 'ticks', flat: true, face: '+z', at: [8, 0], h: 76, w: 4, n: 21, rot: 90 }, { kind: 'text', text: '+', face: '+z', at: [-8, -38], h: 3.4 }, { kind: 'text', text: '-', face: '+z', at: [-8, 38], h: 3.4 }, { kind: 'text', text: '0', face: '+z', at: [-8, 0], h: 2.8 }] });
+    add({ id: 'pitchstem', name: 'Pitch slider stem', shape: 'box', size: [2.4, 6, t + .3 + 3.4], r: .4, at: [sx, sy, ceil - .3 + (t + .3 + 3.4) / 2], resin: 'POM (acetal)', finish: 'none', draft: 1, through: ['plinth', 'pitch'], fix: 'press', order: 8, lvl: 2.4 });
+    add({ id: 'pitchcap', name: 'Pitch slider knob', shape: 'box', size: [15, 10, 6], r: 1.6, at: [sx, sy, zt + 3.4 + 3], ...metal, cost: .5, fix: 'press', order: 9, lvl: 3, marks: [{ kind: 'line', face: '+z', at: [0, 0], h: .8, w: 13, colour: '#e0562f' }] });
+    add({ id: 'rest', name: 'Tonearm rest', shape: 'cyl', form: { kind: 'turn', axis: 'z', pts: rounded([[0, 0], [7, 0], [7, 3, 1.2], [3, 4.5, 1.5], [3, az - zt - 9, .8], [5.5, az - zt - 7, .8], [5.5, az - zt - 5, .8], [0, az - zt - 5]]) }, at: [ax + 5, ay - 66, zt], ...metal, cost: .8, fix: 'press', order: 6, lvl: 1.6 });
+    add({ id: 'cue', name: 'Arm lift lever', shape: 'box', form: { kind: 'sweep', path: [[ax + 25.1, ay - 6, zt + 3.6], [ax + 30, ay - 10, zt + 7], [ax + 33, ay - 20, zt + 15], [ax + 33, ay - 30, zt + 18]], sec: [4.4, 3], r: 1.4, up: [0, 0, 1], ends: 'round', taper: [[0, 1, 1], [.7, .8, 1], [1, 1.5, 1]] }, ...metal, cost: .5, fix: 'press', order: 6, lvl: 2 });
+    add({ id: 'adapter', name: '45 rpm centre', shape: 'cyl', form: { kind: 'turn', axis: 'z', pts: rounded([[0, 0], [19, 0, .8], [19, 5, 1], [14, 8, 2], [3.7, 8, .5], [3.7, 5], [0, 5]]) }, at: [W / 2 - 68, -D / 2 + 30, zt], ...metal, cost: 1.1, fix: 'place', order: 9, lvl: 2 });
+    pipe('light', 'Light pipe (power)', 'z', 3, t + .6, [kx - 13, ky, ceil + t / 2], ['plinth'], { lvl: 1.8 }); elec('led', { size: [2, 2, .6], at: [kx - 13, ky, ceil - .3 - .3], parent: 'plinth', fix: 'adhesive', order: 4, lvl: .8 });
+    mark('plinth', logo('-y', [0, 0], Math.min(7, ph * .13), { how: 'laser', colour: '#e6d3b8' }));
   } else if (arch === 'headphones') {
 
     // over-ear Bluetooth headphones: a leather-wrapped band sprung over the head with a soft cushion under it, a steel arm down each side to a
@@ -836,53 +914,59 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
       add({ id: `pad-${k}`, name: `Ear pad, ${side} (memory foam in PU leather)`, shape: 'box', form: { kind: 'sweep', closed: true, path: superArc(cw / 2 - 9.2, ch / 2 - 9.2, 2.2, 0, 2 * Math.PI * 35 / 36, 35).map(q => [sx * (inner - 10.5), q[0], zc + q[1]]), sec: [21, 20.4], r: 9.2, up: [1, 0, 0] }, look: 'leather', colour: '#26272a', resin: 'EVA foam', process: 'die cut', fix: 'snap', order: 8, dir: [-sx, 0, 0], lvl: 2.4 });
       add({ id: `fork-${k}`, name: `Fork, ${side}`, shape: 'box', form: { kind: 'sweep', path: superArc(cw / 2 + 3.4, ch / 2 + 5, 2.15, 0, Math.PI, 26).map(q => [X, q[0], zc + q[1]]), sec: [10.5, 4.8], r: 2.2, up: [1, 0, 0], ends: 'round', taper: [[0, 1.25, 1], [.1, .8, 1], [.38, .8, 1], [.5, 1.2, 1.1], [.62, .8, 1], [.9, .8, 1], [1, 1.25, 1]] }, look: 'satin', colour: '#b9bcc0', resin: 'zinc (Zamak 3)', process: 'die casting', finish: 'none', draft: 1, fix: 'screws', fixQty: 2, order: 5, dir: [0, 0, 1], lvl: 1 });
       add({ id: `slider-${k}`, name: `Slider arm, ${side}`, shape: 'box', size: [3.4, 11, zb - yt + .1], r: 1.4, at: [X, 0, (zb + yt) / 2], look: 'satin', colour: '#c9ccd0', resin: 'stainless 304', process: 'stamping', finish: 'brushed', fix: 'press', order: 5, dir: [0, 0, 1], lvl: 2 });
-      add({ id: `plate-${k}`, name: `Cover plate, ${side}`, shape: 'cyl', form: { kind: 'turn', axis: 'x', oval: [1, ch / cw], pts: (q => sx < 0 ? q.map(v => [v[0], -v[1]]) : q)(rounded([[0, -cp / 2], [cw * .275, -cp / 2], [cw * .275, cp / 2, .5], [cw * .235, cp / 2, .4], [cw * .225, cp / 2 - .45, .3], [0, cp / 2 - .45]], { n: 4 })) }, at: [sx * (ox + cp / 2), 0, zc], look: 'satin', colour: '#c4c7cb', resin: 'aluminium 6061', process: 'CNC machined', cost: .7, finish: 'brushed', fix: 'adhesive', order: 9, dir: [sx, 0, 0], lvl: 2.6 });
+      add({ id: `plate-${k}`, name: `Cover plate, ${side}`, shape: 'cyl', form: { kind: 'turn', axis: 'x', oval: [1, ch / cw], pts: (q => sx < 0 ? q.map(v => [v[0], -v[1]]) : q)(rounded([[0, -cp / 2], [cw * .275, -cp / 2], [cw * .275, cp / 2, .5], [cw * .235, cp / 2, .4], [cw * .225, cp / 2 - .45, .3], [0, cp / 2 - .45]], { n: 4 })) }, at: [sx * (ox + cp / 2), 0, zc], look: 'panel', colour: '#cfd2d5', resin: 'aluminium 6061', process: 'CNC machined', cost: .7, finish: 'brushed', fix: 'adhesive', order: 9, dir: [sx, 0, 0], lvl: 2.6 });
     }
-    const rx = ox - w - 6, pz = zc, bh = ch - 2 * w - 34; // the board stands in the right cup on two bosses, parts on its inner face, the buttons on its outer face
+    const rx = ox - w - 6, pz = zc, bh = e2(ch - 2 * w - 27); // the board stands in the right cup on two bosses, parts on its inner face, the buttons on its outer face
     add({ id: 'pcb', name: 'Main board', shape: 'pcb', axis: 'x', size: [1.2, cw - 2 * w - 26, bh], r: 8, at: [rx, 0, pz], fix: 'screws', fixQty: 2, order: 3, parent: 'cup-r', lvl: .8 });
     const side = (k, y, z, o = {}) => { const e = ELEC[k].size; elec(k, { size: [e[2], e[1], e[0]], at: [rx - .6 - e[2] / 2, y, z], parent: 'pcb', order: 3, lvl: .8, ...o }); };
-    const rad = radio === 'wifi' ? 'wifi' : 'ble'; side(rad, 0, pz + 12); side('charger', -10, pz - 10); side('reg', 6, pz - 10); side('mic', 13, pz - 20); side('hpamp', -6, pz - 20);
+    const rad = radio === 'wifi' ? 'wifi' : 'ble'; side(rad, 0, pz + 12); side('charger', -10, pz - 10); side('reg', 6, pz - 10); side('mic', 13, pz - 20); side('hpamp', -14, pz - 20);
     elec('usbc', { size: [3.2, 9, 7.5], at: [rx - .6 - 1.6, 0, zc - ch / 2 + w + 3.6], parent: 'cup-r', fix: 'adhesive', order: 3, dir: [0, 0, -1], lvl: .8 });
-    elec('button', { name: 'Tact switches (power, volume up, volume down)', qty: 3, size: [3.5, 6, 6], at: [rx + .6 + 1.75, -10, pz - 8], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
-    elec('led', { size: [.6, 2, 2], at: [rx + .6 + .3, 12, pz - 16], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
+    const kz = r1(zc - Math.min(ch * .275 + 6.4, bh / 2 - 3.2)), k3 = [[0, 10, 1.6], [0, 20, 0]]; // three buttons in a shallow arc under the cover plate
+    elec('button', { name: 'Tact switches (volume down, play, volume up)', qty: 3, spots: k3.map(q => [0, q[1], -q[2]]), size: [3.5, 6, 6], at: [rx + .6 + 1.75, -10, kz + 1.6], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
+    elec('led', { size: [.6, 2, 2], at: [rx + .6 + .3, 17, kz + 3], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
     const lx = -(ox - w - .4), mA = fitCell(mah || 600, [cw - 2 * w - 20, ch - 2 * w - 22, 8], Boolean(mah)), cell = cellOf(mA), bs = [cell.size[2], cell.size[0], cell.size[1]];
     add({ id: 'battery', name: `Li-ion cell, ${mA} mAh`, shape: 'box', size: bs, at: [lx + bs[0] / 2, 0, zc], resin: 'bought in', process: 'bought in', cost: cell.cost, fix: 'adhesive', order: 2, parent: 'cup-l', elec: { kind: 'battery', mah: mA }, dir: [-1, 0, 0], lvl: .8 });
-    const bzs = [pz + bh / 2 - 4, pz - bh / 2 + 4], yy = cw / 2 + 1.6;
+    const bzs = [pz + bh / 2 - 4, pz - 8], yy = cw / 2 + 1.6;
     boss('cup-r', bzs.map(z => [rx + .6, 0, z]), 2);
     screw('screws-board', 'Screw, M2 × 5 (board)', 2, 5, 'x', bzs.map(z => [rx + 1.1, 0, z]), { parent: 'pcb', through: ['pcb'], dir: [-1, 0, 0], lvl: 1.2 });
     screw('screws-pivot', 'Shoulder screw, M2 × 6 (fork pivots)', 2, 6, 'y', [[-xs, yy, zc], [-xs, -yy, zc], [xs, yy, zc], [xs, -yy, zc]], { through: ['cup-l', 'cup-r'], dir: [0, 1, 0], lvl: 2.2 });
     screw('screws-band', 'Screw, M2 × 6 (band to the arms)', 2, 6, 'z', [[-xs, 0, zb], [xs, 0, zb]], { through: [], lvl: 3.6 });
+    const kl = ox + .9 - (rx + .6 + 3.5); add({ id: 'keys', name: 'Buttons', shape: 'cyl', axis: 'x', look: 'key', colour: '#3a3c40', size: [kl, 6.4, 6.4], at: [ox + .9 - kl / 2, -10, kz + 1.6], resin: 'silicone (LSR)', process: 'LSR moulding', qty: 3, spots: k3.map(q => [0, q[1], -q[2]]), through: ['cup-r'], fix: 'press', order: 7, dir: [1, 0, 0], lvl: 2, marks: ['minus', 'play', 'plus'].map((k, i) => icon(k, '+x', [0, 0], 3.2, { spot: i })) });
+    const ll = ox - (rx + .6 + .6); pipe('light', 'Light pipe (charge)', 'x', 1.8, ll, [ox - ll / 2, 17, kz + 3], ['cup-r'], { dir: [1, 0, 0], lvl: 2 });
+    for (const k of ['l', 'r']) { mark(`plate-${k}`, logo(k === 'l' ? '-x' : '+x', [0, 0], cw * .034, { how: 'laser', colour: '#4c4f53', lift: -.45 })); mark(`baffle-${k}`, { kind: 'text', text: k.toUpperCase(), face: k === 'l' ? '+x' : '-x', at: [0, 0], h: 17, colour: '#e9e7e1' }); for (const f of ['-y', '+y']) void f; mark(`slider-${k}`, ...[-1, 1].flatMap(sx => [0, 1, 2, 3].map(i => ({ kind: 'line', face: sx < 0 ? '-x' : '+x', at: [0, (i - 1.5) * 2.4], h: .5, w: 5, how: 'engraved', colour: '#6f7276' })))); }
   } else if (arch === 'smartspeaker') {
     // a smart speaker: a round base on its foot holding the main board on three bosses, the Wi-Fi module, the amplifier and the DC input; a
     // fabric grille with the up-firing driver hung under its top; a light ring that shows all the way round; and a top cap with its board
     // of four microphones, the ring's LEDs and the buttons, whose caps come through the top
-    const D = num(dims.w, 80, 200, 100), H = num(dims.h, 100, 260, 152), w = 2, zb = 1.5, hb = Math.round((H - zb) * .3), ht = 22, hg = e2(H - zb - hb - ht - 3), sd = Math.min(76, D - 16), z1 = zb + hb, z2 = z1 + hg;
-    made = [D, D, H];
+    const D = num(dims.w, 80, 200, 100), H0 = num(dims.h, 100, 260, 152), up = .8, H = r1(H0 - up), w = 2, zb = 1.5, hb = Math.round((H - zb) * .3), ht = 22, hg = e2(H - zb - hb - ht - 3), sd = Math.min(76, D - 16), z1 = zb + hb, z2 = z1 + hg;
+    made = [D, D, H0];
     add({ id: 'body', name: 'Base housing', shape: 'cup', size: [D, D, hb], at: [0, 0, zb + hb / 2], wall: w, open: '+', lip: { into: 'grille' }, resin: 'PC/ABS', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 1, fix: 'place', order: 1, lvl: 0, main: true });
     add({ id: 'foot', name: 'Non-slip foot', shape: 'cyl', size: [D - 14, D - 14, 1.5], at: [0, 0, .75], resin: 'silicone (LSR)', process: 'LSR moulding', fix: 'adhesive', order: 9, dir: [0, 0, -1], lvl: 1.2 });
     const pz = zb + w + 6, on = pz + .8, pr = (D - 2 * w - 4) / 2 - 4, pb = [90, 210, 330].map(a => [pr * Math.cos(a * Math.PI / 180), pr * Math.sin(a * Math.PI / 180)]);
     add({ id: 'pcb', name: 'Main board', shape: 'pcb', size: [D - 2 * w - 4, D - 2 * w - 4, 1.6], r: D, at: [0, 0, pz], fix: 'screws', fixQty: 3, order: 2, parent: 'body', lvl: .8, layers: 4 });
     elec('wifi', { at: [-D * .16, D * .06, on + ELEC.wifi.size[2] / 2], parent: 'pcb', order: 2, lvl: .8 }); elec('amp', { at: [D * .18, -D * .1, on + .4], parent: 'pcb', order: 2, lvl: .8 }); elec('reg', { at: [D * .18, D * .1, on + .5], parent: 'pcb', order: 2, lvl: .8 });
-    elec('dcjack', { at: [0, -(D / 2 - 7.5), on + 5.5], parent: 'pcb', order: 2, dir: [0, -1, 0], lvl: .8 });
+    elec('dcjack', { at: [0, D / 2 - 7.5, on + 5.5], parent: 'pcb', order: 2, dir: [0, 1, 0], lvl: .8 });
     add({ id: 'grille', name: 'Grille (fabric over a frame)', shape: 'cup', size: [D, D, hg], at: [0, 0, z1 + hg / 2], wall: w, open: '-', resin: 'ABS', finish: 'none', draft: 1, fix: 'snap', order: 4, lvl: 1.8, main: true });
     const sh = Math.min(34, hg - w - 4), sx = sd / 2 - 5;
     elec('speaker', { name: 'Speaker driver, 3 in full range 10 W', size: [sd, sd, sh], at: [0, 0, z2 - w - .3 - sh / 2], parent: 'grille', fix: 'screws', fixQty: 4, order: 3, dir: [0, 0, 1], lvl: 1.2 });
     add({ id: 'cap', name: 'Top cap', shape: 'cup', size: [D, D, ht], at: [0, 0, H - ht / 2], wall: w, open: '-', resin: 'PC/ABS', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 0, fix: 'snap', order: 6, lvl: 3, main: true });
-    const tz = H - w - 7, tn = tz + .6, k0 = [-D * .12 - 7, -D * .1 - 7], k4 = [[14, 0, 0], [14, 14, 0], [0, 14, 0]], tx = D / 2 - w - 12;
+    const tz = H - w - 7, tn = tz + .6, k0 = [-12, 0], k4 = [[24, 0, 0], [12, 12, 0], [12, -12, 0]], tx = D / 2 - w - 12;
     add({ id: 'top', name: 'Top board (microphones, lights, buttons)', shape: 'pcb', size: [D - 2 * w - 6, D - 2 * w - 6, 1.2], r: D, at: [0, 0, tz], fix: 'screws', fixQty: 2, order: 5, parent: 'cap', lvl: 2.4 });
     elec('mic', { name: 'MEMS microphones, an array of four', qty: 4, at: [D * .3, 0, tn + .5], parent: 'top', order: 5, lvl: 2.4 }); elec('led', { name: 'LEDs (RGB) for the light ring', qty: 12, at: [0, D * .36, tn + .3], parent: 'top', order: 5, lvl: 2.4 });
-    elec('button', { name: 'Tact switches (action, mic off, volume up, down)', qty: 4, spots: k4, at: [...k0, tn + 1.75], parent: 'top', order: 5, lvl: 2.4 });
+    elec('button', { name: 'Tact switches (volume down, up, mic off, action)', qty: 4, spots: k4, at: [...k0, tn + 1.75], parent: 'top', order: 5, lvl: 2.4 });
     add({ id: 'ring', name: 'Light ring', shape: 'ring', size: [D, D, 3], at: [0, 0, z2 + 1.5], wall: w + 1.6, resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, fix: 'press', order: 5, lvl: 2.2 });
-    add({ id: 'keys', name: 'Button caps', shape: 'cyl', size: [10, 10, H - (tn + 3.5)], at: [...k0, (H + tn + 3.5) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', qty: 4, spots: k4, through: ['cap'], fix: 'press', order: 7, lvl: 3.8 });
+    add({ id: 'keys', name: 'Button caps', shape: 'cyl', look: 'key', colour: '#3a3936', marks: ['minus', 'plus', 'micoff', 'dot'].map((k, i) => icon(k, '+z', [0, 0], 5.6, { spot: i })), size: [11, 11, H0 - (tn + 3.5)], at: [...k0, (H0 + tn + 3.5) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', qty: 4, spots: k4, through: ['cap'], fix: 'press', order: 7, lvl: 3.8 });
     boss('body', pb.map(q => [...q, pz - .8]), 2); boss('cap', [[-tx * .7, tx * .7, tn], [tx * .7, -tx * .7, tn]], 2);
     screw('screws-board', 'Screw, M2 × 5 (main board)', 2, 5, 'z', pb.map(q => [...q, on + 1 - 2.5]), { parent: 'pcb', through: ['pcb'], lvl: 1.4 });
     screw('screws-top', 'Screw, M2 × 5 (top board)', 2, 5, 'z', [[-tx * .7, tx * .7, tz - .6 - 1 + 2.5], [tx * .7, -tx * .7, tz - .6 - 1 + 2.5]], { parent: 'top', through: ['top'], dir: [0, 0, -1], lvl: 2 });
     screw('screws-spk', 'Screw, M3 × 8 (driver)', 3, 8, 'z', [[-sx, 0], [sx, 0], [0, -sx], [0, sx]].map(q => [...q, z2 - 4]), { through: ['grille'], lvl: 2.2 });
+    part('cap').holes = [[1, 0], [-1, 0], [0, -1], [.7, .7]].map(q => ({ at: [r1(q[0] * D * .3), r1(q[1] * D * .3), ht / 2 - w / 2], size: [1.4, 1.4, w], axis: 'z', round: true })); // a hole over each microphone
+    mark('body', logo('-y', [0, 0], Math.min(3.4, D * .031), { colour: '#4a4843' })); if (hb > 34) mark('body', { kind: 'text', text: 'DC 12 V', face: '+y', at: [0, on + 11 + 4 - zb - hb / 2], h: 2.4, colour: '#4a4843' });
   } else if (arch === 'powerbank') {
     // a power bank: a pack of 18650 cells side by side, the controller board at one end on two screws that close the shells there, USB-C in
     // and out through the end, a four-LED fuel gauge behind its window and a button under its cap, in two PC/ABS shells
-    const n = Math.round(num(mah ? mah / 3000 : undefined, 2, 4, 3)), L = num(dims.d, 110, 200, 146), w = 1.8, W = e2(Math.max(num(dims.w, 40, 100, 0), n * 18.6 + 2 * w + 3)), H = num(dims.h, 22, 40, 25), hb = e2(H / 2);
-    made = [Number(dims.w) > 0 ? num(dims.w, 40, 100, W) : W, L, H]; // a width asked for that the cells do not fit in is kept, so the size check says how much wider it came out
+    const n = Math.round(num(mah ? mah / 3000 : undefined, 2, 4, 3)), L = num(dims.d, 110, 200, 146), w = 1.8, W = e2(Math.max(num(dims.w, 40, 100, 0), n * 18.6 + 2 * w + 3)), H0 = num(dims.h, 22, 40, 25), up = H0 >= 23.5 ? .8 : 0, H = r1(H0 - up), hb = e2(H / 2);
+    made = [Number(dims.w) > 0 ? num(dims.w, 40, 100, W) : W, L, H0]; // a width asked for that the cells do not fit in is kept, so the size check says how much wider it came out
     add({ id: 'bottom', name: 'Bottom shell', shape: 'shell', size: [W, L, hb], r: 6, at: [0, 0, hb / 2], wall: w, open: '+', lip: { into: 'top' }, resin: 'PC/ABS', finish: 'MT-11010 (fine texture)', draft: 3, undercuts: 1, fix: 'place', order: 1, lvl: 0, main: true });
     const cy = -L / 2 + w + 2 + 32.5;
     add({ id: 'cells', name: `Li-ion cells, ${n} × 18650, ${n * 3000} mAh (1S${n}P)`, shape: 'box', size: [n * 18.4, 65, 18], at: [0, cy, w + .2 + 9], resin: 'bought in', process: 'bought in', cost: r2(n * 1.7), fix: 'adhesive', order: 2, parent: 'bottom', elec: { kind: 'li18650', mah: n * 3000 }, lvl: .8 });
@@ -892,17 +976,20 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     elec('usbc', { name: 'USB-C receptacles, in and out', qty: 2, spots: [[W * .4, 0, 0]], at: [-W * .2, L / 2 - w - 3.75 + .2, on + 1.6], parent: 'pcb', order: 3, dir: [0, 1, 0], lvl: 1.4 });
     elec('led', { name: 'LEDs, fuel gauge', qty: 4, at: [W * .18, py - pl * .3, on + .3], parent: 'pcb', order: 3, lvl: 1.4 });
     elec('button', { at: [W * .18, py + pl * .15, on + 1.75], parent: 'pcb', order: 3, lvl: 1.4 });
-    add({ id: 'window', name: 'Fuel gauge window', shape: 'box', size: [12, 4, w], r: 1, at: [W * .18, py - pl * .3, H - w / 2], resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, through: ['top'], fix: 'adhesive', order: 7, lvl: 4.2 });
-    add({ id: 'key', name: 'Button cap', shape: 'cyl', size: [7, 7, H - (on + 3.5)], at: [W * .18, py + pl * .15, (H + on + 3.5) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'press', order: 7, lvl: 4.2 });
+    add({ id: 'window', name: 'Fuel gauge window', look: 'lacquer', colour: '#151817', shape: 'box', size: [12, 4, w], r: 1, at: [W * .18, py - pl * .3, H - w / 2], resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, through: ['top'], fix: 'adhesive', order: 7, lvl: 4.2 });
+    add({ id: 'key', name: 'Button cap', shape: 'cyl', look: 'key', colour: '#e0562f', marks: [icon('power', '+z', [0, 0], 3.8)], size: [7, 7, H0 - (on + 3.5)], at: [W * .18, py + pl * .15, (H0 + on + 3.5) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'press', order: 7, lvl: 4.2 });
     add({ id: 'top', name: 'Top shell', shape: 'shell', size: [W, L, H - hb], r: 6, at: [0, 0, hb + (H - hb) / 2], wall: w, open: '-', resin: 'PC/ABS', finish: 'MT-11010 (fine texture)', draft: 3, undercuts: 0, fix: 'snap', order: 6, lvl: 3.2, main: true });
     screw('screws', `Screw, M2 × ${Math.round(sl)} self-tapping`, 2, sl, 'z', [[-sxs, sy, sl / 2], [sxs, sy, sl / 2]], { parent: 'pcb', through: ['bottom', 'pcb'], dir: [0, 0, -1], lvl: 2 });
     boss('bottom', [[-sxs, sy, pz - .6], [sxs, sy, pz - .6]], 2); boss('top', [[-sxs, sy, on], [sxs, sy, on]], 2);
+    for (let i = 0; i < 4; i++) mark('window', { kind: 'dot', face: '+z', at: [-3.9 + i * 2.6, 0], h: 1.5, how: 'lit', colour: i < 3 ? '#4bff9a' : '#27312c' });
+    mark('top', logo('+z', [0, -L * .16], Math.min(5.2, W * .07)), { kind: 'text', text: `${(n * 3000).toLocaleString('en-US')} mAh`, face: '+z', at: [0, -L * .16 - 9], h: 2.6 }, { kind: 'text', text: 'IN', face: '+y', at: [W * .2, 1.2], h: 2 }, { kind: 'text', text: 'OUT', face: '+y', at: [-W * .2, 1.2], h: 2 });
+    for (const f of ['-x', '+x']) mark('top', { kind: 'ticks', flat: true, even: true, face: f, at: [(f === '+x' ? 1 : -1) * cy, -(H - hb) * .14], h: 46, w: (H - hb) * .5, n: 16, how: 'moulded', colour: '#1d2722' });
   } else if (arch === 'lamp') {
 
     // a cordless table lamp: a weighted die-cast base closed by a plate, holding the cell, the board and the USB-C input; an aluminium
     // tube carries the wires up through the diffuser and the LED board to the heat sink, which carries the pressed shade
-    const Wd = num(dims.w, 90, 200, 120), H = num(dims.h, 200, 700, 380), Db = e2(Wd * .8), hh = 56, hb = 30, w = 2.5, tube = 14, zb = 1.5, ceil = zb + hb - w, st = H - 1.2 - .3 - 12;
-    made = [Wd, Wd, H];
+    const Wd = num(dims.w, 90, 200, 120), H0 = num(dims.h, 200, 700, 380), H = H0 - 2, Db = e2(Wd * .8), hh = 56, hb = 30, w = 2.5, tube = 14, zb = 1.5, ceil = zb + hb - w, st = H - 1.2 - .3 - 12;
+    made = [Wd, Wd, H0];
     add({ id: 'base', name: 'Weighted base', shape: 'cup', size: [Db, Db, hb], at: [0, 0, zb + hb / 2], wall: w, open: '-', resin: 'zinc (Zamak 3)', process: 'die casting', finish: 'spray paint', draft: 1.5, fix: 'place', order: 1, lvl: 0, main: true });
     add({ id: 'plate', name: 'Base plate', shape: 'cyl', size: [Db - 2 * w - .6, Db - 2 * w - .6, 1.5], at: [0, 0, zb + .75], resin: 'steel SPCC', process: 'stamping', finish: 'spray paint', fix: 'screws', fixQty: 3, order: 8, dir: [0, 0, -1], lvl: 1.4 });
     add({ id: 'pad', name: 'Non-slip pad', shape: 'cyl', size: [Db - 16, Db - 16, 1.5], at: [0, 0, .75], resin: 'silicone (LSR)', process: 'LSR moulding', fix: 'adhesive', order: 9, dir: [0, 0, -1], lvl: 2.4 });
@@ -925,6 +1012,9 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     screw('screws-board', 'Screw, M3 × 5 (board)', 3, 5, 'z', bxs.map(x => [x, byy, pz - .8 - 1 + 2.5]), { parent: 'pcb', through: ['pcb'], dir: [0, 0, -1], lvl: 1.6 });
     screw('screws-led', 'Screw, M2 × 6 (LED board)', 2, 6, 'z', [[-13, 0, st - 4 + 3], [13, 0, st - 4 + 3]], { through: [led], dir: [0, 0, -1], lvl: 1.6 });
     screw('screws-shade', 'Screw, M3 × 6 countersunk (shade)', 3, 6, 'z', [[-12, 0, H - 3], [12, 0, H - 3]], { through: ['shade'], lvl: 3.8 });
+    add({ id: 'touchcap', name: 'Touch cap', shape: 'cyl', look: 'satin', colour: '#b9975f', size: [38, 38, 2], at: [0, 0, H + 1], resin: 'aluminium 6061', process: 'CNC machined', cost: .6, finish: 'anodised', fix: 'adhesive', order: 9, lvl: 4.6, marks: [icon('sun', '+z', [0, 0], 11, { how: 'laser', colour: '#3a2f1c' }), { kind: 'ring', face: '+z', at: [0, 0], h: 32, w: .5, how: 'laser', colour: '#3a2f1c' }] });
+    add({ id: 'collar', name: 'Stem collar', shape: 'ring', look: 'satin', colour: '#b9975f', size: [28, 28, 6], wall: 6.9, at: [0, 0, zb + hb + 3], resin: 'aluminium 6061', process: 'CNC machined', cost: .7, finish: 'anodised', fix: 'press', order: 4, lvl: 1 });
+    mark('base', icon('charge', '-y', [0, on - 1.6 - zb - hb / 2 + 6 > hb / 2 - 9 ? on - 1.6 - zb - hb / 2 - 6 : on - 1.6 - zb - hb / 2 + 6], 3.6, { colour: '#b9975f' }), logo('+z', [0, -Db * .31], Math.min(3.2, Db * .034), { colour: '#b9975f' }));
   } else if (arch === 'tumbler') {
     // a tumbler: the cup on its base pad, a lid whose skirt screws down over the cup's rim (1.5 turns of a 4 mm thread) with the seal squeezed
     // between the rim and the lid, the straw through the lid, and the sip opening through the lid under a slider that slides
@@ -937,17 +1027,28 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     add({ id: 'slider', name: 'Sip slider', shape: 'box', size: [16, sl, 3], r: 3, at: [0, D * .22, lt + 1.5], slides: { over: 'lid', by: [0, -r1(ol + 2), 0] }, resin: 'PP', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 1, fix: 'snap', order: 4, lvl: 3.4, food: true });
     add({ id: 'straw', name: 'Straw', shape: 'ring', size: [8, 8, H - 2 - w - 1], at: [0, -D * .15, (H + 2 + w + 1) / 2], wall: .9, resin: 'Tritan', process: 'injection moulding', finish: 'SPI A-2 (high gloss)', draft: .5, through: ['lid'], fix: 'place', order: 5, lvl: 4.4, food: true });
     add({ id: 'base', name: 'Base pad', shape: 'cyl', size: [Db - 8, Db - 8, 2], at: [0, 0, 1], resin: 'silicone (LSR)', process: 'LSR moulding', fix: 'press', order: 6, dir: [0, 0, -1], lvl: 1.2 });
+    const sb = 12, sh = e2(Math.min((bt - lh) * .42, 74)), rin = Db / 2 - w, per = 1000 * 100 / (Math.PI * rin * rin); // mm of height to 100 ml
+    if (bt > 60) { add({ id: 'sleeve', name: 'Grip sleeve', shape: 'ring', look: 'rubber', colour: '#2f3b38', size: [Db + 3.4, Db + 3.4, sh], wall: 1.7, at: [0, 0, sb + sh / 2], resin: 'silicone (LSR)', process: 'LSR moulding', fix: 'press', order: 7, dir: [0, 0, -1], lvl: 2.6, marks: [logo('-y', [0, 0], Math.min(5.4, Db * .06), { how: 'moulded', colour: '#dfe6e2' })] });
+      for (let i = 1; i < 30; i++) { const z = 2 + w + per * i; if (z > lt - lh - 4) break; if (z < sb + sh + 4) continue; mark('body', { kind: 'line', face: '-y', at: [-7, z - 2 - (bt - 2) / 2], h: .9, w: i % 2 ? 5 : 9, colour: '#1f2a27' }); if (i % 2 === 0) mark('body', { kind: 'text', text: `${i * 100} ml`, face: '-y', at: [0, z - 2 - (bt - 2) / 2], h: 3.4, colour: '#1f2a27', align: 'left' }); } }
+    mark('lid', { kind: 'ticks', flat: true, even: true, face: '-y', at: [0, -1.6], h: r1(Math.PI * D - .1), w: 9, n: 73, how: 'moulded', colour: '#1b2422' });
+    mark('slider', { kind: 'bar', face: '+z', at: [0, 3], h: 1, w: 9, how: 'moulded', colour: '#9c3417' }, { kind: 'bar', face: '+z', at: [0, 0], h: 1, w: 9, how: 'moulded', colour: '#9c3417' }, { kind: 'bar', face: '+z', at: [0, -3], h: 1, w: 9, how: 'moulded', colour: '#9c3417' });
   } else if (arch === 'case') {
     // a case: base and lid on four moulded-in feet, hinged along the back and latched on the front, inside the depth asked. The pin lies behind
     // the two back walls at the height where they meet, 3.7 mm out, in five knuckles 7 mm across: three on the base, two on the lid between them
-    const W = num(dims.w, 60, 800, 220), D = num(dims.d, 40, 600, 160), H = num(dims.h, 25, 400, 72), w = 2.5, zb = 2, Ds = e2(D - 10.4), yc = -2, hb = e2((H - zb) * .7), fx = W * .38, fy = Ds * .35, Lp = r1(W * .8), kp = Lp / 5, kn = { pin: 'hinge', len: r1(kp - .4), d: 7 };
-    made = [W, D, H];
+    const W = num(dims.w, 60, 800, 220), D0 = num(dims.d, 40, 600, 160), H = num(dims.h, 25, 400, 72), grip = W >= 160 && D0 >= 110 && H >= 55 ? 20.6 : 0, D = D0 - grip, w = 2.5, zb = 2, Ds = e2(D - 10.4), yc = -2, hb = e2((H - zb) * .7), fx = W * .38, fy = Ds * .35, Lp = r1(W * .8), kp = Lp / 5, kn = { pin: 'hinge', len: r1(kp - .4), d: 7 };
+    made = [W, D0, H];
     add({ id: 'base', name: 'Base', shape: 'shell', size: [W, Ds, hb], at: [0, yc, zb + hb / 2], r: 10, wall: w, open: '+', lip: { into: 'lid' }, knuckles: { ...kn, at: [-2 * kp, 0, 2 * kp] }, resin: 'PP', finish: 'SPI D-2 (textured)', draft: 3, undercuts: 1, fix: 'place', order: 1, lvl: 0, main: true });
     add({ id: 'foam', name: 'Foam insert', shape: 'box', size: [W - 2 * w - 1, Ds - 2 * w - 1, hb * .7], r: 6, at: [0, yc, zb + w + .2 + hb * .35], resin: 'EVA foam', process: 'die cut', fix: 'place', order: 2, parent: 'base', lvl: 1.6 });
     add({ id: 'lid', name: 'Lid', shape: 'shell', size: [W, Ds, H - zb - hb], at: [0, yc, zb + hb + (H - zb - hb) / 2], r: 10, wall: w, open: '-', knuckles: { ...kn, at: [-kp, kp] }, resin: 'PP', finish: 'SPI D-2 (textured)', draft: 3, undercuts: 1, fix: 'place', order: 3, lvl: 3, main: true });
     add({ id: 'hinge', name: 'Hinge pin', shape: 'cyl', axis: 'x', size: [Lp, 3, 3], at: [0, D / 2 - 3.5, zb + hb], resin: 'stainless 304', process: 'bought in', cost: .12, qty: 1, fix: 'press', order: 4, dir: [0, 1, 0], lvl: 1.5 });
-    add({ id: 'latch', name: 'Latch', shape: 'box', size: [Math.min(30, W * .4), 3.2, Math.min(16, (H - zb) * .5)], r: 1, at: [0, -D / 2 + 1.6, zb + hb], resin: 'POM (acetal)', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 1, fix: 'snap', order: 5, dir: [0, -1, 0], lvl: 1.5 });
+    add({ id: 'latch', name: 'Latch', shape: 'box', size: grip ? [24, 3.2, 20] : [Math.min(30, W * .4), 3.2, Math.min(16, (H - zb) * .5)], r: 1, at: [grip ? -W * .33 : 0, -D / 2 + 1.6, zb + hb], ...(grip ? { qty: 2, spots: [[W * .66, 0, 0]] } : {}), marks: (grip ? [0, 1] : [0]).flatMap(spot => [0, 1, 2].map(i => ({ spot, kind: 'bar', face: '-y', at: [0, -Math.min(6, (H - zb) * .12) + i * 1.9 - 1.6], h: .9, w: Math.min(15, W * .2), how: 'moulded', colour: '#9c3417' }))), resin: 'POM (acetal)', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 1, fix: 'snap', order: 5, dir: [0, -1, 0], lvl: 1.5 });
     add({ id: 'feet', name: 'Foot', shape: 'cyl', size: [Math.min(12, W * .15), Math.min(12, W * .15), 2], at: [fx, yc + fy, 1], resin: 'TPE', process: 'overmoulding', qty: 4, spots: [[-2 * fx, 0, 0], [-2 * fx, -2 * fy, 0], [0, -2 * fy, 0]], fix: 'moulded in', order: 6, dir: [0, 0, -1], lvl: 1.2 });
+    // a carrying handle on two lugs, on one with the room for it; ribs along the lid, and the name on it
+    if (grip) { const y1 = -D / 2 + 3.2, hw = Math.min(52, W * .2), zh = r1(zb + hb * .56);
+      add({ id: 'lugs', name: 'Handle lug', shape: 'box', size: [14, 7, 15], r: 2, at: [-hw, y1 - 3.5, zh], look: 'soft', colour: '#1f2225', resin: 'zinc (Zamak 3)', process: 'die casting', finish: 'spray paint', draft: 1, qty: 2, spots: [[2 * hw, 0, 0]], fix: 'press', order: 7, dir: [0, -1, 0], lvl: 1.6 });
+      add({ id: 'handle', name: 'Carrying handle', shape: 'box', form: { kind: 'sweep', path: [[-hw, y1 - 7, zh], [-hw, y1 - 11, zh], [-hw + 5, y1 - 17.5, zh], [-hw + 14, y1 - 19, zh], [0, y1 - 19.4, zh], [hw - 14, y1 - 19, zh], [hw - 5, y1 - 17.5, zh], [hw, y1 - 11, zh], [hw, y1 - 7, zh]], sec: [13, 7], r: 3.2, up: [0, 0, 1], taper: [[0, .72, 1], [.2, .85, 1], [.35, 1.1, 1.25], [.65, 1.1, 1.25], [.8, .85, 1], [1, .72, 1]] }, look: 'satin', colour: '#b9bcc0', resin: 'aluminium 6061', process: 'CNC machined', cost: 1.6, finish: 'anodised', fix: 'press', order: 8, dir: [0, -1, 0], lvl: 2.8 }); }
+    if (W >= 120 && Ds >= 70) { for (const k of [-.36, -.27, .27, .36]) mark('lid', { kind: 'bar', face: '+z', at: [0, r1(Ds * k)], h: 2.4, w: W - 34, how: 'moulded', colour: '#1a1d20' }); mark('lid', logo('+z', [0, 0], Math.min(9, W * .045))); }
+    if (grip) back(grip / 2);
   } else if (arch === 'figure') {
     // a vinyl figure on its base: two legs in rounded shoes, a pear of a body, arms that hang from the shoulder and end in mitten hands, and a
     // large soft-cornered head with ears; each seated on the next (the plugs that join them are not drawn)
@@ -964,16 +1065,23 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     add({ id: 'head', name: 'Head', shape: 'cyl', form: { ...turn([[0, 0], [31, 0, 22], [34, 36, 26], [26, 67, 22], [0, 67]]), oval: [1, .88] }, at: K([0, 2, 95.2]), ...vinyl, colour: '#f3d9bf', order: 5, lvl: 3, main: true });
     for (const sx of [-1, 1]) add({ id: sx < 0 ? 'eyel' : 'eyer', name: sx < 0 ? 'Left eye' : 'Right eye', shape: 'ball', size: K([5.6, 4, 7.6]), at: K([sx * 12.4, -27.4, 130]), resin: 'ABS', finish: 'SPI A-2 (high gloss)', colour: '#141416', draft: 1, fix: 'adhesive', order: 7, dir: [0, -1, 0], lvl: 1 });
     add({ id: 'nose', name: 'Nose', shape: 'ball', size: K([7.6, 5, 5.2]), at: K([0, -29.5, 121]), ...vinyl, colour: '#c9785c', order: 7, dir: [0, -1, 0], lvl: 1.4 });
+    // the hood lying round the neck, and what is painted on: the pocket, the cords, the mouth and cheeks, the laces, the name on the base
+    add({ id: 'hood', name: 'Hood', shape: 'box', form: { kind: 'sweep', closed: true, path: superArc(22.2, 20.4, 2, 0, 2 * Math.PI * 35 / 36, 35).map(q => K([q[0], 2 + q[1] + (q[1] > 0 ? 1.5 : 0), 91.6 + (q[1] > 0 ? q[1] * .1 : q[1] * .06)])), sec: K([7.4, 6.6]), r: 3.2 * k, up: [0, 0, 1] }, ...vinyl, colour: '#c9491f', order: 4, lvl: 2.5 });
+    const paint = (id, ...ms) => mark(id, ...ms.map(m => ({ how: 'print', face: '-y', ...m, at: K(m.at), h: m.h * k, ...(m.w ? { w: m.w * k } : {}) }))), dk = '#a83a16';
+    paint('body', { kind: 'line', at: [0, -7], h: .9, w: 19, colour: dk }, { kind: 'line', at: [-11.6, -12.2], h: .9, w: 11, rot: 68, colour: dk }, { kind: 'line', at: [11.6, -12.2], h: .9, w: 11, rot: -68, colour: dk }, { kind: 'line', at: [-5, 9.5], h: 1.1, w: 12, rot: 88, colour: '#f3ece0' }, { kind: 'line', at: [5, 9.5], h: 1.1, w: 12, rot: 92, colour: '#f3ece0' }, { kind: 'dot', at: [-5.2, 3], h: 1.9, colour: '#f3ece0' }, { kind: 'dot', at: [5.2, 3], h: 1.9, colour: '#f3ece0' }, { kind: 'line', at: [0, -19.4], h: 1, w: 30, colour: dk });
+    paint('head', { kind: 'dot', at: [-20.5, -11], h: 7, colour: '#efb59c' }, { kind: 'dot', at: [20.5, -11], h: 7, colour: '#efb59c' }, { kind: 'line', at: [-2.2, -13.4], h: .9, w: 5, rot: -24, colour: '#5a3a2c' }, { kind: 'line', at: [2.2, -13.4], h: .9, w: 5, rot: 24, colour: '#5a3a2c' }, { kind: 'line', at: [-12.6, 9], h: 1.3, w: 6, rot: 8, colour: '#5a3a2c' }, { kind: 'line', at: [12.6, 9], h: 1.3, w: 6, rot: -8, colour: '#5a3a2c' });
+    for (const q of ['l', 'r']) { paint(`ear${q}`, { kind: 'dot', at: [0, 0], h: 14, colour: '#e8b49a' }); paint(`shoe${q}`, ...[0, 1, 2].map(i => ({ kind: 'line', face: '+z', at: [0, -2 + i * 4], h: 1.1, w: 9, colour: '#e0562f' })), { kind: 'line', at: [0, -4.2], h: 1.6, w: 17, colour: '#c9c4b8' }); }
+    mark('base', logo('-y', [0, -.4 * k], 3.4 * k));
   } else { made = [num(dims.w, 5, 2000, 100), num(dims.d, 5, 2000, 60), num(dims.h, 5, 2000, 40)]; add({ id: 'body', name: 'Body', shape: 'shell', size: made, at: [0, 0, made[2] / 2], r: 4, wall: 2, open: '+', resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, order: 1, main: true }); }
   // how each is finished: rounded over at its closed ends, and in the material it is known by. A colour the page asks for stays the main parts'
   const DARK = '#26282b', STYLE = {
     puck: { bottom: ['soft', '#d9d4cb', 8], top: ['knit', '#3b3e43', 9], foot: ['rubber', '#1d1e20'] },
     handheld: { top: ['soft', DARK, 3.6], bottom: ['soft', DARK] },
     desk: { lens: ['bezel-13', '#0c0d0e'], front: ['soft', '#e7e2d8', 7], back: ['soft', '#e7e2d8', 9], feet: ['rubber', '#1d1e20'] },
-    cdplayer: { panel: ['satin', '#c8cbcf'], caps: ['polished', '#d5d8db'], cover: ['soft', '#2a2b2e'], feet: ['rubber', '#1d1e20'] },
-    cassette: { door: ['bezel-7', '#0c0d0e'], front: ['soft', '#e9e3d7', 4], back: ['soft', '#e9e3d7', 4], keys: ['soft', '#e0562f'], clip: ['soft', DARK] },
-    speaker: { cab: ['walnut', null, 3], baffle: ['soft', '#1b1c1e'], grille: ['knit', '#34363a', 2.6], knob: ['satin', '#c8cbcf'], feet: ['rubber', '#1d1e20'] },
-    smartspeaker: { body: ['soft', '#c9cbce', 10], grille: ['knit', '#8c9095'], cap: ['soft', '#e4e5e6', 8], foot: ['rubber', '#1d1e20'] },
+    cdplayer: { panel: ['panel', '#cfd2d5'], caps: ['keymetal', '#dfe1e4'], cover: ['soft', '#2a2b2e'], feet: ['rubber', '#1d1e20'] },
+    cassette: { door: ['bezel-7', '#0c0d0e'], front: ['soft', '#e9e3d7', 4], back: ['soft', '#e9e3d7', 4], keys: ['key', '#2b2d30'], clip: ['soft', DARK] },
+    speaker: { cab: ['walnut', null, 3], baffle: ['soft', '#1b1c1e'], feet: ['rubber', '#1d1e20'] },
+    smartspeaker: { body: ['soft', '#dcd6ca', 10], grille: ['knit', '#77736a'], cap: ['soft', '#dcd6ca', 8], foot: ['rubber', '#1d1e20'] },
     powerbank: { top: ['soft', '#3f5148', 4], bottom: ['soft', '#3f5148'] },
     lamp: { base: ['soft', '#1f2023', 8], shade: ['soft', '#1f2023', 12], stem: ['satin', '#b9975f'], pad: ['rubber', '#1d1e20'] },
     tumbler: { body: [null, null, 10], lid: ['soft', '#2f3b38', 3], slider: ['soft', '#e0562f'], base: ['rubber', '#2f3b38'] },
@@ -1054,6 +1162,7 @@ export function faceOfPart(s, p) {
   if (p.elec && PORTS.has(p.elec.kind)) { const hs = housingsOf(s), e = extentOf(hs.length ? hs : s.parts); let best = null; for (let k = 0; k < 3; k++) for (const g of [-1, 1]) { const gap = g > 0 ? e.hi[k] - (p.at[k] + p.size[k] / 2) : (p.at[k] - p.size[k] / 2) - e.lo[k]; if (!best || gap < best.gap) best = { gap, axis: AX[k], sign: g }; } return { axis: best.axis, sign: best.sign }; }
   const par = p.parent && s.parts.find(q => q.id === p.parent); if (par && par.shape === 'pcb' && p.elec) { const a = AX.indexOf(par.axis || 'z'); return { axis: par.axis || 'z', sign: p.at[a] >= par.at[a] ? 1 : -1 }; }
   if (p.elec || /screw/i.test(p.name)) { const k = p.dir.findIndex(v => Math.abs(v) > .9); if (k >= 0) return { axis: AX[k], sign: Math.sign(p.dir[k]) }; }
+  if (/^key|^knob$/.test(p.look || '') || p.pad || /knob/i.test(p.name)) { const a = AX.indexOf(p.axis || 'z'); return { axis: p.axis || 'z', sign: p.dir[a] < 0 ? -1 : 1 }; } // a button or a knob faces the way it comes off
   return { axis: p.axis || 'z', sign: 1 };
 }
 export function compsOnBoard(s, b) {
@@ -1143,6 +1252,7 @@ export function partEng(p, s) {
   else if (pr.tool === 'rule') { const cost = tens(250 + 2 * A); out.tool = { kind: 'Steel-rule cutting die', steel: 'Steel rule', cavities: 1, slides: 0, cost, weeks: 1, cycle: 4, life: shots }; out.unit = r2(g / 1000 * R.kg * 1.15 + .08); }
   else out.unit = r2(p.cost || 0);
   if (/paint/.test(p.finish)) out.unit = r2(out.unit + (/soft-touch/.test(p.finish) ? .45 : .25)); else if (p.finish === 'pad print') out.unit = r2(out.unit + .05); else if (p.finish === 'anodised') out.unit = r2(out.unit + .6);
+  if (p.marks) out.unit = r2(out.unit + marksCost(p));
   return out;
 }
 // ---- do the parts go together? ------------------------------------------------------------------------------------------------------------------
@@ -1432,6 +1542,9 @@ export function dfm(s) {
   for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
     const a = solid[i], b = solid[j]; if (inside(a, b) || inside(b, a) || a.qty > 1 || b.qty > 1) continue;
     const A = bboxOf(a), B = bboxOf(b), o = [0, 1, 2].map(k => Math.min(A.hi[k], B.hi[k]) - Math.max(A.lo[k], B.lo[k]));
+    if ((a.through || []).includes(b.id) || (b.through || []).includes(a.id)) continue; // one passes through an opening cut in the other: fitOf measures it against the opening
+    const beside = (c, q) => { if (c.shape !== 'cyl' || c.form) return false; const n = 'xyz'.indexOf(c.axis), [u, v] = [0, 1, 2].filter(k => k !== n); if (Math.abs(c.size[u] - c.size[v]) > .1) return false; if (q.shape === 'cyl' && q.axis === c.axis && Math.abs(q.size[u] - q.size[v]) < .1) return Math.hypot(c.at[u] - q.at[u], c.at[v] - q.at[v]) >= (c.size[u] + q.size[u]) / 2; return Math.hypot(...[u, v].map(k => Math.max(0, Math.abs(c.at[k] - q.at[k]) - q.size[k] / 2))) >= c.size[u] / 2; };
+    if (beside(a, b) || beside(b, a)) continue; // a round part beside another: only the corners of its box are in the way
     if (a.form || b.form) continue; // a curved part's box is mostly air: fitOf looks at the shapes themselves, below
     if (o.every(v => v > .2)) say(a.id, 'bad', `${a.name} and ${b.name} take the same space (${r1(Math.min(...o))} mm overlap). Move one of them.`);
   }
@@ -1541,7 +1654,7 @@ export function engineer(s0) {
 }
 // the parts list as rows, for the page, the drawing and the CSV: item, part, qty, material and process, finish, unit cost, tool
 export function bomRows(E) {
-  const byId = Object.fromEntries(E.spec.parts.map(p => [p.id, p])), rows = E.parts.map((x, i) => { const p = byId[x.id]; return { item: i + 1, id: p.id, name: p.name, qty: p.qty, material: p.resin === 'bought in' ? 'Bought in' : p.resin, process: p.process === 'bought in' ? (p.resin === 'bought in' ? '' : 'bought in') : p.process, finish: p.finish === 'none' ? '' : p.finish, colour: p.colour, mass: x.mass, unit: x.unit, tool: x.tool?.cost || 0 }; });
+  const byId = Object.fromEntries(E.spec.parts.map(p => [p.id, p])), rows = E.parts.map((x, i) => { const p = byId[x.id]; return { item: i + 1, id: p.id, name: p.name, qty: p.qty, material: p.resin === 'bought in' ? 'Bought in' : p.resin, process: p.process === 'bought in' ? (p.resin === 'bought in' ? '' : 'bought in') : p.process, finish: [p.finish === 'none' ? '' : p.finish, marksText(p)].filter(Boolean).join('; '), colour: p.colour, mass: x.mass, unit: x.unit, tool: x.tool?.cost || 0 }; });
   if (E.pcb) rows.push({ item: rows.length + 1, id: 'pcba', name: `Board assembly (${E.pcb.layers}-layer, ${E.pcb.placements} placements)`, qty: 1, material: 'FR-4', process: 'PCB fab and SMT', finish: '', colour: '', mass: null, unit: r2(E.pcb.fab + E.pcb.smt), tool: 0 });
   for (const c of E.harness || []) rows.push({ item: rows.length + 1, id: c.id, name: `Cable ${c.n}: ${c.label}, ${c.mm} mm`, qty: 1, material: c.type, process: 'Cable assembly', finish: '', colour: '', mass: null, unit: c.unit, tool: 0 });
   rows.push({ item: rows.length + 1, id: 'labour', name: `Final assembly and test (${E.assemblySecs} s)`, qty: 1, material: '', process: 'Labour', finish: '', colour: '', mass: null, unit: E.labour, tool: 0 });

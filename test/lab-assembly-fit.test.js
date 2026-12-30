@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../src/elec.js';
-import { archetype, engineer, cleanAssembly, cleanPart, dfm, fitOf, meshOf, inMaterial, isScrew, extentOf, ARCHES, TOUCH, CLASH } from '../src/lab-assembly.js';
+import { archetype, engineer, cleanAssembly, cleanPart, dfm, fitOf, meshOf, inMaterial, isScrew, extentOf, ARCHES, TOUCH, CLASH, marksText, bomRows } from '../src/lab-assembly.js';
 
 const RANGE = { puck: [['w', 50, 300], ['h', 25, 200]], handheld: [['w', 25, 200], ['d', 50, 300], ['h', 8, 80]], desk: [['w', 60, 400], ['d', 30, 300], ['h', 40, 300]], cdplayer: [['w', 290, 500], ['d', 230, 450], ['h', 60, 160]], cassette: [['w', 120, 220], ['d', 26, 70], ['h', 75, 180]], speaker: [['w', 130, 400], ['d', 190, 450], ['h', 220, 600]], turntable: [['w', 380, 520], ['d', 320, 420], ['h', 110, 180]], headphones: [['w', 160, 220], ['d', 70, 110], ['h', 170, 240]], smartspeaker: [['w', 80, 200], ['h', 100, 260]], powerbank: [['d', 110, 200], ['w', 40, 100], ['h', 22, 40]], lamp: [['w', 90, 200], ['h', 200, 700]], tumbler: [['w', 50, 160], ['h', 80, 400]], case: [['w', 60, 800], ['d', 40, 600], ['h', 25, 400]], figure: [['h', 60, 600]], custom: [['w', 5, 2000], ['d', 5, 2000], ['h', 5, 2000]] };
 const SPECS = Object.entries(RANGE).flatMap(([a, ds]) => [[a, a, {}, {}], [`${a} smallest`, a, Object.fromEntries(ds.map(([k, lo]) => [k, lo])), {}], [`${a} largest`, a, Object.fromEntries(ds.map(([k, , hi]) => [k, hi])), {}]]).concat([
@@ -94,13 +94,13 @@ test('the checks catch each fault made on purpose, each by the check that is abo
   // a part hung outside the size asked
   c = kinds(edit('desk', (s, P) => { P('feet').at[2] -= 3; }), 'size', 'warn'); assert.equal(c.length, 1); assert.match(c[0].text, /3 mm more tall/); assert.deepEqual(c[0].asked, [140, 70, 86]);
   // a part with no parent and a part with several pieces are measured like any other
-  c = kinds(edit('speaker', (s, P) => { P('grille').at[1] -= 3; }), 'contact', 'warn'); assert.ok(c.some(x => x.id === 'grille' && Math.abs(x.gap - 3) <= .4), 'the grille 3 mm off the baffle');
+  c = kinds(edit('case', (s, P) => { P('latch').at[1] -= 3; }), 'contact', 'warn'); assert.ok(c.some(x => x.id === 'latch' && Math.abs(x.gap - 3) <= .4), 'the latches 3 mm off the case');
   c = kinds(edit('desk', (s, P) => { P('feet').at[2] += 2; delete s.dims; }), 'clash', 'warn'); assert.ok(dfm(cleanAssembly(edit('turntable', (s, P) => { P('hinge').at[2] -= 4; }))).some(x => x.kind === 'clash' && x.level === 'bad' && x.id === 'hinge'), 'a hinge (two pieces) sunk 4 mm into the plinth');
 });
 
 test('openings and bosses are part of the solid: the material is gone where a part passes, there where a boss stands, and the mesh stays closed', () => {
   const s = cleanAssembly(archetype('speaker')), baffle = s.parts.find(p => p.id === 'baffle'), woofer = s.parts.find(p => p.elec?.kind === 'woofer');
-  assert.deepEqual(baffle.cuts.map(c => c.for).sort(), s.parts.filter(p => (p.through || []).includes('baffle')).map(p => p.id).sort()); assert.ok(baffle.cuts.every(c => c.round && c.axis === 'y'));
+  assert.deepEqual(baffle.cuts.map(c => c.for).sort(), s.parts.filter(p => (p.through || []).includes('baffle')).map(p => p.id).sort()); assert.ok(baffle.cuts.every(c => c.axis === 'y')); const boxy = s.parts.find(p => p.elec?.kind === 'encoder').id; assert.ok(baffle.cuts.every(c => Boolean(c.round) === (c.for !== boxy)), 'round for the drivers and the light, square for the encoder');
   assert.equal(inMaterial(baffle, [woofer.at[0], baffle.at[1], woofer.at[2]]), false, 'the baffle is open where the woofer passes'); assert.equal(inMaterial(baffle, [baffle.size[0] / 2 - 4, baffle.at[1], baffle.at[2]]), true);
   const moved = JSON.parse(JSON.stringify(s)); moved.parts.find(p => p.id === woofer.id).at[2] += 12; const b2 = cleanAssembly(moved).parts.find(p => p.id === 'baffle');
   assert.ok(Math.abs(b2.cuts.find(c => c.for === woofer.id).at[2] - baffle.cuts.find(c => c.for === woofer.id).at[2] - 12) < .01, 'an opening follows the part it is for');
@@ -122,7 +122,7 @@ test('the files: a made part\'s STL is its one closed solid, and its STEP carrie
     for (const p of s.parts.filter(q => q.process !== 'bought in' && q.shape !== 'pcb')) assert.ok(closed(tris(stlOf(s, { only: p.id }))), `${a}: ${p.name}'s STL is one closed solid`); }
   const sp = cleanAssembly(archetype('speaker')), plain = { ...sp, parts: sp.parts.map(p => ({ ...p, through: undefined })) }, count = (t, re) => (t.match(re) || []).length;
   const baffle = stepOf(sp, { only: 'baffle' }), slab = stepOf(plain, { only: 'baffle' });
-  assert.equal(count(baffle, /CYLINDRICAL_SURFACE\(/g) - count(slab, /CYLINDRICAL_SURFACE\(/g), 4, 'the woofer\'s and the tweeter\'s openings, two half-cylinders each'); assert.equal(count(baffle, /FACE_BOUND\(/g), 4, 'two openings in each face of the baffle');
+  assert.equal(count(baffle, /CYLINDRICAL_SURFACE\(/g) - count(slab, /CYLINDRICAL_SURFACE\(/g), 6, 'the woofer\'s, the tweeter\'s and the light pipe\'s openings, two half-cylinders each'); assert.equal(count(baffle, /FACE_BOUND\(/g), 8, 'those and the encoder\'s in each face of the baffle');
   const hh = cleanAssembly(archetype('handheld')), bottom = stepOf(hh, { only: 'bottom' }); assert.ok(shut(bottom)); assert.ok(count(bottom, /CYLINDRICAL_SURFACE\(/g) >= 4 + 4 * 4, 'four bosses, each bored through the floor for its screw');
   // a window in a side wall (the USB-C port's notch in the end of each shell) is in the STEP and in the 3D view, as it is in the STL
   const bot = hh.parts.find(q => q.id === 'bottom'), usb = hh.parts.find(q => q.elec?.kind === 'usbc'), win = bot.cuts.find(c => c.for === usb.id); assert.equal(win.axis, 'y');
@@ -159,7 +159,7 @@ test('the Engineering page lets a person set what a part passes through, where i
   assert.equal(n(screws, /data-k="spot\d_[012]"/g), 9, 'three other screws, each with its place'); assert.equal(n(screws, /data-k="thru[012]"/g), 3); assert.ok(/<option value="bottom" selected>/.test(screws) && /<option value="pcb" selected>/.test(screws), 'what it passes through is chosen');
   assert.match(keypad, /<option value="top" selected>/); assert.ok(!/data-k="spot/.test(keypad) && !/data-act="boss"/.test(keypad), 'no pieces or bosses for a single keypad');
   for (const k of ['thru[012]', 'spot\\d+_[012]', 'boss\\d+_[012]', 'bossd\\d+']) assert.ok(html.includes(`/^${k}$/.test(k)`), `the page sets ${k}`);
-  assert.ok(html.includes('p.cuts,p.bosses,p.flange'), 'the 3D part is rebuilt when its openings or bosses change');
+  assert.ok(html.includes('key=JSON.stringify([{...p,at:0,'), 'the 3D part is rebuilt when anything about it but its place changes: its openings, its bosses, its marks');
   // every piece has its fields, however many there are (the list scrolls)
   const many = editor(cleanPart({ id: 'pins', name: 'Pin', shape: 'cyl', size: [2, 2, 8], qty: 14, spots: Array.from({ length: 13 }, (_, i) => [i * 5 + 5, 0, 0]) }));
   assert.equal(n(many, /data-k="spot\d+_[012]"/g), 39, 'thirteen other pieces, three fields each'); assert.match(many, /data-k="spot12_0" value="65"/); assert.match(many, /class="pieces"/); assert.ok(!/keep the places they have/.test(many)); assert.match(html, /\.edit \.pieces\{[^}]*overflow:auto/);
@@ -416,3 +416,17 @@ test('curved parts: a sweep and a turned part are closed, measured right, held a
   const cab = stepOf(cleanAssembly(archetype('powerbank')), { only: 'top' }); assert.ok(shut(cab)); assert.ok(count2(cab, /TOROIDAL_SURFACE\(/g) >= 4 && count2(cab, /CYLINDRICAL_SURFACE\(/g) >= 8, 'a square one: tori at the corners, cylinders along the sides');
 });
 const count2 = (t, re) => (t.match(re) || []).length;
+
+test('every switch can be pressed: a button, a pad or a knob reaches it and comes out of the housing, and what is printed on the parts reaches the parts list', () => {
+  for (const a of Object.keys(ARCHES)) { const s = archetype(a), box = (p, o = [0, 0, 0]) => [p.at.map((v, k) => v + o[k] - p.size[k] / 2), p.at.map((v, k) => v + o[k] + p.size[k] / 2)], all = p => [[0, 0, 0], ...(p.spots || [])].map(o => box(p, o));
+    for (const sw of s.parts.filter(p => ['button', 'encoder'].includes(p.elec?.kind))) { const n = sw.dir.findIndex(v => Math.abs(v) > .9), at = sw.dir[n], cross = [0, 1, 2].filter(k => k !== n);
+      assert.equal((sw.spots || []).length, sw.qty - 1, `${a}: ${sw.name} says where each is`);
+      for (const b of all(sw)) { const face = at > 0 ? b[1][n] : b[0][n], mid = k => (b[0][k] + b[1][k]) / 2, over = s.parts.filter(q => !q.elec && !isScrew(q) && q !== sw && !['shell', 'cup', 'pcb'].includes(q.shape) || q.pad).some(q => all(q).some(c => cross.every(k => mid(k) > c[0][k] - .1 && mid(k) < c[1][k] + .1) && Math.abs((at > 0 ? c[0][n] : c[1][n]) - face) <= 1.6 + (sw.elec.kind === 'encoder' ? 20 : 0) + (q.pad ? 6 : 0)));
+        assert.ok(over, `${a}: ${sw.name} at ${b[0].map(Math.round)} has something over it to press`); } } }
+  // marks: cleaned, kept, one that says nothing dropped, on the parts list and in the part's price
+  const s = cleanAssembly({ kind: 'goods', parts: [{ id: 'a', shape: 'box', size: [40, 40, 10], at: [0, 0, 5], marks: [{ kind: 'icon', icon: 'play', face: '+z', at: [0, 0], h: 5 }, { kind: 'text', text: 'ON', face: '+z', at: [0, 8], h: 3, how: 'laser' }, { kind: 'text', face: '+z', at: [0, 0], h: 3 }, { kind: 'icon', icon: 'nope', face: '+z', at: [0, 0], h: 3 }, { kind: 'dot', face: 'up', at: [0, 0], h: 3 }] }] });
+  assert.deepEqual(s.parts[0].marks.map(m => m.kind), ['icon', 'text']); assert.deepEqual(cleanAssembly(s), s, 'reading it twice changes nothing');
+  assert.equal(marksText(s.parts[0]), 'pad print: play symbol; laser marked: "ON"'); assert.match(bomRows(engineer(s)).find(r => r.id === 'a').finish, /pad print: play symbol/);
+  const bare = JSON.parse(JSON.stringify(s)); delete bare.parts[0].marks; assert.ok(Math.abs(engineer(s).parts[0].unit - engineer(bare).parts[0].unit - .07) < .011, 'one print pass and one laser pass');
+  for (const a of Object.keys(ARCHES)) if (a !== 'custom') assert.ok(archetype(a).parts.some(p => p.marks?.some(m => m.kind === 'logo')), `${a}: a place for the name`);
+});

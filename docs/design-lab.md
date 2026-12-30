@@ -1242,6 +1242,16 @@ the STEP (tori and cylinders for a rounded housing, flat facets for a sweep or a
 part is finished in for the 3D view: `leather` (with its stitching), `knit`, `soft`, `satin`, `polished`, `lacquer`, `rubber`, `walnut`,
 `bezel-N` (a window with a printed border). `STYLE` in `archetype` is where each starting product gets its rounding, finish and colours.
 
+**Details.** A product is finished with the parts a hand meets, each a real part that the checks measure: every switch has its own cap through the
+housing and proud of it, every encoder its knurled knob, an indicator its light pipe or window, and a test (`test/lab-assembly-fit.test.js`) fails when
+a switch has nothing to press it. A part with several pieces (`qty` and `spots`) is drawn, and written to the STL and the drawing, once for each piece.
+What goes on a surface is in `marks`: the symbol on a button, a port's label, a knob's scale, a measure, an indicator lit from behind, paint on a vinyl
+figure (it follows the curve), and the `logo`, which is the product's own name and stays blank until it has one. Each says which face it is on, where
+(mm right and up from the middle of that face, as someone facing it sees it) and how it is made: pad print, laser, engraved, moulded in or lit. Marks
+are on the parts list beside the finish, and add a print or laser pass to the part's price. `pad` is a keypad moulded in one piece: how many keys across
+and down, and the symbol on each. More `look`s for these: `key`, `keymetal`, `knob`, `panel` (a broad anodised face). The assembly drawn by AI from a
+concept (`src/lab-assembly-compose.js`) is asked for the same.
+
 The kind of device chosen is kept on the concept (`spec.arch`), so Engineering starts from that assembly. One started without choosing (or
 before this) is still guessed from its words, and an electronic with no words to go on starts as the round device.
 
