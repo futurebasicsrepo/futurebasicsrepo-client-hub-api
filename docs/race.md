@@ -265,7 +265,7 @@ Their stone is drawn in code once per colour (`ashlar`, `bays`). A landmark's `c
 
 ### The places
 
-Two places have a file of their own, `src/race/places.js`, because the ground itself has to change there. `city.js` asks it how high the ground is, where
+Every city is dressed by hand where it is best known. Two have the file `src/race/places.js`, because the ground itself has to change there. `city.js` asks it how high the ground is, where
 not to plant or build, and what to put up.
 
 - **Philadelphia, the Museum of Art.** The museum stands 11 m up on its hill, over seventy-two steps in four flights with a landing after each of the
@@ -277,6 +277,32 @@ not to plant or build, and what to put up.
   Telegraph Hill has its houses and trees.
 - **Both hills wear the ground's own photograph**, so the real paths and lawns run up them (`drape` in `city.js`).
 - Every model is our own drawing. The streetcars' colours and the statues are made up for the game.
+
+The other five are in `src/race/europe.js` and `src/race/nights.js`, built from pieces they share (`src/race/bits.js`: bridges, quays, boats, buses,
+trams, taxis, lamps, jets of water, screens, footbridges, and the town behind the first row of buildings):
+
+- **Paris** (`europe.js`): the palace and gardens of the Trocadéro with their water cannons, the Eiffel Tower in its real curve, the Arc, the
+  Concorde's obelisk and fountains, the gilded columns of the Pont Alexandre III, the Seine with its quays, barges and sightseeing boats, and
+  poster columns, news kiosks and café tables down the Champs-Élysées.
+- **London** (`europe.js`): the Thames and its bridges, the Houses of Parliament, Trafalgar Square with its lions, flags down the Mall, the memorial
+  and the palace behind their railings, buses, cabs, telephone and letter boxes.
+- **Las Vegas** (`nights.js`): marquees and footbridges on the Strip, fountains that rise and fall in turn, the great lit ball, a Roman forecourt, a
+  canal with gondolas, the welcome board, and mountains behind.
+- **Tokyo** (`nights.js`): the red-brick station and its square, the palace moat under its stone walls, the expressway standing in the river, the
+  clock at Ginza, hoardings on the roofs, vending machines, lanterns and taxis.
+- **Hong Kong** (`nights.js`): the harbour with its ferries, a junk and the piers, trams, red taxis, signs hung over the pavement, footbridges, and
+  beams of light from the towers.
+
+**The ground, the water and the trees** of these five come from `scripts/race/build-ground.mjs`, which reads OpenStreetMap and adds to the city's
+file: the real shores (`water`), the lawns (`lawns`), the city's own trees where they stand (`trees`: x, y in decimetres, height in metres or 0 where
+the map does not say, 1 for a needle tree) and a picture of the ground. Paris's picture is an aerial photograph (IGN BD ORTHO, open licence, credited
+on the home screen). Las Vegas keeps its USGS photograph. The other three are painted from the map, because no aerial photograph with a clear licence
+to copy was found for them. A tree with no height gets the city's usual one (`grown` in its theme); `sea` is the colour of its water.
+
+**Signs are in the city's own words**: the shops, the upright signs of the three night cities (`WORDS` in `fronts.js`) and the street plates at the
+corners (`ways` in `city.js`), with the signal on a post where that country has it on a post.
+
+`test/race.test.js` builds each of the five and fails if anything reaches the road, moving things included.
 
 ### The people and the street
 
@@ -650,6 +676,8 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
 | The museum's hill and steps; the Embarcadero's bay, piers and streetcars | `src/race/places.js` |
+| Paris and London; Las Vegas, Tokyo and Hong Kong; the pieces they share | `src/race/europe.js`; `src/race/nights.js`; `src/race/bits.js` |
+| The ground, water, lawns and trees of those five | `src/race/real/<city>.json` and `<city>-ground.jpg`, made by `scripts/race/build-ground.mjs` |
 | Cars parked along an everyday street | `src/race/parked.js` |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |

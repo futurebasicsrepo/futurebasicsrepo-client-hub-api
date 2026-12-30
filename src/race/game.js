@@ -31,7 +31,7 @@
   const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstElementChild; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
   const fmt = (ms) => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`; };
-  const load = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = ok; s.onerror = () => no(new Error('could not load ' + src)); document.head.appendChild(s); });
+  const load = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.async = false; s.onload = ok; s.onerror = () => no(new Error('could not load ' + src)); document.head.appendChild(s); });
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: progress lasts the visit */ } } };
 
   // ---------- the circuit: a closed line in metres, with what a car needs to know at each point ----------
@@ -299,7 +299,7 @@
     async function ready(c, kind) {
       const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
       await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
