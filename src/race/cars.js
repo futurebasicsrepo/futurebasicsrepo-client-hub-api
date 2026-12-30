@@ -47,7 +47,7 @@
     const paint = new Paint({ color: race ? 0xffffff : spec.color, metalness: race ? 0.15 : 0.45, roughness: 0.32, envMapIntensity: 1.25, side: T.DoubleSide, ...coat });
     const accent = new Paint({ color: race ? skin.two : spec.accent ?? 0xf4f4f0, metalness: 0.2, roughness: 0.36, side: T.DoubleSide, ...coat });
     const second = race ? new Paint({ color: skin.base, metalness: 0.2, roughness: 0.32, side: T.DoubleSide, ...coat }) : paint;
-    if (race) { const art = livery(T, skin); paint.map = art; paint.onBeforeCompile = sh => { sh.uniforms.uArt = { value: art }; sh.vertexShader = 'varying vec3 vFbB;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFbB = position;');
+    if (race) { const art = livery(T, skin); paint.map = art; paint.onBeforeCompile = sh => { sh.uniforms.uArt = { value: art }; sh.vertexShader = 'varying vec3 vFbB;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef FB_REST\nvFbB = rest;\n#else\nvFbB = position;\n#endif');
       sh.fragmentShader = 'uniform sampler2D uArt; varying vec3 vFbB;\n' + sh.fragmentShader.replace('#include <map_fragment>', `{ vec2 a = vec2((vFbB.x - (${FLANK.x0.toFixed(2)})) / ${FLANK.len.toFixed(2)}, clamp(vFbB.z / ${FLANK.high.toFixed(2)}, 0.01, 0.99) * 0.5); vec2 dx = dFdx(a), dy = dFdy(a); if (vFbB.y > 0.0) a.y += 0.5; diffuseColor *= textureGrad(uArt, a, dx, dy); }`); }; paint.customProgramCacheKey = () => 'livery'; }
     const carbon = new T.MeshStandardMaterial({ color: 0x131418, metalness: 0.45, roughness: 0.36, side: T.DoubleSide });
     const glass = new T.MeshPhysicalMaterial({ color: 0x0a0e14, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.8, clearcoat: 1, side: T.DoubleSide });
@@ -56,6 +56,8 @@
     const lamp = (color, power) => new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: power, roughness: 0.3 });
     const head = lamp(0xfff4d6, wet ? 14 : night ? 2.6 : 1.1), rest = wet ? 9 : night ? 1.4 : 0.5, tail = lamp(0xff1a1a, rest); tail.color.setHex(0x3a0406);
     const BOX = new T.BoxGeometry(1, 1, 1);
+    // what can come off in a crash is built in a group of its own (crash.js); on a car that is never hit it is all one body
+    const loose = {}, part = name => { if (!o.wreck || o.plain) return body; if (!loose[name]) { loose[name] = new T.Group(); body.add(loose[name]); } return loose[name]; }, skins = [paint, accent, second];
     const add = (parent, m) => { m.castShadow = true; parent.add(m); return m; };
     const box = (parent, l, w, h, x, y, z, mat) => { const m = new T.Mesh(BOX, mat); m.scale.set(l, w, h); m.position.set(x, y, z); return add(parent, m); };
     const rod = (parent, a, b, r, mat) => { const d = new T.Vector3().subVectors(b, a), m = new T.Mesh(new T.CylinderGeometry(r, r, d.length(), 6), mat); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.clone().normalize()); return add(parent, m); };
@@ -116,16 +118,17 @@
       const halo = [[0.62, 0, 0.67], [0.56, 0, 0.86], [0.5, 0.02, 0.925]]; tube(body, halo, 0.026, carbon, 10); tube(body, [[-0.42, 0.29, 0.77], [-0.2, 0.31, 0.88], [0.15, 0.275, 0.935], [0.42, 0.14, 0.945], [0.5, 0, 0.945], [0.42, -0.14, 0.945], [0.15, -0.275, 0.935], [-0.2, -0.31, 0.88], [-0.42, -0.29, 0.77]], 0.034, second, 44, 1);
       { const t = box(body, 0.13, 0.05, 0.05, -0.6, 0, 1.09, accent); t.rotation.y = 0.05; box(body, 0.03, 0.03, 0.05, -0.6, 0, 1.05, carbon); } // the camera pod
       // front wing: four elements that dip and twist from the nose to the tips, on two pylons, between curved plates
+      const nose = part('nose'), wing = part('tail');
       const span = [-0.95, -0.7, -0.42, -0.14, 0, 0.14, 0.42, 0.7, 0.95];
-      foil(body, span.map(y => { const a = Math.abs(y); return [y, 2.86 - a * a * 0.28, 0.115 + (a < 0.2 ? 0.055 : 0.02 * Math.cos(a * 4)), 0.3, -0.06 - a * 0.03, 0.09]; }), carbon);
-      for (const q of [-1, 1]) for (let e = 0; e < 3; e++) foil(body, [0.13, 0.35, 0.6, 0.93].map(a => [q * a, 2.63 - e * 0.13 - a * a * 0.24, 0.165 + e * 0.05 + a * 0.012, 0.19 - e * 0.015, -0.26 - e * 0.2 + (a < 0.2 ? 0.16 : 0), 0.075]), e === 2 ? second : e === 1 ? accent : carbon);
-      for (const q of [-1, 1]) { plate(body, [[2.72, 0.07], [2.66, 0.2], [2.4, 0.33], [2.12, 0.35], [2.06, 0.07]], q * 0.955 - 0.006, paint, q * 0.045); rod(body, V(2.72, q * 0.055, 0.15), V(2.6, q * 0.05, 0.25), 0.02, carbon); }
+      foil(nose, span.map(y => { const a = Math.abs(y); return [y, 2.86 - a * a * 0.28, 0.115 + (a < 0.2 ? 0.055 : 0.02 * Math.cos(a * 4)), 0.3, -0.06 - a * 0.03, 0.09]; }), carbon);
+      for (const q of [-1, 1]) for (let e = 0; e < 3; e++) foil(nose, [0.13, 0.35, 0.6, 0.93].map(a => [q * a, 2.63 - e * 0.13 - a * a * 0.24, 0.165 + e * 0.05 + a * 0.012, 0.19 - e * 0.015, -0.26 - e * 0.2 + (a < 0.2 ? 0.16 : 0), 0.075]), e === 2 ? second : e === 1 ? accent : carbon);
+      for (const q of [-1, 1]) { plate(nose, [[2.72, 0.07], [2.66, 0.2], [2.4, 0.33], [2.12, 0.35], [2.06, 0.07]], q * 0.955 - 0.006, paint, q * 0.045); rod(nose, V(2.72, q * 0.055, 0.15), V(2.6, q * 0.05, 0.25), 0.02, carbon); }
       // rear wing: a dished main plane and flap on a swan neck, big curved plates, the lower beam, and the rain light under it
       const rs = [-0.5, -0.36, -0.15, 0, 0.15, 0.36, 0.5], dish = y => -0.05 * Math.cos(Math.min(1, Math.abs(y) / 0.5) * Math.PI / 2) + 0.02;
-      foil(body, rs.map(y => [y, -2.18, 0.865 + dish(y), 0.34, -0.2, 0.09]), carbon); foil(body, rs.map(y => [y, -2.47, 0.955 + dish(y) * 0.6, 0.2, -0.72, 0.08]), second); foil(body, [[-0.44, -2.3, 0.4, 0.2, -0.35, 0.09], [0, -2.3, 0.46, 0.2, -0.35, 0.09], [0.44, -2.3, 0.4, 0.2, -0.35, 0.09]], carbon);
-      for (const q of [-1, 1]) { plate(body, [[-2.1, 0.5], [-2.12, 0.86], [-2.2, 0.98], [-2.66, 1.06], [-2.68, 0.66], [-2.5, 0.3], [-2.3, 0.28]], q * 0.515 - 0.006, accent, q * 0.012); box(body, 0.012, 0.014, 0.26, -2.685, q * 0.527, 0.84, tail); }
-      tube(body, [[-2.12, 0, 0.44], [-2.2, 0, 0.7], [-2.3, 0, 0.92], [-2.42, 0, 0.9]], 0.022, carbon, 14); box(body, 0.05, 0.13, 0.17, -2.5, 0, 0.36, carbon); for (let i = 0; i < 3; i++) box(body, 0.03, 0.1, 0.035, -2.525, 0, 0.305 + i * 0.052, tail);
-      for (const q of [-1, 1]) { tube(body, [[0.42, q * 0.34, 0.68], [0.46, q * 0.48, 0.74], [0.46, q * 0.58, 0.76]], 0.011, carbon, 8); ball(body, 0.09, 0.46, q * 0.63, 0.775, second, 0.55, 1.15, 0.46); box(body, 0.008, 0.15, 0.055, 0.408, q * 0.63, 0.775, glass);
+      foil(wing, rs.map(y => [y, -2.18, 0.865 + dish(y), 0.34, -0.2, 0.09]), carbon); foil(wing, rs.map(y => [y, -2.47, 0.955 + dish(y) * 0.6, 0.2, -0.72, 0.08]), second); foil(wing, [[-0.44, -2.3, 0.4, 0.2, -0.35, 0.09], [0, -2.3, 0.46, 0.2, -0.35, 0.09], [0.44, -2.3, 0.4, 0.2, -0.35, 0.09]], carbon);
+      for (const q of [-1, 1]) { plate(wing, [[-2.1, 0.5], [-2.12, 0.86], [-2.2, 0.98], [-2.66, 1.06], [-2.68, 0.66], [-2.5, 0.3], [-2.3, 0.28]], q * 0.515 - 0.006, accent, q * 0.012); box(wing, 0.012, 0.014, 0.26, -2.685, q * 0.527, 0.84, tail); }
+      tube(wing, [[-2.12, 0, 0.44], [-2.2, 0, 0.7], [-2.3, 0, 0.92], [-2.42, 0, 0.9]], 0.022, carbon, 14); box(wing, 0.05, 0.13, 0.17, -2.5, 0, 0.36, carbon); for (let i = 0; i < 3; i++) box(wing, 0.03, 0.1, 0.035, -2.525, 0, 0.305 + i * 0.052, tail);
+      for (const q of [-1, 1]) { const M = part(q > 0 ? 'mirrorL' : 'mirrorR'); tube(M, [[0.42, q * 0.34, 0.68], [0.46, q * 0.48, 0.74], [0.46, q * 0.58, 0.76]], 0.011, carbon, 8); ball(M, 0.09, 0.46, q * 0.63, 0.775, second, 0.55, 1.15, 0.46); box(M, 0.008, 0.15, 0.055, 0.408, q * 0.63, 0.775, glass);
         ball(body, 0.035, 2.02, q * 0.15, 0.36, head, 1.3, 0.6, 0.7); } // mirrors, and a small lamp each side of the nose for the dark
       // the wheels stand clear of the body on slim arms, a duct behind each front one
       for (const [x, y, r, w, st] of [[1.78, 0.82, 0.355, 0.33, 1], [1.78, -0.82, 0.355, 0.33, 1], [-1.58, 0.8, 0.36, 0.42, 0], [-1.58, -0.8, 0.36, 0.42, 0]]) { wheel(x, y, r, w, st, wet ? 0x2f7bff : 0xf6c343); const q = Math.sign(y), inb = st ? 0.15 : 0.2, out = y - q * (w / 2 + 0.01), arm = (a, b, c) => { const m = rod(body, a, b, 0.021, c || carbon); m.scale.set(1, 1, 0.42); return m; };
@@ -162,7 +165,7 @@
       for (const s of [-1, 1]) { limb([-0.19, s * 0.205, 1.40], [-0.10, s * 0.42, 1.22], [0.12, s * 0.40, 1.175], 0.066, 0.050, 0.036, vest); ball(body, 0.047, 0.12, s * 0.40, 1.172, suit, 1.2, 1.1, 0.95); limb([-0.42, s * 0.12, 0.96], [0.06, s * 0.285, 0.885], [-0.02, s * 0.30, 0.42], 0.092, 0.072, 0.052, suit); ball(body, 0.060, 0.045, s * 0.285, 0.895, vest, 0.9, 0.9, 1.1); loft(body, [[0.16, 0.040, 0.325, 0.385, 3, s * 0.305], [0.05, 0.050, 0.325, 0.43, 3, s * 0.305], [-0.08, 0.048, 0.325, 0.46, 3, s * 0.305]], seat, 12); }
       g.userData.lamps = { x: 0.97, y: 0.12, z: 0.75 };
     } else {
-      road = window.FBRoad.build(T, spec, { g, body, wheels, add, box, rod, ball, loft, flow, foil, plate, tube, paint, accent, carbon, glass, rubber, alloy, head, tail, night, wet, plain: Boolean(o.plain) }); // roadcars.js
+      road = window.FBRoad.build(T, spec, { g, body, part, skins, wheels, add, box, rod, ball, loft, flow, foil, plate, tube, paint, accent, carbon, glass, rubber, alloy, head, tail, night, wet, plain: Boolean(o.plain) }); // roadcars.js
     }
 
     // at night: pools of light thrown ahead on the road, and a red glow behind
@@ -178,7 +181,9 @@
         for (const k of list) { m4.multiplyMatrices(inv, k.matrixWorld); nm.getNormalMatrix(m4); const P = k.geometry.attributes.position, N = k.geometry.attributes.normal, I = k.geometry.index, flip = m4.determinant() < 0; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m4); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z); } const c = I ? I.count : P.count; for (let i = 0; i < c; i += 3) { const a = I ? I.getX(i) : i, b = I ? I.getX(i + 1) : i + 1, d = I ? I.getX(i + 2) : i + 2; flip ? idx.push(base + a, base + d, base + b) : idx.push(base + a, base + b, base + d); } base += P.count; }
         const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); geo.setIndex(idx); const m = new T.Mesh(geo, mat); m.castShadow = true; root.add(m); }
       for (const k of out) k.parent.remove(k); };
-    { const rack = g.userData.rack; if (rack) fuse(rack); fuse(body, rack ? new Set([rack]) : null); for (const w of wheels) fuse(w.spin); }
+    { const rack = g.userData.rack; if (rack) fuse(rack); for (const p of Object.values(loose)) { p.userData.mid = new T.Box3().setFromObject(p).getCenter(new T.Vector3()).toArray(); fuse(p); } fuse(body, new Set([...(rack ? [rack] : []), ...Object.values(loose)])); for (const w of wheels) fuse(w.spin); }
+    // a car that can be hit: its paint shows scrapes, its skin bends, and what is loose comes away
+    if (o.wreck && window.FBCrash) { const W = window.FBCrash.wrap(T, skins); g.userData.hit = W.fit(body, loose); g.userData.worst = W.worst; }
 
     // what moves: the wheels turn with the road and the front pair steer; the body leans out of a corner and dips under braking
     const give = race ? 0.02 : 0.055; let lean = 0, dip = 0, turn = 0, glow = 0, clock = Math.random(); // give: how far it leans, a racer hardly at all
