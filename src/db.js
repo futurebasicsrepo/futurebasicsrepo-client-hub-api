@@ -2725,6 +2725,8 @@ export async function migrate() {
     create index if not exists contract_events_idx on contract_events (contract_id, at);
     alter table money_invoices add column if not exists contract_id uuid references contracts(id) on delete set null;
     alter table money_invoices add column if not exists contract_seq integer;
+    -- the note on an automatic payment's invoice said "Paid by card on file" before anything was paid; it says what will happen instead
+    update money_invoices set notes = regexp_replace(notes, 'Paid by (card|ACH bank debit) on file \\(automatic payments authorized\\)\\.', 'Taken automatically from the ' || case when notes like 'Paid by card%' then 'card' else 'bank account' end || ' on file when it falls due. Nothing to do.') where notes like 'Paid by %on file (automatic payments authorized).%';
     -- the receipt sent once it was paid (src/receipt-pdf.js)
     alter table money_invoices add column if not exists receipt_sent_at timestamptz;
     alter table money_invoices add column if not exists receipt_sent_to text;

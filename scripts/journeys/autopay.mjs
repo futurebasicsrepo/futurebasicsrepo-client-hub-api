@@ -177,8 +177,14 @@ try {
     ok(sql(`select status from money_invoices where contract_id='${A.id}' and contract_seq=1`) === 'paid', 'the invoice is paid');
     const mail = await outbox(SIGNER); ok(mail.some(e => /Receipt: \$600\.00/.test(e.subject)) && mail.some(e => /Payment details saved/.test(e.subject)), 'the client got a receipt, and a note that the card was saved');
     ok(receiptPdfOn(mail.find(e => /Receipt: \$600\.00/.test(e.subject))) && sql(`select receipt_sent_to from money_invoices where contract_id='${A.id}' and contract_seq=1`) === SIGNER, 'the receipt PDF is attached, and Money shows the receipt as sent', mail.map(e => [e.subject, e.attachments]));
+    const told = (await outbox('')).filter(e => /^\$600\.00 paid by /.test(e.subject) && e.subject.includes(A.number)); ok(told.length === 1 && /payment 1 of 4/.test(told[0].text) && /Next: \$800\.00 on January 5, 2027/.test(told[0].text) && /nothing to send/.test(told[0].text), 'staff are told once too: which payment it was, and that the next one takes itself', told.map(e => [e.subject, e.text]));
     const again = await run(today); ok(again.charged === 0 && qbm.charges.length === 1 && qbm.payments.length === 1, 'running the job again the same day takes nothing more');
     ok(sql(`select count(*) from contract_charges where contract_id='${A.id}'`) === '1', 'one attempt on record');
+    // the later payments' invoices are not due: Money says so, and one sent anyway tells the client there is nothing to do
+    const later = sql(`select id from money_invoices where contract_id='${A.id}' and contract_seq=2`), M2 = (p, o = {}) => call(`/v1/money/invoices/${later}${p}`, { token: kyle, ...o }), g = (await M2('')).json.invoice;
+    ok(g.agreement?.seq === 2 && g.agreement.of === 4 && g.agreement.early === true && g.agreement.auto === true && /1111/.test(g.agreement.from) && g.agreement.falls === '2027-01-05' && /Taken automatically from the card on file/.test(g.notes) && !/^Paid by/.test(g.notes), 'the next invoice says it is payment 2 of 4, not due yet, and what it will be taken from', [g.agreement, g.notes]);
+    ok((await M2('/send-to-client', { body: { to: SIGNER } })).status === 200, 'it can still be sent'); const ahead = (await outbox(SIGNER)).find(e => /^Invoice /.test(e.subject));
+    ok(ahead && /You do not need to do anything/.test(ahead.text) && /on January 5, 2027/.test(ahead.text), 'and the client reads that it will be taken on January 5, with nothing to do', ahead && ahead.text);
 
     // the advance notice, three days before the first monthly payment
     const n0 = await run('2027-01-01'); ok(n0.notices === 0 && (await outbox(SIGNER)).filter(e => /Upcoming payment/.test(e.subject)).length === 0, 'no notice yet more than three days before');

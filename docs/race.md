@@ -29,14 +29,17 @@ site's wins apart, so from the hub's page the receipts go along in the address (
 
 ## The home screen
 
-One full-screen page per city, and one for the skate run (`src/race/home.js`). Swipe between them, tap a tick, or use the arrows. The game
+One full-screen page per city, and one for each skate run (`src/race/home.js`). Swipe between them, tap a tick, or use the arrows. The game
 opens at the next city to win. The name at the top left goes back to the shop, whose main menu lists the page as **Arcade**.
 
 - **Behind each page is a film shot in the game**: about four seconds, upright or sideways to suit the screen, with its first frame as a
   still underneath. A phone that is saving data or power, and anyone who has asked for less motion, sees the still. The same film stays up
   while that city is built, with a line saying what is being made.
 - **One button** says what happens next: Race, Race again, Skate, or "Win Las Vegas first" for a locked city, which goes to the city to win.
-- **The ticks** are the seven cities (red once won) and the skate run. Under them is one line about the code: what a win is worth, "Sign in
+- **Race and Skate** at the top stay in the city being looked at: from San Francisco, Skate opens San Francisco's run. From a city with no run
+  it opens the one skated last. Every skate page has the cities there are to skate side by side, and a race page whose city has a run has a
+  **Skate San Francisco** button. (The tab used to open the first run, Philadelphia's, whatever the city.)
+- **The ticks** are the seven cities (red once won) and the skate runs. Under them is one line about the code: what a win is worth, "Sign in
   to claim your 10% off", or the code itself.
 - **Garage** is a room of its own ("The garage", below).
 - **Settings** is a sheet: steering, braking aid, damage, vibration, weather and radio. **Sound** has its own button.

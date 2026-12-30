@@ -51,16 +51,20 @@
       // the skate runs: on a stretch of a race's own course, or on a street of their own (circuits.json, runs)
       for (const c of [...cities, ...(X.runs ? X.runs() : [])].filter(c => c.skate)) { const id = c.city ? 'skate-' + c.city : 'skate'; pages.push({ id, c, film: id, kind: 'skate', i: pages.length }); }
     }
+    // where a city is skated: the page of its own skate run (a race page or a skate page, by the city), or -1
+    const cityOf = p => (p.kind === 'skate' ? p.c.city || p.c.id : p.id), skateIn = city => pages.findIndex(p => p.kind === 'skate' && cityOf(p) === city);
+    // the cities there are to skate, side by side on every skate page, so none of them is a swipe nobody knows about
+    const towns = p => { const all = pages.filter(q => q.kind === 'skate'); return all.length < 2 ? '' : `<div class="fbr-towns" role="group" aria-label="Where to skate">${all.map(q => `<button data-town="${q.i}" aria-pressed="${q === p}">${esc(q.c.name)}</button>`).join('')}</div>`; };
     const path = pts => 'M' + pts.split(' ').join('L') + 'Z';
     const rise = words => words.split(' ').map((w, i) => `<span class="fbr-w"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
     function panel(p) {
       const w = X.wins()[p.id];
-      if (p.kind === 'skate') { const best = X.skateBest(p.c.city || p.c.id); return `<section class="fbr-page" data-page="${p.id}" aria-label="Skate run, ${esc(p.c.name)}"><div class="fbr-words"><p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
+      if (p.kind === 'skate') { const best = X.skateBest(p.c.city || p.c.id); return `<section class="fbr-page" data-page="${p.id}" aria-label="Skate run, ${esc(p.c.name)}"><div class="fbr-words">${towns(p)}<p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
         <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span>${X.story ? (([n, all]) => `<span>${n ? `Crew <b>${n} of ${all}</b>` : `<b>${all}</b> people to meet`}</span>`)([X.story.of(p.c.city || p.c.id).filter(q => X.story.joined(q.id)).length, X.story.of(p.c.city || p.c.id).length]) : ''}<span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p><button class="fbr-freely" data-free="${p.id}">Free skate, no clock</button></div></section>`; }
       const laps = Math.max(1, Math.round(3000 / p.c.lengthM)), line = path(X.shape(p.c));
       return `<section class="fbr-page" data-page="${p.id}" aria-label="${esc(p.c.name)}"><div class="fbr-words"><svg class="fbr-line" viewBox="0 0 100 100" aria-hidden="true"><path class="u" d="${line}"/><path class="d" pathLength="1" d="${line}"/><circle r="4.200"><animateMotion dur="7s" repeatCount="indefinite" path="${line}"/></circle></svg>
         <p class="fbr-kick">Round ${p.i + 1} of ${X.ORDER.length} · ${esc(p.c.country)}</p><h1 class="fbr-name">${rise(p.c.name)}</h1>
-        <p class="fbr-facts"><span>${(p.c.lengthM / 1000).toFixed(1)} km${laps > 1 ? ` · ${laps} laps` : ''}</span>${w ? `<span>Best <b>${X.fmt(w.bestMs)}</b> · P${w.pos}</span>` : `<span style="--tint:#${p.car.color.toString(16).padStart(6, '0')}"><i></i>Podium unlocks <b>${esc(p.car.name)}</b></span>`}</p></div></section>`;
+        <p class="fbr-facts"><span>${(p.c.lengthM / 1000).toFixed(1)} km${laps > 1 ? ` · ${laps} laps` : ''}</span>${w ? `<span>Best <b>${X.fmt(w.bestMs)}</b> · P${w.pos}</span>` : `<span style="--tint:#${p.car.color.toString(16).padStart(6, '0')}"><i></i>Podium unlocks <b>${esc(p.car.name)}</b></span>`}</p>${skateIn(p.id) >= 0 ? `<button class="fbr-freely" data-town="${skateIn(p.id)}">Skate ${esc(p.c.name)}</button>` : ''}</div></section>`;
     }
     // what a win is worth, in one line, for where this player is
     function worth() {
@@ -82,9 +86,10 @@
       const q = s => el.querySelector(s), all = s => [...el.querySelectorAll(s)], rail = q('.fbr-pages'), dock = q('.fbr-dock'), play = q('[data-play]'), words = q('[data-words]');
       const width = () => rail.clientWidth || 1, to = (i, jump) => rail.scrollTo({ left: clamp(i, 0, pages.length - 1) * width(), behavior: jump || calm() ? 'instant' : 'smooth' });
       let last = 'race' === pages[start].kind ? start : Math.max(0, next);
-      let lastSkate = pages[start].kind === 'skate' ? start : pages.findIndex(p => p.kind === 'skate');
+      // the Skate tab opens the city the player is looking at if it has a run, or else the one they skated last: never simply the first
+      let lastSkate = pages.findIndex(p => p.kind === 'skate' && p.id === store.get('fbrace.skated', '')); if (lastSkate < 0) lastSkate = pages.findIndex(p => p.kind === 'skate');
       const land = i => { // a page has come to rest
-        if (i === at && el.dataset.up) return; at = i; el.dataset.up = '1'; const p = pages[i], can = p.kind === 'skate' || X.open(p.id); if (p.kind === 'race') last = i; else lastSkate = i;
+        if (i === at && el.dataset.up) return; at = i; el.dataset.up = '1'; const p = pages[i], can = p.kind === 'skate' || X.open(p.id); if (p.kind === 'race') { last = i; const s = skateIn(p.id); if (s >= 0) lastSkate = s; } else { lastSkate = i; store.set('fbrace.skated', p.id); }
         all('.fbr-page').forEach((x, k) => x.classList.toggle('on', k === i)); all('[data-to]').forEach((x, k) => { x.classList.toggle('on', k === i); if (k === i) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
         const m = q('.fbr-modes'); if (m) { m.classList.toggle('two', p.kind === 'skate'); m.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === p.kind))); }
         play.classList.toggle('shut', !can); play.classList.remove('in'); void play.offsetWidth; play.classList.add('in'); play.lastElementChild.outerHTML = can ? ICON.go : ICON.lock;
@@ -97,8 +102,9 @@
       at = -1; el.style.setProperty('--dock', dock.offsetHeight + 'px'); rail.scrollTo({ left: start * width(), behavior: 'instant' }); land(start); addEventListener('resize', fit);
       if (said) { const p = $('<p class="fbr-said" role="status"></p>'); p.textContent = said; el.append(p); setTimeout(() => p.classList.add('off'), 9000); setTimeout(() => p.remove(), 9600); }
       // the presses
-      play.onclick = () => { const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
+      play.onclick = () => { const k = clamp(Math.round(rail.scrollLeft / width()), 0, pages.length - 1); if (k !== at) land(k); /* pressed before the swipe had settled: the page under the thumb, not the one before it */ const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
       all('[data-free]').forEach(b => { b.onclick = () => { const p = pages.find(x => x.id === b.dataset.free); buzz([12, 40, 24]); b.disabled = true; wipe(() => X.skate(p.c, { free: true })); }; });
+      all('[data-town]').forEach(b => { b.onclick = () => { buzz(8); to(+b.dataset.town, true); }; });
       q('[data-garage]').onclick = () => (q('.fbr-shed').dataset.go === 'crew' ? crew() : garage()); all('[data-to]').forEach(b => { b.onclick = () => to(+b.dataset.to, Math.abs(+b.dataset.to - at) > 1); });
       q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'skate' ? lastSkate : last, true); });
       const rw = q('[data-reward]'); if (rw) rw.onclick = () => X.openReward();

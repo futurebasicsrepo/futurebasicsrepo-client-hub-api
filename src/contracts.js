@@ -183,6 +183,17 @@ export function schedule(plan, { signedOn, deliveryOn = null } = {}) {
 // "January 1, 2027", or with terms "invoiced January 1, 2027, due January 31, 2027"
 export const datedWords = (plan, dueOn) => { const net = netDaysOf(plan); return net ? `invoiced ${longDate(dueOn)}, due ${longDate(addDays(dueOn, net))}` : longDate(dueOn); };
 
+// Where one payment of a signed agreement stands, for the invoice it is on: which payment it is, when it falls due, and whether it is too soon to ask
+// for it (its invoice date, or the day it falls due, has not come; or the event it waits on has not been recorded).
+// c: { content, client_signature, executed_at, delivered_on }  → { seq, of, label, falls, early, waits } or null
+export function paymentOf(c, seq, today = todayISO()) {
+  const plan = c?.content?.plan; if (!Array.isArray(plan?.installments) || !(seq >= 1)) return null;
+  const day = x => (x instanceof Date ? x.toISOString() : String(x || '')).slice(0, 10) || null, product = isProduct(c.content.kind);
+  const list = schedule(plan, { signedOn: day(c.client_signature?.at || c.executed_at) || today, deliveryOn: day(c.delivered_on) || (product ? null : c.content.timeline?.completionOn) || null }), p = list[seq - 1]; if (!p) return null;
+  const from = p.issueOn || p.falls;
+  return { seq, of: list.length, label: p.label || '', falls: p.falls || null, early: !from || from > today, waits: p.falls ? '' : dueWords(c.content.kind, plan).when };
+}
+
 export function planWords(plan, currency = 'USD', kind = '') {
   const c = n => dollars(n, currency), list = plan.installments;
   const net = netDaysOf(plan), when = p => p.dueOn ? (net ? datedWords(plan, p.dueOn) : `on ${longDate(p.dueOn)}`) : p.event === 'signing' ? 'on signing' : dueWords(kind, plan).when;
