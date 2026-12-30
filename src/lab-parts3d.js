@@ -10,6 +10,7 @@
 //     metal, painted steel, MDF with its grain, silicone and rubber, knurled knobs, screws with threads, grille cloth, keypads
 // Conventions: a builder works in the part's own frame, its face (the side that shows, or the opening of a socket) toward +z, centred.
 import { meshOf } from './lab-assembly.js';
+import { surfaceMesh, framesOf } from './lab-forms.js';
 
 export function makeKit(THREE, { maxAniso = 8 } = {}) {
   const T = THREE, texCache = new Map(), PI = Math.PI;
@@ -87,7 +88,7 @@ export function makeKit(THREE, { maxAniso = 8 } = {}) {
   const CLEAR = new Set(['PMMA (acrylic)', 'PC clear', 'Tritan', 'PETG']), RUBBER = new Set(['TPU', 'TPE', 'silicone (LSR)', 'EVA foam']);
   function matOf(p) {
     const f = FINISH[p.finish] || FINISH.none, c = p.colour;
-    if (CLEAR.has(p.resin)) { const dark = /display window/i.test(p.name); return std({ color: dark ? '#3a4044' : c, transmission: dark ? .82 : .97, roughness: .03, ior: p.resin === 'PMMA (acrylic)' ? 1.49 : 1.58, thickness: Math.max(1, Math.min(...p.size)), transparent: true, clearcoat: 1, emissive: /light ring/i.test(p.name) ? '#7dffc0' : '#000000', emissiveIntensity: /light ring/i.test(p.name) ? .35 : 0 }); }
+    if (CLEAR.has(p.resin)) { const dark = /display window/i.test(p.name), shellClear = Boolean(p.wall) && !dark; return std({ color: dark ? '#3a4044' : shellClear ? new T.Color(c).lerp(new T.Color('#ffffff'), .75) : c, envMapIntensity: shellClear ? .55 : 1, transmission: dark ? .82 : shellClear ? 1 : .97, roughness: .03, ior: p.resin === 'PMMA (acrylic)' ? 1.49 : 1.58, thickness: p.wall && p.shape !== 'cyl' ? Math.min(p.wall, 4) * .5 : Math.max(1, Math.min(...p.size, 12)), transparent: true, clearcoat: 1, emissive: /light ring/i.test(p.name) ? '#7dffc0' : '#000000', emissiveIntensity: /light ring/i.test(p.name) ? .35 : 0 }); }
     if (RUBBER.has(p.resin)) return std({ color: c, roughness: p.resin === 'EVA foam' ? .97 : .88, bumpMap: p.resin === 'EVA foam' ? grain() : null, bumpScale: 1.5 });
     if (p.resin === 'aluminium 6061') return std({ color: c, metalness: 1, roughness: f.r ?? .34, roughnessMap: brushed() });
     if (p.resin === 'stainless 304') return M.stainless();
@@ -112,6 +113,8 @@ export function makeKit(THREE, { maxAniso = 8 } = {}) {
   const lathe = (pts, seg = 64) => { const g = new T.LatheGeometry(pts.map(([r, z]) => new T.Vector2(Math.max(r, 0), z)), seg); g.rotateX(PI / 2); return g; };
   const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; return o; };
   const plane = (w, d, m, z) => { const o = new T.Mesh(new T.PlaneGeometry(w, d), m); o.position.z = z; o.receiveShadow = true; return o; };
+  // a flat face of any outline, its picture laid over the whole w × d
+  const face = (sh, w, d, m, z) => { const g = new T.ShapeGeometry(sh, 24), P = g.attributes.position, U = g.attributes.uv; for (let i = 0; i < P.count; i++) U.setXY(i, P.getX(i) / w + .5, P.getY(i) / d + .5); const o = new T.Mesh(g, m); o.position.z = z; o.receiveShadow = true; return o; };
   const between = (a, b, r, m) => { const A = new T.Vector3(...a), B = new T.Vector3(...b), len = A.distanceTo(B), o = mesh(new T.CylinderGeometry(r, r, len, 12), m); o.position.copy(A).add(B).multiplyScalar(.5); o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), B.clone().sub(A).normalize()); return o; };
   function knurled(r, h, ridges = 90, depth = .04) {
     const g = new T.CylinderGeometry(r, r, h, ridges * 2, 1); const pos = g.attributes.position;
@@ -157,9 +160,9 @@ export function makeKit(THREE, { maxAniso = 8 } = {}) {
       g.fillStyle = 'rgba(236,240,232,.92)'; g.font = `600 ${Math.max(8, 1.5 * k)}px Helvetica, Arial, sans-serif`; g.fillText(`FUTURE BASICS · ${String(name || 'MAIN').toUpperCase().slice(0, 28)} · REV A`, X(-w / 2 + 4), Y(-d / 2 + 2.4));
     });
   }
-  function passives(id, w, d, comps, zTop) {
+  function passives(id, w, d, comps, zTop, round = false) {
     const r = rng(hashStr('p' + id)), n = Math.min(160, Math.round(w * d / 80)), out = [], busy = comps.map(c => [c.x - c.w / 2 - 1, c.x + c.w / 2 + 1, c.y - c.d / 2 - 1, c.y + c.d / 2 + 1]);
-    for (let i = 0, tries = 0; i < n && tries < n * 8; tries++) { const big = r() < .3, L = big ? 1.6 : 1, Wd = big ? .8 : .5, x = (r() - .5) * (w - 6), y = (r() - .5) * (d - 6); if (busy.some(b => x > b[0] - L && x < b[1] + L && y > b[2] - L && y < b[3] + L)) continue; const near = comps.length ? comps.reduce((m, c) => Math.min(m, Math.hypot(c.x - x, c.y - y)), 1e9) : 0; if (comps.length && near > 14 && r() < .7) continue; out.push({ x, y, L, Wd, rot: r() < .5 ? 0 : PI / 2, cap: r() < .55 }); i++; }
+    for (let i = 0, tries = 0; i < n && tries < n * 8; tries++) { const big = r() < .3, L = big ? 1.6 : 1, Wd = big ? .8 : .5, x = (r() - .5) * (w - 6), y = (r() - .5) * (d - 6); if ((round && Math.hypot(x / (w / 2 - 3), y / (d / 2 - 3)) > 1) || busy.some(b => x > b[0] - L && x < b[1] + L && y > b[2] - L && y < b[3] + L)) continue; const near = comps.length ? comps.reduce((m, c) => Math.min(m, Math.hypot(c.x - x, c.y - y)), 1e9) : 0; if (comps.length && near > 14 && r() < .7) continue; out.push({ x, y, L, Wd, rot: r() < .5 ? 0 : PI / 2, cap: r() < .55 }); i++; }
     const g = new T.Group(); if (!out.length) return g;
     const body = new T.BoxGeometry(1, 1, 1), capM = std({ color: '#b39b74', roughness: .55 }), resM = std({ color: '#191a1b', roughness: .5 }), endM = M.tin();
     for (const [list, m] of [[out.filter(o => o.cap), capM], [out.filter(o => !o.cap), resM]]) {
@@ -175,7 +178,7 @@ export function makeKit(THREE, { maxAniso = 8 } = {}) {
     // the mounting holes are where the board's screws pass through it (the board's openings, from the engineering); the screws and any standoffs
     // are parts of their own, so the picture, the parts list and the count on the board agree
     const outline = rr(w, d, p.r ?? .5); outline.holes.push(...holesOf(p, w, d, false));
-    const g = group(mesh(extrude(outline, h, 0), [M.mask(), M.fr4()]), plane(w - .05, d - .05, top, h / 2 + .012), (() => { const b = plane(w - .05, d - .05, M.mask('#18492f'), -h / 2 - .012); b.rotation.x = PI; return b; })(), passives(p.id, w, d, comps, h / 2));
+    const g = group(mesh(extrude(outline, h, 0), [M.mask(), M.fr4()]), face(rr(w - .05, d - .05, p.r ?? .5), w, d, top, h / 2 + .012), (() => { const b = face(rr(w - .05, d - .05, p.r ?? .5), w, d, M.mask('#18492f'), -h / 2 - .012); b.rotation.x = PI; return b; })(), passives(p.id, w, d, comps, h / 2, (p.r ?? 0) >= Math.min(w, d) / 2 - .5));
     return g;
   }
   // ---- the electronic parts ----
@@ -384,8 +387,46 @@ export function makeKit(THREE, { maxAniso = 8 } = {}) {
       g.add(mesh(lathe([[rp, -len / 2], [R, -len / 2], [R, len / 2], [rp, len / 2], [rp, -len / 2]], 24), m, a[0], a[1], (a[2] + zi) / 2)); }
     return g;
   }
+  // ---- soft goods and finer finishes (p.look) ----
+  const bumps = (key, size, draw) => canvasTex(key, size, size, draw, { srgb: false, repeat: [1, 1] });
+  const LEATHER = () => { const t = bumps('leather', 512, (g, w, h) => { g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, w, h); const r = rng(21); for (let i = 0; i < 5200; i++) { const x = r() * w, y = r() * h, R = 3 + r() * 6; for (const [ox, oy] of [[0, 0], [w, 0], [-w, 0], [0, h], [0, -h]]) { const q = g.createRadialGradient(x + ox - R * .2, y + oy - R * .2, 0, x + ox, y + oy, R); q.addColorStop(0, 'rgba(205,205,205,.55)'); q.addColorStop(.7, 'rgba(140,140,140,.25)'); q.addColorStop(1, 'rgba(60,60,60,.35)'); g.fillStyle = q; g.beginPath(); g.arc(x + ox, y + oy, R, 0, PI * 2); g.fill(); } } }); t.repeat.set(1 / 26, 1 / 26); return t; };
+  const KNIT = () => { const t = bumps('knit', 256, (g, w, h) => { g.fillStyle = '#303030'; g.fillRect(0, 0, w, h); const n = 16, k = w / n; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const cx = (x + .5 + (y % 2) * .5) * k, cy = (y + .5) * k; for (const ox of [0, -w]) { const q = g.createRadialGradient(cx + ox, cy, 0, cx + ox, cy, k * .52); q.addColorStop(0, '#f2f2f2'); q.addColorStop(.6, '#a0a0a0'); q.addColorStop(1, 'rgba(48,48,48,0)'); g.fillStyle = q; g.beginPath(); g.ellipse(cx + ox, cy, k * .54, k * .46, 0, 0, PI * 2); g.fill(); } } }); t.repeat.set(1 / 13, 1 / 13); return t; };
+  const LOOKS = {
+    leather: c => std({ color: c, roughness: .58, bumpMap: LEATHER(), bumpScale: .5, sheen: .25, sheenRoughness: .5, sheenColor: new T.Color(c).lerp(new T.Color('#ffffff'), .35), clearcoat: .06, clearcoatRoughness: .6 }),
+    knit: c => { const k = KNIT(); return std({ color: c, roughness: .95, bumpMap: k, bumpScale: 1.1, sheen: .7, sheenRoughness: .6, sheenColor: new T.Color(c).lerp(new T.Color('#ffffff'), .3) }); },
+    soft: c => std({ color: c, roughness: .62, sheen: .22, sheenRoughness: .7, sheenColor: new T.Color(c).lerp(new T.Color('#ffffff'), .4) }),
+    satin: c => std({ color: c, metalness: 1, roughness: .3 }), polished: c => std({ color: c, metalness: 1, roughness: .09 }),
+    lacquer: c => std({ color: c, roughness: .3, clearcoat: 1, clearcoatRoughness: .06 }), rubber: c => std({ color: c, roughness: .86, sheen: .15, sheenRoughness: .8 }),
+    // walnut: straight grain running along x that closes on itself, dark lines close together and far apart, pores drawn out along it
+    walnut: () => { const t = canvasTex('walnut', 1024, 1024, (g, w, h) => { const r = rng(12), im = g.createImageData(w, h), W2 = 2 * PI / w, H2 = 2 * PI / h, wav = Array.from({ length: 6 }, (_, i) => [1 + (i % 3), Math.floor(r() * 5) - 2, r() * 6.28, (.9 - i * .11)]), dens = Array.from({ length: 5 }, (_, i) => [2 + i * 3, r() * 6.28, r()]), row = Array.from({ length: h }, () => r());
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let d = 0; for (const [a, b, c, k] of wav) d += Math.sin(x * W2 * a + y * H2 * b + c) * k; const v = y + d * 3.4, yy = ((Math.floor(v) % h) + h) % h, f = v - Math.floor(v), line = row[yy] * (1 - f) + row[(yy + 1) % h] * f; let q = 0; for (const [a, b, c] of dens) q += Math.sin(v * H2 * a + b) * c; const tone = .5 + q * .10 + (line - .5) * .34 + (r() - .5) * .05, i = (y * w + x) * 4; im.data[i] = 58 + tone * 62; im.data[i + 1] = 38 + tone * 44; im.data[i + 2] = 26 + tone * 30; im.data[i + 3] = 255; }
+      g.putImageData(im, 0, 0); for (let i = 0; i < 2600; i++) { const x = r() * w, y = r() * h, l = 6 + r() * 34; g.strokeStyle = `rgba(22,12,6,${.10 + r() * .22})`; g.lineWidth = .5 + r() * .7; for (const o of [0, -w]) { g.beginPath(); g.moveTo(x + o, y); g.lineTo(x + o + l, y + (r() - .5) * 1.4); g.stroke(); } } }, { repeat: [1 / 330, 1 / 330] }); return std({ map: t, roughness: .46, clearcoat: .3, clearcoatRoughness: .3 }); } };
+  // a curved part: the same surface the engineering measures, finer, with its seams sewn when it is covered in leather
+  function formed(p) {
+    const q = surfaceMesh(p.form, { fine: 2.2 }), g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(q.pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(q.uv, 2)); g.setIndex(q.idx); g.computeVertexNormals();
+    // where a closed surface meets itself the two rows of points share one normal, so no line shows
+    { const N = g.attributes.normal, seen = new Map(); for (let i = 0; i < N.count; i++) { const k = `${Math.round(q.pos[i * 3] * 50)},${Math.round(q.pos[i * 3 + 1] * 50)},${Math.round(q.pos[i * 3 + 2] * 50)}`, l = seen.get(k); l ? l.push(i) : seen.set(k, [i]); } const a = new T.Vector3(), b = new T.Vector3(); for (const l of seen.values()) { if (l.length < 2) continue; for (const i of l) { a.set(0, 0, 0); const n0 = new T.Vector3().fromBufferAttribute(N, i); for (const j of l) { b.fromBufferAttribute(N, j); if (b.dot(n0) > .72) a.add(b); } a.normalize(); N.setXYZ(i, a.x, a.y, a.z); } } }
+    const m = p.look && LOOKS[p.look] ? LOOKS[p.look](p.colour) : matOf(p), out = group(mesh(g, m));
+    if (p.look === 'leather' && p.form.kind === 'sweep') { const L = framesOf(p.form, 24).length_, n = Math.min(260, Math.floor(L / 4.2)), F = framesOf(p.form, n), [w, t] = p.form.sec, tm = std({ color: new T.Color(p.colour).lerp(new T.Color('#ffffff'), .22), roughness: .8 }), th = new T.InstancedMesh(new T.CapsuleGeometry(.28, 1.9, 3, 6), tm, n * 2), o = new T.Object3D(), Y = new T.Vector3(0, 1, 0), v = new T.Vector3(); let k = 0; for (const f of F) { if (!p.form.closed && (f.u < .03 || f.u > .97)) continue; for (const s of [-1, 1]) { const x = s * (w * f.kw / 2 - Math.min(3.2, w * .12)), R = Math.min(p.form.r * Math.min(f.kw, f.kt), t * f.kt / 2), over = Math.max(0, Math.abs(x) - (w * f.kw / 2 - R)), y = t * f.kt / 2 - R + Math.sqrt(Math.max(0, R * R - over * over)); o.position.set(...[0, 1, 2].map(i => f.p[i] + f.w[i] * x + f.b[i] * (y - .02))); o.quaternion.setFromUnitVectors(Y, v.set(...f.t)); o.updateMatrix(); th.setMatrixAt(k++, o.matrix); } } th.count = k; th.castShadow = false; out.add(th); }
+    return out;
+  }
+  // a housing with its closed end rounded over (p.crown): the engineering's own solid, with a normal shared across every edge that is not a corner
+  function crowned(p, m) {
+    const g = solidGeo(p), P = g.attributes.position, n = P.count, N = new Float32Array(n * 3), F = [], at = new Map(), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), key = i => `${Math.round(P.getX(i) * 100)},${Math.round(P.getY(i) * 100)},${Math.round(P.getZ(i) * 100)}`;
+    for (let i = 0; i < n; i += 3) { a.fromBufferAttribute(P, i); b.fromBufferAttribute(P, i + 1).sub(a); c.fromBufferAttribute(P, i + 2).sub(a); const f = b.clone().cross(c); f.a = f.length(); f.normalize(); F.push(f); for (let k = 0; k < 3; k++) { const q = key(i + k), l = at.get(q); l ? l.push(i / 3) : at.set(q, [i / 3]); } }
+    for (let i = 0; i < n; i++) { const f = F[Math.floor(i / 3)]; a.set(0, 0, 0); for (const k of at.get(key(i))) if (F[k].dot(f) > .8) a.addScaledVector(F[k], F[k].a); a.normalize(); N.set([a.x, a.y, a.z], i * 3); }
+    g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); const U = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const f = F[Math.floor(i / 3)], x = P.getX(i), y = P.getY(i), z = P.getZ(i); Math.abs(f.z) > .7 ? U.set([x, y], i * 2) : p.shape === 'cup' ? U.set([Math.atan2(y, x) * p.size[0] / 2, z], i * 2) : Math.abs(f.y) > Math.abs(f.x) ? U.set([x, z], i * 2) : U.set([y, z], i * 2); } g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); return group(mesh(g, m));
+  }
+  const shellShape = p => ['shell', 'cup', 'ring'].includes(p.shape);
   function mech(p, dims) {
-    const [w, d, h] = dims, m = matOf(p);
+    const [w, d, h] = dims, m = p.look && LOOKS[p.look] ? LOOKS[p.look](p.colour) : matOf(p);
+    if (p.crown && ['cup', 'shell'].includes(p.shape)) return crowned(p, m);
+    // a window with a printed border: clear in the middle, black round it, so that nothing beside the display shows
+    if (/^bezel-/.test(p.look || '')) { const k = Number(p.look.slice(6)) / 100 * Math.min(w, d), fr = rr(w - .4, d - .4, p.r ?? 2); fr.holes.push(hole(rr(w - 2 * k, d - 2 * k, 1.5))); const ink = std({ color: p.colour, roughness: .35, side: T.DoubleSide }), g = group(mesh(rbox(w, d, h, p.r ?? 2, .3), std({ color: '#ffffff', transmission: 1, roughness: .03, ior: 1.5, thickness: .6, envMapIntensity: .7, transparent: true, clearcoat: 1 }))); for (const s of [-1, 1]) g.add(mesh(new T.ShapeGeometry(fr, 12), ink, 0, 0, s * (h / 2 + .03))); return g; }
+    if (p.look && LOOKS[p.look] && shellShape(p) && p.look !== 'platter' && p.look !== 'mat' && !/^keys$|keypad/i.test(p.name)) return p.shape === 'ring' && p.loop ? housing(p, dims, m) : crowned(p, m);
+    // a turntable's platter: turned aluminium, its edge rounded, with the strobe's rows of dots round the rim
+    if (p.look === 'platter') { const R = w / 2, ri = R - p.wall, al = std({ color: '#d2d5d8', metalness: 1, roughness: .27, roughnessMap: brushed() }), g = group(mesh(lathe([[ri, -h / 2], [R - 3, -h / 2], [R, -h / 2 + 2], [R, h / 2 - 1.6], [R - .5, h / 2 - .5], [R - 1.6, h / 2], [ri, h / 2], [ri, -h / 2]], 160), al)), dot = new T.CylinderGeometry(.75, .75, .3, 10).rotateZ(PI / 2), n = Math.round(R * 2 * PI / 5.4), im = new T.InstancedMesh(dot, std({ color: '#33363a', metalness: .4, roughness: .5 }), n * 3), o = new T.Object3D(); let k = 0; for (let r = 0; r < 3; r++) for (let i = 0; i < n; i++) { const a = (i + (r % 2) * .5) / n * 2 * PI; o.position.set(Math.cos(a) * R, Math.sin(a) * R, -h / 2 + 3.2 + r * 2.5); o.rotation.set(0, 0, a); o.updateMatrix(); im.setMatrixAt(k++, o.matrix); } im.frustumCulled = false; g.add(im); return g; }
+    if (p.look === 'mat') { const R = w / 2, ri = R - (p.wall || 2); return group(mesh(lathe([[ri, -h / 2], [R - .6, -h / 2], [R, -h / 2 + .6], [R, h / 2 - .7], [R - .7, h / 2], [ri, h / 2], [ri, -h / 2]], 160), LOOKS.knit(p.colour))); }
     if (/screw/i.test(p.name)) return screw(p, dims);
     if (/knob/i.test(p.name) && ['cyl'].includes(p.shape)) { const R = Math.min(w, d) / 2, k = mesh(knurled(R, h * .75, 120, .02), m, 0, 0, -h * .125), top = mesh(lathe([[0, h / 2], [R * .92, h / 2], [R, h / 2 - h * .25 + .2]], 96), std({ color: p.colour, metalness: 1, roughness: .18 })); return group(k, top, mesh(new T.BoxGeometry(.8, R * .5, .3), M.plastic('#ffffff', .4), 0, R * .55, h / 2 + .05)); }
     if (/grille/i.test(p.name)) { const g = housing(p, dims, M.plastic('#141416', .6)), f = std({ map: fabricTex(), roughness: 1, sheen: .6, sheenColor: '#6a6d72' }); f.map.repeat.set(w / 8, d / 8); const fw = w - 2 * (p.wall || 2), fd = d - 2 * (p.wall || 2), cloth = new T.Mesh(['cup', 'ring'].includes(p.shape) ? new T.CircleGeometry(.5, 96).scale(fw, fd, 1) : new T.PlaneGeometry(fw, fd), f); cloth.position.z = (p.open === '-' ? 1 : -1) * (h / 2 + .05); cloth.receiveShadow = true; g.add(cloth); if (p.open !== '-') g.children.at(-1).rotation.x = PI; return g; }
@@ -409,6 +450,7 @@ export function makeKit(THREE, { maxAniso = 8 } = {}) {
   }
   function buildPart(p, ctx = {}) {
     const face = ctx.face || { axis: p.axis || 'z', sign: p.shape !== 'pcb' && p.open === '-' && !p.elec ? 1 : 1 }, { m, dims } = frameOf(p, face);
+    if (p.form && !p.elec) { const o = formed(p); o.userData.id = p.id; o.traverse(x => { if (x.isMesh) x.receiveShadow = true; }); return o; }
     let inner = null;
     if (p.shape === 'pcb') inner = pcb(p, dims, ctx);
     else if (p.elec && ELEC[p.elec.kind]) { const f = ctx.front && new T.Vector3(...ctx.front).applyMatrix4(new T.Matrix4().copy(m).invert()); inner = ELEC[p.elec.kind](p, dims, { front: f && [f.x, f.y, f.z] }); }

@@ -26,6 +26,11 @@ function closed(tri) { const id = new Map(), v = (x, y, z) => { const k = `${Mat
     for (let e = 0; e < 3; e++) { const a = q[e], b = q[(e + 1) % 3], k = `${a}>${b}`; E.set(k, (E.get(k) || 0) + 1); } }
   for (const [k, n] of E) { const [a, b] = k.split('>'); if (n !== 1 || E.get(`${b}>${a}`) !== 1) return false; } return vol > 0; }
 
+const shut = txt => { const ent = new Map(); for (const m of txt.matchAll(/^#(\d+)=(.*);$/gm)) ent.set('#' + m[1], m[2]); let n = 0;
+  for (const v of ent.values()) { if (!v.startsWith('MANIFOLD_SOLID_BREP')) continue; n++; const use = new Map();
+    for (const f of ent.get(/,(#\d+)\)$/.exec(v)[1]).match(/#\d+/g)) for (const b of ent.get(f).match(/^ADVANCED_FACE\('',\(([^)]*)\)/)[1].split(',')) for (const oe of ent.get(ent.get(b).match(/#\d+/)[0]).match(/#\d+/g)) { const m = /ORIENTED_EDGE\('',\*,\*,(#\d+),\.(T|F)\.\)/.exec(ent.get(oe)), u = use.get(m[1]) || { T: 0, F: 0 }; u[m[2]]++; use.set(m[1], u); }
+    if ([...use.values()].some(u => u.T !== 1 || u.F !== 1)) return false; } return n > 0; };
+
 test('every starting assembly goes together at its default, smallest and largest size and with each option: no clash, nothing floating, the screws counted and through two parts, the size made is the size asked', () => {
   let built = 0;
   for (const [label, a, dims, opts] of SPECS) {
@@ -113,10 +118,6 @@ test('the files: a made part\'s STL is its one closed solid, and its STEP carrie
   const { stepOf } = await import('../src/lab-step.js'), { stlOf } = await import('../src/lab-assembly.js');
   const tris = u8 => { const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), n = dv.getUint32(80, true), t = new Float32Array(n * 9); for (let i = 0, o = 84; i < n; i++, o += 50) for (let k = 0; k < 9; k++) t[i * 9 + k] = dv.getFloat32(o + 12 + k * 4, true); return t; };
   // every edge of a STEP solid is used once in each direction by its faces
-  const shut = txt => { const ent = new Map(); for (const m of txt.matchAll(/^#(\d+)=(.*);$/gm)) ent.set('#' + m[1], m[2]); let n = 0;
-    for (const v of ent.values()) { if (!v.startsWith('MANIFOLD_SOLID_BREP')) continue; n++; const use = new Map();
-      for (const f of ent.get(/,(#\d+)\)$/.exec(v)[1]).match(/#\d+/g)) for (const b of ent.get(f).match(/^ADVANCED_FACE\('',\(([^)]*)\)/)[1].split(',')) for (const oe of ent.get(ent.get(b).match(/#\d+/)[0]).match(/#\d+/g)) { const m = /ORIENTED_EDGE\('',\*,\*,(#\d+),\.(T|F)\.\)/.exec(ent.get(oe)), u = use.get(m[1]) || { T: 0, F: 0 }; u[m[2]]++; use.set(m[1], u); }
-      if ([...use.values()].some(u => u.T !== 1 || u.F !== 1)) return false; } return n > 0; };
   for (const a of Object.keys(ARCHES)) { const s = cleanAssembly(archetype(a)); assert.ok(shut(stepOf(s)), `${a}: every STEP solid is closed`);
     for (const p of s.parts.filter(q => q.process !== 'bought in' && q.shape !== 'pcb')) assert.ok(closed(tris(stlOf(s, { only: p.id }))), `${a}: ${p.name}'s STL is one closed solid`); }
   const sp = cleanAssembly(archetype('speaker')), plain = { ...sp, parts: sp.parts.map(p => ({ ...p, through: undefined })) }, count = (t, re) => (t.match(re) || []).length;
@@ -130,9 +131,9 @@ test('the files: a made part\'s STL is its one closed solid, and its STEP carrie
   assert.ok(count(bottom, /ADVANCED_FACE\(/g) >= count(noPort, /ADVANCED_FACE\(/g) + 3, 'the notch adds its two sides and its sill, and splits the walls at its height');
   const { realMeshes } = await import('../src/lab-parts-mesh.js'), drawn = realMeshes(hh);
   for (const id of ['bottom', 'top']) { assert.equal(drawn[id].length, 1, `${id}: drawn from its solid`); assert.ok(closed(drawn[id][0].tri), `${id}: the drawn housing is closed, its window cut`); }
-  let windows = 0, written = 0; for (const a of Object.keys(ARCHES)) { const s = cleanAssembly(archetype(a)); for (const q of s.parts) { const side = (q.cuts || []).filter(c => c.axis !== q.axis).length; if (!side) continue; windows += side;
+  let windows = 0, written = 0, housed = 0; for (const a of Object.keys(ARCHES)) { const s = cleanAssembly(archetype(a)); for (const q of s.parts) { const side = (q.cuts || []).filter(c => c.axis !== q.axis).length; if (!side) continue; windows += side; housed++;
     const mine = stepOf(s, { only: q.id }), alone = stepOf(cleanAssembly({ ...s, parts: [{ ...q, cuts: undefined }] })); assert.ok(shut(mine), `${a}: ${q.name}`); if (count(mine, /ADVANCED_FACE\(/g) > count(alone, /ADVANCED_FACE\(/g)) written++; } } // alone: the part with nothing passing through it
-  assert.ok(windows >= 60 && written >= 15, `${windows} windows in side walls over the starting assemblies, in ${written} housings' STEP`);
+  assert.ok(windows >= 60 && housed >= 12 && written === housed, `${windows} windows in side walls over the starting assemblies, in the STEP of ${written} of the ${housed} housings that have them`);
 });
 
 test('the bike light the journeys design from a concept really is clear: nothing floating, its screws through the board into bosses, its lens and key through their walls', async () => {
@@ -400,3 +401,18 @@ test('the tumbler\'s sip opening: cut through the lid under the slider, which co
   c = fitOf(vent).opening; assert.equal(c.length, 1); assert.equal(c[0].level, 'ok'); assert.match(c[0].text, /its 2 openings are cut through it/); assert.equal(inMaterial(vent.parts[0], [20, 0, 1]), false); assert.equal(inMaterial(vent.parts[0], [-20, 10, 1]), false); assert.ok(closed(meshOf(vent.parts[0])));
   assert.equal(cleanAssembly(edit(P => { P('slider').slides.over = 'gone'; })).parts.find(p => p.id === 'slider').slides, undefined); assert.deepEqual(cleanAssembly(s0), s0);
 });
+
+test('curved parts: a sweep and a turned part are closed, measured right, held and written like the rest; a rounded housing keeps its wall and its STEP has true fillets', async () => {
+  const { stepOf } = await import('../src/lab-step.js'), { cleanForm, volumeOf: vol, holds, trisOf, superArc, rounded } = await import('../src/lab-forms.js');
+  const bar = cleanForm({ kind: 'sweep', path: [[0, 0, 0], [100, 0, 0]], sec: [10, 4], r: 0 }), rod = cleanForm({ kind: 'turn', pts: [[0, 0], [10, 0], [10, 20], [0, 20]] }), arc = cleanForm({ kind: 'sweep', path: superArc(50, 50, 2, 0, Math.PI, 24).map(q => [q[0], 0, q[1]]), sec: [8, 8], r: 4, up: [0, 1, 0] });
+  assert.ok(Math.abs(vol(bar) - 4000) < 1); assert.ok(Math.abs(vol(rod) / (Math.PI * 2000) - 1) < .01); assert.ok(Math.abs(vol(arc) / (Math.PI * 50 * Math.PI * 16) - 1) < .04, 'a half hoop: its section times the length of its middle line');
+  assert.ok(holds(arc, [0, 0, 50]) && holds(arc, [0, 3.8, 50]) && !holds(arc, [0, 0, 0]) && !holds(arc, [0, 0, 55]), 'the material is the band, not the box round it');
+  for (const f of [bar, rod, arc]) { const m = trisOf(f).flat(); assert.ok(closed(Float32Array.from(m)), `${f.kind} is a closed solid`); }
+  assert.equal(cleanForm({ kind: 'blob' }), null); assert.equal(cleanForm({ kind: 'sweep', path: [[0, 0, 0]] }), null); assert.ok(rounded([[0, 0], [10, 0, 2], [10, 10, 2], [0, 10]]).length > 10);
+  const hp = cleanAssembly(archetype('headphones')), band = hp.parts.find(p => p.id === 'band'); assert.ok(band.form && inMaterial(band, [0, 0, band.at[2] + band.size[2] / 2 - 2]) && !inMaterial(band, band.at), 'the headband goes over the head and is empty under it');
+  const back = JSON.parse(JSON.stringify(band)); assert.deepEqual(cleanAssembly({ ...hp, parts: [back] }).parts[0].form, band.form, 'saved and read back, it is the same band');
+  const pk = cleanAssembly(archetype('puck')), top = pk.parts.find(p => p.id === 'top'), R = top.crown.r, at = (x, z) => inMaterial(top, [x, 0, z]), zt = top.at[2] + top.size[2] / 2, xo = top.size[0] / 2; assert.ok(!at(xo - .3, zt - .3) && at(xo - R * (1 - Math.SQRT1_2) - 1, zt - R * (1 - Math.SQRT1_2) - 1), 'the corner is rounded off and still has its wall behind it');
+  const st = stepOf(pk, { only: 'top' }); assert.ok(shut(st)); assert.ok(count2(st, /TOROIDAL_SURFACE\(/g) >= 4, 'a round cover\'s edge is a true torus, outside and in');
+  const cab = stepOf(cleanAssembly(archetype('powerbank')), { only: 'top' }); assert.ok(shut(cab)); assert.ok(count2(cab, /TOROIDAL_SURFACE\(/g) >= 4 && count2(cab, /CYLINDRICAL_SURFACE\(/g) >= 8, 'a square one: tori at the corners, cylinders along the sides');
+});
+const count2 = (t, re) => (t.match(re) || []).length;

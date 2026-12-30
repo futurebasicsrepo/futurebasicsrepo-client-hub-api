@@ -1234,6 +1234,14 @@ Design opens on white paper with the product's own outline under it as a locked 
   turntable's dust cover, is seen through. It used to open on a dot grid, which read as a blank page while Engineering already had the product;
 - anything whose outline cannot be read gets a dot grid.
 
+**Curved parts.** Boxes, tubes and balls make a prototype, not a product, so a part can also carry a `form` (`src/lab-forms.js`): a **sweep** (a
+section carried along a smooth curve, wider or thinner as it goes: a headband, a fork, a tonearm, an ear pad, a figure's arm) or a **turn** (an
+outline turned about an axis: a tonearm's base, a head). A housing can have its closed end **rounded over** (`crown: { r }`): the wall follows the
+corner at one thickness, and the rounding stops short of a window, a screw boss or an opening by itself. The volumes, the fit check, the STL,
+the STEP (tori and cylinders for a rounded housing, flat facets for a sweep or an oval) and the 3D view all read the same shape. `look` says what a
+part is finished in for the 3D view: `leather` (with its stitching), `knit`, `soft`, `satin`, `polished`, `lacquer`, `rubber`, `walnut`,
+`bezel-N` (a window with a printed border). `STYLE` in `archetype` is where each starting product gets its rounding, finish and colours.
+
 The kind of device chosen is kept on the concept (`spec.arch`), so Engineering starts from that assembly. One started without choosing (or
 before this) is still guessed from its words, and an electronic with no words to go on starts as the round device.
 

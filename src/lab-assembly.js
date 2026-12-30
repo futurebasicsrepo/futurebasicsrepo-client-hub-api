@@ -17,6 +17,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 // ---- materials and processes ------------------------------------------------------------------------------------------------------------------
 // density g/cm³, price $/kg, the wall a moulder can fill (mm), shrink %, clamp tonnes per cm² of projected area, a colour to draw it in, food-safe
+import { cleanForm, centred, framesOf, rounded, superArc, trisOf, volumeOf as formVolume, holds, samples as formSamples } from './lab-forms.js';
 export const RESINS = {
   'ABS': { rho: 1.05, kg: 2.6, wall: [1.1, 3.6], shrink: .5, clamp: .35, col: '#d9d6cf' },
   'PC': { rho: 1.2, kg: 3.8, wall: [1, 4], shrink: .6, clamp: .45, col: '#cfd6dc' },
@@ -124,7 +125,7 @@ export function fitCell(mah, [w, l, t], asked = false) {
   return m;
 }
 // ---- profiles and meshes ---------------------------------------------------------------------------------------------------------------------
-const SEG = 6, CIRC = 40, AXN = ['x', 'y', 'z'];
+const SEG = 6, CIRC = 64, AXN = ['x', 'y', 'z'];
 function roundRect(w, d, r) {
   r = Math.max(0, Math.min(r, w / 2 - .01, d / 2 - .01)); const out = [], cs = [[w / 2 - r, d / 2 - r, 0], [-w / 2 + r, d / 2 - r, 1], [-w / 2 + r, -d / 2 + r, 2], [w / 2 - r, -d / 2 + r, 3]];
   for (const [cx, cy, q] of cs) for (let i = 0; i <= SEG; i++) { const a = (q + i / SEG) * Math.PI / 2; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
@@ -170,7 +171,7 @@ const HOLE_N = 24;
 export function featuresOf(p) {
   const [w, d, L] = localDims(p), round = ROUND.has(p.shape), r = round ? 0 : Math.max(0, Math.min(p.r ?? 0, w / 2 - .01, d / 2 - .01)), t = shellLike(p) ? Math.min(p.wall, Math.min(w, d) / 2 - .2) : 0, o = openOf(p);
   const sgn = shellLike(p) && o === '-' ? -1 : 1, floor = shellLike(p) && o !== 'both', F = { w, d, L, r, t, round, sgn, floor, shell: shellLike(p), u0: -L / 2, uf: floor ? -L / 2 + t : -L / 2, u1: L / 2, holes: [], sides: [], bosses: [], adds: [] };
-  if (p.shape === 'ball') return F;
+  if (p.shape === 'ball' || p.form) return F;
   if (p.shape === 'ring' && p.loop) { F.loop = { out: loopOutline(p.loop, t), inn: loopOutline(p.loop, 0) }; return F; } // a belt: its outline is the way round its two wheels
   F.adds = (p.adds || []).map(b => ({ p: b, F: featuresOf(b) })); // what is moulded on it (a lip): each a body of its own, placed from the part's centre
   if (p.shape === 'cyl' && p.flange) { F.flange = { k: p.flange.body / Math.min(w, d), za: p.flange.end === '+' ? L / 2 - p.flange.t : -L / 2, zb: p.flange.end === '+' ? L / 2 : -L / 2 + p.flange.t }; return F; } // a flanged part carries no openings
@@ -198,14 +199,23 @@ export function featuresOf(p) {
     // a screw that comes up through the floor into its boss: the hole in the floor and the boss's pilot are one bore
     const bore = F.holes.find(h => h.round && !h.boss && Math.hypot(h.cx - q.cx, h.cy - q.cy) < .05 && Math.abs(h.hw - h.hd) < 1e-6 && h.hw < R - .4); if (bore) q.rp = bore.hw;
     if (ue > F.uf + .3 && inFloor(q.cx, q.cy, R, R, .15) && F.holes.every(h => h === bore || apart(h, q)) && F.bosses.every(h => Math.hypot(h.cx - q.cx, h.cy - q.cy) > h.R + R + .2)) { if (bore) { bore.boss = true; q.bore = true; } F.bosses.push(q); } }
+  // the closed end rounded over (p.crown): as far as asked, but never into a window, a screw boss or an opening in the floor; the inside follows
+  // it a wall's thickness in, so the corner is as thick as the sides
+  if (floor && p.crown) { let R = Math.min(p.crown.r, L - t - 1, Math.min(w, d) / 2 - 2); for (const m of F.sides) R = Math.min(R, m.ua - F.u0 - .2); if (F.groove) R = Math.min(R, F.groove.g - F.u0 - .3);
+    const edgeOf = (cx, cy, hw, hd, W2, D2) => (round ? Math.min(W2, D2) - Math.hypot(Math.abs(cx) * Math.min(1, D2 / W2) + hw, Math.abs(cy) * Math.min(1, W2 / D2) + hd) : Math.min(W2 - Math.abs(cx) - hw, D2 - Math.abs(cy) - hd));
+    for (const h of F.holes) R = Math.min(R, edgeOf(h.cx, h.cy, h.hw, h.hd, w / 2, d / 2) - .3); for (const b of F.bosses) R = Math.min(R, (round ? Math.min(iw, id) / 2 - Math.hypot(b.cx, b.cy) - b.R : edgeOf(b.cx, b.cy, b.R, b.R, iw / 2, id / 2)) + t - .8);
+    if (!round) R = Math.min(R, r - .3); // the corner seen from above stays rounder than the edge
+    if (R > .4) F.crown = { r: R, n: R > 5 ? 8 : 5 }; }
   return F;
 }
+// how far in from the full outline the rounding stands, at a height u over the closed end's face (the outside), or the inside a wall in from it
+const crownIn = (R, h) => (h >= R ? 0 : R - Math.sqrt(Math.max(0, R * R - (R - h) ** 2)));
 // the outline across the part with the windows' edges added to it, outer and inner in step (the same number of points, one over the other)
 function outlinesOf(F) {
   const { w, d, r, t, round } = F, marks = F.sides;
   if (F.loop) return { out: F.loop.out, inn: F.loop.inn, mid: null, ang: null };
   if (round) { const angs = new Set(Array.from({ length: CIRC }, (_, i) => i / CIRC * Math.PI * 2)), norm = a => ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); for (const m of marks) { angs.add(norm(m.a)); angs.add(norm(m.b)); }
-    const A = [...angs].sort((a, b) => a - b).filter((a, i, l) => i === 0 || a - l[i - 1] > 1e-6), at = (W, D) => A.map(a => [W / 2 * Math.cos(a), D / 2 * Math.sin(a)]); return { out: at(w, d), inn: t ? at(w - 2 * t, d - 2 * t) : null, mid: F.groove ? at(w - 2 * F.groove.sk, d - 2 * F.groove.sk) : null, ang: A }; }
+    const A = [...angs].sort((a, b) => a - b).filter((a, i, l) => i === 0 || a - l[i - 1] > 1e-6), at = (W, D) => A.map(a => [W / 2 * Math.cos(a), D / 2 * Math.sin(a)]); return { out: at(w, d), inn: t ? at(w - 2 * t, d - 2 * t) : null, mid: F.groove ? at(w - 2 * F.groove.sk, d - 2 * F.groove.sk) : null, ang: A, inset: c => at(w - 2 * c, d - 2 * c) }; }
   const build = (W, D, R) => { R = Math.max(0, Math.min(R, W / 2 - .01, D / 2 - .01)); const out = [], cs = [[W / 2 - R, D / 2 - R], [-W / 2 + R, D / 2 - R], [-W / 2 + R, -D / 2 + R], [W / 2 - R, -D / 2 + R]];
     // after each corner the flat run to the next: +y going −x, −x going −y, −y going +x, +x going +y
     const runs = [[1, 1, -1], [0, -1, -1], [1, -1, 1], [0, 1, 1]];
@@ -213,7 +223,7 @@ function outlinesOf(F) {
       const [ki, side, dir] = runs[q], vs = [...new Set(marks.filter(m => m.wall === ki && m.side === side).flatMap(m => [m.a, m.b]))].sort((a, b) => dir * (a - b));
       for (const v of vs) out.push(ki === 1 ? [v, side * D / 2] : [side * W / 2, v]); });
     return out; };
-  return { out: build(w, d, r), inn: t ? build(w - 2 * t, d - 2 * t, Math.max(r - t, 0)) : null, mid: F.groove ? build(w - 2 * F.groove.sk, d - 2 * F.groove.sk, Math.max(r - F.groove.sk, 0)) : null, ang: null };
+  return { out: build(w, d, r), inn: t ? build(w - 2 * t, d - 2 * t, Math.max(r - t, 0)) : null, mid: F.groove ? build(w - 2 * F.groove.sk, d - 2 * F.groove.sk, Math.max(r - F.groove.sk, 0)) : null, ang: null, inset: c => build(w - 2 * c, d - 2 * c, Math.max(r - c, 0)) };
 }
 // triangles of a flat outline with holes in it: each hole is joined to the outside by a bridge, then ears are clipped
 function triPoly(outer, holes) {
@@ -260,6 +270,7 @@ function lostOf(F, O) {
 // the part's triangles in its own frame, every one wound to face outward, the surface closed: [x, y, z, ...] nine numbers a triangle
 function solidOf(p) {
   const T = [], tri = (a, b, c) => T.push(a, b, c);
+  if (p.form) return { T: trisOf(p.form), sgn: 1, ball: true };
   if (p.shape === 'ball') { const [a, b, c] = p.size.map(v => v / 2), n = 18, m = 12, P = (i, j) => { const th = i / m * Math.PI, ph = (j % n) / n * 2 * Math.PI; return i === 0 ? [0, 0, c] : i === m ? [0, 0, -c] : [a * Math.sin(th) * Math.cos(ph), b * Math.sin(th) * Math.sin(ph), c * Math.cos(th)]; };
     for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const A = P(i, j), B = P(i + 1, j), C = P(i + 1, j + 1), D = P(i, j + 1); if (i < m - 1) tri(A, B, C); if (i > 0) tri(A, C, D); } return { T, sgn: 1, ball: true }; }
   const F = featuresOf(p), O = outlinesOf(F), { out, inn } = O, n = out.length, { u0, uf, u1 } = F, lost = lostOf(F, O), at = (q, u) => [q[0], q[1], u], mid = O.mid, g = mid ? F.groove.g : null; // g: where the groove's floor is
@@ -284,10 +295,12 @@ function solidOf(p) {
     flat(out, loops, u0, false); flat(out, loops, u1, true); for (const l of loops) tube(l, u0, u1, false);
     return { T, sgn: F.sgn };
   }
+  const K = F.crown, ro = K ? K.r : 0, ri = K ? Math.max(0, K.r - F.t) : 0, uo = u0 + ro, ui = uf + ri, bands = (R, base, c0, outward) => { let a = O.inset(c0 + R); for (let k = 1; k <= K.n; k++) { const h = R * (1 - Math.cos(k / K.n * Math.PI / 2)), b = k === K.n ? O.inset(c0) : O.inset(c0 + crownIn(R, h)), z0 = base + (k === 1 ? 0 : R * (1 - Math.cos((k - 1) / K.n * Math.PI / 2))), z1 = base + (k === K.n ? R : h); for (let i = 0; i < n; i++) { const j = (i + 1) % n; outward ? quad(at(a[i], z0), at(a[j], z0), at(b[j], z1), at(b[i], z1)) : quad(at(a[i], z0), at(b[i], z1), at(b[j], z1), at(a[j], z0)); } a = b; } };
+  if (K) { bands(ro, u0, 0, true); if (ri > 0) bands(ri, uf, F.t, false); }
   for (let i = 0; i < n; i++) { const j = (i + 1) % n, li = lvl(i), lj = lvl(j);
     // outside and inside faces of the wall, less the windows; the floor's edge below them
-    if (F.floor && uf > u0) strip(out[i], out[j], [], [], u0, uf, true);
-    for (const [a, b] of kept(i, uf, u1)) { strip(out[i], out[j], li, lj, a, b, true);
+    if (F.floor && uf > u0 && uo < uf) strip(out[i], out[j], [], [], uo, uf, true);
+    for (const [a0, b] of kept(i, uf, u1)) { const low = a0 <= uf + 1e-9, a = low ? ui : a0; strip(out[i], out[j], li, lj, low ? Math.max(uf, uo) : a0, b, true);
       if (g == null || b <= g + 1e-9) strip(inn[i], inn[j], li, lj, a, b, false); else if (a >= g - 1e-9) strip(mid[i], mid[j], li, lj, a, b, false);
       else { strip(inn[i], inn[j], li, lj, a, g, false); strip(mid[i], mid[j], li, lj, g, b, false); quad(at(mid[i], g), at(mid[j], g), at(inn[j], g), at(inn[i], g)); } } // the wall, the skin outside the groove, the groove's floor
     // round a window: the sill and the head, and the upright sides where the next column is still there
@@ -303,7 +316,7 @@ function solidOf(p) {
   }
   if (F.floor) { // the floor: its outside face, its inside face round the bosses, the openings through it, and each boss with its pilot hole
     const own = loops.filter((_, i) => !F.holes[i].boss);
-    flat(out, loops, u0, false); flat(inn, [...own, ...F.bosses.map(b => ringLoop(b.cx, b.cy, b.R))], uf, true); for (const l of own) tube(l, u0, uf, false);
+    flat(K ? O.inset(ro) : out, loops, u0, false); flat(ri > 0 ? O.inset(F.t + ri) : inn, [...own, ...F.bosses.map(b => ringLoop(b.cx, b.cy, b.R))], uf, true); for (const l of own) tube(l, u0, uf, false);
     for (const b of F.bosses) { const o = ringLoop(b.cx, b.cy, b.R), q = ringLoop(b.cx, b.cy, b.rp); tube(o, uf, b.ue, true); tube(q, b.bore ? u0 : uf, b.ue, false); if (!b.bore) flat(q, [], uf, true); for (let i = 0; i < o.length; i++) { const j = (i + 1) % o.length; quad(at(o[i], b.ue), at(o[j], b.ue), at(q[j], b.ue), at(q[i], b.ue)); } }
   }
   return { T, sgn: F.sgn };
@@ -319,6 +332,8 @@ export function meshOf(p, off = [0, 0, 0]) {
 }
 // volume (mm³), the area the mould sees along its draw (cm²), and the outside area (mm²)
 export function volumeOf(p) {
+  if (p.form) return formVolume(p.form);
+  if (p.crown && shellLike(p)) { const { T } = solidOf({ ...p, adds: undefined }); let v = 0; for (let i = 0; i < T.length; i += 3) { const [a, b, c] = [T[i], T[i + 1], T[i + 2]]; v += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); } return Math.abs(v) / 6; }
   if (p.shape === 'ball') { const [a, b, c] = p.size.map(v => v / 2); return 4 / 3 * Math.PI * a * b * c; }
   const [, , L] = localDims(p), { out, inn, t } = profilesOf(p), A = area(out);
   if (!inn) return p.shape === 'cyl' && p.flange ? A * p.flange.t + A * (p.flange.body / Math.min(...localDims(p).slice(0, 2))) ** 2 * (L - p.flange.t) : A * L;
@@ -326,7 +341,7 @@ export function volumeOf(p) {
 }
 // the outside and inside surface (mm²), from the triangles: a rotocast or blown part is a skin of about 2 mm, not a solid
 export function surfaceOf(p) { const m = meshOf(p, [-p.at[0], -p.at[1], -p.at[2]]); let A = 0; for (let i = 0; i < m.length; i += 9) { const u = [m[i + 3] - m[i], m[i + 4] - m[i + 1], m[i + 5] - m[i + 2]], v = [m[i + 6] - m[i], m[i + 7] - m[i + 1], m[i + 8] - m[i + 2]]; A += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2; } return A; }
-export function projectedCm2(p) { if (p.shape === 'ball') return Math.PI * p.size[0] * p.size[1] / 4 / 100; return area(profilesOf(p).out) / 100; }
+export function projectedCm2(p) { if (p.form) { const T = trisOf(p.form), k = [0, 1, 2].sort((a, b) => p.size[a] - p.size[b])[0], [u, v] = [0, 1, 2].filter(i => i !== k); let A = 0; for (let i = 0; i < T.length; i += 3) A += Math.abs((T[i + 1][u] - T[i][u]) * (T[i + 2][v] - T[i][v]) - (T[i + 2][u] - T[i][u]) * (T[i + 1][v] - T[i][v])) / 2; return A / 200; } if (p.shape === 'ball') return Math.PI * p.size[0] * p.size[1] / 4 / 100; return area(profilesOf(p).out) / 100; }
 const bboxOf = (p, off = [0, 0, 0]) => ({ lo: p.size.map((s, k) => p.at[k] + off[k] - s / 2), hi: p.size.map((s, k) => p.at[k] + off[k] + s / 2) });
 // the space inside a shell: its box less the wall on the sides and on the closed end (the open end stays open)
 function innerBox(p) {
@@ -352,10 +367,15 @@ export function cleanPart(q = {}, i = 0) {
     resin, process, finish: FINISHES.includes(q.finish) ? q.finish : 'none', colour: /^#[0-9a-f]{6}$/i.test(q.colour || '') ? q.colour.toLowerCase() : RESINS[resin].col,
     qty: Math.round(num(q.qty, 1, 500, 1)), fix: FIXES[q.fix] ? q.fix : 'place', fixQty: Math.round(num(q.fixQty, 0, 50, 0)), order: Math.round(num(q.order, 0, 99, i + 1)),
     dir: [0, 1, 2].map(k => num(q.dir?.[k], -1, 1, k === 2 ? 1 : 0)), lvl: r1(num(q.lvl, -20, 20, 0)), parent: ID.test(String(q.parent || '')) ? q.parent : null };
+  // a curved part (src/lab-forms.js): its box and its middle are worked out from the shape
+  if (q.form && ['box', 'cyl'].includes(shape)) { const f = cleanForm(q.form); if (f) { const c = centred(f); p.form = c.form; p.at = p.at.map((v, k) => r2(v + c.by[k])); p.size = c.size.map(v => Math.max(.3, r1(v))); if (shape === 'cyl' && p.form.kind === 'turn') p.axis = p.form.axis; } }
   if (shellLike(p)) { p.wall = r2(num(q.wall, .3, 1000, 2)); p.open = q.open === '-' ? '-' : '+'; }
   if (shape === 'box' || shape === 'shell' || shape === 'pcb') p.r = r1(num(q.r, 0, 500, shape === 'pcb' ? .5 : 2));
   if (PROCESSES[process].tool) { p.draft = r1(num(q.draft, 0, 10, 1)); p.undercuts = Math.round(num(q.undercuts, 0, 12, 0)); }
   if (process === 'bought in' || process === 'CNC machined' || process === 'CNC routed' || process === '3D printed' || process === 'PCB fab and SMT') p.cost = r2(num(q.cost, 0, 5000, 0));
+  // the outside of a housing's closed end: rounded over by r
+  if ((shape === 'shell' || shape === 'cup') && q.crown && Number(q.crown.r) > 0) p.crown = { r: r1(num(q.crown.r, .5, 60, 3)) };
+  if (q.look && typeof q.look === 'string') p.look = clip(q.look, 24);
   if (q.food) p.food = true;
   if (q.small === false) p.small = false;
   if (q.elec && ELEC[q.elec.kind]) { const e = ELEC[q.elec.kind]; p.elec = { kind: q.elec.kind, ma: r2(num(q.elec.ma, 0, 5000, e.ma)), ua: r2(num(q.elec.ua, 0, 1e5, e.ua)), duty: r2(num(q.elec.duty, 0, 1, e.duty)) }; if (CELLS[q.elec.kind]) p.elec.mah = Math.round(num(q.elec.mah, 50, 20000, q.elec.kind === 'aa' ? 2500 : 1000)); }
@@ -600,8 +620,8 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     elec('speaker', { size: [sd, sd, sh], at: [0, 0, ceil - .5 - sh / 2], parent: 'top', order: 5, lvl: 3, dir: [0, 0, 1] });
     add({ id: 'pipe', name: 'Light ring', shape: 'ring', size: [D, D, 3], at: [0, 0, zb + hb + 1.5], wall: w + 1.2, resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: .5, fix: 'press', order: 4, lvl: 2.2 });
     add({ id: 'top', name: 'Top cover with grille', shape: 'cup', size: [D, D, ht], at: [0, 0, H - ht / 2], wall: w, open: '-', resin: 'PC/ABS', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 0, fix: 'snap', order: 6, lvl: 4, main: true });
-    const nb = Math.round(num(buttons ?? undefined, 0, 6, 3)), sp = Math.min(14, D * .17), kd = Math.min(9, sp - 2.5);
-    for (let i = 0; i < nb; i++) add({ id: `key${i + 1}`, name: `Button ${i + 1}`, shape: 'cyl', size: [kd, kd, w + .2], at: [(i - (nb - 1) / 2) * sp, D * .28, H - (w + .2) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'press', order: 5, parent: null, lvl: 5.2 });
+    const nb = Math.round(num(buttons ?? undefined, 0, 6, 3)), kr = D / 2 - 12, ky = Math.min(D * .28, kr * .7), sp = Math.min(14, D * .17, nb > 1 ? Math.max(5.5, 2 * Math.sqrt(kr * kr - ky * ky) / (nb - 1)) : 14), kd = Math.min(9, sp - 2.5); // as many as asked, in a row that stays on the flat of the cover
+    for (let i = 0; i < nb; i++) add({ id: `key${i + 1}`, name: `Button ${i + 1}`, shape: 'cyl', size: [kd, kd, w + .2], at: [(i - (nb - 1) / 2) * sp, ky, H - (w + .2) / 2], resin: 'silicone (LSR)', process: 'LSR moulding', through: ['top'], fix: 'press', order: 5, parent: null, lvl: 5.2 });
     screw('screws-spk', `Screw, M2 × ${Math.round(sh + 1.5)} (speaker)`, 2, sh + 1.7, 'z', [[-sx, 0, ceil - .5 - sh + (sh + 1.7) / 2], [sx, 0, ceil - .5 - sh + (sh + 1.7) / 2]], { order: 5, lvl: 2.6 });
   } else if (arch === 'handheld') {
     // a handheld: two shells closed by four screws that come up through the bottom's bosses and the board into the top's bosses, the cell
@@ -746,12 +766,12 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     // pillar at the back right with the counterweight behind and the cartridge on its headshell over the record; the phono outputs and the
     // 12 V input go through the back, speed buttons at the front left, and a clear dust cover stands in front of its two hinges
     const W = num(dims.w, 380, 520, 420), D = num(dims.d, 320, 420, 340), H = num(dims.h, 110, 180, 125), t = 12, pd = 300, pt = 12, fh = 10, z0 = fh + 1.5, ph = e2(Math.min(62, H - z0 - pt - 43.5)), zt = z0 + ph, ceil = zt - t, px = -W / 2 + 14 + pd / 2, rad = radio === 'ble' ? 'ble' : 'mcu';
-    const mdf = { resin: 'MDF', process: 'CNC routed', finish: 'spray paint' }, top = zt + 4 + pt + 3; // the record sits on the mat at this height
+    const mdf = { resin: 'MDF', process: 'CNC routed', finish: 'none' }, top = zt + 4 + pt + 3; // the record sits on the mat at this height
     made = [W, D, H];
-    add({ id: 'plinth', name: 'Plinth', shape: 'shell', size: [W, D, ph], r: 4, at: [0, 0, z0 + ph / 2], wall: t, open: '-', ...mdf, cost: r2(3 + W * D / 1e6 * 14), fix: 'place', order: 1, lvl: 0, main: true });
+    add({ id: 'plinth', name: 'Plinth', shape: 'shell', size: [W, D, ph], r: 9, crown: { r: 3 }, look: 'walnut', at: [0, 0, z0 + ph / 2], wall: t, open: '-', ...mdf, cost: r2(3 + W * D / 1e6 * 14), fix: 'place', order: 1, lvl: 0, main: true });
     add({ id: 'plate', name: 'Bottom plate', shape: 'box', size: [W - 4, D - 4, 1.5], r: 3, at: [0, 0, fh + .75], resin: 'steel SPCC', process: 'stamping', finish: 'spray paint', fix: 'screws', fixQty: 6, order: 8, dir: [0, 0, -1], lvl: 1.4 });
     const fx = W * .4, fy = D * .38, feet = [[fx, fy], [-fx, fy], [-fx, -fy], [fx, -fy]];
-    add({ id: 'feet', name: 'Isolation foot', shape: 'cup', size: [40, 40, fh], at: [fx, fy, fh / 2], wall: 2.5, open: '+', resin: 'TPE', finish: 'SPI C-1 (matte)', draft: 1, qty: 4, spots: feet.slice(1).map(q => [q[0] - fx, q[1] - fy, 0]), fix: 'screws', fixQty: 1, order: 9, dir: [0, 0, -1], lvl: 2.6 });
+    add({ id: 'feet', name: 'Isolation foot', shape: 'cup', look: 'rubber', colour: '#1b1c1e', size: [40, 40, fh], at: [fx, fy, fh / 2], wall: 2.5, open: '+', resin: 'TPE', finish: 'SPI C-1 (matte)', draft: 1, qty: 4, spots: feet.slice(1).map(q => [q[0] - fx, q[1] - fy, 0]), fix: 'screws', fixQty: 1, order: 9, dir: [0, 0, -1], lvl: 2.6 });
     const bl = Math.min(30, ph - t - 4), my = D / 2 - t - 26, mx = px - pd / 2 + 26;
     add({ id: 'bearing', name: 'Main bearing and spindle', shape: 'cyl', size: [26, 26, bl], at: [px, 0, ceil - .3 - bl / 2], resin: 'bought in', process: 'bought in', cost: 3.2, fix: 'screws', fixQty: 3, order: 2, parent: 'plinth', lvl: .8 });
     elec('ttmotor', { size: [32, 32, Math.min(26, ph - t - 4)], at: [mx, my, ceil - .3 - Math.min(26, ph - t - 4) / 2], parent: 'plinth', fix: 'screws', fixQty: 2, order: 2, lvl: .8 });
@@ -763,14 +783,19 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     const kx = -W / 2 + 40, ky = -D / 2 + t + 12, keys = [[16, 0, 0], [32, 0, 0]];
     elec('button', { name: 'Speed and start switches (33, 45, start)', qty: 3, spots: keys, at: [kx, ky, ceil - .3 - 1.75], parent: 'plinth', order: 4, lvl: .8 });
     add({ id: 'caps', name: 'Button caps', shape: 'cyl', size: [11, 11, t + 3.3], at: [kx, ky, ceil - .3 + (t + 3.3) / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: .3, finish: 'anodised', qty: 3, spots: keys, through: ['plinth'], fix: 'press', order: 9, lvl: 1.2 });
-    add({ id: 'platter', name: 'Platter', shape: 'ring', size: [pd, pd, pt], wall: (pd - 7.4) / 2, at: [px, 0, zt + 4 + pt / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: 14, finish: 'brushed', fix: 'place', order: 5, lvl: 1.6 });
-    add({ id: 'mat', name: 'Platter mat (felt)', shape: 'ring', size: [pd - 6, pd - 6, 3], wall: (pd - 6 - 7.4) / 2, at: [px, 0, zt + 4 + pt + 1.5], resin: 'EVA foam', process: 'die cut', fix: 'place', order: 6, lvl: 2.2 });
-    const ax = px + pd / 2 + 28, ay = D / 2 - 52, az = top + 21.5, cx = px + 92, cy = -40, rear = ay + 42;
-    add({ id: 'pillar', name: 'Tonearm pillar and bearing', shape: 'ring', size: [36, 36, az + 8 - zt], wall: 4, at: [ax, ay, zt + (az + 8 - zt) / 2], resin: 'zinc (Zamak 3)', process: 'die casting', finish: 'spray paint', draft: 1, fix: 'screws', fixQty: 3, order: 5, lvl: 1.4 });
-    add({ id: 'arm', name: 'Tonearm tube', shape: 'cyl', axis: 'y', size: [7, rear - (cy - 8), 7], at: [ax, (rear + cy - 8) / 2, az], resin: 'aluminium 6061', process: 'CNC machined', cost: 2.4, finish: 'anodised', through: ['pillar'], fix: 'press', order: 7, lvl: 2.6 });
-    add({ id: 'weight', name: 'Counterweight', shape: 'ring', axis: 'y', size: [22, 24, 22], wall: (22 - 7.2) / 2, at: [ax, rear - 12, az], resin: 'stainless 304', process: 'CNC machined', cost: 1.6, finish: 'brushed', fix: 'press', order: 7, dir: [0, 1, 0], lvl: 2.6 });
-    add({ id: 'headshell', name: 'Headshell', shape: 'box', axis: 'x', size: [ax - 3.6 - cx + 6, 16, 5], r: 1, at: [(cx - 6 + ax - 3.6) / 2, cy, az], resin: 'aluminium 6061', process: 'CNC machined', cost: 1.1, finish: 'anodised', fix: 'press', order: 7, lvl: 2.6 });
-    elec('cartridge', { at: [cx, cy, az - 2.5 - 8.5], fix: 'screws', fixQty: 2, order: 7, lvl: 2.2 });
+    add({ id: 'platter', name: 'Platter', look: 'platter', shape: 'ring', size: [pd, pd, pt], wall: (pd - 7.4) / 2, at: [px, 0, zt + 4 + pt / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: 14, finish: 'brushed', fix: 'place', order: 5, lvl: 1.6 });
+    add({ id: 'mat', name: 'Platter mat (felt)', look: 'mat', colour: '#1d1e20', shape: 'ring', size: [pd - 6, pd - 6, 3], wall: (pd - 6 - 7.4) / 2, at: [px, 0, zt + 4 + pt + 1.5], resin: 'EVA foam', process: 'die cut', fix: 'place', order: 6, lvl: 2.2 });
+    // the tonearm: a turned base and column, the bearing on it, and an S-shaped tube from the bearing's face to the headshell, with a stub and
+    // the counterweight behind; P is the pivot, u the way it points across the record
+    const ax = px + pd / 2 + 28, ay = D / 2 - 78, az = top + 21.5, cx = px + 92, cy = -62, uL = Math.hypot(cx - ax, cy - ay), u = [(cx - ax) / uL, (cy - ay) / uL], on = (d, dx = 0, dy = 0) => [ax + u[0] * d + dx, ay + u[1] * d + dy, az], flat = [-u[1], u[0], 0];
+    add({ id: 'pillar', name: 'Tonearm base and column', shape: 'cyl', form: { kind: 'turn', axis: 'z', pts: rounded([[0, 0], [24, 0], [24, 7, 2.5], [12, 7, 4], [9.5, az - 9 - zt, .8], [0, az - 9 - zt]]) }, at: [ax, ay, zt], look: 'soft', colour: '#1a1b1d', resin: 'zinc (Zamak 3)', process: 'die casting', finish: 'spray paint', draft: 1, fix: 'screws', fixQty: 3, order: 5, lvl: 1.4 });
+    add({ id: 'gimbal', name: 'Tonearm bearing', shape: 'cyl', form: { kind: 'turn', axis: 'z', pts: rounded([[0, -9], [12, -9, 1.2], [12, 9, 1.2], [8, 9, .6], [7.4, 10.6, .6], [0, 10.6]]) }, at: [ax, ay, az], look: 'satin', colour: '#c3c6ca', resin: 'bought in', process: 'bought in', cost: 3.4, fix: 'press', order: 6, lvl: 2 });
+    add({ id: 'arm', name: 'Tonearm tube', shape: 'box', form: { kind: 'sweep', path: [on(11.9), on(38), on(68, 3, 0), on(98, 4, 0), [cx + 22, cy + 52, az], [cx + 3, cy + 34, az], [cx, cy + 19.9, az]], sec: [7.4, 7.4], r: 3.7, up: [0, 0, 1], taper: [[0, 1.2, 1.2], [.08, 1, 1], [.94, .86, .86], [1, 1.05, 1.05]] }, look: 'polished', colour: '#d5d8db', resin: 'aluminium 6061', process: 'CNC machined', cost: 3.1, finish: 'anodised', fix: 'press', order: 7, lvl: 2.6 });
+    add({ id: 'stub', name: 'Counterweight stub', shape: 'box', form: { kind: 'sweep', path: [on(-11.9), on(-22)], sec: [8, 8], r: 4, up: [0, 0, 1] }, look: 'satin', colour: '#b9bcc0', resin: 'aluminium 6061', process: 'CNC machined', cost: .4, finish: 'anodised', fix: 'press', order: 7, dir: [-u[0], -u[1], 0], lvl: 2.6 });
+    add({ id: 'weight', name: 'Counterweight', shape: 'box', form: { kind: 'sweep', path: [on(-22), on(-26), on(-43), on(-47)], sec: [22.6, 22.6], r: 11.3, up: [0, 0, 1], taper: [[0, .8, .8], [.1, 1, 1], [.9, 1, 1], [1, .84, .84]] }, look: 'satin', colour: '#8d9094', resin: 'stainless 304', process: 'CNC machined', cost: 1.6, finish: 'brushed', fix: 'press', order: 7, dir: [-u[0], -u[1], 0], lvl: 3.4 });
+    add({ id: 'headshell', name: 'Headshell', shape: 'box', form: { kind: 'sweep', path: [[cx, cy + 19.8, az], [cx, cy - 13, az]], sec: [17, 4], r: 1.2, up: [1, 0, 0], taper: [[0, .55, 1.2], [.3, 1, 1], [1, 1, 1]] }, look: 'soft', colour: '#1a1b1d', resin: 'aluminium 6061', process: 'CNC machined', cost: 1.1, finish: 'anodised', fix: 'press', order: 7, lvl: 2.6 });
+    add({ id: 'lift', name: 'Finger lift', shape: 'box', form: { kind: 'sweep', path: [[cx + 9.3, cy - 6, az], [cx + 14, cy - 7, az + .6], [cx + 20, cy - 9, az + 4]], sec: [4, 1.2], r: .5, up: [0, 1, 0], ends: 'round', taper: [[0, 1.3, 1], [1, .8, 1]] }, look: 'satin', colour: '#c9ccd0', resin: 'stainless 304', process: 'stamping', finish: 'brushed', fix: 'press', order: 7, lvl: 2.9 }); void flat;
+    elec('cartridge', { at: [cx, cy, az - 2 - 8.5], fix: 'screws', fixQty: 2, order: 7, lvl: 2.2 });
     add({ id: 'cover', name: 'Dust cover', shape: 'shell', size: [W, D - 6, H - zt], r: 4, at: [0, -3, zt + (H - zt) / 2], wall: 3, open: '-', resin: 'PMMA (acrylic)', finish: 'SPI A-2 (high gloss)', draft: 1, fix: 'place', order: 10, lvl: 4.4 });
     add({ id: 'hinge', name: 'Dust cover hinge', shape: 'box', size: [30, 6, 22], r: 2, at: [W * .32, D / 2 - 3, zt + 11], resin: 'zinc (Zamak 3)', process: 'die casting', finish: 'spray paint', qty: 2, spots: [[-W * .64, 0, 0]], fix: 'screws', fixQty: 2, order: 9, dir: [0, 1, 0], lvl: 1.6 });
     // what joins them: the spindle up from the bearing through the plinth, carrying the sub-platter the belt runs on, the platter and the mat
@@ -788,41 +813,45 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     screw('screws-plate', 'Screw, M3 × 14 (plate and feet)', 3, 14, 'z', [[-wx, 0, fh + 7], [wx, 0, fh + 7], [-W * .25, wy, fh + 7], [W * .25, wy, fh + 7], [-W * .25, -wy, fh + 7], [W * .25, -wy, fh + 7], ...feet.map(q => [q[0], q[1], 7])], { through: ['plate', 'feet'], dir: [0, 0, -1], lvl: 3 });
     const pr = 16, tri = [90, 210, 330].map(a => [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]);
     screw('screws-top', 'Screw, M3 × 16 (bearing, motor, pillar)', 3, 16, 'z', [...tri.map(q => [px + q[0] * 9, q[1] * 9, zt - 8]), [mx - 9, my, zt - 8], [mx + 9, my, zt - 8], ...tri.map(q => [ax + q[0] * pr, ay + q[1] * pr, zt - 2])], { through: ['plinth'], lvl: 1.8 });
-    screw('screws-cart', 'Screw, M2.5 × 8 (cartridge)', 2.5, 8, 'z', [[cx, cy - 6.35, az - 1.5], [cx, cy + 6.35, az - 1.5]], { through: ['headshell'], lvl: 3 });
+    screw('screws-cart', 'Screw, M2.5 × 8 (cartridge)', 2.5, 8, 'z', [[cx - 6.35, cy, az - 1.5], [cx + 6.35, cy, az - 1.5]], { through: ['headshell'], lvl: 3 });
     screw('screws-hinge', 'Screw, M3 × 30 (hinges)', 3, 30, 'z', [[W * .32 - 9, D / 2 - 3, zt + 7], [W * .32 + 9, D / 2 - 3, zt + 7], [-W * .32 - 9, D / 2 - 3, zt + 7], [-W * .32 + 9, D / 2 - 3, zt + 7]], { through: ['hinge'], dir: [0, 1, 0], lvl: 2.4 });
   } else if (arch === 'headphones') {
 
-    // over-ear Bluetooth headphones: a stainless spring band over a padded cushion, an aluminium slider down each side to a nylon yoke (a
-    // hoop round the cup, pivoting on two screws); in each cup a 40 mm driver behind its baffle and a foam ear pad; the board and controls
-    // in the right cup with the USB-C in its wall, the cell in the left
-    const W = num(dims.w, 160, 220, 186), D = num(dims.d, 70, 110, 92), H = num(dims.h, 170, 240, 205), w = 2, cd = 36, cw = e2(D - 6.6), ch = 100, yk = ch + 6.6, zc = yk / 2, ox = W / 2;
+    // over-ear Bluetooth headphones: a leather-wrapped band sprung over the head with a soft cushion under it, a steel arm down each side to a
+    // die-cast fork that holds the cup on two pivots; oval cups rounded over, with a spun aluminium plate; full ear pads. In each cup a 40 mm
+    // driver behind its baffle; the board and controls in the right cup with the USB-C in its wall, the cell in the left
+    const W = num(dims.w, 160, 220, 186), D = num(dims.d, 70, 110, 88), H = num(dims.h, 170, 240, 198), w = 2, cd = 32, cp = 1.4, cw = e2(D - 11.8), ch = e2(Math.min(102, H * .505)), zc = ch / 2 + 1.5, ox = W / 2 - cp, xs = ox - cd / 2;
     made = [W, D, H];
-    const cup = (id, sx) => add({ id, name: sx < 0 ? 'Left ear cup' : 'Right ear cup', shape: 'cup', axis: 'x', size: [cd, cw, ch], at: [sx * (ox - cd / 2), 0, zc], wall: w, open: sx < 0 ? '+' : '-', resin: 'PC/ABS', finish: 'soft-touch paint', draft: 1, undercuts: 1, fix: 'snap', order: 6, dir: [sx, 0, 0], lvl: 1.6, main: true });
+    const cup = (id, sx) => add({ id, name: sx < 0 ? 'Left ear cup' : 'Right ear cup', shape: 'cup', axis: 'x', size: [cd, cw, ch], at: [sx * (ox - cd / 2), 0, zc], wall: w, open: sx < 0 ? '+' : '-', crown: { r: 12 }, look: 'soft', resin: 'PC/ABS', finish: 'soft-touch paint', draft: 1, undercuts: 1, fix: 'snap', order: 6, dir: [sx, 0, 0], lvl: 1.6, main: true });
     cup('cup-l', -1); cup('cup-r', 1);
+    // the band's middle line: up from the arms and over, squarer than a circle, as a head is
+    const yt = zc + ch / 2 + 7.75, zb = yt + Math.max(14, (H - yt) * .2), band = { kind: 'sweep', path: superArc(xs, H - 1.85 - zb, 2.35, Math.PI, 0, 28).map(q => [q[0], 0, zb + q[1]]), sec: [23, 4.4], r: 2.2, up: [0, 1, 0], taper: [[0, .62, 1.5], [.07, .7, 1.35], [.2, 1, 1], [.8, 1, 1], [.93, .7, 1.35], [1, .62, 1.5]] };
+    const fr = framesOf(cleanForm(band), 61), sg = fr[30].b[2] > 0 ? -1 : 1, under = k => fr.slice(k, 61 - k).map(o => o.p.map((v, i) => v + sg * o.b[i] * 7.1));
+    add({ id: 'band', name: 'Headband (nylon spring core, wrapped in PU leather)', shape: 'box', form: band, look: 'leather', resin: 'PA66 GF30', finish: 'none', colour: '#232427', draft: 1, fix: 'screws', fixQty: 2, order: 7, lvl: 3 });
+    add({ id: 'cushion', name: 'Headband cushion (memory foam in PU leather)', shape: 'box', form: { kind: 'sweep', path: under(12), sec: [29, 9.8], r: 4.9, up: [0, 1, 0], ends: 'round', taper: [[0, .72, .5], [.12, 1, 1], [.88, 1, 1], [1, .72, .5]] }, look: 'leather', colour: '#2d2e32', resin: 'EVA foam', process: 'die cut', fix: 'snap', order: 8, dir: [0, 0, -1], lvl: 1.2 });
     for (const sx of [-1, 1]) {
-      const k = sx < 0 ? 'l' : 'r', inner = ox - cd; // the cup's open face, toward the head
-      add({ id: `baffle-${k}`, name: `Baffle, ${sx < 0 ? 'left' : 'right'}`, shape: 'cyl', axis: 'x', size: [2, cw - 2 * w - 1, ch - 2 * w - 1], at: [sx * (inner + 1.5), 0, zc], resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, fix: 'snap', order: 4, parent: `cup-${k}`, dir: [-sx, 0, 0], lvl: 1 });
-      elec('hpdriver', { axis: 'x', size: [11, 40, 40], at: [sx * (inner + 2.8 + 5.5), 0, zc], parent: `cup-${k}`, fix: 'adhesive', order: 4, dir: [-sx, 0, 0], lvl: .6 });
-      add({ id: `pad-${k}`, name: `Ear pad, ${sx < 0 ? 'left' : 'right'} (memory foam in PU leather)`, shape: 'ring', axis: 'x', size: [22, cw + 2, ch + 2], wall: 20, at: [sx * (inner - 11), 0, zc], resin: 'EVA foam', process: 'die cut', fix: 'snap', order: 8, dir: [-sx, 0, 0], lvl: 2.4 });
-      add({ id: `yoke-${k}`, name: `Yoke, ${sx < 0 ? 'left' : 'right'}`, shape: 'ring', axis: 'x', size: [10, cw + 6.6, yk], wall: 3, at: [sx * (ox - cd / 2), 0, zc], resin: 'PA66 GF30', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 0, fix: 'screws', fixQty: 2, order: 5, dir: [0, 0, 1], lvl: 1 });
-      add({ id: `slider-${k}`, name: `Slider, ${sx < 0 ? 'left' : 'right'}`, shape: 'box', size: [6, 14, H - 2 - yk], r: 1, at: [sx * (ox - cd / 2), 0, (yk + H - 2) / 2], resin: 'aluminium 6061', process: 'CNC machined', cost: .9, finish: 'anodised', fix: 'press', order: 5, dir: [0, 0, 1], lvl: 2 });
+      const k = sx < 0 ? 'l' : 'r', side = sx < 0 ? 'left' : 'right', inner = ox - cd, X = sx * xs; // the cup's open face, toward the head
+      add({ id: `baffle-${k}`, name: `Baffle, ${side}`, shape: 'cyl', axis: 'x', size: [2, cw - 2 * w - .8, ch - 2 * w - .8], at: [sx * (inner + 1.3), 0, zc], resin: 'ABS', finish: 'SPI C-1 (matte)', colour: '#1c1d1f', draft: 1, fix: 'snap', order: 4, parent: `cup-${k}`, dir: [-sx, 0, 0], lvl: 1 });
+      elec('hpdriver', { axis: 'x', size: [11, 40, 40], at: [sx * (inner + 2.6 + 5.5), 0, zc], parent: `cup-${k}`, fix: 'adhesive', order: 4, dir: [-sx, 0, 0], lvl: .6 });
+      add({ id: `pad-${k}`, name: `Ear pad, ${side} (memory foam in PU leather)`, shape: 'box', form: { kind: 'sweep', closed: true, path: superArc(cw / 2 - 9.2, ch / 2 - 9.2, 2.2, 0, 2 * Math.PI * 35 / 36, 35).map(q => [sx * (inner - 10.5), q[0], zc + q[1]]), sec: [21, 20.4], r: 9.2, up: [1, 0, 0] }, look: 'leather', colour: '#26272a', resin: 'EVA foam', process: 'die cut', fix: 'snap', order: 8, dir: [-sx, 0, 0], lvl: 2.4 });
+      add({ id: `fork-${k}`, name: `Fork, ${side}`, shape: 'box', form: { kind: 'sweep', path: superArc(cw / 2 + 3.4, ch / 2 + 5, 2.15, 0, Math.PI, 26).map(q => [X, q[0], zc + q[1]]), sec: [10.5, 4.8], r: 2.2, up: [1, 0, 0], ends: 'round', taper: [[0, 1.25, 1], [.1, .8, 1], [.38, .8, 1], [.5, 1.2, 1.1], [.62, .8, 1], [.9, .8, 1], [1, 1.25, 1]] }, look: 'satin', colour: '#b9bcc0', resin: 'zinc (Zamak 3)', process: 'die casting', finish: 'none', draft: 1, fix: 'screws', fixQty: 2, order: 5, dir: [0, 0, 1], lvl: 1 });
+      add({ id: `slider-${k}`, name: `Slider arm, ${side}`, shape: 'box', size: [3.4, 11, zb - yt + .1], r: 1.4, at: [X, 0, (zb + yt) / 2], look: 'satin', colour: '#c9ccd0', resin: 'stainless 304', process: 'stamping', finish: 'brushed', fix: 'press', order: 5, dir: [0, 0, 1], lvl: 2 });
+      add({ id: `plate-${k}`, name: `Cover plate, ${side}`, shape: 'cyl', form: { kind: 'turn', axis: 'x', oval: [1, ch / cw], pts: (q => sx < 0 ? q.map(v => [v[0], -v[1]]) : q)(rounded([[0, -cp / 2], [cw * .275, -cp / 2], [cw * .275, cp / 2, .5], [cw * .235, cp / 2, .4], [cw * .225, cp / 2 - .45, .3], [0, cp / 2 - .45]], { n: 4 })) }, at: [sx * (ox + cp / 2), 0, zc], look: 'satin', colour: '#c4c7cb', resin: 'aluminium 6061', process: 'CNC machined', cost: .7, finish: 'brushed', fix: 'adhesive', order: 9, dir: [sx, 0, 0], lvl: 2.6 });
     }
-    const rx = ox - w - 5, pz = zc, bh = ch - 2 * w - 34; // the board stands in the right cup on two bosses, parts on its inner face, the buttons on its outer face
-    add({ id: 'pcb', name: 'Main board', shape: 'pcb', axis: 'x', size: [1.2, cw - 2 * w - 24, bh], r: 8, at: [rx, 0, pz], fix: 'screws', fixQty: 2, order: 3, parent: 'cup-r', lvl: .8 });
+    const rx = ox - w - 6, pz = zc, bh = ch - 2 * w - 34; // the board stands in the right cup on two bosses, parts on its inner face, the buttons on its outer face
+    add({ id: 'pcb', name: 'Main board', shape: 'pcb', axis: 'x', size: [1.2, cw - 2 * w - 26, bh], r: 8, at: [rx, 0, pz], fix: 'screws', fixQty: 2, order: 3, parent: 'cup-r', lvl: .8 });
     const side = (k, y, z, o = {}) => { const e = ELEC[k].size; elec(k, { size: [e[2], e[1], e[0]], at: [rx - .6 - e[2] / 2, y, z], parent: 'pcb', order: 3, lvl: .8, ...o }); };
-    const rad = radio === 'wifi' ? 'wifi' : 'ble'; side(rad, 0, pz + 12); side('charger', -10, pz - 10); side('reg', 6, pz - 10); side('mic', 14, pz - 22); side('hpamp', -6, pz - 22);
+    const rad = radio === 'wifi' ? 'wifi' : 'ble'; side(rad, 0, pz + 12); side('charger', -10, pz - 10); side('reg', 6, pz - 10); side('mic', 13, pz - 20); side('hpamp', -6, pz - 20);
     elec('usbc', { size: [3.2, 9, 7.5], at: [rx - .6 - 1.6, 0, zc - ch / 2 + w + 3.6], parent: 'cup-r', fix: 'adhesive', order: 3, dir: [0, 0, -1], lvl: .8 });
-    elec('button', { name: 'Tact switches (power, volume up, volume down)', qty: 3, size: [3.5, 6, 6], at: [rx + .6 + 1.75, -12, pz - 8], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
-    elec('led', { size: [.6, 2, 2], at: [rx + .6 + .3, 14, pz - 16], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
-    const lx = -(ox - w - .3), mA = fitCell(mah || 600, [cw - 2 * w - 4, ch - 2 * w - 6, 8], Boolean(mah)), cell = cellOf(mA), bs = [cell.size[2], cell.size[0], cell.size[1]];
+    elec('button', { name: 'Tact switches (power, volume up, volume down)', qty: 3, size: [3.5, 6, 6], at: [rx + .6 + 1.75, -10, pz - 8], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
+    elec('led', { size: [.6, 2, 2], at: [rx + .6 + .3, 12, pz - 16], parent: 'pcb', order: 3, dir: [1, 0, 0], lvl: .8 });
+    const lx = -(ox - w - .4), mA = fitCell(mah || 600, [cw - 2 * w - 20, ch - 2 * w - 22, 8], Boolean(mah)), cell = cellOf(mA), bs = [cell.size[2], cell.size[0], cell.size[1]];
     add({ id: 'battery', name: `Li-ion cell, ${mA} mAh`, shape: 'box', size: bs, at: [lx + bs[0] / 2, 0, zc], resin: 'bought in', process: 'bought in', cost: cell.cost, fix: 'adhesive', order: 2, parent: 'cup-l', elec: { kind: 'battery', mah: mA }, dir: [-1, 0, 0], lvl: .8 });
-    add({ id: 'band', name: 'Headband spring', shape: 'box', size: [W - 34, 22, 2], r: 1, at: [0, 0, H - 1], resin: 'stainless 304', process: 'stamping', finish: 'brushed', fix: 'screws', fixQty: 4, order: 7, lvl: 3 });
-    add({ id: 'cushion', name: 'Headband cushion (memory foam in PU leather)', shape: 'box', size: [W - 74, 30, 10], r: 4, at: [0, 0, H - 7], resin: 'EVA foam', process: 'die cut', fix: 'snap', order: 8, lvl: 2 });
-    const bzs = [pz + bh / 2 - 4, pz - bh / 2 + 4], sxc = ox - cd / 2, yy = cw / 2 + .3;
+    const bzs = [pz + bh / 2 - 4, pz - bh / 2 + 4], yy = cw / 2 + 1.6;
     boss('cup-r', bzs.map(z => [rx + .6, 0, z]), 2);
     screw('screws-board', 'Screw, M2 × 5 (board)', 2, 5, 'x', bzs.map(z => [rx + 1.1, 0, z]), { parent: 'pcb', through: ['pcb'], dir: [-1, 0, 0], lvl: 1.2 });
-    screw('screws-yoke', 'Screw, M2 × 6 shoulder (yoke pivots)', 2, 6, 'y', [[-sxc, yy, zc], [-sxc, -yy, zc], [sxc, yy, zc], [sxc, -yy, zc]], { through: ['yoke-l', 'cup-l', 'yoke-r', 'cup-r'], dir: [0, 1, 0], lvl: 2.2 });
-    screw('screws-band', 'Screw, M2 × 6 countersunk (band)', 2, 6, 'z', [[-sxc, -3.5, H - 3], [-sxc, 3.5, H - 3], [sxc, -3.5, H - 3], [sxc, 3.5, H - 3]], { through: ['band'], lvl: 3.6 });
+    screw('screws-pivot', 'Shoulder screw, M2 × 6 (fork pivots)', 2, 6, 'y', [[-xs, yy, zc], [-xs, -yy, zc], [xs, yy, zc], [xs, -yy, zc]], { through: ['cup-l', 'cup-r'], dir: [0, 1, 0], lvl: 2.2 });
+    screw('screws-band', 'Screw, M2 × 6 (band to the arms)', 2, 6, 'z', [[-xs, 0, zb], [xs, 0, zb]], { through: [], lvl: 3.6 });
   } else if (arch === 'smartspeaker') {
     // a smart speaker: a round base on its foot holding the main board on three bosses, the Wi-Fi module, the amplifier and the DC input; a
     // fabric grille with the up-firing driver hung under its top; a light ring that shows all the way round; and a top cap with its board
@@ -920,16 +949,36 @@ export function archetype(arch, dims = {}, { mah = null, radio = null, display =
     add({ id: 'latch', name: 'Latch', shape: 'box', size: [Math.min(30, W * .4), 3.2, Math.min(16, (H - zb) * .5)], r: 1, at: [0, -D / 2 + 1.6, zb + hb], resin: 'POM (acetal)', finish: 'SPI C-1 (matte)', draft: 1, undercuts: 1, fix: 'snap', order: 5, dir: [0, -1, 0], lvl: 1.5 });
     add({ id: 'feet', name: 'Foot', shape: 'cyl', size: [Math.min(12, W * .15), Math.min(12, W * .15), 2], at: [fx, yc + fy, 1], resin: 'TPE', process: 'overmoulding', qty: 4, spots: [[-2 * fx, 0, 0], [-2 * fx, -2 * fy, 0], [0, -2 * fy, 0]], fix: 'moulded in', order: 6, dir: [0, 0, -1], lvl: 1.2 });
   } else if (arch === 'figure') {
-    // a vinyl figure on its base: legs, body, arms and head each seated on the next (the plugs that join them are not drawn)
-    const H = num(dims.h, 60, 600, 180), k = H / 184;
-    made = [128 * k, 90 * k, H];
-    add({ id: 'base', name: 'Display base', shape: 'cup', size: [90 * k, 90 * k, 12 * k], at: [0, 0, 6 * k], wall: 2.5, open: '-', resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, fix: 'place', order: 1, lvl: 0 });
-    add({ id: 'legs', name: 'Legs', shape: 'box', size: [44 * k, 26 * k, 46 * k], r: 10 * k, at: [0, 0, 12 * k + 23 * k], resin: 'soft PVC (vinyl)', process: 'rotocasting', finish: 'spray paint', fix: 'press', order: 2, lvl: 1, main: true });
-    add({ id: 'body', name: 'Body', shape: 'ball', size: [56 * k, 40 * k, 60 * k], at: [0, 0, 58 * k + 30 * k], resin: 'soft PVC (vinyl)', process: 'rotocasting', finish: 'spray paint', fix: 'press', order: 3, lvl: 2, main: true });
-    add({ id: 'arml', name: 'Left arm', shape: 'cyl', axis: 'x', size: [36 * k, 14 * k, 14 * k], at: [-46 * k, 0, 96 * k], resin: 'soft PVC (vinyl)', process: 'rotocasting', finish: 'spray paint', fix: 'press', order: 4, dir: [-1, 0, 0], lvl: 1.2 });
-    add({ id: 'armr', name: 'Right arm', shape: 'cyl', axis: 'x', size: [36 * k, 14 * k, 14 * k], at: [46 * k, 0, 96 * k], resin: 'soft PVC (vinyl)', process: 'rotocasting', finish: 'spray paint', fix: 'press', order: 4, dir: [1, 0, 0], lvl: 1.2 });
-    add({ id: 'head', name: 'Head', shape: 'ball', size: [74 * k, 66 * k, 66 * k], at: [0, 0, 118 * k + 33 * k], resin: 'soft PVC (vinyl)', process: 'rotocasting', finish: 'spray paint', fix: 'press', order: 5, lvl: 3, main: true });
+    // a vinyl figure on its base: two legs in rounded shoes, a pear of a body, arms that hang from the shoulder and end in mitten hands, and a
+    // large soft-cornered head with ears; each seated on the next (the plugs that join them are not drawn)
+    const H = num(dims.h, 60, 600, 180), k = H / 180, vinyl = { resin: 'soft PVC (vinyl)', process: 'rotocasting', finish: 'spray paint', look: 'soft', fix: 'press' }, K = f => (typeof f === 'number' ? f * k : f.map(K)), turn = pts => ({ kind: 'turn', axis: 'z', pts: K(rounded(pts, { n: 7 })) });
+    made = [91.6 * k, 90 * k, H];
+    add({ id: 'base', name: 'Display base', shape: 'cup', size: [90 * k, 90 * k, 10 * k], at: [0, 0, 5 * k], wall: Math.max(1.4, Math.min(2.5, 3 * k)), open: '-', crown: { r: 3 * k }, look: 'soft', colour: '#26272a', resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, fix: 'place', order: 1, lvl: 0 });
+    for (const sx of [-1, 1]) { const S = sx < 0 ? 'Left' : 'Right', q = sx < 0 ? 'l' : 'r';
+      add({ id: `shoe${q}`, name: `${S} shoe`, shape: 'box', form: { kind: 'sweep', path: K([[sx * 13.5, 9, 17.4], [sx * 14, 2, 17.4], [sx * 15, -16, 17.4]]), sec: K([21, 14.8]), r: 7 * k, up: [1, 0, 0], ends: 'round', taper: [[0, .86, 1], [.5, .95, 1], [1, 1.06, .98]] }, ...vinyl, colour: '#f1eee8', order: 2, lvl: .6 });
+      add({ id: `leg${q}`, name: `${S} leg`, shape: 'cyl', form: turn([[0, 0], [8.4, 0, 2], [9.4, 24, 2], [0, 24]]), at: K([sx * 13.4, 3, 24.6]), ...vinyl, colour: '#3d5a80', order: 2, lvl: 1.1 }); }
+    add({ id: 'body', name: 'Body', shape: 'cyl', form: { ...turn([[0, 0], [25, 0, 10], [27.5, 16, 14], [17.5, 47, 9], [0, 47]]), oval: [1, .84] }, at: K([0, 2, 48.4]), ...vinyl, colour: '#e0562f', order: 3, lvl: 2, main: true });
+    for (const sx of [-1, 1]) { const S = sx < 0 ? 'Left' : 'Right', q = sx < 0 ? 'l' : 'r'; // from the shoulder down to a mitten
+      add({ id: `arm${q}`, name: `${S} arm`, shape: 'box', form: { kind: 'sweep', path: K([[sx * 26.4, 2, 84], [sx * 33.2, 1, 76], [sx * 38, -2, 64], [sx * 39.5, -6, 52]]), sec: K([13, 13]), r: 6.5 * k, up: [0, 1, 0], ends: 'round', taper: [[0, .8, .8], [.3, 1, 1], [.7, .86, .86], [.8, 1.12, 1.05], [1, 1.02, .95]] }, ...vinyl, colour: '#e0562f', order: 4, dir: [sx, 0, 0], lvl: 1.2 });
+      add({ id: `ear${q}`, name: `${S} ear`, shape: 'cyl', form: { kind: 'turn', axis: 'y', pts: K(rounded([[0, -4.5], [12, -4.5, 4.4], [12, 4.5, 4.4], [0, 4.5]], { n: 6 })) }, at: K([sx * 30.4, 4, 168.1]), ...vinyl, colour: '#f3d9bf', order: 6, dir: [sx, 0, .6], lvl: 2 }); }
+    add({ id: 'head', name: 'Head', shape: 'cyl', form: { ...turn([[0, 0], [31, 0, 22], [34, 36, 26], [26, 67, 22], [0, 67]]), oval: [1, .88] }, at: K([0, 2, 95.2]), ...vinyl, colour: '#f3d9bf', order: 5, lvl: 3, main: true });
+    for (const sx of [-1, 1]) add({ id: sx < 0 ? 'eyel' : 'eyer', name: sx < 0 ? 'Left eye' : 'Right eye', shape: 'ball', size: K([5.6, 4, 7.6]), at: K([sx * 12.4, -27.4, 130]), resin: 'ABS', finish: 'SPI A-2 (high gloss)', colour: '#141416', draft: 1, fix: 'adhesive', order: 7, dir: [0, -1, 0], lvl: 1 });
+    add({ id: 'nose', name: 'Nose', shape: 'ball', size: K([7.6, 5, 5.2]), at: K([0, -29.5, 121]), ...vinyl, colour: '#c9785c', order: 7, dir: [0, -1, 0], lvl: 1.4 });
   } else { made = [num(dims.w, 5, 2000, 100), num(dims.d, 5, 2000, 60), num(dims.h, 5, 2000, 40)]; add({ id: 'body', name: 'Body', shape: 'shell', size: made, at: [0, 0, made[2] / 2], r: 4, wall: 2, open: '+', resin: 'ABS', finish: 'SPI C-1 (matte)', draft: 1, order: 1, main: true }); }
+  // how each is finished: rounded over at its closed ends, and in the material it is known by. A colour the page asks for stays the main parts'
+  const DARK = '#26282b', STYLE = {
+    puck: { bottom: ['soft', '#d9d4cb', 8], top: ['knit', '#3b3e43', 9], foot: ['rubber', '#1d1e20'] },
+    handheld: { top: ['soft', DARK, 3.6], bottom: ['soft', DARK] },
+    desk: { lens: ['bezel-13', '#0c0d0e'], front: ['soft', '#e7e2d8', 7], back: ['soft', '#e7e2d8', 9], feet: ['rubber', '#1d1e20'] },
+    cdplayer: { panel: ['satin', '#c8cbcf'], caps: ['polished', '#d5d8db'], cover: ['soft', '#2a2b2e'], feet: ['rubber', '#1d1e20'] },
+    cassette: { door: ['bezel-7', '#0c0d0e'], front: ['soft', '#e9e3d7', 4], back: ['soft', '#e9e3d7', 4], keys: ['soft', '#e0562f'], clip: ['soft', DARK] },
+    speaker: { cab: ['walnut', null, 3], baffle: ['soft', '#1b1c1e'], grille: ['knit', '#34363a', 2.6], knob: ['satin', '#c8cbcf'], feet: ['rubber', '#1d1e20'] },
+    smartspeaker: { body: ['soft', '#c9cbce', 10], grille: ['knit', '#8c9095'], cap: ['soft', '#e4e5e6', 8], foot: ['rubber', '#1d1e20'] },
+    powerbank: { top: ['soft', '#3f5148', 4], bottom: ['soft', '#3f5148'] },
+    lamp: { base: ['soft', '#1f2023', 8], shade: ['soft', '#1f2023', 12], stem: ['satin', '#b9975f'], pad: ['rubber', '#1d1e20'] },
+    tumbler: { body: [null, null, 10], lid: ['soft', '#2f3b38', 3], slider: ['soft', '#e0562f'], base: ['rubber', '#2f3b38'] },
+    case: { base: ['soft', '#2c3035', 3.2], lid: ['soft', '#2c3035', 9], latch: ['soft', '#e0562f'], hinge: ['satin', '#c8cbcf'], feet: ['rubber', '#1d1e20'] } };
+  for (const [id, [look, col, crown]] of Object.entries(STYLE[arch] || {})) { const p = part(id); if (!p) continue; if (look) p.look = look; if (col && !(p.main && c)) p.colour = col; if (crown) p.crown = { r: crown }; }
   // a cover that snaps onto the other half of its housing gets its hooks
   for (const [a2, ia, ib] of [['puck', 'top', 'bottom'], ['handheld', 'top', 'bottom'], ['desk', 'front', 'back'], ['cassette', 'front', 'back'], ['smartspeaker', 'grille', 'body'], ['powerbank', 'top', 'bottom']]) if (arch === a2) snapOn(ia, ib);
   return cleanAssembly({ arch, kind: ARCHES[arch]?.kind, v: 2, ...(made ? { dims: { w: made[0], d: made[1], h: made[2] } } : {}), parts });
@@ -1116,13 +1165,15 @@ function inPart(p, F, w, plain = false) { if (!p.spots) return inPiece(p, F, w, 
 function inPiece(p, F, w, plain) {
   const d = [w[0] - p.at[0], w[1] - p.at[1], w[2] - p.at[2]];
   for (const a of F.adds) if (inPiece(a.p, a.F, d, plain)) return true; // in what is moulded on it
+  if (p.form) return holds(p.form, d, EPS);
   if (p.shape === 'ball') return (d[0] / (p.size[0] / 2)) ** 2 + (d[1] / (p.size[1] / 2)) ** 2 + (d[2] / (p.size[2] / 2)) ** 2 <= 1 + EPS;
   const l = toLocal(p, d), x = l[0], y = l[1], u = F.sgn * l[2];
   for (const b of F.bosses) if (u >= F.uf - EPS && u <= b.ue + EPS) { const q = Math.hypot(x - b.cx, y - b.cy); if (q <= b.R + EPS && (plain || q >= b.rp - EPS)) return true; }
-  if (u < F.u0 - EPS || u > F.u1 + EPS || !inOutline(F, F.w, F.d, F.r, x, y)) return false;
+  const co = F.crown ? crownIn(F.crown.r, u - F.u0) : 0, ci = F.crown && F.crown.r > F.t ? crownIn(F.crown.r - F.t, u - F.uf) : 0;
+  if (u < F.u0 - EPS || u > F.u1 + EPS || !inOutline(F, F.w - 2 * co, F.d - 2 * co, Math.max(F.r - co, 0), x, y)) return false;
   if (F.flange && (u < F.flange.za - EPS || u > F.flange.zb + EPS) && !inOutline(F, F.w * F.flange.k, F.d * F.flange.k, 0, x, y)) return false; // behind the flange, only the body
   if (!F.shell) return plain || !F.holes.some(h => inHole(h, x, y));
-  if ((!F.floor || u > F.uf + EPS) && inOutline(F, F.w - 2 * F.t - 2 * EPS, F.d - 2 * F.t - 2 * EPS, Math.max(F.r - F.t, 0), x, y)) return false;
+  if ((!F.floor || u > F.uf + EPS) && inOutline(F, F.w - 2 * (F.t + ci) - 2 * EPS, F.d - 2 * (F.t + ci) - 2 * EPS, Math.max(F.r - F.t - ci, 0), x, y)) return false;
   if (plain) return true;
   if (F.groove && u > F.groove.g + EPS && inOutline(F, F.w - 2 * F.groove.sk - 2 * EPS, F.d - 2 * F.groove.sk - 2 * EPS, Math.max(F.r - F.groove.sk, 0), x, y)) return false; // in the groove round its rim
   if (F.floor && u <= F.uf + EPS) return !F.holes.some(h => inHole(h, x, y));
@@ -1133,10 +1184,12 @@ function inPiece(p, F, w, plain) {
 }
 // points on a part's surface, in the world: round its outline at several heights (inside and out for a housing), across its flat faces, on its bosses
 function samplesOf(p, F) {
+  if (p.form) return formSamples(p.form).map(q => q.map((v, k) => v + p.at[k]));
   const pts = [], Wd = l => { const w = p.shape === 'ball' ? l : toWorld(p, [l[0], l[1], F.sgn * l[2]]); return [w[0] + p.at[0], w[1] + p.at[1], w[2] + p.at[2]]; };
   if (p.shape === 'ball') { const [a, b, c] = p.size.map(v => v / 2); for (let i = 0; i <= 10; i++) for (let j = 0; j < (i % 10 ? 16 : 1); j++) { const th = i / 10 * Math.PI, ph = j / 16 * 2 * Math.PI; pts.push(Wd([a * Math.sin(th) * Math.cos(ph), b * Math.sin(th) * Math.sin(ph), c * Math.cos(th)])); } return pts; }
   const O = outlinesOf(F), oo = denser(O.out, 140, 1), ii = O.inn ? denser(O.inn, 140, 1) : null, nl = Math.max(2, Math.min(7, Math.ceil(F.L / 1.5) + 1)), lv = Array.from({ length: nl }, (_, i) => F.u0 + (F.u1 - F.u0) * i / (nl - 1));
   for (const u of lv) for (const q of oo) pts.push([q[0], q[1], u]);
+  if (F.crown) for (let k = 0; k <= 4; k++) { const h = F.crown.r * k / 4; for (const q of denser(O.inset(crownIn(F.crown.r, h)), 140, 1)) pts.push([q[0], q[1], F.u0 + h]); if (F.crown.r > F.t) { const g = (F.crown.r - F.t) * k / 4; for (const q of denser(O.inset(F.t + crownIn(F.crown.r - F.t, g)), 140, 1)) pts.push([q[0], q[1], F.uf + g]); } }
   if (ii) for (const u of [...new Set([F.uf, ...lv.filter(v => v > F.uf)])]) for (const q of ii) pts.push([q[0], q[1], u]);
   if (O.mid) for (const u of [F.groove.g, (F.groove.g + F.u1) / 2, F.u1]) for (const q of denser(O.mid, 140, 1)) pts.push([q[0], q[1], u]); // round the groove
   if (F.flange) { const bo = denser(O.out.map(q => [q[0] * F.flange.k, q[1] * F.flange.k]), 100, 1); for (const u of [...lv, F.flange.za, F.flange.zb]) { for (const q of bo) pts.push([q[0], q[1], u]); for (const q of oo) pts.push([q[0], q[1], u]); } }
@@ -1344,6 +1397,8 @@ export function fitOf(s) {
   return out;
 }
 // the moulding and fit checks: [{ id, level: 'bad'|'warn'|'ok', text }]
+// how thick a solid part is at its thickest: its thinner side, or for a curved part its section's
+const thickOf = p => p.form?.kind === 'sweep' ? Math.min(...p.form.sec) * Math.max(1, ...(p.form.taper || []).map(q => Math.min(q[1], q[2]))) : p.form ? 2 * p.form.pts.reduce((m, q) => { let k = Infinity; for (let i = 0; i < p.form.pts.length; i++) { const a = p.form.pts[i], b = p.form.pts[(i + 1) % p.form.pts.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, c = p.form.pts.reduce((t, v) => [t[0] + v[0] / p.form.pts.length, t[1] + v[1] / p.form.pts.length], [0, 0]); k = Math.min(k, Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / l); } return Math.max(m, k); }, 0) : Math.min(...p.size);
 export function dfm(s) {
   const out = [], say = (id, level, text) => out.push({ id, level, text }), byId = Object.fromEntries(s.parts.map(p => [p.id, p]));
   for (const p of s.parts) {
@@ -1357,7 +1412,7 @@ export function dfm(s) {
       const need = TEXTURED.test(p.finish) ? 3 : /SPI A/.test(p.finish) ? .5 : 1;
       if ((p.draft ?? 0) < need) say(p.id, (p.draft ?? 0) < .5 ? 'bad' : 'warn', `${p.name}: ${p.draft ?? 0}° draft; ${p.finish === 'none' ? 'this finish' : p.finish} needs ${need}° or more to release without drag marks.`);
       if (p.undercuts) say(p.id, 'warn', `${p.name}: ${p.undercuts} undercut${p.undercuts > 1 ? 's' : ''} → ${p.undercuts} side action${p.undercuts > 1 ? 's' : ''} or lifter${p.undercuts > 1 ? 's' : ''} in the tool (about $${(p.undercuts * 1800).toLocaleString('en-US')}${p.undercuts > 2 ? ` and ${p.undercuts - 2} more week${p.undercuts === 3 ? '' : 's'}` : ''}). A pass-through core or an opening in the draw direction removes it.`);
-      if (!shellLike(p) && p.shape !== 'ball' && Math.min(...p.size) > R.wall[1] * 1.5) say(p.id, 'warn', `${p.name}: solid ${r1(Math.min(...p.size))} mm thick in ${p.resin}: it will sink and take a long cycle. Core it out to a ${R.wall[1]} mm wall, or make it a shell.`);
+      if (!shellLike(p) && p.shape !== 'ball' && thickOf(p) > R.wall[1] * 1.5) say(p.id, 'warn', `${p.name}: solid ${r1(thickOf(p))} mm thick in ${p.resin}: it will sink and take a long cycle. Core it out to a ${R.wall[1]} mm wall, or make it a shell.`);
       if (R.clear && !/SPI A/.test(p.finish)) say(p.id, 'warn', `${p.name}: a clear part needs an SPI A polish to stay clear; ${p.finish} will look frosted.`);
       if (big > 600) say(p.id, 'bad', `${p.name}: ${r0(big)} mm long needs a press over 500 t; split it or check the factory's largest press.`);
     }
@@ -1377,6 +1432,7 @@ export function dfm(s) {
   for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
     const a = solid[i], b = solid[j]; if (inside(a, b) || inside(b, a) || a.qty > 1 || b.qty > 1) continue;
     const A = bboxOf(a), B = bboxOf(b), o = [0, 1, 2].map(k => Math.min(A.hi[k], B.hi[k]) - Math.max(A.lo[k], B.lo[k]));
+    if (a.form || b.form) continue; // a curved part's box is mostly air: fitOf looks at the shapes themselves, below
     if (o.every(v => v > .2)) say(a.id, 'bad', `${a.name} and ${b.name} take the same space (${r1(Math.min(...o))} mm overlap). Move one of them.`);
   }
   // small parts: anything that comes off and fits the test cylinder is a choking hazard for under-3s

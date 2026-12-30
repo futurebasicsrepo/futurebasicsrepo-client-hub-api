@@ -1037,6 +1037,7 @@ app.get('/lab/engineering/benchmark', (_req, reply) => reply.header('cache-contr
 // the flats and the picture in real use (staff; src/lab-trip-routes.js)
 app.get('/lab/trip', (_req, reply) => reply.header('cache-control', PAGE_CC).header('content-security-policy', "upgrade-insecure-requests; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'").type('text/html').send(readFileSync(new URL('./lab-trip.html', import.meta.url), 'utf8')));
 app.get('/lab/lab-assembly.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-assembly.js', import.meta.url), 'utf8')));
+app.get('/lab/lab-forms.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-forms.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-parts3d.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-parts3d.js', import.meta.url), 'utf8')));
 // three.js for the engineering page's 3D view, from this site (the pages load no outside scripts): the build and the few addons it imports
 const THREE_DIR = new URL('../node_modules/three/', import.meta.url);
