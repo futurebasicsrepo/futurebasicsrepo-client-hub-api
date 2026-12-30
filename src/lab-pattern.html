@@ -17,10 +17,10 @@ body{margin:0;color:var(--ink);font:400 14px/1.45 'Space Grotesk',system-ui,sans
 button,input,select{font:inherit;color:inherit}a{color:inherit}.hidden{display:none!important}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:999px;padding:6px 13px;text-decoration:none;cursor:pointer;font-weight:600;min-height:34px;font-size:13px;white-space:nowrap}.btn:hover{background:var(--ink);color:#fff}
 .btn.go{background:var(--cue);border-color:var(--cue)}.btn.go:hover{background:#7affb6;color:var(--ink)}.btn.q{border-color:var(--line)}.btn.sm{min-height:28px;padding:3px 10px;font-size:12px}.btn[disabled]{opacity:.45;pointer-events:none}.btn[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
-.pp-pre{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 10px}.pp-pre button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}.pp-pre button:hover{border-color:var(--ink)}
+.pp-pre{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;margin:4px 0 14px}.pp-pre button{display:grid;justify-items:center;gap:2px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:6px 3px;font-size:11.5px;line-height:1.2;cursor:pointer;min-width:0}.pp-pre img{width:76px;height:76px;object-fit:contain}.pp-pre button:hover{border-color:var(--ink)}
 .pp-slot{margin:0 0 10px}.pp-name{display:block;font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin:0 0 4px}
 .pp-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:5px}.pp-part{display:grid;justify-items:center;gap:2px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 2px;cursor:pointer;min-width:0}
-.pp-part svg{width:44px;height:44px}.pp-part i{font-style:normal;font-size:10.5px;line-height:1.15;text-align:center;overflow-wrap:anywhere}.pp-part:hover{border-color:var(--ink)}.pp-part.on{border:2px solid var(--ok);padding:3px 1px;background:#f1faf4}
+.pp-part img,.pp-none{width:52px;height:52px;object-fit:contain}.pp-none{position:relative}.pp-none::after{content:'';position:absolute;left:18px;right:18px;top:26px;border-top:2px solid #b9b8b2}.pp-part i{font-style:normal;font-size:10.5px;line-height:1.15;text-align:center;overflow-wrap:anywhere}.pp-part:hover{border-color:var(--ink)}.pp-part.on{border:2px solid var(--ok);padding:3px 1px;background:#f1faf4}
 .pp-part:focus-visible,.pp-pre button:focus-visible{outline:2px solid var(--ok);outline-offset:2px}.pp-size{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:12px;color:var(--dim)}.pp-size input{flex:1}.pp-size b{font:500 11px 'IBM Plex Mono',monospace;color:var(--ink);min-width:36px;text-align:right}
 .mono{font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
  /* on a phone the bar keeps what to show, Explode it and the size; editing and the files fold behind More */
@@ -63,7 +63,7 @@ table.pcs tr[data-pid]{cursor:pointer}table.pcs tr.on{background:#effff6}
 [data-focus] .toast{bottom:76px}
 /* A phone, inside the Design workspace's frame (data-embed, set below): the drawing has the frame. What to show, Explode it, the size and
    More are one glass strip over its top (the piece's name is in the workspace's own bar), the slider a thin line under it, and the panel
-   a sheet over the drawing: the workspace's panel button opens it, the ✕ or a tap on the drawing behind closes it. */
+   a sheet under the drawing: the workspace's panel button opens it, the ✕ or a tap on the drawing behind closes it. */
 #sideX,#sideShade{display:none}
 @media(max-width:700px){
   [data-embed] body{overflow:hidden}
@@ -76,9 +76,11 @@ table.pcs tr[data-pid]{cursor:pointer}table.pcs tr.on{background:#effff6}
   [data-embed] .stage{position:absolute;inset:0;display:flex;flex-direction:column;padding-top:54px}
   [data-embed] .scrub{flex:none;background:none;border:0;padding:4px 14px;gap:6px 8px}[data-embed] .scrub .lbl{display:none}
   [data-embed] #canvas{flex:1 1 0;min-height:0;padding:4px 6px 10px}[data-embed] #canvas svg{max-height:none;height:100%}
-  [data-embed] .wrap>aside.side{position:absolute;z-index:41;left:0;right:0;bottom:0;height:min(74%,600px);max-height:none;border:0;border-radius:24px 24px 0 0;box-shadow:0 -12px 50px rgba(20,20,22,.28);padding:14px 16px 40px;overscroll-behavior:contain}
-  [data-embed][data-panel=on] #sideX{display:grid;place-items:center;position:absolute;z-index:42;right:10px;bottom:calc(min(74%,600px) + 8px);width:38px;height:38px;border:0;border-radius:50%;background:#fff;box-shadow:0 6px 18px rgba(20,20,22,.2);font-size:16px;line-height:1;cursor:pointer;padding:0}
-  [data-embed][data-panel=on] #sideShade{display:block;position:absolute;inset:0;z-index:40;border:0;padding:0;background:rgba(20,20,22,.32)}
+  [data-embed] .wrap>aside.side{position:absolute;z-index:41;left:0;right:0;bottom:0;height:min(66%,600px);max-height:none;border:0;border-radius:24px 24px 0 0;box-shadow:0 -12px 50px rgba(20,20,22,.28);padding:14px 16px 40px;overscroll-behavior:contain}
+  [data-embed][data-panel=on] #sideX{display:grid;place-items:center;position:absolute;z-index:42;right:10px;bottom:calc(min(66%,600px) + 8px);width:38px;height:38px;border:0;border-radius:50%;background:#fff;box-shadow:0 6px 18px rgba(20,20,22,.2);font-size:16px;line-height:1;cursor:pointer;padding:0}
+  [data-embed][data-panel=on] #sideShade{display:block;position:absolute;inset:0;z-index:40;border:0;padding:0;background:none}
+  /* the sheet open: the drawing moves up into what is left above it, so a part swapped is seen as it is swapped */
+  [data-embed]:not([data-panel=off]) .stage{bottom:calc(min(66%,600px) - 10px)}
   [data-embed] .toast{bottom:14px}
 }
 </style>
@@ -122,8 +124,8 @@ import { footwearPattern, cleanFootwear, sizeRun, hideArea } from '/lab/lab-foot
 import { shellOf, onSurface, cutOutline } from '/lab/lab-last-shell.js';
 import { footwearViews, viewsLayout, viewsMarkup, sketchPoint, warpOf } from '/lab/lab-footwear-views.js';
 import { INKS, hitStroke, simplify, strokesSvg } from '/lab/lab-sketch.js';
-import { plushViews, plushLayout } from '/lab/lab-plush-views.js';
-import { PLUSH_SLOTS, PLUSH_LIBRARY, PLUSH_PRESETS, SIZE_SLOTS, partsFor, partThumb, buildWords } from '/lab/lab-plush-parts.js';
+import { plushViews, plushLayout, shotsToDraw, keepShot } from '/lab/lab-plush-views.js';
+import { PLUSH_SLOTS, PLUSH_LIBRARY, PLUSH_PRESETS, SIZE_SLOTS, partsFor, buildWords } from '/lab/lab-plush-parts.js';
 import { logoChecks, LOGO_TECHNIQUES, LOGO_VIEWS, MARKS } from '/lab/lab-logos.js';
 import { bend, smooth, nearest, insertAt, handlesOf, modelLines, moveLine, fitLine } from '/lab/lab-lines.js';
 import { partLooks } from '/lab/lab-looks.js';
@@ -149,18 +151,24 @@ const CXL={sleeve:{set:'Set-in',raglan:'Raglan',drop:'Dropped shoulder',none:'Sl
 // saved: its seams, its measurements, its components and its outlines, at every size; the proof opens as a page
 // a plush built from parts (src/lab-plush-parts.js): start from one of the library's plush, then swap any part; each part is drafted to
 // where it is sewn on, so the pattern is ready the moment it is picked
-const THUMBS={},thumbOf=(s,i)=>THUMBS[s+'.'+i]??=partThumb(s,i);
+const thumbOf=(s,i)=>i==='none'&&s!=='face'?'<span class="pp-none" aria-hidden="true"></span>':`<img src="/lab/plush-pictures/part-${s}-${i}.webp" alt="" loading="lazy" width="52" height="52">`;
+// the full pictures of a plush built from parts are drawn off to the side: a quick small one shows at once, and each full one takes its place
+let PW=null,PWAIT='';const PDRAFT=190;
+function plushShown(){if(D?.kind!=='plush'||!PAT?.build||T>=.02)return;if(SKD||DRAG){setTimeout(plushShown,250);return}drawPieces()}
+function plushFull(){const todo=shotsToDraw(PAT,looks()),k=todo.map(J=>J.key).join('\n');if(!todo.length||k===PWAIT)return;
+  if(PW===null){try{PW=new Worker('/lab/lab-plush-worker.js',{type:'module'});PW.onmessage=e=>{if(!e.data.q)return;keepShot(e.data.key,e.data.q);PWAIT=PWAIT.split('\n').filter(x=>x!==e.data.key).join('\n');plushShown()};PW.onerror=()=>{PW=false;plushShown()}}catch{PW=false}}
+  if(PW){PWAIT=k;PW.postMessage(todo)}}
 function partsBox(p){const b=p.build,av=partsFor(b.body),L=PLUSH_LIBRARY;
   const row=(slot,name)=>{const ids=slot==='body'?Object.keys(L.body):av[slot]||[];if(!ids.length||(slot==='head'&&!L.body[b.body].head))return'';const cur=slot==='extras'?b.extras:[b[slot]];
     const sz=SIZE_SLOTS.includes(slot)&&(slot==='head'||(b[slot]&&b[slot]!=='none'))?`<label class="pp-size"><span>Size</span><input type="range" min="0.6" max="1.5" step="0.05" data-psize="${slot}" value="${b.size[slot]}" aria-label="${esc(name)} size"><b>${Math.round(b.size[slot]*100)}%</b></label>`:'';
     return`<div class="pp-slot"><span class="pp-name">${esc(name)}</span><div class="pp-row">${ids.map(id=>{const P=L[slot][id];return`<button type="button" class="pp-part${cur.includes(id)?' on':''}" data-pslot="${slot}" data-pid="${id}" aria-pressed="${cur.includes(id)}" title="${esc(P.name+(P.hint?': '+P.hint:''))}">${thumbOf(slot,id)}<i>${esc(P.name)}</i></button>`}).join('')}</div>${sz}</div>`};
-  return`<section id="partsBox"><h4>Parts</h4><p class="note">Start from one of these, then swap any part. Each part is drafted to where it is sewn on, and every join is checked.</p><div class="pp-pre">${Object.entries(PLUSH_PRESETS).map(([k,v])=>`<button type="button" data-ppre="${k}">${esc(v.name)}</button>`).join('')}</div>${PLUSH_SLOTS.map(([s,n])=>row(s,n)).join('')}</section>`}
+  return`<section id="partsBox"><h4>Parts</h4><p class="note">Start from one of these, then swap any part. Each part is drafted to where it is sewn on, and every join is checked.</p><div class="pp-pre">${Object.entries(PLUSH_PRESETS).map(([k,v])=>`<button type="button" data-ppre="${k}"><img src="/lab/plush-pictures/plush-${k}.webp" alt="" loading="lazy" width="76" height="76"><span>${esc(v.name)}</span></button>`).join('')}</div>${PLUSH_SLOTS.map(([s,n])=>row(s,n)).join('')}</section>`}
 const setBuild=nb=>{const ed=SPEC.edits;SPEC=cleanPlush({...SPEC,build:nb});if(ed)SPEC.edits=ed;DIRTY=true;build();drawPieces();paintSide()};
 document.addEventListener('click',e=>{const pr=e.target.closest('[data-ppre]');if(pr&&SPEC?.shape==='build'){setBuild({...PLUSH_PRESETS[pr.dataset.ppre].build,size:SPEC.build.size});return}
   const pp=e.target.closest('[data-pslot]');if(!pp||SPEC?.shape!=='build')return;const s=pp.dataset.pslot,id=pp.dataset.pid,b=SPEC.build;
   setBuild(s==='extras'?{...b,extras:b.extras.includes(id)?b.extras.filter(x=>x!==id):[...b.extras,id]}:{...b,[s]:id})});
-document.addEventListener('input',e=>{const k=e.target.dataset?.psize;if(!k||SPEC?.shape!=='build')return;const v=Number(e.target.value);e.target.nextElementSibling.textContent=Math.round(v*100)+'%';const ed=SPEC.edits;SPEC=cleanPlush({...SPEC,build:{...SPEC.build,size:{...SPEC.build.size,[k]:v}}});if(ed)SPEC.edits=ed;DIRTY=true;build();drawPieces()});
-document.addEventListener('change',e=>{if(e.target.dataset?.psize)paintSide()});
+document.addEventListener('input',e=>{const k=e.target.dataset?.psize;if(!k||SPEC?.shape!=='build')return;const v=Number(e.target.value);e.target.nextElementSibling.textContent=Math.round(v*100)+'%';const ed=SPEC.edits;SPEC=cleanPlush({...SPEC,build:{...SPEC.build,size:{...SPEC.build.size,[k]:v}}});if(ed)SPEC.edits=ed;DIRTY=true;clearTimeout(PSIZE);PSIZE=setTimeout(()=>{build();drawPieces()},90)});let PSIZE=0;
+document.addEventListener('change',e=>{if(e.target.dataset?.psize){clearTimeout(PSIZE);build();drawPieces();paintSide()}});
 function checkBox(){const k=D.check;if(!k)return'';const bad=k.sizes.filter(z=>!z.ok);
   return `<section id="checkBox"><h4>Sews together</h4><p class="note" style="color:${k.ok?'var(--ok,#1d7a46)':'var(--bad)'}">${k.ok?`Every seam walks, the piece measures to its spec and has everything it is made with${k.sizes.length?`, at all ${k.sizes.length} sizes`:''}.`:`Not yet: ${esc(k.problems.concat(bad.map(z=>`size ${z.size}: ${z.why}`)).slice(0,3).join('; '))}`}</p>
     ${k.sizes.length?`<p class="note" data-sizes>${k.sizes.map(z=>`<span title="${esc(z.why||'passes')}" style="margin-right:6px;${z.ok?'':'color:var(--bad);font-weight:700'}">${z.size} ${z.ok?'✓':'✗'}</span>`).join('')}</p>`:''}
@@ -231,7 +239,7 @@ function drawPieces(){
     bb={x0:lv.box.x0-.6,y0:lv.box.y0-.6,x1:lv.box.x1+.6,y1:lv.box.y1+.4}
   }else if(D.kind==='plush'&&T<.02){
     // the plush as tech flats: front, back and side, stuffed and sewn (src/lab-plush-views.js)
-    const lv=plushLayout(plushViews(PAT,looks()));LV=lv;body+=`<g id="flats">${viewsMarkup(lv)}</g>`+ulMarkup(lv)+reshapeMarkup(lv)+logoBoxes(lv);bb={x0:lv.box.x0-.6,y0:lv.box.y0-.6,x1:lv.box.x1+.6,y1:lv.box.y1+.4}
+    const lv=plushLayout(plushViews(PAT,{...looks(),draft:PAT.build&&PW!==false?PDRAFT:0}));if(PAT.build&&PW!==false)plushFull();LV=lv;body+=`<g id="flats">${viewsMarkup(lv)}</g>`+ulMarkup(lv)+reshapeMarkup(lv)+logoBoxes(lv);bb={x0:lv.box.x0-.6,y0:lv.box.y0-.6,x1:lv.box.x1+.6,y1:lv.box.y1+.4}
   }else{
     const fr=explodeAt(PAT,T,lay),A=assembled(PAT),label=T>.2;
     const sorted=fr.slice().sort((a,b)=>(a.piece.place.z||0)-(b.piece.place.z||0)||(b.layer||0)-(a.layer||0));

@@ -1023,7 +1023,14 @@ app.get('/lab/lab-dxf.js', (_req, reply) => reply.header('cache-control', 'no-ca
 app.get('/lab/lab-looks.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-looks.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-plush-views.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-plush-views.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-plush-parts.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-plush-parts.js', import.meta.url), 'utf8')));
-app.get('/lab/lab-last-shell.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-last-shell.js', import.meta.url), 'utf8')));
+app.get('/lab/lab-plush-worker.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-plush-worker.js', import.meta.url), 'utf8')));
+// the plush picker's pictures: every plush in the library and every part, drawn by scripts/plush-pictures.mjs
+app.get('/lab/plush-pictures/:file', (req, reply) => {
+  const f = String(req.params.file || ''); if (!/^[a-z0-9-]+\.webp$/i.test(f)) return reply.code(404).send('Not found');
+  try { return reply.header('cache-control', 'public, max-age=86400').type('image/webp').send(readFileSync(new URL(`./plush-pictures/${f}`, import.meta.url))); } catch { return reply.code(404).send('Not found'); }
+});
+app.get('/lab/lab-plush-soft.js',(_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-plush-soft.js', import.meta.url), 'utf8')));
+app.get('/lab/lab-last-shell.js',(_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-last-shell.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-pattern.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-pattern.js', import.meta.url), 'utf8')));
 app.get('/lab/lab-construction.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-construction.js', import.meta.url), 'utf8'))); // how a garment is built: read by the pattern in the browser
 app.get('/lab/lab-sample-learn.js', (_req, reply) => reply.header('cache-control', 'no-cache').type('application/javascript; charset=utf-8').send(readFileSync(new URL('./lab-sample-learn.js', import.meta.url), 'utf8'))); // what the samples taught: the Pattern page cuts its pieces with it

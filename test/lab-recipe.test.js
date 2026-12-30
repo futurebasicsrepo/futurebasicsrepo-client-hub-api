@@ -165,8 +165,9 @@ test('the shelves carry everything there is a drawing of, each base once, and ev
   // every product type the flats draw (but the catch-all "other") is a base
   const types = Object.keys(GOODS).filter(s => STYLES[s] && s !== 'other'); assert.deepEqual(of('type').map(b => b.style).sort(), [...types].sort());
   // the plush shapes and the engineered kinds are listed here by name: they stay in step with the pattern's and the assembly's own lists
-  const { PLUSH_TYPE } = await import('../src/lab-pattern.js'), { ARCHES } = await import('../src/lab-assembly.js');
-  assert.deepEqual(Object.keys(RECIPE_PLUSH).sort(), Object.keys(PLUSH_TYPE).filter(k => k !== 'build').sort()); for (const [k, v] of Object.entries(RECIPE_PLUSH)) assert.equal(v, PLUSH_TYPE[k]);
+  const { PLUSH_PRESETS } = await import('../src/lab-plush-parts.js'), { ARCHES } = await import('../src/lab-assembly.js');
+  assert.deepEqual(RECIPE_PLUSH, Object.fromEntries(Object.entries(PLUSH_PRESETS).map(([k, p]) => [k, p.name]))); assert.equal(of('plush').length, 20);
+  assert.deepEqual(cookRecipe({ base: 'plush:quad' }).start.body, { category: 'plush', name: 'Plush four-legged sitting', shape: 'quad' }, 'a recipe kept with an older body type still opens');
   assert.deepEqual(Object.keys(RECIPE_OBJECTS).sort(), Object.keys(ARCHES).filter(k => k !== 'custom').sort());
   for (const [k, [label, category]] of Object.entries(RECIPE_OBJECTS)) { assert.equal(label, ARCHES[k].label.split(' (')[0], k); assert.ok(['electronics', 'toys', 'home'].includes(category), k); assert.equal(category === 'electronics', ARCHES[k].kind === 'electronics', `${k}: an electronic is on the electronics category`); }
   // no shelf is empty, every base says which shelf it is on, and a staple with no sketch of its own (the beanie, the tote) is with its kind too
@@ -220,7 +221,7 @@ test('a base that is not a flat says how it is started: a bag and a shoe in the 
   assert.deepEqual(bag.start, { via: '/v1/lab/concepts/from-library-bag', body: { template: 'bag-tote', name: 'Sand structured tote', colour: { name: 'Sand', hex: '#d8c9a8' } } }); assert.equal(bag.category, 'bags');
   const shoe = cookRecipe({ base: 'shoe:footwear-lifestyle-court-low', name: '  My  court shoe ' });
   assert.deepEqual(shoe.start, { via: '/v1/lab/concepts/from-library-footwear', body: { template: 'footwear-lifestyle-court-low', name: 'My court shoe' } });
-  assert.deepEqual(cookRecipe({ base: 'plush:bunny', system: 'earth' }).start, { via: '/v1/lab/concepts/from-scratch', body: { category: 'plush', name: 'Plush bunny', shape: 'bunny' } });
+  assert.deepEqual(cookRecipe({ base: 'plush:bunny', system: 'earth' }).start, { via: '/v1/lab/concepts/from-scratch', body: { category: 'plush', name: 'Plush bunny', preset: 'bunny' } });
   assert.deepEqual(cookRecipe({ base: 'obj:turntable' }).start, { via: '/v1/lab/concepts/from-scratch', body: { category: 'electronics', name: 'Turntable', arch: 'turntable' } });
   assert.equal(cookRecipe({ base: 'obj:figure' }).start.body.category, 'toys'); assert.equal(cookRecipe({ base: 'obj:case' }).start.body.category, 'home');
   assert.equal(cookRecipe({ base: 'bag:bag-tote', system: 'nope' }).error, 'That colour system is not known');

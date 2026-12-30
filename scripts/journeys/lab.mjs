@@ -3120,9 +3120,26 @@ await journey('J244', 'From scratch to pattern pieces: a hoodie started from not
     await page.goto(`${BASE}/lab/studio?concept=${pid}&view=pattern`, { waitUntil: 'networkidle' }); const G = await (await page.waitForSelector('#patFrame')).contentFrame(); await G.waitForFunction(() => window.FBPattern?.ready?.(), null, { timeout: 20000 });
     await G.fill('[data-k="height"]', '18'); await G.dispatchEvent('[data-k="height"]', 'change'); await G.click('#saveP'); await G.waitForFunction(() => /Saved/.test(document.getElementById('saveP')?.textContent || ''), null, { timeout: 10000 });
     ok((await K(`/concepts/${pid}/pattern`)).json.spec.height === 18, '8. a plush is changed and saved in its Pattern view');
+    // built from parts, picked by its picture: a quick picture at once, the full one drawn by the worker, and the page answering all the while
+    const PP = async (pg, name) => {
+      const wide = () => pg.evaluate(async () => { const h = [...document.querySelectorAll('#flats mask + g image')].map(i => i.getAttribute('href')); return Promise.all(h.map(u => new Promise(r => { const m = new Image(); m.onload = () => r(m.naturalWidth); m.onerror = () => r(0); m.src = u; }))); });
+      await pg.goto(`${BASE}/lab/pattern?concept=${pid}&embed=1`, { waitUntil: 'networkidle' }); await pg.waitForFunction(() => window.FBPattern?.ready?.(), null, { timeout: 20000 });
+      await pg.evaluate(() => document.querySelector('[data-ppre=dragon]').click()); const first = await wide();
+      const pics = await pg.evaluate(async () => { const im = [...document.querySelectorAll('#partsBox img')]; for (const i of im) i.loading = 'eager'; await Promise.all(im.map(i => i.decode().catch(() => {}))); return { n: im.length, bad: im.filter(i => !i.naturalWidth).map(i => i.src) }; });
+      await pg.evaluate(() => { window.__gap = 0; let t = performance.now(); (function tick() { const n = performance.now(); window.__gap = Math.max(window.__gap, n - t); t = n; window.__tick = setTimeout(tick, 0); })(); });
+      await pg.waitForFunction(() => [...document.querySelectorAll('#flats mask + g image')].length === 3 && [...document.querySelectorAll('#flats mask + g image')].every(i => i.getAttribute('href').length > 20000), null, { timeout: 60000 });
+      const full = await wide(), gap = await pg.evaluate(() => { clearTimeout(window.__tick); return Math.round(window.__gap); });
+      ok(pics.n > 40 && !pics.bad.length, `   ${name}: every plush and every part in the picker has its picture`, pics);
+      ok(first.length === 3 && first.every(w => w > 60 && w < 200) && full.every((w, i) => w > first[i] * 2) && gap < 1500, `   ${name}: a dragon picked shows a small picture at once from all three sides, then the full ones, without the page stopping`, { first, full, gap });
+      const seen = await pg.evaluate(() => { const c = document.querySelector('#flats').getBoundingClientRect(), s = document.querySelector('#side').getBoundingClientRect(); return { toy: [Math.round(c.top), Math.round(c.bottom), Math.round(c.width)], panel: [Math.round(s.left), Math.round(s.top)], clear: c.bottom <= s.top + 12 || c.right <= s.left + 2 }; });
+      ok(seen.clear && seen.toy[2] > 250, `   ${name}: the toy is in full view beside its parts, not under them`, seen);
+      await pg.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR || '/tmp'}/j244-plush-${name.replace(/\W+/g, '-')}.png` }).catch(() => {});
+    };
+    await PP(page, 'on a computer');
     const ph = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await ph.addInitScript(t => { try { localStorage.setItem('fb.admin.token', t); } catch {} }, kyleT);
     const pp2 = await ph.newPage(); pp2.on('pageerror', e => errs.push(String(e))); await pp2.goto(`${BASE}/lab/pattern?concept=${cid}&embed=1`, { waitUntil: 'networkidle' }); await pp2.waitForFunction(() => window.FBPattern?.ready?.(), null, { timeout: 20000 });
     ok(await pp2.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), '   the pattern fits a phone');
+    await PP(pp2, 'on a phone');
     ok(errs.length === 0, 'no page errors', errs); await oc.close(); await ph.close();
   } finally { await b.close(); for (const id of [cid, pid, shoe.json.concept?.id, tt.json.concept?.id, el.json.concept?.id]) if (id) await K(`/concepts/${id}`, { method: 'DELETE' }); }
 });
@@ -5670,7 +5687,7 @@ await journey('J312', 'The recipe menu offers everything there is a drawing of, 
   const made = [], flat = id => JSON.parse(sql(`select params::text from lab_flats where concept_id='${id}'`)), spec = id => JSON.parse(sql(`select spec::text from lab_concepts where id='${id}'`));
   try {
     const menu = (await K('/recipe')).json, n = id => menu.shelves?.find(x => x.id === id)?.bases;
-    ok(menu.shelves?.[0].id === 'staples' && n('staples') === 26 && n('tops') > 100 && n('bottoms') > 80 && n('bags') === 13 && n('footwear') === 38 && n('plush') === 7 && n('objects') === 14 && n('drinkware') === 9, '1. the menu lists its shelves: the staples, then every sketch, product type, bag, shoe, plush shape and object', menu.shelves?.map(x => `${x.id}:${x.bases}`));
+    ok(menu.shelves?.[0].id === 'staples' && n('staples') === 26 && n('tops') > 100 && n('bottoms') > 80 && n('bags') === 13 && n('footwear') === 38 && n('plush') === 20 && n('objects') === 14 && n('drinkware') === 9, '1. the menu lists its shelves: the staples, then every sketch, product type, bag, shoe, plush shape and object', menu.shelves?.map(x => `${x.id}:${x.bases}`));
     // a sketch from the pack, with an add-on of its style, one that would swap the sketch, and a part
     const sk = await K('/concepts/from-recipe', { body: { base: 'sk:tee-vneck', addons: ['chest-pocket', 'neck-polo'], parts: ['pockets-1-1', 'not-a-part'], system: 'earth', fit: { adjust: { 'pockets-1-1': { size: 1.5, dy: 1 } } } } }), sid = sk.json.concept?.id; made.push(sid);
     const f1 = flat(sid), part = f1.edits.find(e => e.id === 'r-part-pockets-1-1'), rc = (await K(`/concepts/${sid}/recipe`)).json.recipe;
@@ -5687,7 +5704,7 @@ await journey('J312', 'The recipe menu offers everything there is a drawing of, 
     const shoe = await K('/concepts/from-recipe', { body: { base: 'shoe:footwear-lifestyle-court-low' } }); made.push(shoe.json.concept?.id);
     const plush = await K('/concepts/from-recipe', { body: { base: 'plush:bunny', system: 'earth' } }), pid = plush.json.concept?.id; made.push(pid);
     const obj = await K('/concepts/from-recipe', { body: { base: 'obj:turntable', name: `Deck ${stamp}` } }), oid = obj.json.concept?.id; made.push(oid);
-    ok(shoe.status === 201 && shoe.json.concept.category === 'footwear' && plush.status === 201 && plush.json.concept.category === 'plush' && sql(`select kind from lab_patterns where concept_id='${pid}'`) === 'plush' && spec(pid).plush?.shape === 'bunny', '   a shoe opens as its drawings, and a plush bunny on its pattern', [shoe.json.concept, plush.json.concept]);
+    ok(shoe.status === 201 && shoe.json.concept.category === 'footwear' && plush.status === 201 && plush.json.concept.category === 'plush' && sql(`select kind from lab_patterns where concept_id='${pid}'`) === 'plush' && spec(pid).plush?.shape === 'build' && spec(pid).plush.build.ears === 'long' && spec(pid).plush.animal === 'bunny', '   a shoe opens as its drawings, and a plush bunny on its pattern, built from parts', [shoe.json.concept, plush.json.concept]);
     ok(obj.status === 201 && obj.json.concept.category === 'electronics' && obj.json.concept.name === `Deck ${stamp}` && (await K(`/concepts/${oid}/assembly`)).json.spec?.arch === 'turntable', '   and a turntable on its starting assembly in Engineering', obj.json.concept);
     if (!playwright) { ok(true, 'needs a browser'); return; }
     const b = await playwright.chromium.launch();
@@ -5743,7 +5760,7 @@ await journey('J312', 'The recipe menu offers everything there is a drawing of, 
           const ob = await page.evaluate(() => ({ nums: [...document.querySelectorAll('.rsteps .step:not(.hidden) h2 b')].map(x => x.textContent).join(), mm: document.querySelector('#art .lib .mono')?.textContent, w: document.querySelector('#art .lib .main img').naturalWidth }));
           ok(op.n === 14 && op.bad.length === 0 && ob.nums === '1' && /Top 420 × 340 mm/.test(ob.mm || '') && ob.w > 100, '9. every electronic and object has its picture, drawn from its starting assembly; a turntable shows from the top and the front at its size, and has only the one step', [op, ob]);
           await page.click('[data-shelf=plush]'); await page.waitForFunction(() => [...document.querySelectorAll('#bases img')].every(i => i.naturalWidth > 1), null, { timeout: 30000 }); await page.click('[data-base="plush:bunny"]'); await page.waitForSelector('#art .lib .main svg', { timeout: 20000 });
-          ok(await page.evaluate(() => document.querySelectorAll('#bases [data-base]').length === 7 && document.querySelectorAll('#art .lib .sides svg').length === 2 && /pattern/.test(document.querySelector('#sum').textContent)), '   a plush shape shows its front, back and side, and says it opens on its pattern');
+          ok(await page.evaluate(() => document.querySelectorAll('#bases [data-base]').length === 20 && document.querySelectorAll('#art .lib .sides svg').length === 2 && /pattern/.test(document.querySelector('#sum').textContent)), '   a plush shape shows its front, back and side, and says it opens on its pattern');
           // a product type: a mug takes no cloth, a pillow does
           await page.click('[data-shelf=drinkware]'); await page.click('[data-base="st:mug"]'); const mg = await page.evaluate(() => ({ cloth: !document.querySelector('#stMat').classList.contains('hidden'), svg: Boolean(document.querySelector('#art > svg')), parts: !document.querySelector('#partsBox').classList.contains('hidden'), lab: document.querySelector('#mainLab').textContent }));
           await page.click('[data-shelf=home-textiles]'); await page.click('[data-base="st:pillow"]'); const pl = await page.evaluate(() => !document.querySelector('#stMat').classList.contains('hidden'));
@@ -5754,7 +5771,7 @@ await journey('J312', 'The recipe menu offers everything there is a drawing of, 
           // the sketch pack lists the same products, plush shapes and objects
           await page.goto(`${BASE}/lab/sketches`, { waitUntil: 'networkidle' }); await page.waitForSelector('#gal [data-tpl]');
           const ranges = await page.evaluate(() => ({ count: document.querySelector('#count').textContent, opts: [...document.querySelectorAll('#range option')].map(o => o.value) }));
-          ok(ranges.count === '524' && ['goods', 'plush', 'objects'].every(r => ranges.opts.includes(r)), '10. the sketch pack counts 524 drawings, with ranges for products, plush and electronics and objects', ranges);
+          ok(ranges.count === '537' && ['goods', 'plush', 'objects'].every(r => ranges.opts.includes(r)), '10. the sketch pack counts 537 drawings, with ranges for products, plush and electronics and objects', ranges);
           await page.selectOption('#range', 'goods'); await page.waitForSelector('#gal [data-tpl="st:mug"]'); const gp = await loaded('#gal [data-tpl] img'); // the sketches' own cards: the library's grown sketches sit above them in the same gallery
           ok(gp.n === 70 && gp.bad.length === 0, '   all 70 product types are there, each with its drawing', gp);
           await page.click('#gal [data-tpl="st:pillow"]'); await page.waitForSelector('#sheet[open] #shArt img'); await page.waitForSelector('#sheet #mats [data-mat]', { timeout: 15000 }); await page.click('#cols [data-col="#5b5f3a"]');

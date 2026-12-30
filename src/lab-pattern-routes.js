@@ -37,6 +37,7 @@ import { imageConfig, openaiEdit } from './check.js';
 import { makeViews } from './lab-views.js';
 import { shoeDrawingOf } from './lab-shoe-draw-routes.js';
 import { shoeSvg, drawingColours } from './lab-shoe-draw.js';
+import { PLUSH_PRESETS, cleanBuild } from './lab-plush-parts.js';
 import { PLUSH_FABRICS as PF, PLUSH_EYES as PE } from './lab-pattern.js';
 import { VIEWS_OF } from './lab-sketch.js';
 import { partLooks } from './lab-looks.js';
@@ -85,7 +86,7 @@ export function registerLabPatternRoutes(app, d) {
     let flat = f, det = null;
     if (!flat && c.category !== 'plush') { det = c.spec?.style && STYLES[c.spec.style] ? { style: c.spec.style, fit: 'regular', options: {} } : detectStyle(c); if (det) { const tpl = det.template || (typeof c.spec?.template === 'string' ? c.spec.template : ''); flat = fitToTemplate({ ...defaultParams(det.style, det.fit, det.options), ...(tpl ? { template: tpl } : {}) }); } } // as the flats start it: fitted to its sketch
     const kind = kindOf(c, flat?.style);
-    const spec0 = kind === 'bag' ? cleanBagSpec(row?.kind === 'bag' ? row.spec : c.spec?.bag, c.name) : kind === 'plush' ? cleanPlush(row?.kind === 'plush' ? row.spec : plushProposal(plushDefaults(c.spec?.plush?.shape || 'bear'), null, c.spec?.plush).spec) : kind === 'footwear' ? cleanFootwear(row?.kind === 'footwear' ? row.spec : { ...fwDefaults(c.spec?.footwear?.style || guessShoe(c)), ...(c.spec?.footwear || {}) }) : cleanGarment(row?.spec);
+    const spec0 = kind === 'bag' ? cleanBagSpec(row?.kind === 'bag' ? row.spec : c.spec?.bag, c.name) : kind === 'plush' ? cleanPlush(row?.kind === 'plush' ? row.spec : plushProposal(plushDefaults(c.spec?.plush?.shape || 'build'), null, c.spec?.plush).spec) : kind === 'footwear' ? cleanFootwear(row?.kind === 'footwear' ? row.spec : { ...fwDefaults(c.spec?.footwear?.style || guessShoe(c)), ...(c.spec?.footwear || {}) }) : cleanGarment(row?.spec);
     const ed = cleanPatternEdits(row?.spec?.edits), spec = ed ? { ...spec0, edits: ed } : spec0;
     if (kind === 'garment' && row?.spec?.learn === false) spec.learn = false;
     // what the samples in its fabric have taught (src/lab-sample-learn.js): the cut pattern allows for it unless it is switched off
@@ -404,18 +405,19 @@ export function registerLabPatternRoutes(app, d) {
     // a piece on a line plan with no style chosen: its flat style read from its name ("Field Tee" → T-shirt), so the guide outline is that garment's
     const fits = k => STYLES[k] && (STYLES[k].category === category || (category === 'knitwear' && STYLES[k].category === 'tops'));
     const guessed = line && !b.style && category !== 'footwear' && category !== 'plush' ? detectStyle({ name: line.name, category, spec: { silhouette: line.name, description: '' } })?.style : null;
-    const shoe = category === 'footwear' ? (FW_STYLES[b.style] ? b.style : 'sneaker') : null, style = !shoe && STYLES[b.style] ? b.style : !shoe && fits(guessed) ? guessed : null, shape = PLUSH_SHAPES[b.shape] ? b.shape : 'bear';
+    const shoe = category === 'footwear' ? (FW_STYLES[b.style] ? b.style : 'sneaker') : null, style = !shoe && STYLES[b.style] ? b.style : !shoe && fits(guessed) ? guessed : null, shape = PLUSH_SHAPES[b.shape] ? b.shape : 'build', preset = Object.hasOwn(PLUSH_PRESETS, b.preset || '') ? b.preset : null; // a plush opens on one of the library's, built from parts; or on a fixed body type
     if (style && STYLES[style].category !== category && !(category === 'knitwear' && STYLES[style].category === 'tops')) return bad(reply, 'That style is not in that category');
     // a product that is engineered (electronics, toys and objects) says what it is: Engineering starts from that assembly, and the page's guide is its outline
     const arch = ['electronics', 'toys', 'home'].includes(category) && ARCHES[b.arch] && b.arch !== 'custom' ? b.arch : null;
-    const label = shoe ? FW_STYLES[shoe].label : category === 'plush' ? PLUSH_TYPE[shape] : style ? STYLES[style].label : arch ? ARCHES[arch].label.split(' (')[0] : CATEGORIES.find(x => x.id === category).label;
+    const label = shoe ? FW_STYLES[shoe].label : category === 'plush' ? (shape === 'build' ? `Plush ${PLUSH_PRESETS[preset || 'bear'].name.toLowerCase()}` : PLUSH_TYPE[shape]) : style ? STYLES[style].label : arch ? ARCHES[arch].label.split(' (')[0] : CATEGORIES.find(x => x.id === category).label;
     const name = clip(b.name, 120) || line?.name || `Untitled ${label.toLowerCase()}`;
+    const plushStart = shape === 'build' ? { shape, build: cleanBuild(PLUSH_PRESETS[preset || 'bear'].build), ...(preset ? { animal: PLUSH_PRESETS[preset].name.toLowerCase() } : {}) } : { shape };
     let image = null, thumb = null; if (b.picture) { const m = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(String(b.picture)); if (!m) return bad(reply, 'Send the picture as a PNG, JPG or WebP');
       try { image = await sharp(Buffer.from(m[1], 'base64')).rotate().flatten({ background: '#ffffff' }).resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer(); thumb = await sharp(image).resize({ width: 420, height: 420, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer(); } catch { return bad(reply, 'The picture could not be read'); } }
-    const spec = { description: image ? 'From an uploaded sketch or photo.' : 'Started from scratch in Design.', silhouette: style ? STYLES[style].label : category === 'plush' || shoe || arch ? label : '', fabric: '', fit: '', details: [], trims: '', colors: [], ...(image ? {} : { scratch: true }), ...(style ? { style, ...(image ? {} : { template: 'none' }) } : {}), ...(arch ? { arch } : {}), ...(category === 'plush' ? { plush: { shape } } : {}), ...(shoe ? { footwear: { style: shoe } } : {}) };
+    const spec = { description: image ? 'From an uploaded sketch or photo.' : 'Started from scratch in Design.', silhouette: style ? STYLES[style].label : category === 'plush' || shoe || arch ? label : '', fabric: '', fit: '', details: [], trims: '', colors: [], ...(image ? {} : { scratch: true }), ...(style ? { style, ...(image ? {} : { template: 'none' }) } : {}), ...(arch ? { arch } : {}), ...(category === 'plush' ? { plush: plushStart } : {}), ...(shoe ? { footwear: { style: shoe } } : {}) };
     const r = (await pool.query(`insert into lab_concepts(name, category, role, spec, twist, created_by, client_id, image, thumb) values($1,$2,'core',$3,'',$4,$5,$6,$7) returning id`, [name, category, spec, actorOf(req), own(req), image, thumb])).rows[0];
     if (shoe) await pool.query(`insert into lab_patterns(concept_id, kind, spec, updated_by) values($1,'footwear',$2,$3) on conflict do nothing`, [r.id, fwDefaults(shoe), actorOf(req)]);
-    if (category === 'plush') await pool.query(`insert into lab_patterns(concept_id, kind, spec, updated_by) values($1,'plush',$2,$3) on conflict do nothing`, [r.id, plushDefaults(shape), actorOf(req)]);
+    if (category === 'plush') await pool.query(`insert into lab_patterns(concept_id, kind, spec, updated_by) values($1,'plush',$2,$3) on conflict do nothing`, [r.id, { ...plushDefaults(shape), ...plushStart }, actorOf(req)]);
     if (line) await putOnLine(pool, r.id, line); // a piece on a line plan: the concept is that piece's, on its plan and the board
     return reply.code(201).send({ concept: { id: r.id, name, category }, studio: `/lab/studio?concept=${r.id}${image ? '' : '&scratch=1'}` });
   });

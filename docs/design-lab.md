@@ -1013,8 +1013,8 @@ Design Lab → **Recipe menu** (`/lab/recipe`): in the staff tab row, the hub's 
    - **Every sketch in the sketch pack** (382), on the shelf of what it is: Tops, Outerwear, Bottoms, Dresses, Swim and underwear, Headwear. The piece is drawn on the sketch picked and takes the add-ons its style takes.
    - **Bags** (the tote and the cooler as flats, and the library's 11 bags) and **Footwear** (the library's 38 shoes). A library bag or shoe opens as its own drawing in panels, its body in the colour picked. It takes a colour and nothing else: its pockets, straps and sole are edited on its drawing.
    - **Product types** (70): Drinkware, Wall art and decor, Home textiles, Tech, Paper and small goods, Pets, Sports and outdoor, Automotive, Accessories. Each is drawn from its measurements with its print area. It asks for a cloth only when it is sewn from one (a pillow, a towel, socks; not a mug or a poster).
-   - **Plush** (7 shapes) and **Electronics and objects** (14 kinds). A plush shape opens on its pattern and its drawings; an object on its starting assembly in Engineering. Neither has anything more to pick here.
-   Every card has its picture. A sketch, a bag and a shoe have a thumbnail. A style with no sketch (the cuffed beanie, the tote bag, every product type) is drawn by the flats from its measurements; a plush shape from its pattern; an object from its starting assembly, from the top and the front (`src/lab-base-art.js`, shared with the sketch pack). The steps a base does not take are hidden and the ones left are numbered again.
+   - **Plush** (20, each built from parts) and **Electronics and objects** (14 kinds). A plush opens on its pattern and its drawings, where any part can be swapped; an object on its starting assembly in Engineering. Neither has anything more to pick here.
+   Every card has its picture. A sketch, a bag and a shoe have a thumbnail. A style with no sketch (the cuffed beanie, the tote bag, every product type) is drawn by the flats from its measurements; a plush has its own picture; an object from its starting assembly, from the top and the front (`src/lab-base-art.js`, shared with the sketch pack). The steps a base does not take are hidden and the ones left are numbered again.
 2. **Add-ons.** Pockets (chest, flap, kangaroo, zip, slant, jean, cargo, back welts, side pockets, a tote's front pocket), closures (quarter zip, button placket, drawcord waist, zip front, button front), collars (polo, johnny, retro, half-zip, rugby, henley and V-neck on knits; thin crew, mock neck and turtleneck drawn on the knit's own sketch with their measurements; shearling, shirt and stand collars on a jacket; band, camp and button-down on a shirt; one at a time), **wash & wear** (garment dyed, vintage stone wash, acid wash, sun faded, dirty vintage tint; worn edges, distressed, heavily destroyed; one wash and one wear at a time, drawn and written for the wash house as in the Studio) and finishes (front pleats, cropped, and **contrast pockets and trims**, which puts the pockets in the system's next colour; it waits, marked "add a pocket first", until a pocket it can colour is on). Only the add-ons that suit the base are shown. Tapping a second add-on that goes in the same place (a flap pocket after a chest pocket, a second collar) **replaces** the first rather than stacking on it, and so does a second add-on that changes the sketch (a shirt collar after a shearling collar). **Cropped goes with anything:** alone it uses the pack's cropped sketch where there is one; with a collar (or on a piece with no cropped sketch) it cuts that sketch 4 in shorter. The cut is a band of the body taken out above the hem band (`crop` on the flat, drawn by `renderSvg`). The hem band, its stitching and the long sleeves stay as drawn, and the body is found from the sketch's outline across the hem. The flats' **Cropped** box does the same on any sketch, and the tech pack says how much was taken out. An add-on the sketch already draws (a pullover hoodie's kangaroo pocket, a chino's slant and back pockets, cropped on the boxy tee) shows as **on the sketch** and cannot be added on top. Add-ons drawn on the back (back welt pockets) say **on the back**, since the preview shows the front. The picked base, add-ons, colour system and cloth glow green (the line plans' selected style).
 3. **A colour system.** Washed earth, Workwear, Monochrome, Coastal, Forest, Sport, Pastel, Future Basics, or four colours of your own. The chosen colour is the garment. The next colour in the system is the stitching. Every colour becomes a colourway on the tech pack.
 4. **The cloth** (optional). The library is **sorted for the piece** (`rankFabrics` in `src/lab-fabric-fit.js`, as on the sketch pack's sheet): best for it first, then what also suits it, then what works with changes, with the cloth that does not suit it folded away. It is sorted again when the base changes, or when an add-on changes what the piece is (a tee with a polo collar is a polo). The first twelve are shown and the rest are one press away; a box filters by any word or weight. The cards are a grid that wraps inside the step, so none can pass its edge at any width. The fabric check below shows as you pick.
@@ -1028,7 +1028,7 @@ How the drawing is made (`src/lab-recipe.js`, `cookRecipe`):
 - A detail the sketch already draws is not drawn again: a hoodie's kangaroo pocket, or a chino's front and back pockets (`shown`; `drawnOn` lists them for the page).
 - Each base starts on a plain sketch of its own (`sketch` on the base, `baseSketch`), so an added pocket is never laid over one the sketch already has: the button-up is the plain classic shirt, not the Western shirt with two flap pockets. A button-down collar draws its two buttons at the collar points (the `button` detail in `src/lab-flats.js`).
 - Every add-on a base offers changes the drawing or shows as on the sketch; `test/lab-recipe.test.js` checks each one, so a chip that does nothing fails the tests.
-- **A base past the staples** has an id that says what it is: `sk:<sketch>`, `st:<style>` (a product type), `bag:<id>`, `shoe:<id>`, `plush:<shape>`, `obj:<kind>` (`baseOf`, `shelfBases`, `RECIPE_SHELVES`). A sketch from the pack keeps its sketch: the add-ons that only work by swapping the sketch for another (a polo collar, pleats) are not offered on it. A bag, shoe, plush shape or object is not a flat: `cookRecipe` answers with how it is started (`start: { via, body }`) and the service runs the route that already makes that kind of concept, so each kind is made one way.
+- **A base past the staples** has an id that says what it is: `sk:<sketch>`, `st:<style>` (a product type), `bag:<id>`, `shoe:<id>`, `plush:<preset>`, `obj:<kind>` (`baseOf`, `shelfBases`, `RECIPE_SHELVES`). A sketch from the pack keeps its sketch: the add-ons that only work by swapping the sketch for another (a polo collar, pleats) are not offered on it. A bag, shoe, plush shape or object is not a flat: `cookRecipe` answers with how it is started (`start: { via, body }`) and the service runs the route that already makes that kind of concept, so each kind is made one way.
 - **A part** is a flats edit of type `part` with the id `r-part-<part id>`, fitted under its own id in `fit.adjust`.
 - Anything else is added as a flats detail, placed where that kind of detail usually goes. Pairs are mirrored left and right.
 - **A collar is never laid over the base's neckline.** It picks the sketch drawn with that collar, so it always sits right: a classic tee with a polo collar is drawn on the classic polo sketch and becomes a polo (named "… classic polo"); a sweatshirt with a rugby collar is the rugby-collar sweatshirt. Each collar add-on says which sketch it uses for each base (`sketch` in `RECIPE_ADDONS`).
@@ -1091,7 +1091,7 @@ Routes:
 - `GET /v1/lab/recipe` returns the menu.
 - `POST /v1/lab/concepts/from-recipe {base, addons, parts, system (an id or {name, colours}), colour, name?, fit?, lineId?}` returns `{concept, studio}`. `lineId` puts the concept on that piece of a line plan.
 
-**The sketch pack lists the same things.** Its Sketches gallery has the 382 garment sketches, the bags and shoes, and now the product types, the plush shapes, the electronics and objects, the beanie and the tote (524 drawings; ranges Products, Plush, Electronics and objects). A product type opens its sheet with its colour, and its cloth when it is sewn from one; a plush shape and an object open as they are. They are made through `from-recipe`.
+**The sketch pack lists the same things.** Its Sketches gallery has the 382 garment sketches, the bags and shoes, and now the product types, the plush, the electronics and objects, the beanie and the tote (537 drawings; ranges Products, Plush, Electronics and objects). A product type opens its sheet with its colour, and its cloth when it is sewn from one; a plush shape and an object open as they are. They are made through `from-recipe`.
 
 Journey J312 covers the shelves, the parts, the cloth sorting and its layout on a phone and an iPad, and the sketch pack's new ranges.
 
@@ -2023,17 +2023,17 @@ teddy bear, bunny, cat, dog, fox, lion, unicorn, dragon, elephant, owl, penguin,
 
 | Slot | Parts |
 |---|---|
-| Body | Bean, ball (six gores and a base), egg, pillow, upright body (takes a head), sitting four-legged (takes a head), long tube (takes a head; its size is its length), fish (its size is its length) |
+| Body | Bean, ball (six gores and a base), egg, pillow, cloud, upright body (takes a head), sitting four-legged (takes a head), long tube (takes a head; its size is its length), fish (its size is its length) |
 | Head | Ball (six gores), bear (two sides and a gusset), flat face, long snout |
 | Ears | Round, pointed, tall pointed, long, floppy, big and lined, big round |
-| Face | Eyes and a nose, muzzle patch, beak, felt nose, trunk |
+| Face | Eyes and a nose, muzzle patch, beak, felt nose, trunk, bulging eyes |
 | Arms | Nubs, arms, flippers, long and dangly |
 | Legs | Feet, sitting legs on pads, four legs on pads, long and dangly, eight tentacles |
 | Tail | Pompom, stub, long, bushy, curly, fluke, tail fin, spiked |
 | Horns | One, two, antlers, antennae |
 | Wings | Feathered, bat or dragon, butterfly |
 | Down the back | Spikes, dorsal fin, mane crest, mane ruff |
-| Details | Belly patch, cheeks, spots |
+| Details | Belly patch, cheeks, spots, eye patches, stripes |
 
 A part goes only on a body that takes it. For example, four legs go on the sitting body or the tube, and tentacles go on a round body. Each part is drafted to where it is sewn:
 - A head's neck is drafted to the body's neck opening. A ball head's gores are cut where their feet make the neck's round. A bear head's flat feet and gusset end make it.
@@ -2043,6 +2043,12 @@ A part goes only on a body that takes it. For example, four legs go on the sitti
 - An ear, a limb, a tail, a horn or a wing is no wider at its base than the seam it is set into. A big ear's base is pleated to fit.
 
 Every join is recorded on the pattern (`pat.build.joints`). The construction check walks each one and measures the toy as drawn stuffed. The size asked for is the toy's overall size, ears and dangling legs included (a tube's or a fish's is its length). The pattern is drafted, measured and drafted again until it comes out at that size.
+
+**How it is drawn.** The toy is built once in three dimensions from the same sizes its pattern is drafted to (`softToy` in `src/lab-plush-soft.js`): stuffed bodies, sewn seams, pile hair by hair, eyes with a glint. The front, the back and the side are that one toy seen from each side, so they always agree. Each library plush has its own colours until others are chosen.
+- The Pattern page shows a quick small picture at once and has the full one drawn by a worker (`src/lab-plush-worker.js`), so the page never stops.
+- The tech flats, the pack and the pictures sent to the AI use the full one.
+- The picker's pictures are files (`src/plush-pictures/`). **Run `node scripts/plush-pictures.mjs` after changing a part, a preset or the drawing**; a test fails when they are out of date.
+- Recipes, the sketch pack and Start from scratch open on one of the twenty. The seven older fixed body types are still on the Pattern page, and pieces saved with them open as before.
 
 A built plush also lists:
 - its fill, in grams
