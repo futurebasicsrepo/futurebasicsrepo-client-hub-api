@@ -295,6 +295,10 @@
     const key = u.searchParams.has('return_to') && !u.searchParams.has('return_url') ? 'return_to' : 'return_url', back = u.searchParams.get(key) || '/'; u.searchParams.set(key, back + (back.includes('?') ? '&' : '?') + 'win=' + receipts.slice(-8).map(r => r.receipt).join('~')); return u.href; }
   const carried = search => (new URLSearchParams(search || '').get('win') || '').split('~').filter(r => /^receipt\.[\w-]+\.[\w-]+$/.test(r)).slice(0, 8);
 
+  // The page was closed under the player if the note of what they were playing is still there when it loads (see begun, below): where to open it, and
+  // how much detail to ask for next time (was: what was asked for last time, null if nothing had gone wrong yet). A note over two hours old is let go.
+  const reopen = (note, was, now = Date.now()) => (!note || !note.page || !note.kind || now - note.at > 72e5 ? null : { page: note.page, kind: note.kind, level: was == null || was > 1 ? 1 : 0 });
+
   // ---------- the game ----------
   function mount(root, opts = {}) {
     const api = (opts.api || '').replace(/\/$/, ''), assets = (opts.assets || '').replace(/\/$/, ''), shop = (opts.shopUrl || '').replace(/\/$/, '');
@@ -319,7 +323,7 @@
 
     // ----- screens -----
     // the home screen: a page per city over its own film (home.js); home(id) opens it at a city, home() at the next one to win
-    let H = null; const home = id => { if (radio) radio.pause(); if (audio) audio.quiet(); return H.open(typeof id === 'string' ? id : undefined); };
+    let H = null; const home = (id, said) => { if (radio) radio.pause(); if (audio) audio.quiet(); return H.open(typeof id === 'string' ? id : undefined, said); };
     // the trees, walls and street objects are pictures that come over the network: the loading screen waits for them, but not for long
     const settled = scene => Promise.race([Promise.all(scene.userData.fbWait || []), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {});
     const menu = () => window.FBHome.create({ $, root, ui, show, assets, shop, store, buzz, feel, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, runs: () => runs, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
@@ -348,17 +352,17 @@
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
-      const L = await ready(round, 'race'); if (!L) return; await L.step(0.3, 'Warming the tyres');
+      begun(round.id, 'race'); const L = await ready(round, 'race'); if (!L) return begun(null); await L.step(0.3, 'Warming the tyres');
       // the weather: left to chance unless the player has set it, and never the same two races running (storm.js)
       const drawn = Boolean(window.FBStorm && window.FBLook && !(opts.mapsKey && opts.mapRace)), set = store.get('fbrace.sky', 'random'), sky = !drawn ? null : set !== 'random' && window.FBStorm.WEATHER[set] ? set : window.FBStorm.pick(store.get('fbrace.lastSky', null)); if (sky) store.set('fbrace.lastSky', sky);
       const p0 = round.points[0], p1 = round.points[Math.min(12, round.points.length - 1)], way = Math.atan2((p1[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180), p1[0] - p0[0]) * 180 / Math.PI;
       const c = sky ? { ...round, theme: window.FBStorm.dress(sky, round.theme || {}, way) } : round, wet = Boolean(sky && c.theme.wet);
-      stopRace();
+      stopRace(); begun(round.id, 'race');
       const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', mine = { ...CARS[myId], color: (prog.paint || {})[myId] ?? CARS[myId].color }, me = wet ? inRain(mine) : mine;
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
-      let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin), most: easier() }).catch(() => null);
+      let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin), most: easier('race') }).catch(() => null);
       // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       await L.step(0.52, 'Laying the road'); const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
@@ -511,10 +515,10 @@
     }
     // ----- the skate run: the same city on a board, for points (the rules and the skater are src/race/skate.js) -----
     async function startSkate(c, o = {}) {
-      const L = await ready(c, 'skate'); if (!L) return; await L.step(0.3, 'Checking the trucks');
-      const S = window.FBSkate, M = window.FBRoam, fail = () => show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The skate run could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" data-home>Home</button></section>`)).querySelector('[data-home]').onclick = home;
+      const page = c.city ? 'skate-' + c.city : 'skate'; begun(page, 'skate'); const L = await ready(c, 'skate'); if (!L) return begun(null); await L.step(0.3, 'Checking the trucks');
+      const S = window.FBSkate, M = window.FBRoam, fail = () => { begun(null); show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The skate run could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" data-home>Home</button></section>`)).querySelector('[data-home]').onclick = () => home(page); };
       if (!S || !M || !window.FBPads || !window.FBLook || !c.skate) return fail();
-      stopRace(); audio = makeAudio('');
+      stopRace(); begun(page, 'skate'); audio = makeAudio('');
       const figure = S.model ? S.model(assets) : null; // the real skater's model starts coming down while the street is built
       // a street on a hill brings the real height of its ground (hills.js); if it does not come there is no run, as the street is nothing without it
       const place = c.city || c.id, track = buildTrack(c); let ground = null; // place: the city a win here is kept under
@@ -526,7 +530,7 @@
       // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
       const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
       const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + (c.skate.sun ? c.skate.sun[0] : 125) + 360) % 360, c.skate.sun ? c.skate.sun[1] : 21], sunColor: 0xffd9ad, sunPower: c.skate.sun ? 2.55 : 3.1, fill: 1.5, exposure: c.skate.sun ? 0.86 : 0.95, bloom: c.skate.sun ? 0.15 : 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
-      const look = await window.FBLook.create(T, { canvas: gl, assets, theme, quality: pin == null ? null : Number(pin), most: easier() }).catch(() => null); if (!look) return fail();
+      const look = await window.FBLook.create(T, { canvas: gl, assets, theme, crowded: true, quality: pin == null ? null : Number(pin), most: easier('skate') }).catch(() => null); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       await L.step(0.52, 'Laying the street'); const KINDS = { soccer: window.FBPitch, hoops: window.FBCourt, bar: window.FBBar, talk: window.FBFolk }, cast = story() ? story().of(place) : [], folk = window.FBFolk ? cast.filter(p => !p.game).map(p => ({ kind: 'talk', at: p.at, side: p.side, off: p.off || 9.9, person: p })) : [], spots = (window.FBPitch && window.FBPlayer ? [...c.skate.spots || [], ...folk] : []).filter(d => KINDS[d.kind] && (!KINDS[d.kind].needs || window[KINDS[d.kind].needs])).map(d => ({ def: d, person: d.person || cast.find(p => p.game === d.kind) || null, kind: KINDS[d.kind], at: window.FBPitch.place(course, S.at, d, ground && ground.at, KINDS[d.kind].size), done: false })); // where she can hop off and play
       const stairs = course.steps.map(f => { const p = S.at(course, f.at), x = p.x - p.ty * f.off, y = p.y + p.tx * f.off, L = (f.deck || 8) / 2 + 9, w = (f.w || 6) / 2 + 2.2; return (a, b) => { const dx = a - x, dy = b - y; return Math.abs(dx * p.tx + dy * p.ty) < L && Math.abs(dy * p.tx - dx * p.ty) < w; }; }); // the flights of steps keep their ground clear
@@ -704,14 +708,22 @@
     // says so, and carries on when the picture is back; from then on, and for the next week, the game asks less of that device. If the picture
     // is not back in a few seconds the player can start again on a fresh canvas.
     let veil = null, veilAt = 0;
-    const easier = () => { const e = store.get('fbrace.easier', null); return e && Date.now() - e.at < 7 * 864e5 ? e.level : null; };
+    const easier = kind => { const lv = [store.get('fbrace.easier', null), kind ? store.get('fbrace.easier-' + kind, null) : null].filter(e => e && Date.now() - e.at < 7 * 864e5).map(e => e.level); return lv.length ? Math.min(...lv) : null; };
+    // A phone short of memory does more than take the picture away: it closes the whole page and loads it afresh, with nothing said, and the player who
+    // chose a city is back on the home screen at another one. So what is being played is written down while it is, and crossed out when it is left
+    // or the page goes out of sight. A page that begins with a note still there was closed under the player: it opens where they were, says so,
+    // and that kind of run is drawn more simply on this device for a week.
+    let noted = null; const NOTE = 'fbrace.playing', begun = (page, kind) => { noted = page ? { page, kind, at: Date.now() } : null; store.set(NOTE, noted); };
+    window.addEventListener('pagehide', () => store.set(NOTE, null)); window.addEventListener('pageshow', () => { if (noted) store.set(NOTE, noted); });
+    document.addEventListener('visibilitychange', () => { if (noted) store.set(NOTE, document.hidden ? null : noted); });
+    const closed = () => { const n = store.get(NOTE, null); store.set(NOTE, null); const go = reopen(n, n && easier(n.kind)); if (go) store.set('fbrace.easier-' + go.kind, { level: go.level, at: Date.now() }); return go; };
     function noPicture(look, again) {
       if (!look || !look.lost) { if (veil) { veil.remove(); veil = null; } return false; }
       if (!veil) { veilAt = performance.now(); store.set('fbrace.easier', { level: Math.max(0, Math.min(look.level, easier() ?? 9)), at: Date.now() }); veil = $(`<div class="fbr-veil" role="status"><p>Bringing the picture back</p><button class="fbr-btn fbr-go" data-fresh hidden>Start again</button></div>`); ui.append(veil); veil.querySelector('[data-fresh]').onclick = () => { stopRace(); again(); }; }
       if (audio) audio.quiet(); if (performance.now() - veilAt > 4000) { veil.querySelector('p').textContent = 'Your browser stopped the picture'; veil.querySelector('[data-fresh]').hidden = false; }
       return true;
     }
-    function stopRace() { const gone = race && race.look && race.look.lost; if (veil) { veil.remove(); veil = null; } if (race) { race.stop(); race = null; } if (gone) { const old = stage.querySelector('.fbr-gl'); old.replaceWith(old.cloneNode()); } stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
+    function stopRace() { begun(null); const gone = race && race.look && race.look.lost; if (veil) { veil.remove(); veil = null; } if (race) { race.stop(); race = null; } if (gone) { const old = stage.querySelector('.fbr-gl'); old.replaceWith(old.cloneNode()); } stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
 
     function drawMini(g, track, cars, marks) {
       const W = 220, P = track.P; if (!track.box) { const xs = P.map(p => p.x), ys = P.map(p => p.y); track.box = { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, s: (W - 36) / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) }; }
@@ -800,9 +812,9 @@
       try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {}), load(assets + '/story.js').catch(() => {}), load(assets + '/feel.js').catch(() => {}), load(assets + '/garage.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
-      home();
+      const n = closed(); home(n ? n.page : undefined, n ? 'Your browser closed the game while it was busy. It will load lighter this time.' : undefined);
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
-  window.FBRace = { classOf, FLEET, mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
+  window.FBRace = { reopen, classOf, FLEET, mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
 })();

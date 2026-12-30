@@ -213,6 +213,14 @@ one: an old tune in a new recording is not free. Only the track being played is 
 - **A browser can take the picture away** when the graphics chip is overloaded or short of memory. The page then shows through as white while the
   race runs on. The game waits (`noPicture` in `game.js`), says so, and carries on at a lower detail when the picture is back. After four seconds
   it offers to start again on a fresh canvas. That device is given less for a week (`fbrace.easier`).
+- **A phone short of memory closes the whole page** and loads it afresh, with nothing said. The player who chose a city was then back on the home
+  screen at the next city to win. So the run being played is noted (`fbrace.playing`), and the note is crossed out when the run is left or the
+  page goes out of sight. A page that loads and finds a note opens on that run, says so, and asks less of the device for that kind of run for a
+  week (`reopen` in `game.js`).
+- **A skate run holds more than a race** (its people, their skins, the street's furniture). On a phone (`hand` in `look.js`) it is drawn at up
+  to 1.6 points a pixel with 2× edges and a 1,024 shadow, no picture is larger than 1,536, and the people she passes wear 512 skins
+  (`smaller` in `player.js`). San Francisco went from about 560 MB on the graphics chip to about 360; a race holds about 440. Measure again
+  before adding to a skate run.
 - **One bad point** (infinite, or not a number) would be spread over the whole screen by the glow, so the shutter pass leaves such points out.
 
 ### The weather

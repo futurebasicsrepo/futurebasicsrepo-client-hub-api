@@ -29,8 +29,15 @@
 
   // Somebody with a body and a face of their own (real/crew-<who>.glb, made by scripts/race/skater/crew.py). They come with their skin and hair;
   // the clothes, shoes and eyes are lent the skater's pictures, as they are the same shapes. → a model, or null if it did not come
+  // On a phone the people she passes wear pictures half the size: they are seen from metres away, and full size they are a fifth of all the run holds.
+  function smaller(g, most = 512) {
+    if (!g || !(window.FBLook && window.FBLook.hand && window.FBLook.hand())) return g;
+    const done = new Set(); g.scene.traverse(n => { if (!n.isMesh) return; for (const k of ['map', 'normalMap']) { const t = n.material[k], im = t && t.image; if (!im || done.has(t.source) || !(Math.max(im.width, im.height) > most)) continue; done.add(t.source);
+      const s = most / Math.max(im.width, im.height), c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); const x = c.getContext('2d'); if (!x) continue; x.drawImage(im, 0, 0, c.width, c.height); t.image = c; t.needsUpdate = true; if (im.close) im.close(); } }); return g;
+  }
   const known = {}; function person(T, base, who, skater) {
     return known[who] ||= import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => new m.GLTFLoader().loadAsync(`${base}/real/crew-${who}.glb`)).then(g => {
+      smaller(g);
       const lent = {}; skater.scene.traverse(n => { if (n.isMesh) lent[n.material.name] = n.material; }); const plain = skater.userData.plain;
       g.scene.traverse(n => { if (!n.isMesh) return; const m = n.material, from = lent[m.name]; if (m.name === 'hair') { m.side = T.DoubleSide; m.alphaTest = 0.4; return; } if (from && !m.map && m.name !== 'beanie') { m.color.setRGB(1, 1, 1); m.map = m.name === 'outfit' && plain ? plain.map : from.map; m.normalMap = from.normalMap; m.normalScale = from.normalScale; m.roughness = from.roughness; } });
       return g; }).catch(() => { known[who] = null; return null; });
@@ -127,5 +134,5 @@
     }
     return { root, update, hand: (side, into) => B['hand_' + side].getWorldPosition(into), cup: into => into.copy(cupP).applyMatrix4(toMe).applyMatrix4(root.matrixWorld) };
   }
-  window.FBPlayer = { kit, make, dress, person, curl };
+  window.FBPlayer = { smaller, kit, make, dress, person, curl };
 })();

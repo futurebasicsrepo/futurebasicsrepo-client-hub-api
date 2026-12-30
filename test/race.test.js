@@ -892,6 +892,19 @@ test('the map of a skate run: everybody and everything to go to is on it, and th
   for (const k of ['talk', 'soccer', 'hoops']) assert.ok(c.includes(`'${k}'`), k); for (const k of ['tick', 'open', 'close', 'pick']) assert.match(c, new RegExp(`\\b${k}\\b`)); assert.match(src('race/pads.js'), /X\.map && X\.map\(\)/);
 });
 
+test('a page the browser closed under the player opens where they were, and asks for less', () => {
+  const now = 1e12, note = { page: 'skate-san-francisco', kind: 'skate', at: now - 6e4 }, go = (...a) => ({ ...G.reopen(...a) });
+  assert.deepEqual(go(note, null, now), { page: 'skate-san-francisco', kind: 'skate', level: 1 }); assert.equal(G.reopen(note, 3, now).level, 1); assert.equal(G.reopen(note, 1, now).level, 0, 'closed again: the least there is'); assert.equal(G.reopen(note, 0, now).level, 0);
+  assert.equal(G.reopen(null, null, now), null); assert.equal(G.reopen({ ...note, at: now - 73e5 }, null, now), null, 'an old note is let go'); assert.equal(G.reopen({ at: now }, null, now), null);
+  const g = src('race/game.js'); assert.match(g, /begun\(round\.id, 'race'\)/); assert.match(g, /begun\(page, 'skate'\)/); assert.match(g, /function stopRace\(\) \{ begun\(null\)/); assert.match(g, /'pagehide', \(\) => store\.set\(NOTE, null\)/);
+  assert.match(g, /onclick = \(\) => home\(page\)/, 'a skate run that cannot load goes back to its own page');
+});
+
+test('a skate run on a phone is drawn lighter than a race', () => {
+  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const light = Boolean\(o\.crowded\) && hand\(\); if \(light\) renderer\.capabilities\.maxTextureSize/); assert.match(look, /samples: light \? LIGHT\.samples : 4/);
+  for (const f of ['player', 'crowd', 'bar']) assert.match(src(`race/${f}.js`), /smaller\(g\)/, f);
+});
+
 test('the home screen and a run do not dress their parts under the same name', () => {
   // the words over people's heads once took the name of the home screen's title block, and pulled it into the corner
   const named = (...files) => new Set(files.flatMap(f => [...src(`race/${f}.js`).matchAll(/class="([^"]*)"/g)].flatMap(m => m[1].match(/fbr-[a-z0-9]+/g) || []))), home = named('home'), run = named('game', 'chart', 'pads'), whole = ['fbr-screen', 'fbr-load'];

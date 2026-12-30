@@ -22,6 +22,12 @@
   const MOST = 2.6e6; // the most points a frame is drawn with: a laptop's whole screen at its full sharpness is five million, more than its graphics chip can keep up with
   const LEVELS = [{ dpr: 0.75, shadow: 0, post: false, mirror: 0 }, { dpr: 1, shadow: 1024, post: false, mirror: 0.3 }, { dpr: 1.25, shadow: 1024, post: true, mirror: 0.4 }, { dpr: 2, shadow: 2048, post: true, mirror: 0.5 }];
 
+  // A skate run holds a third more than a race (its people, their skins, the furniture of the street), and a phone's browser closes a page that holds too
+  // much: it reloads it, with nothing said. So on a phone a crowded scene (o.crowded) is drawn a little less sharp, with smaller shadows, softer edges
+  // and no picture larger than it can show.
+  const hand = () => { try { return window.matchMedia('(pointer: coarse)').matches && Math.min(window.screen.width, window.screen.height) < 600; } catch { return false; } };
+  const LIGHT = { dpr: 1.6, shadow: 1024, samples: 2, picture: 1536 };
+
   const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }';
   // the sky: a colour for straight up and one for the horizon, a sun (or moon) with its glow, clouds by day, stars by night
   const SKY_FRAG = `
@@ -91,6 +97,7 @@
     const th = o.theme || {}, night = Boolean(th.night), wet = Boolean(th.wet), canvas = o.canvas, A = (o.assets || '') + '/vendor/three/examples/jsm/';
     let PP = null; try { const [ec, rp, bp, sp, op] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'ShaderPass', 'OutputPass'].map(f => import(A + 'postprocessing/' + f + '.js'))); PP = { EffectComposer: ec.EffectComposer, RenderPass: rp.RenderPass, UnrealBloomPass: bp.UnrealBloomPass, ShaderPass: sp.ShaderPass, OutputPass: op.OutputPass }; } catch (e) { PP = null; }
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const light = Boolean(o.crowded) && hand(); if (light) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, LIGHT.picture); // three.js scales down whatever is larger as it is sent to the graphics chip
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = th.exposure ?? (night ? 1.25 : 0.78);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
     const scene = new T.Scene();
@@ -125,7 +132,7 @@
 
     // ---------- glow and speed blur, when the device can afford them ----------
     let composer = null, bloom = null, final = null, shutter = null, W = 2, H = 2; const vp = new T.Matrix4(), was = new T.Matrix4(); let hadWas = false, storm = null, odd = false;
-    if (PP) { const rt = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: 4 }); rt.depthTexture = new T.DepthTexture(2, 2, T.UnsignedIntType); composer = new PP.EffectComposer(renderer, rt); const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
+    if (PP) { const rt = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: light ? LIGHT.samples : 4 }); rt.depthTexture = new T.DepthTexture(2, 2, T.UnsignedIntType); composer = new PP.EffectComposer(renderer, rt); const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
       shutter = new PP.ShaderPass(SHUTTER); shutter.uniforms.uPeak.value = night ? 14 : 2.6; shutter.uniforms.uBack.value = new T.Matrix4(); shutter.uniforms.uWas.value = new T.Matrix4(); shutter.uniforms.uGlow.value = new T.Color(th.sunColor ?? 0xfff1d6).multiplyScalar(night || th.dull ? 0 : 0.12); shutter.uniforms.uSunW.value = sunDir; shutter.uniforms.uEye.value = new T.Vector3(); shutter.uniforms.uThick.value = (th.air || 0.0008) * 1.5; shutter.uniforms.uShade.value = night ? 0.55 : 0.9; { const draw = shutter.render.bind(shutter); shutter.render = (r, write, read, dt, mask) => { shutter.uniforms.tDepth.value = read.depthTexture; draw(r, write, read, dt, mask); }; } composer.addPass(shutter);
       bloom = new PP.UnrealBloomPass(new T.Vector2(2, 2), th.bloom ?? (night ? 0.42 : 0.18), 0.55, night ? 0.9 : 0.96); composer.addPass(bloom); final = new PP.ShaderPass(FINAL); const gr = th.grade || {}; final.uniforms.uGrade.value = new T.Vector2(gr.sat ?? 1, gr.contrast ?? 1); final.uniforms.uTint.value = new T.Color(gr.tint ?? 0xffffff); final.uniforms.uGrain.value = gr.grain ?? 0.02; if (gr.vignette != null) final.uniforms.uVig.value = gr.vignette; composer.addPass(final); composer.addPass(new PP.OutputPass()); }
     // what moves with the camera is marked, so the shutter leaves it sharp. Only while there is a shutter: with the film off (a slower device)
@@ -136,7 +143,7 @@
     const pinned = Number.isInteger(o.quality) ? clamp(o.quality, 0, LEVELS.length - 1) : null; let level = pinned ?? Math.min(LEVELS.length - 1, o.most ?? 9), slow = 0, warm = 0, lastFrame = 0, down = false, lost = false;
     // the picture taken away by the browser, and given back (game.js waits meanwhile): what was drawn once, for things to reflect, is drawn again
     canvas.addEventListener('webglcontextlost', () => { lost = true; }); canvas.addEventListener('webglcontextrestored', () => { lost = false; if (pinned == null && level > 0) level--; relight(); down = true; lastFrame = 0; });
-    const apply = () => { rich.value = level > 0 ? 1 : 0; const q = LEVELS[level], dpr = Math.max(0.6, Math.min(window.devicePixelRatio || 1, wet ? Math.min(q.dpr, 1.6) : q.dpr, Math.sqrt(MOST / (W * H)))); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.resolution.set(W * dpr / 2, H * dpr / 2); shutter.uniforms.uAspect.value = W / H; final.uniforms.uAspect.value = H / W; } hadWas = false;
+    const apply = () => { rich.value = level > 0 ? 1 : 0; const q = light ? { ...LEVELS[level], shadow: Math.min(LEVELS[level].shadow, LIGHT.shadow) } : LEVELS[level], dpr = Math.max(0.6, Math.min(window.devicePixelRatio || 1, wet ? Math.min(q.dpr, 1.6) : light ? Math.min(q.dpr, LIGHT.dpr) : q.dpr, Math.sqrt(MOST / (W * H)))); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.resolution.set(W * dpr / 2, H * dpr / 2); shutter.uniforms.uAspect.value = W / H; final.uniforms.uAspect.value = H / W; } hadWas = false;
       sun.castShadow = q.shadow > 0; if (q.shadow && sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } };
     // ---------- smoke off the tyres, dust off the kerb, sparks off the wall: a small pool of sprites, used again and again ----------
     const puff = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 34; i++) { const a = i * 2.4, d = 32 * Math.sqrt(i / 34), r = 13 + (i * 7 % 11), x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, `rgba(255,255,255,${0.16 + (i * 5 % 7) * 0.03})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); } return new T.CanvasTexture(c); })();
@@ -288,5 +295,5 @@
     return { start };
   }
 
-  window.FBLook = { create, road, LEVELS, standSpot };
+  window.FBLook = { create, hand, road, LEVELS, standSpot };
 })();
