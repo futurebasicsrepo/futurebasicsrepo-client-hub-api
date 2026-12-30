@@ -2,7 +2,7 @@
  *
  * Each car is built here from its description in game.js (CARS): a smooth body lofted through a row of cross-sections, glossy paint that
  * mirrors the sky, dark glass, tyres on rims that turn with the road and steer, lamps that glow at night and brake lights that come on.
- * They are our own shapes: an open-wheel racer, a quad, and six road cars (roadcars.js), not copies of any maker's model.
+ * They are our own shapes: an open-wheel racer, a quad, road cars (roadcars.js, stable.js) and motorcycles (bikes.js), not copies of any maker's model.
  *
  * The racer carries a livery (LIVERIES): its team's colours, name and number, painted on its flanks from one picture. The teams are invented.
  *

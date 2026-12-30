@@ -34,6 +34,8 @@
     spigolo: { name: 'Spigolo 12', kind: 'V12 flagship', shape: 'spigolo', color: 0xd4e02f, accent: 0x1c1c1e, top: 94, pull: 19.5, grip: 27.5, brake: 33, first: 'hong-kong' },
     highfield: { name: 'Highfield', kind: 'Luxury four-by-four', shape: 'highfield', color: 0x9c8f78, accent: 0x121416, top: 68, pull: 13, grip: 21, brake: 25, half: 1.05, first: 'london' },
   };
+  // the garage, in the order it is walked round: the two that are there from the start, then what each city gives, for a podium and for first place
+  const FLEET = ['formula', 'kessel', ...ORDER.flatMap(id => [id, ...Object.keys(CARS).filter(k => CARS[k].first === id)])];
   // Who lines up against what: like with like. A grid is five of the player's own class, starting further along the list in each city; short classes
   // go round again in other paint
   const CLASS = { quad: ['philadelphia', 'london', 'paris'], road: ['tokyo', 'san-francisco', 'hong-kong', 'paris', 'london', 'kessel'], fast: ['volata', 'ironbridge', 'las-vegas', 'kessel', 'spigolo', 'tokyo'], big: ['boulevard', 'highfield', 'san-francisco'], bike: ['hairpin', 'blacktop'] };
@@ -321,7 +323,7 @@
     // the trees, walls and street objects are pictures that come over the network: the loading screen waits for them, but not for long
     const settled = scene => Promise.race([Promise.all(scene.userData.fbWait || []), new Promise(ok => setTimeout(ok, 5000))]).catch(() => {});
     const menu = () => window.FBHome.create({ $, root, ui, show, assets, shop, store, buzz, feel, ORDER, CARS, SKIES, fmt, shape, circuits: () => circuits, runs: () => runs, wins: () => prog.wins, won, open, signedIn: () => signedIn, get signInUrl() { return signIn(); }, google: Boolean(opts.mapsKey), stop: stopRace,
-      reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], get story() { return story(); }, gear: () => prog.gear || {}, setGear: (k, id) => { prog.gear = { ...prog.gear, [k]: id }; save(); }, sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); } });
+      reward: () => prog.rewards.find(r => r.percent === 20) || prog.rewards[0], openReward: () => reward(prog.rewards.find(r => r.percent === 20) || prog.rewards[0]), skateBest: id => prog.skate && prog.skate[id], get story() { return story(); }, gear: () => prog.gear || {}, setGear: (k, id) => { prog.gear = { ...prog.gear, [k]: id }; save(); }, sound: () => sound !== false, setSound: v => { sound = v; store.set('fbrace.sound', v); }, race: startRace, skate: startSkate, owned, car: () => owned(prog.car) ? prog.car : 'formula', setCar: id => { prog.car = id; save(); }, fleet: FLEET, parts, blip, paint: id => (prog.paint || {})[id], setPaint: (id, c) => { prog.paint = { ...prog.paint }; if (c == null) delete prog.paint[id]; else prog.paint[id] = c; save(); } });
     const shape = c => { const xs = c.points.map(p => p[1]), ys = c.points.map(p => p[0]), k = Math.cos(c.center[0] * Math.PI / 180), w = (Math.max(...xs) - Math.min(...xs)) * k, h = Math.max(...ys) - Math.min(...ys), s = 84 / Math.max(w, h); return c.points.filter((_, i) => i % 3 === 0).map(p => `${(50 + ((p[1] - (Math.max(...xs) + Math.min(...xs)) / 2) * k) * s).toFixed(1)},${(50 - (p[0] - (Math.max(...ys) + Math.min(...ys)) / 2) * s).toFixed(1)}`).join(' '); };
     function reward(r) {
       const url = `${shop}/discount/${encodeURIComponent(r.code)}?redirect=${encodeURIComponent('/collections/all')}`;
@@ -334,11 +336,15 @@
     }
 
     // ----- a race -----
-    // three.js and the game's other files, fetched the first time a race or a skate run starts
+    // three.js and the game's other files, fetched the first time a race or a skate run starts. The garage needs only the cars, and may have come first
+    let whole = false; const got = new Map(), bring = list => Promise.all(list.map(f => { if (!got.has(f)) got.set(f, load(assets + f).catch(() => { got.delete(f); })); return got.get(f); })), engine = async () => (T ||= await import(assets + THREE_PATH));
+    const parts = async () => { try { await engine(); await bring(['/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/cabin.js', '/cars.js', '/sound.js']); return window.FBCars ? T : null; } catch { return null; } };
+    // the engine of the car just chosen, blipped once
+    const blip = shape => { if (sound === false) return; const a = makeAudio(shape); if (!a) return; audio = a; const t0 = performance.now(), tick = () => { const t = (performance.now() - t0) / 1000; if (audio !== a || t > 1.7) { if (audio === a) a.quiet(); return; } const k = t < 0.18 ? t / 0.18 : Math.exp(-(t - 0.18) * 2.6); a.engine({ rev: 0.14 + 0.72 * k, throttle: t < 0.22 ? 1 : 0, gr: 0, v: 0, run: t < 1.5 }); setTimeout(tick, 25); }; tick(); };
     async function ready(c, kind) {
       const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
-      await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/cabin.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      await L.step(0.08); if (whole) return L;
+      try { await engine(); await bring(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/cabin.js', '/sound.js']); whole = true; return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
@@ -348,7 +354,7 @@
       const p0 = round.points[0], p1 = round.points[Math.min(12, round.points.length - 1)], way = Math.atan2((p1[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180), p1[0] - p0[0]) * 180 / Math.PI;
       const c = sky ? { ...round, theme: window.FBStorm.dress(sky, round.theme || {}, way) } : round, wet = Boolean(sky && c.theme.wet);
       stopRace();
-      const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', me = wet ? inRain(CARS[myId]) : CARS[myId];
+      const track = buildTrack(c), myId = owned(prog.car) ? prog.car : 'formula', mine = { ...CARS[myId], color: (prog.paint || {})[myId] ?? CARS[myId].color }, me = wet ? inRain(mine) : mine;
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
@@ -363,7 +369,7 @@
       const level = ORDER.indexOf(c.id), { cars, rival } = makeGrid(track, me, level, myId);
       const dark = Boolean(look && c.theme && c.theme.night);
       // in the open-wheel car it is an open-wheel grid, each car in its own team's colours; in a city's car the rivals are the other cities' cars
-      const teams = window.FBCars ? window.FBCars.LIVERIES : [], openGrid = me.shape === 'formula';
+      const teams = window.FBCars ? [{ ...window.FBCars.LIVERIES[0], ...(me.shape === 'formula' ? { base: me.color } : {}) }, ...window.FBCars.LIVERIES.slice(1)] : [], openGrid = me.shape === 'formula';
       audio = makeAudio(me.shape);
       cars.forEach((k, i) => { const open = openGrid || k.spec.shape === 'formula'; k.sounds = open ? 'formula' : k.spec.shape; k.model = window.FBCars ? window.FBCars.build(T, { ...k.spec, shape: open ? 'open' : k.spec.shape }, { night: dark, wet, lit: Boolean(sky), plain: !k.me, wreck: true, livery: k.me ? teams[0] : teams[1 + i % (teams.length - 1)] }) : carModel(T, k.spec); scene.add(k.model); });
       // the rain, and the light of the street on everything (the road and the pavements are made wet first, so they are not taken for dry ground)
@@ -791,12 +797,12 @@
     // ----- begin: the circuits, then what the hub knows about this player (and any wins waiting to be claimed) -----
     (async () => {
       show($(`<section class="fbr-screen fbr-load"><p class="fbr-mono">City Circuit</p><div class="fbr-spin"></div></section>`));
-      try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {}), load(assets + '/story.js').catch(() => {}), load(assets + '/feel.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
+      try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {}), load(assets + '/story.js').catch(() => {}), load(assets + '/feel.js').catch(() => {}), load(assets + '/garage.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
       home();
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
-  window.FBRace = { classOf, mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
+  window.FBRace = { classOf, FLEET, mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
 })();

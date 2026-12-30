@@ -38,8 +38,8 @@ opens at the next city to win. The name at the top left goes back to the shop, w
 - **One button** says what happens next: Race, Race again, Skate, or "Win Las Vegas first" for a locked city, which goes to the city to win.
 - **The ticks** are the seven cities (red once won) and the skate run. Under them is one line about the code: what a win is worth, "Sign in
   to claim your 10% off", or the code itself.
-- **Garage** shows every car, photographed in the game in its own city. A locked car says which city wins it, and goes there.
-- **Settings** is a sheet: steering, braking aid and weather. **Sound** has its own button.
+- **Garage** is a room of its own ("The garage", below).
+- **Settings** is a sheet: steering, braking aid, damage, vibration, weather and radio. **Sound** has its own button.
 
 The films and the garage's pictures are in `src/race/film`, made by `node scripts/race/film.mjs --base <a running hub>` (`--only tokyo-up`
 for one, `--only car-` for the cars, `--quick` to look at the shots first). It steps the game's clock a frame at a time at the top level of
@@ -88,13 +88,13 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
   The sky, asphalt and pavers are from Poly Haven (CC0), fetched once by `node scripts/race/build-real.mjs <city> --surfaces` into
   `src/race/real/`. Until they arrive, and if they do not, the drawn sky and road are used.
 - **Cars** (`src/race/cars.js`): smooth bodies with glossy paint, dark glass, tyres on rims that turn and steer, brake lights, and a
-  body that leans and dips. An open-wheel racer, a quad with its rider, and six road cars (`src/race/roadcars.js`, below). The racer has a four-element front
+  body that leans and dips. An open-wheel racer, a quad with its rider, twelve road cars and two motorcycles (below). The racer has a four-element front
   wing, sidepods, floor and diffuser, a halo, a driver whose hands turn the wheel, and a livery painted on its flanks (`LIVERIES`: six
   teams, all made up). When the player drives it, the whole grid is open-wheel cars; in a city's car the rivals are the other cities'
   cars. A car's parts are fused into one mesh per material, so a car is about 40 draws instead of 150.
 - **Buildings** (`src/race/city.js`): street fronts by city (stone with tall windows, brick with sashes, boarded houses, glass,
   concrete), shopfronts along the pavement, flat or mansard roofs, windows lit at night.
-- **Camera**: four views from the Cam button: chase, cockpit (over the driver's head, open-wheel car only), far and hood. The HUD shows a
+- **Camera**: four views from the Cam button: chase, the driver's seat ("From the driver's seat", below), far and hood. The HUD shows a
   rev bar and the gear, and the engine note climbs through seven gears.
 
 **Detail steps down on slow devices.** `look.js` watches the frame time and gives up detail one step at a time: sharpness, then glow
@@ -105,6 +105,72 @@ The loading screen waits up to five seconds for the trees, wall surfaces and str
 
 The cars, the weather and the shapes of the buildings are modelled in code; their surfaces, the trees and the street objects are scans. The next step up in realism for the cities is
 Google's photorealistic 3D tiles, which needs a Maps key.
+
+### The garage
+
+Sixteen vehicles. The racer and the Kessel 6 are there from the start; a podium in a city gives the car with that city's colours, and first
+place there gives one more (`first` in `CARS`, `src/race/game.js`). The list is walked in the order of `FLEET`.
+
+| Won by first place in | Vehicle | What it is |
+|---|---|---|
+| (from the start) | Kessel 6 | a small coupe with its engine behind the back axle |
+| Philadelphia | Ironbridge GT | an American endurance car with number plates |
+| San Francisco | Blacktop Twin | a long low motorcycle with two big cylinders |
+| Las Vegas | Boulevard XL | a full-size luxury SUV |
+| Paris | Volata V8 | a mid-engined berlinetta |
+| Tokyo | Hairpin 1000 | a faired superbike |
+| Hong Kong | Spigolo 12 | a V12 wedge |
+| London | Highfield | a tall quiet four-by-four |
+
+**They are our own designs.** What is taken from a kind of car people love is what makes it that kind: where the engine sits, how long the
+bonnet is, how the roof falls, how high it stands. The lines, faces, tails, lamps, names and badges are ours. There is no share of a real car
+that is safe to copy, so none is copied, and no maker is named anywhere in the game: a test looks for the names.
+
+- **The showroom** (`src/race/garage.js`) is the same model that is raced, on a polished floor under long lights. A finger turns it; **Sit
+  inside** puts the player in its seat, where a finger looks about. The paint is kept with the player's progress and is what they race in. Until
+  the 3D has come down, or where there is none, the car's photograph stands in.
+- **Bodies**: `src/race/stable.js` (six cars, added with `FBRoad.more`) and `src/race/bikes.js` (two motorcycles with their riders, which lean
+  into a corner about the line where the tyres touch the road).
+- **The grid is the player's own class** (`CLASS`): motorcycles race motorcycles, big cars big cars, repeats in other paint. Rivals are paced to the
+  player's car, so every vehicle can win; the choice is how it drives.
+
+To add one: a line in `CARS` (`game.js`) and its id in `CARS` (`src/race.js`), a body, an engine in `ENGINES` (`sound.js`), a cabin in `CABINS`
+(`cabin.js`), and `node scripts/race/film.mjs --only =car-<id>` for its photograph. The tests say what is missing.
+
+### From the driver's seat
+
+`src/race/cabin.js` builds the inside of the player's own vehicle and bolts it to the body, so it dives and rolls with it. The view is from where the
+driver's eyes are, and the model's own roof, helmet and arms are put away while it is on. The HUD's speed is hidden: the car's own clocks say it.
+
+- **The racer's wheel** is its dashboard: a screen (gear, speed, place, lap time, gap ahead, tyres, energy, pedals), fifteen shift lights, buttons,
+  thumb wheels, three rotary switches, paddles, and the driver's gloves on it.
+- **Road cars** each have their own dash, wheel, trim and set of clocks (`CABINS`, `CLOCKS`). Where they drive on the left the driver sits on the right.
+- **Motorcycles and the quad** have their bars, a clock, gloved hands and mirrors, and the view leans with the machine.
+- **Clocks** are drawn on a canvas twenty times a second (ten on a slow device) from what the car is doing. None is a picture.
+- **Mirrors** share one small picture of the road behind, drawn every other frame (every sixth on a slow device) of only the road, the walls and the
+  grid (`LAYER`). A mirror that is knocked off goes dark.
+- A cabin's parts are merged by material, so it is about a hundred draws.
+
+### Crashes and damage
+
+`step` in `game.js` measures a knock by the speed it took up, square on to what was hit (`dv`, m/s). Along a wall that is a scrape; nose first it is a crash
+that stops the car, throws it back and swings its tail. Two cars that touch share the speed and are pushed apart.
+
+- **Damage** is kept for the front, rear, left and right, 0 to 1 (`run.dmg`). A wreck is a little slower, grips a little less and pulls to its bent side.
+  It never puts a race out of reach, and every race starts with the car mended. The setting is Full, Looks only, or Off.
+- **What is seen** is `src/race/crash.js`: the skin folds where it was hit, paint is scraped to metal, lamps go out, glass cracks, wings, splitters and mirrors
+  hang and then come off, and pieces stay in the road. The windscreen cracks in the driver's view, and a bent nose steams, then smokes.
+- **A hard knock** is shown for half a second in slow motion. The race's clock slows with it, so it costs no time. Not for a player who has asked for less motion.
+
+### What you feel
+
+`src/race/feel.js` is the only thing that vibrates; everything goes through it, so the setting turns off all of it.
+
+| Device | What it can do |
+|---|---|
+| Android phone | Real vibration: knocks by how hard they were, kerbs and slides as a rough road, a tick at each gear change |
+| Game controller | The same, on its two motors |
+| iPhone | Safari gives a web page no vibration. Up to iOS 26.4 a light tap can be had by flipping one of Apple's own switches; on later versions nothing is felt. A knock there is told by the camera, the flash at the edge of the screen and the sound |
 
 ### The road cars
 
@@ -668,7 +734,9 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The home screen, the garage and the settings; its films | `src/race/home.js`; `src/race/film`, made by `scripts/race/film.mjs` |
 | The picture: renderer, sky, light, effects, the road | `src/race/look.js` |
 | The cars: the racer, the quad, and what all cars share | `src/race/cars.js` |
-| The six road cars | `src/race/roadcars.js` |
+| The road cars, and the motorcycles | `src/race/roadcars.js`, `src/race/stable.js`, `src/race/bikes.js` |
+| The garage; the view from the driver's seat | `src/race/garage.js`; `src/race/cabin.js` |
+| Crashes, and what is felt | `src/race/crash.js`; `src/race/feel.js` |
 | What the skate run is skated on: ledges, rails, ramps, crates, cones | `src/race/park.js` |
 | The sounds: engines, road, board | `src/race/sound.js` |
 | The radio, and its recordings with their sources | `src/race/radio.js`, `src/race/radio/` |

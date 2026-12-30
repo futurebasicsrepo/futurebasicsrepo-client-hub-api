@@ -34,8 +34,10 @@ const SF = [shot([338, -3.4, 0, 12], 12, 46, '(me) => ({ y: 1 })', [[-4.4, -1.5,
   shot([470, -3.4, 0, 13], 8, 40, '(me, u) => ({ y: 1, x: 0, flip: u > 7 && u < 7.8, pick: [1, 1] })', [[-4.2, -1.6, .8, 6, .2, .9, 66], [-3.8, -1.5, .8, 6, .2, 1.0, 66]], [[-4.6, -2.0, .8, 7, 1.6, 1.2, 50], [-4.0, -1.8, .8, 7, 1.6, 1.3, 50]])];
 
 // the garage: each car in its own city, on a straight, three quarters from the front
-const GARAGE = { formula: ['philadelphia', 'golden', 430], philadelphia: ['philadelphia', 'clear', 150], 'san-francisco': ['san-francisco', 'golden', 475], 'las-vegas': ['las-vegas', 'dusk', 612], paris: ['paris', 'golden', 205], tokyo: ['tokyo', 'storm', 172], 'hong-kong': ['hong-kong', 'storm', 288], london: ['london', 'overcast', 158] };
-const CAR = [7.4, -4.1, 1.1, -.6, .75, .3, 45], AHEAD = [[1.6, -2.6], [2.8, 2.6], [4.4, -1.6], [6, 2.4], [8, -2]], BEHIND = [[-3, -3], [-5, 3], [-8, -2], [-11, 2], [-14, 0]];
+const GARAGE = { formula: ['philadelphia', 'golden', 430], philadelphia: ['philadelphia', 'clear', 150], 'san-francisco': ['san-francisco', 'golden', 475], 'las-vegas': ['las-vegas', 'dusk', 612], paris: ['paris', 'golden', 205], tokyo: ['tokyo', 'storm', 172], 'hong-kong': ['hong-kong', 'storm', 288], london: ['london', 'overcast', 158],
+  kessel: ['paris', 'clear', 205], ironbridge: ['philadelphia', 'golden', 430], blacktop: ['san-francisco', 'golden', 475], boulevard: ['las-vegas', 'dusk', 612], volata: ['paris', 'golden', 205], hairpin: ['tokyo', 'dusk', 172], spigolo: ['hong-kong', 'dusk', 288], highfield: ['london', 'clear', 158] };
+const CAR = [7.4, -4.1, 1.1, -.6, .75, .3, 45], NEAR = [6.1, -2.7, 1.05, 2.0, .05, .66, 40], FAR = [8.4, -5.0, 1.55, -.6, .8, .65, 45], ROUND = { blacktop: NEAR, hairpin: NEAR, philadelphia: CAR, boulevard: FAR, highfield: FAR }, // a motorcycle is come up close to, a big car stood back from
+  AHEAD = [[1.6, -2.6], [2.8, 2.6], [4.4, -1.6], [6, 2.4], [8, -2]], BEHIND = [[-3, -3], [-5, 3], [-8, -2], [-11, 2], [-14, 0]];
 
 async function shoot(name, city, sky, cut, shots, car = '') {
   const dir = mkdtempSync(`${tmpdir()}/film-`), [w, h] = (cut === 'up' ? [720, 1280] : cut === 'car' ? [1024, 640] : [1280, 720]).map(v => quick ? v / 4 : v), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -63,7 +65,7 @@ async function shoot(name, city, sky, cut, shots, car = '') {
         if (jpg) writeFileSync(`${dir}/${k}-${String(f).padStart(4, '0')}.jpg`, Buffer.from(jpg, 'base64')); }
     }
   } finally { await b.close(); }
-  if (car) { execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', `${dir}/0-0000.jpg`, '-vf', 'scale=900:-2', '-q:v', '5', new URL(`${name}.jpg`, OUT).pathname]); rmSync(dir, { recursive: true, force: true }); return console.log(name); }
+  if (car) { execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', `${dir}/0-0000.jpg`, '-vf', 'scale=900:-2', '-q:v', '5', new URL(`${name}.jpg`, OUT).pathname]); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', `${dir}/0-0000.jpg`, '-vf', 'scale=256:-2', '-q:v', '5', new URL(`thumb-${car}.jpg`, OUT).pathname]); rmSync(dir, { recursive: true, force: true }); return console.log(name); }
   const mp4 = new URL(`${name}.mp4`, OUT).pathname, still = new URL(`${name}.jpg`, OUT).pathname, first = readdirSync(dir).sort()[0], to = quick ? `${tmpdir()}/${name}.mp4` : mp4;
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '30', '-pattern_type', 'glob', '-i', `${dir}/*.jpg`, '-vf', 'hqdn3d=1.5:1.5:3:3,format=yuv420p', '-c:v', 'libx264', '-preset', 'slower', '-profile:v', 'high', '-crf', '29', '-maxrate', '1900k', '-bufsize', '2600k', '-movflags', '+faststart', '-an', to]);
   if (!quick) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', `${dir}/${first}`, '-q:v', '6', still]); else copyFileSync(`${dir}/${first}`, `${tmpdir()}/${name}.jpg`);
@@ -84,5 +86,5 @@ async function portraits(list) {
     } finally { await b.close(); } }
 }
 { const list = Object.keys(CREW).filter(id => !only || `crew-${id}`.startsWith(only)); if (list.length) await portraits(list); }
-for (const [car, [city, sky, i]] of Object.entries(GARAGE)) jobs.push([`car-${car}`, city, sky, 'car', [{ i, n: 1, cam: CAR, cam2: CAR }], car]);
+for (const [car, [city, sky, i]] of Object.entries(GARAGE)) jobs.push([`car-${car}`, city, sky, 'car', [{ i, n: 1, cam: ROUND[car] || CAR, cam2: ROUND[car] || CAR }], car]);
 for (const j of jobs) if (!only || (only.startsWith('=') ? j[0] === only.slice(1) : j[0].includes(only))) await shoot(...j);
