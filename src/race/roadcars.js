@@ -57,7 +57,7 @@
     // and the arches stand out a little from the doors
     const out = (x, y, z) => { if (Math.abs(y) < S.W * 0.7) return y; let e = 0; for (const w of [S.front, S.rear]) { const d = Math.hypot(x - w, z - S.r) - S.r - 0.05; e = Math.max(e, Math.exp(-((d / 0.085) ** 2))); } return y + Math.sign(y) * S.flare * e; };
     let R = 0; const put = (x, s = 1, push = 0) => { const q = ring(clamp(x, -h, h)), z0 = (q[0][1] + q[(q.length) / 2][1]) / 2; R = q.length; for (const [y, z] of q) { const yy = y * s, zz = z0 + (z - z0) * s; pos.push(bend(x, yy, zz) + push, out(x, yy, zz), zz); } };
-    const caps = far ? [0.05, 0.72] : [0.02, 0.3, 0.58, 0.8, 0.93, 0.985], rows = []; for (const s of caps) rows.push([-h, s, -0.03 * (1 - s * s) + 0.0]); for (let i = 0; i <= NX; i++) { const t = i / NX * 2 - 1; rows.push([h * (0.62 * t + 0.38 * Math.sin(t * Math.PI / 2)), 1, 0]); } for (const s of [...caps].reverse()) rows.push([h, s, 0.03 * (1 - s * s)]);
+    const caps = far ? [0.05, 0.72] : [0.0005, 0.3, 0.58, 0.8, 0.93, 0.985], rows = []; for (const s of caps) rows.push([-h, s, -0.03 * (1 - s * s) + 0.0]); for (let i = 0; i <= NX; i++) { const t = i / NX * 2 - 1; rows.push([h * (0.62 * t + 0.38 * Math.sin(t * Math.PI / 2)), 1, 0]); } for (const s of [...caps].reverse()) rows.push([h, s, 0.03 * (1 - s * s)]);
     for (const r of rows) put(...r); for (let i = 0; i < rows.length - 1; i++) for (let k = 0; k < R; k++) { const a = i * R + k, b = i * R + (k + 1) % R; idx.push(a, b, a + R, b, b + R, a + R); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.userData = { bend, out }; return g; }
 
@@ -65,7 +65,7 @@
   // The picture: the right side, the left side, the top, then the front and the back side by side. All drawn in metres.
   const PIC = { W: 2048, H: 1664, side: 400, top: 464, end: 400, high: 1.6 };
   function paintwork(T, S, F, spec, name, scale) {
-    const mk = () => { const c = document.createElement('canvas'); c.width = PIC.W * scale; c.height = PIC.H * scale; return c; }, art = mk(), mask = mk(), g = art.getContext('2d'), m = mask.getContext('2d'), h = S.L / 2, X = h + 0.1, Y = S.W + 0.08, BODY = css(spec.color), DARK = '#0c0d0f', GAP = 'rgba(6,6,8,.9)', two = css(spec.accent ?? 0xf4f1ea);
+    const mk = () => { const c = document.createElement('canvas'); c.width = PIC.W * scale; c.height = PIC.H * scale; return c; }, art = mk(), mask = mk(), g = art.getContext('2d'), m = mask.getContext('2d'), h = S.L / 2, HI = S.high || PIC.high, X = h + 0.1, Y = S.W + 0.08, BODY = css(spec.color), DARK = '#0c0d0f', GAP = 'rgba(6,6,8,.9)', two = css(spec.accent ?? 0xf4f1ea);
     m.fillStyle = '#000'; m.fillRect(0, 0, mask.width, mask.height);
     // one panel: a box of the picture, with the world laid over it: u to the right, v up
     const panel = (px, py, pw, ph, u0, u1, v0, v1, draw) => { for (const k of [g, m]) { k.save(); k.setTransform(scale, 0, 0, scale, 0, 0); k.beginPath(); k.rect(px, py, pw, ph); k.clip(); k.translate(px, py); k.scale(pw / (u1 - u0), -ph / (v1 - v0)); k.translate(-u0, -v1); k.lineJoin = k.lineCap = 'round'; } draw(); g.restore(); m.restore(); };
@@ -82,7 +82,7 @@
 
     // ---------- the sides ----------
     const beltline = (x, up) => F.belt(x) + up, under = 0.05;
-    for (const left of [false, true]) panel(0, left ? PIC.side : 0, PIC.W, PIC.side, -X, X, 0, PIC.high, () => { g.fillStyle = BODY; g.fillRect(-X, 0, 2 * X, PIC.high);
+    for (const left of [false, true]) panel(0, left ? PIC.side : 0, PIC.W, PIC.side, -X, X, 0, HI, () => { g.fillStyle = BODY; g.fillRect(-X, 0, 2 * X, HI);
       { const sh = g.createLinearGradient(0, S.low, 0, 0.9); sh.addColorStop(0, 'rgba(0,0,0,.42)'); sh.addColorStop(0.45, 'rgba(0,0,0,.10)'); sh.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sh; g.fillRect(-X, 0, 2 * X, 0.9); }
       if (A.side) A.side(K, left);
       poly([[-X, 0], [X, 0], [X, S.low + 0.055], [-X, S.low + 0.055]], DARK); // the sill
@@ -101,18 +101,20 @@
       const strip = (x0, x1, by, ends) => { const p = [], q = []; for (let i = 0; i <= 20; i++) { const x = lerp(x0, x1, i / 20), s = F.section(x), w = Math.max(0.1, lerp(s[8][0], s[10][0], clamp((F.top(x) - F.belt(x)) / 0.42, 0, 1)) - by); p.push([x + ends * (1 - Math.pow(Math.abs(1), 2)), w]); q.push([x, -w]); } return [...p, ...q.reverse()]; };
       // the windscreen, bowed forward at its foot, with its wipers; then the rear window with the heater's lines
       { const [a, c] = S.screen, p = strip(a, c, 0.055, 0), bow = p.map(([x, y]) => [x + (Math.abs(x - a) < 0.09 ? 0.10 * (1 - (y / 0.8) ** 2) : 0), y]); pane(bow, 0.028); for (const s of [0.10, -0.52]) draw([[a + 0.07, s], [a - 0.10, s + 0.46]], 0.016, '#050506'); }
-      if (S.back) { const [a, c] = S.back, p = strip(a, c, 0.075, 0); pane(p, 0.028); if (name !== 'super') for (let i = 1; i < 9; i++) { const x = lerp(a, c, i / 9); draw([[x, -0.42], [x, 0.42]], 0.004, 'rgba(150,120,90,.35)'); } }
+      if (S.back) { const [a, c] = S.back, p = strip(a, c, 0.075, 0); pane(p, 0.028); if (!MID.has(name)) for (let i = 1; i < 9; i++) { const x = lerp(a, c, i / 9); draw([[x, -0.42], [x, 0.42]], 0.004, 'rgba(150,120,90,.35)'); } }
       // the bonnet and the boot
       { const x0 = S.screen[0] + 0.13, x1 = h - 0.16, w = x => F.wide(x) * 0.86; gap([[x1 - 0.12, w(x1) * 0.94], [lerp(x0, x1, 0.5), w(lerp(x0, x1, 0.5))], [x0, w(x0) * 0.97]]); gap([[x1 - 0.12, -w(x1) * 0.94], [lerp(x0, x1, 0.5), -w(lerp(x0, x1, 0.5))], [x0, -w(x0) * 0.97]]); }
-      if (S.back && name !== 'super') { const x0 = S.back[1] - 0.05; gap([[x0, 0.70], [-h + 0.12, 0.72]]); gap([[x0, -0.70], [-h + 0.12, -0.72]]); gap([[x0, 0.70], [x0, -0.70]]); }
+      if (S.back && !MID.has(name)) { const x0 = S.back[1] - 0.05; gap([[x0, 0.70], [-h + 0.12, 0.72]]); gap([[x0, -0.70], [-h + 0.12, -0.72]]); gap([[x0, 0.70], [x0, -0.70]]); }
       if (A.overTop) A.overTop(K); });
 
     // ---------- the front and the back ----------
-    for (const back of [false, true]) panel(back ? PIC.W / 2 : 0, PIC.side * 2 + PIC.top, PIC.W / 2, PIC.end, -Y, Y, 0, PIC.high, () => { g.fillStyle = BODY; g.fillRect(-Y, 0, 2 * Y, PIC.high); { const sh = g.createLinearGradient(0, S.low, 0, 0.6); sh.addColorStop(0, 'rgba(0,0,0,.5)'); sh.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sh; g.fillRect(-Y, 0, 2 * Y, 0.6); }
+    for (const back of [false, true]) panel(back ? PIC.W / 2 : 0, PIC.side * 2 + PIC.top, PIC.W / 2, PIC.end, -Y, Y, 0, HI, () => { g.fillStyle = BODY; g.fillRect(-Y, 0, 2 * Y, HI); { const sh = g.createLinearGradient(0, S.low, 0, 0.6); sh.addColorStop(0, 'rgba(0,0,0,.5)'); sh.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sh; g.fillRect(-Y, 0, 2 * Y, 0.6); }
       if (back && S.hatch) { const [z1, z0] = S.hatch, w = F.rail(-h + 0.4); pane([[-w * 0.90, z1], [w * 0.90, z1], [w * 1.02, z0], [-w * 1.02, z0]], 0.03); for (let i = 1; i < 8; i++) draw([[-w * 0.8, lerp(z0, z1, i / 8)], [w * 0.8, lerp(z0, z1, i / 8)]], 0.004, 'rgba(150,120,90,.35)'); draw([[0.02, z0 - 0.01], [w * 0.62, z0 + 0.05]], 0.014, '#050506'); }
       if (back) A.back(K); else A.front(K); });
     const tex = (c, colour) => { const t = new T.CanvasTexture(c); if (colour) t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; }; return { art: tex(art, true), mask: tex(mask), X, Y }; }
 
+  // Cars drawn in other files (stable.js) come with their shape, their art and their trim: the things below that are said car by car
+  const TRIM = {}, MID = new Set(['super']) /* the engine behind the seats: no boot lid, no heated rear window */, more = (name, shape, art, trim) => { SHAPES[name] = shape; ART[name] = art; TRIM[name] = trim; PLATES[name] = trim.plate; if (trim.mid) MID.add(name); };
   const PLATES = { coupe: 'HILL 41', super: 'NEON 7', hatch: 'RIVE 06', gt: 'BAY 33', sedan: 'HK DRIFT', mini: 'MEWS 2' };
   // each car's own face, tail and paint
   const ART = {
@@ -178,10 +180,10 @@
     wheels.push({ pivot, spin, r, steer }); return pivot; }
 
   function build(T, spec, kit) {
-    const S = SHAPES[spec.shape] || SHAPES.coupe, name = SHAPES[spec.shape] ? spec.shape : 'coupe', F = lines(S), { body, add, box, rod, ball, loft, foil, tube, carbon, glass, plain, night, part = () => kit.body, skins = [] } = kit, h = S.L / 2, pic = paintwork(T, S, F, spec, name, plain ? 0.5 : 1);
-    kit.spec = { caliper: { coupe: 0xf2b632, super: 0xb8f03a, hatch: 0xd7263d, gt: 0xf2b632, sedan: 0xf2b632, mini: 0xc1121f }[name], ...spec };
-    kit.alloy = Object.assign(kit.alloy, {}); kit.alloy.color.setHex(spec.rim ?? { coupe: 0x3a3d42, super: 0x1b1c20, hatch: 0xa9a8a3, gt: 0x8b6b3a, sedan: 0xa2a4a9, mini: 0xa3a19b }[name]); if (name === 'hatch' || name === 'mini') { kit.alloy.metalness = 0.1; kit.alloy.roughness = 0.4; }
-    const U = { uArt: { value: pic.art }, uMask: { value: pic.mask }, uDim: { value: new T.Vector4(h, pic.X, pic.Y, PIC.high) }, uArch: { value: new T.Vector4(S.front, S.rear, S.r + 0.052, S.r) }, uIn: { value: S.W - S.tyre - 0.10 }, uHead: { value: 1 }, uTail: { value: 1 }, uHatch: { value: S.hatch ? 1 : 0 } };
+    const S = SHAPES[spec.shape] || SHAPES.coupe, name = SHAPES[spec.shape] ? spec.shape : 'coupe', F = lines(S), X = TRIM[name] || {}, { body, add, box, rod, ball, loft, foil, tube, carbon, glass, plain, night, part = () => kit.body, skins = [] } = kit, h = S.L / 2, pic = paintwork(T, S, F, spec, name, plain ? 0.5 : 1);
+    kit.spec = { caliper: { coupe: 0xf2b632, super: 0xb8f03a, hatch: 0xd7263d, gt: 0xf2b632, sedan: 0xf2b632, mini: 0xc1121f }[name] ?? X.caliper, ...spec };
+    kit.alloy = Object.assign(kit.alloy, {}); kit.alloy.color.setHex(spec.rim ?? { coupe: 0x3a3d42, super: 0x1b1c20, hatch: 0xa9a8a3, gt: 0x8b6b3a, sedan: 0xa2a4a9, mini: 0xa3a19b }[name] ?? X.rim ?? 0x8e9197); if (name === 'hatch' || name === 'mini') { kit.alloy.metalness = 0.1; kit.alloy.roughness = 0.4; }
+    const U = { uArt: { value: pic.art }, uMask: { value: pic.mask }, uDim: { value: new T.Vector4(h, pic.X, pic.Y, S.high || PIC.high) }, uArch: { value: new T.Vector4(S.front, S.rear, S.r + 0.052, S.r) }, uIn: { value: S.W - S.tyre - 0.10 }, uHead: { value: 1 }, uTail: { value: 1 }, uHatch: { value: S.hatch ? 1 : 0 } };
     const Paint = plain ? T.MeshStandardMaterial : T.MeshPhysicalMaterial, paint = new Paint({ color: 0xffffff, metalness: 0.3, roughness: 0.3, envMapIntensity: 1.2, side: T.DoubleSide, ...(plain ? {} : { clearcoat: 1, clearcoatRoughness: 0.1 }) });
     paint.onBeforeCompile = sh => { Object.assign(sh.uniforms, U); sh.vertexShader = 'varying vec3 vFbB, vFbO;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef FB_REST\nvFbB = rest;\n#else\nvFbB = position;\n#endif\nvFbO = normal;');
       sh.fragmentShader = `uniform sampler2D uArt, uMask; uniform vec4 uDim, uArch; uniform float uIn, uHead, uTail, uHatch; varying vec3 vFbB, vFbO; vec3 fbM;
@@ -201,18 +203,18 @@
     // inside each arch: a dark liner; round its edge, a lip that hides the cut
     for (const wx of [S.front, S.rear]) for (const s of [-1, 1]) { const ra = S.r + 0.052, inner = S.W - S.tyre - 0.12, w0 = F.wide(wx); const lin = new T.Mesh(new T.CylinderGeometry(ra + 0.002, ra + 0.002, w0 - inner, 28, 1, true, -1.92, 3.84), dark); lin.position.set(wx, s * (inner + w0) / 2, S.r); add(body, lin); const back = new T.Mesh(new T.CircleGeometry(ra, 28, -0.35, Math.PI + 0.7), dark); back.rotation.x = Math.PI / 2; back.position.set(wx, s * inner, S.r); add(body, back);
       const pts = []; for (let i = 0; i <= 26; i++) { const t = lerp(-0.30, Math.PI + 0.30, i / 26), x = wx + Math.cos(t) * (ra + 0.004), z = S.r + Math.sin(t) * (ra + 0.004); if (z < S.low + 0.02) continue; const q = F.section(x); let y = q[4][0]; for (let k = 1; k < 8; k++) if (z >= q[k][1] && z <= q[k + 1][1]) { y = lerp(q[k][0], q[k + 1][0], (z - q[k][1]) / (q[k + 1][1] - q[k][1] || 1)); break; } pts.push([x, s * (y + S.flare * 0.86), z]); }
-      if (pts.length > 3) tube(body, pts, 0.015, name === 'hatch' || name === 'sedan' ? carbon : solid, 30); wheel(T, S, kit, wx, s * (F.wide(wx) + S.flare * 0.4 - S.tyre / 2 - 0.004), wx > 0 ? 1 : 0); }
+      if (pts.length > 3) tube(body, pts, 0.015, name === 'hatch' || name === 'sedan' || X.darkArch ? carbon : solid, 30); wheel(T, S, kit, wx, s * (F.wide(wx) + S.flare * 0.4 - S.tyre / 2 - 0.004), wx > 0 ? 1 : 0); }
 
     // mirrors: a shaped pod on a stalk, with its glass
-    { const mx = S.glass[0] - 0.16, mz = F.belt(mx) + 0.115; for (const s of [-1, 1]) { const M = part(s > 0 ? 'mirrorL' : 'mirrorR'), y = F.wide(mx) + 0.075; loft(M, [[mx + 0.085, 0.045, mz - 0.028, mz + 0.036, 2.6, s * y], [mx + 0.045, 0.082, mz - 0.052, mz + 0.060, 3, s * (y + 0.006)], [mx - 0.035, 0.092, mz - 0.058, mz + 0.064, 3.4, s * (y + 0.010)]], name === 'mini' ? pale : solid, 18); loft(M, [[mx - 0.034, 0.080, mz - 0.048, mz + 0.054, 3.4, s * (y + 0.010)], [mx - 0.039, 0.080, mz - 0.048, mz + 0.054, 3.4, s * (y + 0.010)]], glass, 14); rod(M, V(mx + 0.02, s * (F.wide(mx) - 0.10), F.belt(mx) + 0.03), V(mx + 0.02, s * (y - 0.03), mz - 0.01), 0.018, carbon); } }
+    { const mx = S.glass[0] - 0.16, mz = F.belt(mx) + 0.115; for (const s of [-1, 1]) { const M = part(s > 0 ? 'mirrorL' : 'mirrorR'), y = F.wide(mx) + 0.075; loft(M, [[mx + 0.085, 0.045, mz - 0.028, mz + 0.036, 2.6, s * y], [mx + 0.045, 0.082, mz - 0.052, mz + 0.060, 3, s * (y + 0.006)], [mx - 0.035, 0.092, mz - 0.058, mz + 0.064, 3.4, s * (y + 0.010)]], name === 'mini' ? pale : X.darkMirror ? carbon : solid, 18); loft(M, [[mx - 0.034, 0.080, mz - 0.048, mz + 0.054, 3.4, s * (y + 0.010)], [mx - 0.039, 0.080, mz - 0.048, mz + 0.054, 3.4, s * (y + 0.010)]], glass, 14); rod(M, V(mx + 0.02, s * (F.wide(mx) - 0.10), F.belt(mx) + 0.03), V(mx + 0.02, s * (y - 0.03), mz - 0.01), 0.018, carbon); } }
 
     // the underside, a splitter at the front, skirts, a diffuser with its fins, and the exhausts
     box(body, S.L * 0.86, S.W * 1.5, 0.03, 0, 0, S.low - 0.01, dark);
-    { const out2 = { super: 0.055, gt: 0.05, sedan: 0.045, coupe: 0.035, hatch: 0.02, mini: 0.008 }[name], side = [], nose = []; for (let i = 0; i <= 8; i++) { const x = lerp(h - 0.42, h, i / 8), w = F.wide(x) * 0.985; side.push([geo.userData.bend(x, w, 0.3) + out2 * i / 8, w + out2 * 0.4 * i / 8]); } const ye = F.wide(h) * 0.985; for (let i = 1; i < 14; i++) { const y = lerp(ye, -ye, i / 14); nose.push([geo.userData.bend(h, y, 0.3) + out2, y]); }
+    { const out2 = { super: 0.055, gt: 0.05, sedan: 0.045, coupe: 0.035, hatch: 0.02, mini: 0.008 }[name] ?? X.lip ?? 0.03, side = [], nose = []; for (let i = 0; i <= 8; i++) { const x = lerp(h - 0.42, h, i / 8), w = F.wide(x) * 0.985; side.push([geo.userData.bend(x, w, 0.3) + out2 * i / 8, w + out2 * 0.4 * i / 8]); } const ye = F.wide(h) * 0.985; for (let i = 1; i < 14; i++) { const y = lerp(ye, -ye, i / 14); nose.push([geo.userData.bend(h, y, 0.3) + out2, y]); }
       const o = [...side, ...nose, ...side.slice().reverse().map(([x, y]) => [x, -y])], m = new T.Mesh(new T.ExtrudeGeometry(new T.Shape(o.map(q => new T.Vector2(...q))), { depth: 0.020, bevelEnabled: false }), carbon); m.position.z = S.low - 0.022; add(part('lip'), m); }
     for (const s of [-1, 1]) loft(body, [[S.front - S.r - 0.10, 0.02, S.low - 0.02, S.low + 0.035, 5, s * (F.wide(0.6) * 0.955)], [S.front - S.r - 0.22, 0.032, S.low - 0.035, S.low + 0.04, 5, s * (F.wide(0.5) * 0.965)], [S.rear + S.r + 0.20, 0.034, S.low - 0.035, S.low + 0.045, 5, s * (F.wide(-0.6) * 0.965)], [S.rear + S.r + 0.10, 0.02, S.low - 0.02, S.low + 0.04, 5, s * (F.wide(-0.7) * 0.955)]], carbon, 12);
-    { const fins = { super: 7, gt: 5, sedan: 4, coupe: 3, hatch: 2, mini: 0 }[name]; for (let i = 0; i < fins; i++) { const y = (i / Math.max(1, fins - 1) - 0.5) * S.W * 1.0; const f = box(body, 0.26, 0.012, 0.085, -h + 0.16, y * 0.8, S.low + 0.035, carbon); f.rotation.y = 0.20; }
-      const ex = { coupe: [[0.46, 0.27, 0.052], [0.60, 0.27, 0.052]], super: [[0.10, 0.52, 0.056]], hatch: [[0.44, 0.27, 0.058]], gt: [[0.56, 0.26, 0.062], [0.70, 0.26, 0.062]], sedan: [[0.52, 0.25, 0.070]], mini: [[0.09, 0.245, 0.038]] }[name], one = name === 'hatch' || name === 'sedan'; for (const [y, z, r] of ex) for (const s of one ? [1] : [-1, 1]) { const t = new T.Mesh(new T.CylinderGeometry(r, r * 0.94, 0.16, 18, 1, true), pipe); t.rotation.z = Math.PI / 2; const bx = geo.userData.bend(-h, y, z); t.position.set(bx + 0.035, s * y, z); add(body, t); const d = new T.Mesh(new T.CircleGeometry(r * 0.93, 18), dark); d.rotation.y = -Math.PI / 2; d.position.set(bx + 0.02, s * y, z); add(body, d); } }
+    { const fins = { super: 7, gt: 5, sedan: 4, coupe: 3, hatch: 2, mini: 0 }[name] ?? X.fins ?? 3; for (let i = 0; i < fins; i++) { const y = (i / Math.max(1, fins - 1) - 0.5) * S.W * 1.0; const f = box(body, 0.26, 0.012, 0.085, -h + 0.16, y * 0.8, S.low + 0.035, carbon); f.rotation.y = 0.20; }
+      const ex = { coupe: [[0.46, 0.27, 0.052], [0.60, 0.27, 0.052]], super: [[0.10, 0.52, 0.056]], hatch: [[0.44, 0.27, 0.058]], gt: [[0.56, 0.26, 0.062], [0.70, 0.26, 0.062]], sedan: [[0.52, 0.25, 0.070]], mini: [[0.09, 0.245, 0.038]] }[name] ?? X.pipes ?? [], one = name === 'hatch' || name === 'sedan'; for (const [y, z, r] of ex) for (const s of one ? [1] : [-1, 1]) { const t = new T.Mesh(new T.CylinderGeometry(r, r * 0.94, 0.16, 18, 1, true), pipe); t.rotation.z = Math.PI / 2; const bx = geo.userData.bend(-h, y, z); t.position.set(bx + 0.035, s * y, z); add(body, t); const d = new T.Mesh(new T.CircleGeometry(r * 0.93, 18), dark); d.rotation.y = -Math.PI / 2; d.position.set(bx + 0.02, s * y, z); add(body, d); } }
 
     // wings, scoops and the rest, by car
     const deck = F.top(-h + 0.3), stand = (x, y, z0, z1, l = 0.12) => box(part('tail'), l, 0.022, z1 - z0, x, y, (z0 + z1) / 2, carbon);
@@ -224,10 +226,11 @@
     if (extra === 'hatch') { foil(part('tail'), [-0.70, -0.3, 0, 0.3, 0.70].map(y => [y, -1.34, F.top(-1.4) + 0.035, 0.44, -0.05, 0.11]), solid); for (const s of [-1, 1]) for (const wx of [S.front, S.rear]) box(body, 0.012, S.tyre + 0.05, 0.20, wx - S.r - 0.10, s * (F.wide(wx) - S.tyre / 2), 0.20, new T.MeshStandardMaterial({ color: 0xc1121f, roughness: 0.8 }));
       for (const y of [-0.42, -0.15, 0.15, 0.42]) { const c = new T.Mesh(new T.CylinderGeometry(0.088, 0.070, 0.07, 22), carbon); c.rotation.z = -Math.PI / 2; c.position.set(h - 0.06, y, 0.845); add(body, c); const l = new T.Mesh(new T.CircleGeometry(0.076, 22), kit.head); l.rotation.y = Math.PI / 2; l.position.set(h - 0.023, y, 0.845); add(body, l); } rod(body, V(h - 0.09, -0.56, 0.76), V(h - 0.09, 0.56, 0.76), 0.014, carbon);
       loft(body, [[0.10, 0.13, 1.45, 1.51, 4], [-0.10, 0.15, 1.45, 1.53, 4], [-0.34, 0.12, 1.45, 1.475, 4]], solid, 16); loft(body, [[0.105, 0.11, 1.462, 1.503, 4], [0.09, 0.11, 1.462, 1.503, 4]], dark, 12); }
+    if (X.extra) X.extra({ T, S, F, h, deck, V, part, body, loft, foil, box, rod, tube, ball: kit.ball, solid, pale, dark, pipe, carbon, glass, head: kit.head, street: Boolean(spec.street) });
     if (name === 'mini') { for (const s of [-1, 1]) { const m = new T.Mesh(new T.CylinderGeometry(0.066, 0.055, 0.05, 20), pipe); m.rotation.z = -Math.PI / 2; m.position.set(h - 0.045, s * 0.26, 0.40); add(body, m); const l = new T.Mesh(new T.CircleGeometry(0.058, 20), kit.head); l.rotation.y = Math.PI / 2; l.position.set(h - 0.017, s * 0.26, 0.40); add(body, l); } foil(body, [-0.60, 0, 0.60].map(y => [y, -1.28, F.top(-1.32) + 0.020, 0.26, -0.04, 0.10]), pale); }
-    rod(body, V(-0.9, 0.0, F.top(-0.9)), V(-1.02, 0, F.top(-0.9) + (name === 'super' ? 0.02 : 0.13)), 0.006, carbon); // the aerial
-    kit.g.userData.lamps = { x: h - 0.1, y: S.W * 0.66, z: { super: 0.52 }[name] || 0.62 };
+    rod(body, V(-0.9, 0.0, F.top(-0.9)), V(-1.02, 0, F.top(-0.9) + (MID.has(name) ? 0.02 : 0.13)), 0.006, carbon); // the aerial
+    kit.g.userData.lamps = { x: h - 0.1, y: S.W * 0.66, z: { super: 0.52 }[name] || X.lampZ || 0.62 };
     return { set(head, tail) { U.uHead.value = head; U.uTail.value = tail; }, name, long: S.L, wide: S.W }; }
 
-  window.FBRoad = { build, SHAPES, lines, skin };
+  window.FBRoad = { more, build, SHAPES, lines, skin };
 })();

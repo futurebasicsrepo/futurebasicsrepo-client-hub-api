@@ -24,7 +24,21 @@
     tokyo: { name: 'Bayshore R', kind: 'Twin-turbo coupe', shape: 'gt', color: 0x8d99ae, top: 86, pull: 19, grip: 28, brake: 32 },
     'hong-kong': { name: 'Harbour Drift', kind: 'Drift sedan', shape: 'sedan', color: 0xd62828, top: 72, pull: 16, grip: 24, brake: 28 },
     london: { name: 'Mews Sprint', kind: 'City hatch', shape: 'mini', color: 0x0b6e4f, top: 60, pull: 15, grip: 29, brake: 29 },
+    // One more is there from the start, and seven are for winning outright: `first` is the city whose race has to be won, not only finished in the first three (stable.js, bikes.js)
+    kessel: { name: 'Kessel 6', kind: 'Rear-engined coupe', shape: 'kessel', color: 0xd9d9ca, accent: 0x1c1c1e, top: 84, pull: 18, grip: 28.5, brake: 34 },
+    ironbridge: { name: 'Ironbridge GT', kind: 'Endurance GT', shape: 'ironbridge', color: 0x16357a, accent: 0xf08c1d, top: 92, pull: 18, grip: 29, brake: 33, first: 'philadelphia' },
+    blacktop: { name: 'Blacktop Twin', kind: 'Big twin motorcycle', shape: 'blacktop', color: 0x17171c, accent: 0xc0964a, top: 58, pull: 14, grip: 19, brake: 21, half: 0.55, first: 'san-francisco' },
+    boulevard: { name: 'Boulevard XL', kind: 'Full-size SUV', shape: 'boulevard', color: 0x17171c, accent: 0xc9c9d1, top: 64, pull: 12.5, grip: 19.5, brake: 23, half: 1.08, first: 'las-vegas' },
+    volata: { name: 'Volata V8', kind: 'Mid-engined berlinetta', shape: 'volata', color: 0xb3121d, accent: 0xf2efea, top: 91, pull: 19, grip: 28.5, brake: 33, first: 'paris' },
+    hairpin: { name: 'Hairpin 1000', kind: 'Superbike', shape: 'hairpin', color: 0xf3eeea, accent: 0xc1121f, top: 88, pull: 23, grip: 26, brake: 27, half: 0.5, first: 'tokyo' },
+    spigolo: { name: 'Spigolo 12', kind: 'V12 flagship', shape: 'spigolo', color: 0xd4e02f, accent: 0x1c1c1e, top: 94, pull: 19.5, grip: 27.5, brake: 33, first: 'hong-kong' },
+    highfield: { name: 'Highfield', kind: 'Luxury four-by-four', shape: 'highfield', color: 0x9c8f78, accent: 0x121416, top: 68, pull: 13, grip: 21, brake: 25, half: 1.05, first: 'london' },
   };
+  // Who lines up against what: like with like. A grid is five of the player's own class, starting further along the list in each city; short classes
+  // go round again in other paint
+  const CLASS = { quad: ['philadelphia', 'london', 'paris'], road: ['tokyo', 'san-francisco', 'hong-kong', 'paris', 'london', 'kessel'], fast: ['volata', 'ironbridge', 'las-vegas', 'kessel', 'spigolo', 'tokyo'], big: ['boulevard', 'highfield', 'san-francisco'], bike: ['hairpin', 'blacktop'] };
+  const classOf = id => (id === 'philadelphia' ? 'quad' : ['volata', 'ironbridge', 'las-vegas', 'spigolo', 'kessel'].includes(id) ? 'fast' : id === 'boulevard' || id === 'highfield' ? 'big' : id === 'hairpin' || id === 'blacktop' ? 'bike' : 'road');
+  const PAINTS = [0x1d4ed8, 0xe07a1f, 0x0b6e4f, 0xf2efe6, 0x7b2ff7, 0x8d99ae, 0xf2c12e, 0x15171c]; // what the second and third of a kind are painted
   const SKIES = { random: 'Random', clear: 'Clear', golden: 'Golden hour', overcast: 'Overcast', dusk: 'Dusk', rain: 'Rain', storm: 'Rain at night' }; // the weather setting; each is drawn by storm.js
   const HALF = 8, WALL = 5, RIVALS = 5, GRID_GAP = 9;
   const STEER = 8.5, COAST = 1.6; // the stick pushed right over moves the car's line 8.5 m a second; off the gas a car loses 1.6 m/s², and more the faster it is going
@@ -147,9 +161,9 @@
   // Rivals start ahead in pairs with the player at the back. They are matched to the car the player chose (so any car can win, and a
   // faster car is a faster race), and each city's rivals are closer to its full pace than the last city's: 90% in the first, 97% in the seventh.
   function makeGrid(track, me, level, mine) {
-    const pool = ['formula', ...ORDER].filter(id => id !== mine), cars = [], f = 0.9 + level * 0.012, rival = { top: me.top * f, grip: me.grip * f * f, brake: me.brake * f, pull: me.pull * 0.96 };
+    const kin = mine === 'formula' ? ['formula'] : CLASS[classOf(mine)].filter((id, i, all) => id !== mine || all.length < 3), pool = Array.from({ length: RIVALS }, (_, i) => { const id = kin[(i + level) % kin.length], again = i >= kin.length || id === mine; return again && mine !== 'formula' ? { ...CARS[id], color: PAINTS[(i * 3 + level) % PAINTS.length] } : CARS[id]; }), cars = [], f = 0.9 + level * 0.012, rival = { top: me.top * f, grip: me.grip * f * f, brake: me.brake * f, pull: me.pull * 0.96 };
     for (let i = 0; i <= RIVALS; i++) {
-      const isMe = i === RIVALS, spec = isMe ? me : CARS[pool[i % pool.length]], back = (i + 1) * GRID_GAP, idx = ((track.n - Math.round(back / 8)) % track.n + track.n) % track.n, p = track.P[idx], lane = (i % 2 ? 1 : -1) * 3;
+      const isMe = i === RIVALS, spec = isMe ? me : pool[i], back = (i + 1) * GRID_GAP, idx = ((track.n - Math.round(back / 8)) % track.n + track.n) % track.n, p = track.P[idx], lane = (i % 2 ? 1 : -1) * 3;
       cars.push({ me: isMe, spec, x: p.x - p.ty * lane, y: p.y + p.tx * lane, h: Math.atan2(p.ty, p.tx), v: 0, idx, prog: -Math.round(back / 8), lane, pace: 1 - i * 0.015, done: 0 });
     }
     return { cars, rival };
@@ -233,7 +247,7 @@
     // The gap to pass through has to be on the line the player is holding as well as where the car is now, so a car that only drifts wide in
     // a corner does not slip by: passing takes a thumb.
     const across0 = me.v * (ch * -here.ty + sh * here.tx);
-    for (const k of cars) { if (k.me) continue; const g = ahead(k), ko = k.off ?? k.lane, d = off0 - ko, wide = 2.05;
+    for (const k of cars) { if (k.me) continue; const g = ahead(k), ko = k.off ?? k.lane, d = off0 - ko, wide = (s.half || 1.02) + (k.spec.half || 1.02);
       // door to door: neither is behind the other, so they lean on each other and are thrown apart
       if (run.clock > 2500 && Math.abs(g) < 3.1 && Math.abs(d) < wide) { const sg = Math.sign(d) || 1, deep = wide - Math.abs(d), dv = Math.max(0, -sg * across0) + (k.at !== undefined ? Math.max(0, sg * (k.lane - k.at) * 1.6) : 0), room = HALF - 1.1 - Math.abs(ko), give = sg * ko < 0 && room < deep * 0.5 ? clamp(room, 0, deep * 0.5) : deep * 0.5;
         me.x += -here.ty * sg * (deep - give); me.y += here.tx * sg * (deep - give); if (k.at !== undefined) { k.at -= sg * give; k.lane = clamp(k.lane - sg * (give + 0.25), -6.9, 6.9); }
@@ -290,9 +304,9 @@
     const save = () => store.set('fbrace.progress', prog);
     // the crew: kept with the rest of the progress on this device. gearOn: what the player has put on, from what the crew gave them
     let tale0 = null; const story = () => (window.FBStory ? tale0 ||= window.FBStory.create(prog.story ||= {}, save) : null), gearOn = () => { const on = {}, t = story(); if (t) for (const k of ['cap', 'tee']) { const id = prog.gear && prog.gear[k]; if (id && t.joined(id)) on[k] = t.person(id).gear.color; } return on; };
-    const won = id => Boolean(prog.wins[id]), open = id => { const i = ORDER.indexOf(id); return i <= 0 || won(ORDER[i - 1]); }, owned = id => id === 'formula' || won(id);
+    const won = id => Boolean(prog.wins[id]), open = id => { const i = ORDER.indexOf(id); return i <= 0 || won(ORDER[i - 1]); }, owned = id => { const c = CARS[id]; return Boolean(c) && (id === 'formula' || id === 'kessel' || (c.first ? prog.wins[c.first]?.pos === 1 : won(id))); };
     const call = async (path, body) => { if (!api) return null; try { const r = await fetch(api + '/v1/public/race' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, customer: opts.customer || undefined }) }); return r.ok ? await r.json() : { error: (await r.json().catch(() => ({}))).error || 'The reward service did not answer' }; } catch { return { error: 'offline' }; } };
-    const takeProgress = p => { if (!p) return; for (const [id, w] of Object.entries(p.wins || {})) if (!prog.wins[id] || w.bestMs < prog.wins[id].bestMs) prog.wins[id] = w; if (p.rewards) prog.rewards = p.rewards; save(); };
+    const takeProgress = p => { if (!p) return; for (const [id, w] of Object.entries(p.wins || {})) { const was = prog.wins[id]; prog.wins[id] = was ? { ...was, bestMs: Math.min(was.bestMs, w.bestMs), pos: Math.min(was.pos || 9, w.pos || 9) } : w; } if (p.rewards) prog.rewards = p.rewards; save(); };
 
     root.classList.add('fbr'); root.innerHTML = '';
     const ui = $(`<div class="fbr-ui"></div>`), stage = $(`<div class="fbr-stage" aria-hidden="true"><div class="fbr-map"></div><canvas class="fbr-gl"></canvas></div>`);
@@ -324,7 +338,7 @@
     async function ready(c, kind) {
       const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
       await L.step(0.08); if (T) return L;
-      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/crash.js', '/roadcars.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
+      try { T = await import(assets + THREE_PATH); await Promise.all(['/city.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/chart.js', '/voice.js', '/crowd.js', '/green.js', '/soccer.js', '/hoops.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/sound.js'].map(f => load(assets + f).catch(() => {}))); return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     async function startRace(round) {
@@ -693,12 +707,13 @@
 
     async function finish(run, pos, ms) {
       const c = run.c, podium = pos <= 3, first = !won(c.id), car = CARS[c.id]; buzz(podium ? [60, 40, 120] : 40); if (audio) { audio.quiet(); audio.beep(podium ? 1040 : 300, 0.5); }
-      if (podium && (!prog.wins[c.id] || ms < prog.wins[c.id].bestMs)) { prog.wins[c.id] = { bestMs: Math.round(ms), pos }; save(); }
+      const prize = pos === 1 && prog.wins[c.id]?.pos !== 1 ? Object.values(CARS).find(x => x.first === c.id) : null; // winning outright gives another car
+      if (podium) { const was = prog.wins[c.id]; prog.wins[c.id] = { bestMs: Math.min(was ? was.bestMs : Infinity, Math.round(ms)), pos: Math.min(was ? was.pos || 9 : 9, pos) }; save(); }
       const out = podium ? await call('/finish', { run: run.token, city: c.id, timeMs: Math.round(ms), position: pos }) : null;
       if (out && !out.error) { takeProgress(out.progress); if (out.receipt && !signedIn) { prog.receipts = [...prog.receipts.filter(r => r.city !== c.id), { city: c.id, receipt: out.receipt }]; save(); } }
       const got = out && out.reward, all = ORDER.every(won), nextId = ORDER[ORDER.indexOf(c.id) + 1];
       const el = show($(`<section class="fbr-screen fbr-won ${podium ? '' : 'lost'}"><p class="fbr-mono">${c.name} · ${fmt(ms)}</p><h2 class="fbr-big">P${pos}</h2>
-        <p class="fbr-lede">${podium ? (first ? `Podium. You unlocked the <b>${car.name}</b>${nextId ? ` and <b>${circuits.find(x => x.id === nextId).name}</b>` : ''}.` : 'Podium again. Your best time is kept.') : 'Off the podium. Brake where the line turns red, and get on the power early.'}</p>
+        <p class="fbr-lede">${podium ? (first ? `Podium. You unlocked the <b>${car.name}</b>${nextId ? ` and <b>${circuits.find(x => x.id === nextId).name}</b>` : ''}.` : prize ? '' : 'Podium again. Your best time is kept.') + (prize ? ` First place: the <b>${prize.name}</b> is yours too.` : '') : 'Off the podium. Brake where the line turns red, and get on the power early.'}</p>
         ${got ? `<button class="fbr-reward" data-reward><span class="fbr-mono">You won · ${got.percent}% off</span><b>${got.code}</b><span>Tap to use it</span></button>`
           : podium && !signedIn ? `<a class="fbr-reward" href="${signIn()}"><span class="fbr-mono">${all ? '20' : '10'}% off is waiting</span><b>Sign in to get your code</b><span>Your win is saved on this device</span></a>`
           : podium && out && out.error ? `<p class="fbr-mono fbr-foot">Your win is saved. The code could not be made just now: open the race again later.</p>` : ''}
@@ -772,5 +787,5 @@
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
-  window.FBRace = { mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
+  window.FBRace = { classOf, mount, signInLink, carried, inRain, CARS, ORDER, buildTrack, makeGrid, step, placeOf, overRoad };
 })();

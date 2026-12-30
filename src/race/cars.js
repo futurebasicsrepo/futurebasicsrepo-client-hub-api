@@ -94,7 +94,7 @@
       if (stripe != null) for (const [from, to] of [[0.2, 2.6], [3.34, 5.74]]) { const ring = new T.Mesh(new T.RingGeometry(r - 0.078, r - 0.055, 24, 1, from, to - from), new T.MeshStandardMaterial({ color: stripe, emissive: stripe, emissiveIntensity: 0.12, roughness: 0.6, side: T.DoubleSide })); ring.rotation.x = Math.PI / 2; ring.position.y = face * (w / 2 + 0.004); spin.add(ring); }
       wheels.push({ pivot, spin, r, steer }); return pivot; };
 
-    let road = null;
+    let road = null, bike = null;
     if (race) {
       const V = (x, y, z) => new T.Vector3(x, y, z);
       // the tub: a long low nose, the shoulders of the cockpit, and in to a narrow gearbox
@@ -164,6 +164,7 @@
         const hd = new T.Group(); hd.position.set(0.055, 0, 0.735); hd.rotation.y = -0.36; trunk.add(hd); ball(hd, 0.142, -0.01, 0, 0.03, accent, 1.08, 0.90, 1.0); ball(hd, 0.075, 0.105, 0, -0.055, accent, 1.05, 1.0, 0.72); ball(hd, 0.140, 0.020, 0, 0.028, glass, 1.02, 0.885, 0.44); { const pk = loft(hd, [[0.235, 0.075, 0.118, 0.126, 3], [0.09, 0.112, 0.130, 0.146, 3], [-0.01, 0.10, 0.150, 0.160, 3]], accent, 14); pk.rotation.y = 0.05; } }
       for (const s of [-1, 1]) { limb([-0.19, s * 0.205, 1.40], [-0.10, s * 0.42, 1.22], [0.12, s * 0.40, 1.175], 0.066, 0.050, 0.036, vest); ball(body, 0.047, 0.12, s * 0.40, 1.172, suit, 1.2, 1.1, 0.95); limb([-0.42, s * 0.12, 0.96], [0.06, s * 0.285, 0.885], [-0.02, s * 0.30, 0.42], 0.092, 0.072, 0.052, suit); ball(body, 0.060, 0.045, s * 0.285, 0.895, vest, 0.9, 0.9, 1.1); loft(body, [[0.16, 0.040, 0.325, 0.385, 3, s * 0.305], [0.05, 0.050, 0.325, 0.43, 3, s * 0.305], [-0.08, 0.048, 0.325, 0.46, 3, s * 0.305]], seat, 12); }
       g.userData.lamps = { x: 0.97, y: 0.12, z: 0.75 };
+    } else if (window.FBBike && window.FBBike.SHAPES[spec.shape]) { bike = window.FBBike.build(T, spec, { g, body, part, skins, wheels, add, box, rod, ball, loft, flow, foil, plate, tube, paint, accent, carbon, glass, rubber, alloy, head, tail, night, wet, plain: Boolean(o.plain) }); g.userData.lamps = bike.lamps; // bikes.js
     } else {
       road = window.FBRoad.build(T, spec, { g, body, part, skins, wheels, add, box, rod, ball, loft, flow, foil, plate, tube, paint, accent, carbon, glass, rubber, alloy, head, tail, night, wet, plain: Boolean(o.plain) }); // roadcars.js
     }
@@ -173,7 +174,7 @@
       const pool = (len, wid, px, color, op) => { const m = new T.Mesh(new T.PlaneGeometry(len, wid), new T.MeshBasicMaterial({ map: t, color, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(px, 0, 0.09); m.renderOrder = 9; g.add(m); };
       pool(26, 9, 14, 0xfff0c8, 0.2); pool(6, 4, -4, 0xff2222, 0.12); }
     const soft = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.filter = 'blur(7px)'; x.fillStyle = '#000'; x.fillRect(16, 14, 96, 36); return new T.CanvasTexture(c); })();
-    const shadow = new T.Mesh(new T.PlaneGeometry(...(race ? [6.4, 2.9] : road ? [road.long * 1.16, road.wide * 2.75] : [2.9, 2.1])), new T.MeshBasicMaterial({ map: soft, color: 0x000000, transparent: true, opacity: wet ? 0.8 : night ? 0.7 : 0.72, depthWrite: false })); shadow.position.z = 0.08; shadow.renderOrder = 8; g.add(shadow);
+    const shadow = new T.Mesh(new T.PlaneGeometry(...(race ? [6.4, 2.9] : road ? [road.long * 1.16, road.wide * 2.75] : bike ? [bike.long * 1.15, 1.15] : [2.9, 2.1])), new T.MeshBasicMaterial({ map: soft, color: 0x000000, transparent: true, opacity: wet ? 0.8 : night ? 0.7 : 0.72, depthWrite: false })); shadow.position.z = 0.08; shadow.renderOrder = 8; g.add(shadow);
 
     // Everything that does not move against its neighbours becomes one mesh to a material: a car of a hundred and fifty parts is drawn in about twenty.
     const fuse = (root, stop) => { const by = new Map(), out = []; root.updateMatrixWorld(true); const inv = new T.Matrix4().copy(root.matrixWorld).invert(), walk = (x) => { for (const k of [...x.children]) { if (stop && stop.has(k)) continue; if (k.isMesh && !k.material.transparent) { const l = by.get(k.material) || []; l.push(k); by.set(k.material, l); out.push(k); } walk(k); } }; walk(root);
@@ -181,15 +182,16 @@
         for (const k of list) { m4.multiplyMatrices(inv, k.matrixWorld); nm.getNormalMatrix(m4); const P = k.geometry.attributes.position, N = k.geometry.attributes.normal, I = k.geometry.index, flip = m4.determinant() < 0; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m4); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z); } const c = I ? I.count : P.count; for (let i = 0; i < c; i += 3) { const a = I ? I.getX(i) : i, b = I ? I.getX(i + 1) : i + 1, d = I ? I.getX(i + 2) : i + 2; flip ? idx.push(base + a, base + d, base + b) : idx.push(base + a, base + b, base + d); } base += P.count; }
         const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); geo.setIndex(idx); const m = new T.Mesh(geo, mat); m.castShadow = true; root.add(m); }
       for (const k of out) k.parent.remove(k); };
-    { const rack = g.userData.rack; if (rack) fuse(rack); for (const p of Object.values(loose)) { p.userData.mid = new T.Box3().setFromObject(p).getCenter(new T.Vector3()).toArray(); fuse(p); } fuse(body, new Set([...(rack ? [rack] : []), ...Object.values(loose)])); for (const w of wheels) fuse(w.spin); }
+    { const rack = g.userData.rack; if (rack) fuse(rack); for (const p of Object.values(loose)) { p.userData.mid = new T.Box3().setFromObject(p).getCenter(new T.Vector3()).toArray(); fuse(p); } fuse(body, new Set([...(rack ? [rack] : []), ...Object.values(loose), ...(bike ? wheels.map(w => w.pivot) : [])])); for (const w of wheels) { fuse(w.spin); if (bike) { for (const m of w.pivot.children) m.castShadow = true; } } }
     // a car that can be hit: its paint shows scrapes, its skin bends, and what is loose comes away
     if (o.wreck && window.FBCrash) { const W = window.FBCrash.wrap(T, skins); g.userData.hit = W.fit(body, loose); g.userData.worst = W.worst; }
 
     // what moves: the wheels turn with the road and the front pair steer; the body leans out of a corner and dips under braking
-    const give = race ? 0.02 : 0.055; let lean = 0, dip = 0, turn = 0, glow = 0, clock = Math.random(); // give: how far it leans, a racer hardly at all
+    const give = race ? 0.02 : 0.055; let tilt = 0, lean = 0, dip = 0, turn = 0, glow = 0, clock = Math.random(); // give: how far it leans, a racer hardly at all
     g.userData.update = (dt, s) => { const v = s.v || 0, st = clamp(s.steer || 0, -1, 1), k = Math.min(1, dt * 8);
       turn = lerp(turn, st * 0.3 * clamp(1.2 - v / 90, 0.25, 1), k); lean = lerp(lean, s.lat !== undefined ? -s.lat * give * 1.3 : st * clamp(v / 60, 0, 1) * 0.05, k); dip = lerp(dip, s.load !== undefined ? -s.load * (s.load < 0 ? 0.036 : 0.026) * (give / 0.05) : s.braking ? 0.022 : -0.004 * clamp(v / 40, 0, 1), k); /* the driver's own car says where its weight is */
       for (const w of wheels) { w.spin.rotation.y += v / w.r * dt; if (w.steer) w.pivot.rotation.z = turn; }
+      if (bike) { tilt = lerp(tilt, s.lat !== undefined ? s.lat * 0.88 : -st * clamp(v / 26, 0, 1) * 0.62, Math.min(1, dt * 5.5)); lean = tilt; dip *= 0.6; } // a motorcycle leans in, and takes a moment to go over
       body.rotation.x = lean; body.rotation.y = dip;
       if (g.userData.rack) g.userData.rack.rotation.x = -turn * 4;
       glow = lerp(glow, s.braking ? 1 : 0, Math.min(1, dt * 14)); clock += dt; tail.emissiveIntensity = wet && !s.braking && race ? (clock * 4 % 1 < 0.5 ? rest * 1.5 : rest * 0.35) : rest + glow * (wet ? 14 : night ? 4 : 3.5); if (road) road.set(Math.min(wet ? 4.2 : 2, head.emissiveIntensity), tail.emissiveIntensity * 0.75); }; // in the wet a racer's rain light flashes

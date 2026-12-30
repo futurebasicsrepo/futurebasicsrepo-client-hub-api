@@ -21,7 +21,15 @@
     hatch: { cyl: 4, idle: 1150, red: 7300, beat: [1, 0.84, 1.06, 0.88], swing: 0.12, pipes: [[130, 7, 1.4], [480, 7, 1.7], [1500, 5, 1.5]], deep: [700, 4600], grit: 3.2, whine: 0.022, turbo: 1, pops: 1, level: 1 },
     gt: { cyl: 6, idle: 900, red: 7900, beat: [1, 0.9, 1.04, 0.93, 1.02, 0.9], swing: 0.06, pipes: [[125, 7, 1.3], [540, 7, 1.6], [1700, 5, 1.6]], deep: [720, 5200], grit: 2.7, whine: 0.010, turbo: 0.9, pops: 0.8, level: 0.95 },
     sedan: { cyl: 4, idle: 950, red: 8000, beat: [1, 0.9, 1.05, 0.92], swing: 0.08, pipes: [[140, 6, 1.4], [590, 7, 1.6], [1850, 5, 1.6]], deep: [760, 5000], grit: 2.6, whine: 0.008, turbo: 0, pops: 0.6, level: 0.98 },
-    mini: { cyl: 4, idle: 1000, red: 6900, beat: [1, 0.8, 1.02, 0.86], swing: 0.14, pipes: [[165, 6, 1.4], [700, 6, 1.7], [2100, 4, 1.6]], deep: [820, 4200], grit: 2.4, whine: 0.030, turbo: 0, pops: 0.5, level: 0.95 }
+    mini: { cyl: 4, idle: 1000, red: 6900, beat: [1, 0.8, 1.02, 0.86], swing: 0.14, pipes: [[165, 6, 1.4], [700, 6, 1.7], [2100, 4, 1.6]], deep: [820, 4200], grit: 2.4, whine: 0.030, turbo: 0, pops: 0.5, level: 0.95 },
+    kessel: { cyl: 6, idle: 850, red: 8600, beat: [1, 0.86, 1.05, 0.88, 1.03, 0.85], swing: 0.10, pipes: [[118, 7, 1.3], [620, 8, 1.7], [2050, 6, 1.7]], deep: [820, 6000], grit: 2.5, whine: 0.012, turbo: 0, pops: 0.7, level: 0.96 },
+    volata: { cyl: 8, idle: 1000, red: 8900, beat: [1, 0.96, 1.03, 0.97, 1.01, 0.95, 1.04, 0.96], swing: 0.03, pipes: [[170, 5, 1.2], [820, 8, 1.6], [2500, 7, 1.7]], deep: [950, 7000], grit: 2.7, whine: 0.012, turbo: 0, pops: 0.9, level: 0.92 },
+    spigolo: { cyl: 12, idle: 950, red: 8900, beat: [1, 0.9, 1.05, 0.93, 1.02, 0.9, 1.06, 0.92, 1, 0.91, 1.04, 0.94], swing: 0.06, pipes: [[128, 6, 1.2], [560, 7, 1.5], [1650, 7, 1.6]], deep: [880, 6400], grit: 3.0, whine: 0.010, turbo: 0, pops: 1, level: 0.94 },
+    ironbridge: { cyl: 6, idle: 900, red: 7300, beat: [1, 0.78, 1.06, 0.82, 1.02, 0.8], swing: 0.14, pipes: [[104, 8, 1.3], [430, 6, 1.5], [1400, 5, 1.5]], deep: [680, 4700], grit: 3.1, whine: 0.018, turbo: 1, pops: 1, level: 0.98 },
+    boulevard: { cyl: 8, idle: 620, red: 6100, beat: [1, 0.7, 1.05, 0.76, 0.96, 0.68, 1.03, 0.78], swing: 0.18, pipes: [[74, 8, 1.3], [205, 6, 1.4], [760, 3, 1.4]], deep: [480, 2700], grit: 2.2, whine: 0.004, turbo: 0, pops: 0.2, level: 1 },
+    highfield: { cyl: 8, idle: 650, red: 6500, beat: [1, 0.8, 1.04, 0.84, 0.98, 0.8, 1.02, 0.85], swing: 0.12, pipes: [[88, 7, 1.3], [270, 5, 1.4], [900, 3, 1.4]], deep: [520, 3000], grit: 2.1, whine: 0.026, turbo: 0, pops: 0.4, level: 0.96 },
+    hairpin: { cyl: 4, idle: 1300, red: 14200, beat: [1, 0.94, 1.03, 0.95], swing: 0.05, pipes: [[260, 5, 1.2], [1050, 8, 1.7], [3000, 6, 1.8]], deep: [1000, 7600], grit: 2.8, whine: 0.022, turbo: 0, pops: 0.8, level: 0.9 },
+    blacktop: { cyl: 2, idle: 820, red: 5600, beat: [1, 0.86], swing: 0.44, pipes: [[66, 9, 1.4], [190, 7, 1.5], [720, 4, 1.4]], deep: [560, 3000], grit: 2.9, whine: 0.003, turbo: 0, pops: 0.7, level: 1 }
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), TURNS = 12;
   // the pressure at the exhaust over a dozen cycles, as a loop that plays at `base` turns a minute
