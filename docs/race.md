@@ -363,9 +363,23 @@ screen, and the Skate tab goes to them.
 
 - **What the player does:** goes where they like. The skater rolls on their own and turns the way the stick points: down the street, over the
   kerb, across a square, between the parked cars, right round and back again. **The stick is the speed:** hands off is a gentle roll (about 9 mph), the
-  further up the faster (to about 23 mph on the flat, more down a hill), and down slows and stops. Nobody steers for them,
+  further up the faster (to about 23 mph on the flat, more down a hill), and down slows and stops. How it feels to ride is below. Nobody steers for them,
   except in the moment after **Grind** is pressed. The city is real to them: buildings, trees, lamps, cars, hedges and trucks are gone round
   or hit; benches, planters, ledges, steps and handrails can be skated; people on the pavement are brushed past.
+- **How it rides** (`move` in `roam.js`; the pose is `skate.js`, the camera and the sounds are in `game.js`):
+  - **Pushing** is one stroke at a time: the speed comes while the foot is on the ground, then the board rolls and loses a little until the next. The
+    leg moves in step with it (`me.stroke`).
+  - **Turning** is leaning. The weight takes a moment to go over and to come back, longer at speed, and the board turns as far as the skater leans. One
+    carve swung into the next, in time, adds speed, so a skater can keep going with no pushing (`pump`).
+  - **Stopping** is a powerslide: the board is thrown across the way they are going (`me.slip`) and the wheels scrub. With the stick down and across it
+    swings round, and let go of, the board bites and rolls off the new way.
+  - **Popping:** the longer Ollie is held the higher, and let go within a fifth of a second of being right down, it is a perfect pop and goes about 28 cm
+    higher. A ring round the button fills and lights at that moment. They hang a little at the top.
+  - **Landing:** straight (either way round) costs nothing, and after a trick gives a little speed. Part way round is sketchy: it scrubs speed, and they
+    fight for balance. Side on at speed is a fall. Landing down a hill turns some of the drop into speed.
+  - **Too fast** (about 30 mph, on a hill) the board shakes; held up on the stick they tuck, and it shakes less.
+  - **The camera** is on an arm with some give: it swings wide of a carve, looks into it and tips with it, drops and widens with speed, and dips on a
+    landing.
 - **How long:** two minutes, which a combo or a trick in the air may finish past. **Free skate** on the home screen has no clock: it ends with
   the ✕, and wins no code.
 - **How far:** 75 m from the streets that are built (46 m in San Francisco), where they are turned gently back.

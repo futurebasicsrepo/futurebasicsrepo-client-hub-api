@@ -446,3 +446,6 @@
 /* at the bar, and what it did */
 .fbr-order{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;align-content:start}.fbr-order:empty{display:none}.fbr .fbr-order .fbr-btn{width:100%;margin:0;min-height:48px;background:rgba(255,255,255,.12);color:#fff;border:0;font-size:15px;padding:10px 12px}.fbr .fbr-order .fbr-btn:first-child{background:#fff;color:#141416}
 .fbr-boost{margin:0;padding:5px 11px;border-radius:999px;background:#c1121f;color:#fff;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.fbr-boost[hidden]{display:none}
+/* before a pop: the ring round Ollie fills as she gets down, and lights at the moment to let go */
+.fbr-face [data-b="ollie"]::after{content:"";position:absolute;inset:-6px;border-radius:50%;pointer-events:none;background:conic-gradient(#fff calc(var(--c,0)*360deg),transparent 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))}
+.fbr-face [data-b="ollie"].now::after{background:#f6c343;box-shadow:0 0 0 3px rgba(246,195,67,.35)}
