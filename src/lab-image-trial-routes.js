@@ -6,14 +6,18 @@
 //   POST   /v1/lab/image-trial/:id/pick        { pick: 'a'|'b'|'same'|null }
 //   GET    /v1/lab/image-trial/:id/:side       the picture (side a: the model in use; b: the model on trial)
 //   DELETE /v1/lab/image-trial                 every pair
+//   POST   /v1/lab/image-trial/compare         { prompt, picture? }  one brief drawn by every model at once (OpenAI, and both of Google's) → { id }
+//   GET    /v1/lab/image-trial/compare/:id     what each has drawn so far. Nothing live changes; the last twelve are kept, in memory only
 // What is kept (app_settings, key imageModels): { trial: { on, model, max, note }, use: { references, conceptOpenai, artOpenai } }.
 //   use.references     the model on trial in place of Nano Banana Pro, wherever Google draws (setGoogleImageChoice, src/google-ai.js)
 //   use.conceptOpenai  a concept's picture from words goes to OpenAI first; Google draws it otherwise (setImageRouteChoice, src/check.js)
 //   use.artOpenai      the same for graphics and motifs, drawn on a clear ground
 // A model set in the service's own settings (GEMINI_IMAGE_MODEL, IMAGE_CONCEPT_PROVIDER, IMAGE_ART_PROVIDER) wins over the page, and the page says so.
-import { imageConfig, realImage, setImageTrial, setImageRouteChoice, googleCredit } from './check.js';
+import sharp from 'sharp';
+import { randomUUID } from 'node:crypto';
+import { imageConfig, realImage, pictureBy, setImageTrial, setImageRouteChoice, googleCredit } from './check.js';
 import { NANO_BANANA_3, PRO_IMAGE, imageModelName, setGoogleImageChoice } from './google-ai.js';
-import { imageTrial, trialTally } from './image-trial.js';
+import { imageTrial, trialTally, trialJpeg } from './image-trial.js';
 import { renderConcept } from './lab-concepts.js';
 import { makeViews } from './lab-views.js';
 
@@ -25,7 +29,7 @@ export const cleanImageModels = v => ({
 });
 
 export function registerLabImageTrialRoutes(app, d) {
-  const { pool, authenticate, adminOnly, staffOnly = adminOnly, env = process.env, log = console, imageCfg = () => imageConfig(env), render = renderConcept, views = makeViews, trialDraw = undefined, ready: migrated = null } = d;
+  const { pool, authenticate, adminOnly, staffOnly = adminOnly, env = process.env, log = console, imageCfg = () => imageConfig(env), render = renderConcept, views = makeViews, trialDraw = undefined, compareDraw = pictureBy, ready: migrated = null } = d;
   const staff = [authenticate, staffOnly], bad = (reply, error, code = 422) => reply.code(code).send({ error });
   const actorOf = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
   let S = cleanImageModels({}), kept = 0, fails = 0, running = null;
@@ -106,6 +110,23 @@ export function registerLabImageTrialRoutes(app, d) {
     })().catch(e => log.warn?.({ err: e.message }, 'image trial run failed')).finally(() => { running = null; });
     return reply.code(202).send({ pieces: rows.length });
   });
+
+  // ---- one brief, every model ----
+  const COMPARED = new Map();
+  const everyModel = cfg => [...(cfg.provider === 'openai' || cfg.openai ? [{ by: 'openai', model: cfg.model, name: 'OpenAI' }] : []), ...(cfg.google?.configured ? [PRO_IMAGE, NANO_BANANA_3].map(model => ({ by: 'google', model, name: imageModelName(model) })) : []), ...(cfg.provider === 'fixture' ? [{ by: 'fixture', model: 'fixture', name: 'Test picture' }] : [])];
+  app.post('/v1/lab/image-trial/compare', { preHandler: staff, bodyLimit: 24_000_000 }, async (req, reply) => {
+    const cfg = imageCfg(), prompt = String(req.body?.prompt || '').trim().slice(0, 3000), models = everyModel(cfg); if (prompt.length < 8) return bad(reply, 'Say what to draw');
+    if (!models.length) return bad(reply, 'No image model is connected', 409);
+    if ([...COMPARED.values()].some(j => j.models.some(m => !m.done))) return bad(reply, 'A brief is still being drawn', 409);
+    let images = []; if (req.body?.picture) { const m = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(String(req.body.picture)); if (!m) return bad(reply, 'Send the picture as a PNG, JPG or WebP');
+      try { images = [await sharp(Buffer.from(m[1], 'base64')).rotate().flatten({ background: '#ffffff' }).resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).png().toBuffer()]; } catch { return bad(reply, 'The picture could not be read'); } }
+    const job = { id: randomUUID(), prompt, refs: images.length, at: new Date().toISOString(), models: models.map(m => ({ ...m, done: false, ms: 0, picture: '', error: '' })) };
+    COMPARED.set(job.id, job); while (COMPARED.size > 12) COMPARED.delete(COMPARED.keys().next().value);
+    for (const m of job.models) { const t0 = Date.now(); (async () => (m.by === 'fixture' ? sharp({ create: { width: 640, height: 640, channels: 3, background: '#dfe3e8' } }).jpeg().toBuffer() : compareDraw({ by: m.by, model: m.model, prompt, images }, cfg)))()
+      .then(async b => { m.picture = `data:image/jpeg;base64,${(await trialJpeg(b)).toString('base64')}`; }).catch(e => { m.error = clip(e?.message || 'It could not be drawn', 240); }).finally(() => { m.ms = Date.now() - t0; m.done = true; }); }
+    return reply.code(202).send({ id: job.id, models: job.models.map(m => m.name) });
+  });
+  app.get('/v1/lab/image-trial/compare/:id', { preHandler: staff }, async (req, reply) => COMPARED.get(String(req.params.id)) || bad(reply, 'That brief is no longer kept: draw it again', 404));
 
   app.post('/v1/lab/image-trial/:id/pick', { preHandler: staff }, async (req, reply) => {
     if (!UUID.test(String(req.params.id))) return bad(reply, 'Not found', 404);

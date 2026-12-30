@@ -6243,6 +6243,9 @@ await journey('J329', 'Image models side by side: the page is the team\'s alone,
         await pp.tap('.pair [data-zoom=a]'); await pp.waitForSelector('#zoom[open]'); await pp.tap('#zB'); await pp.waitForFunction(() => document.querySelector('#zB').getAttribute('aria-pressed') === 'true' && document.querySelector('#zoomImg').naturalWidth > 0);
         ok(true, '8. a picture opens large, and the other of the pair is one tap away');
         if (process.env.JOURNEY_SHOT_DIR) { await pp.tap('#zX'); await pp.waitForTimeout(200); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j329-phone-top.png` }); await pp.evaluate(() => document.querySelectorAll('.pair')[0].scrollIntoView({ block: 'center' })); await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j329-phone-pair.png` }); await pp.evaluate(() => document.querySelector('#useSec').scrollIntoView({ block: 'center' })); await pp.waitForTimeout(300); await pp.screenshot({ path: `${process.env.JOURNEY_SHOT_DIR}/j329-phone-switch.png` }); }
+        // one brief, every model connected (here the stand-in alone)
+        if (await pp.locator('#zoom[open]').count()) await pp.tap('#zX'); await pp.fill('#cmpText', 'A photo-real pair of matt black headphones'); await pp.tap('#cmpBtn'); await pp.waitForFunction(() => document.querySelector('#cmpOut img')?.naturalWidth > 100, null, { timeout: 15000 });
+        ok(/Test picture/.test(await pp.innerText('#cmpOut')) && await pp.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && (!clientT || (await call('/v1/lab/image-trial/compare', { token: clientT, body: { prompt: 'a pair of headphones' } })).status === 403), '   one brief is drawn by every model at once, each picture under its name; a client cannot ask');
         ok(!errs.length, 'no page errors', errs);
       } finally { await b.close(); }
     } else ok(true, 'needs a browser');
