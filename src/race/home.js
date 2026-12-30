@@ -70,7 +70,7 @@
       return `<p class="fbr-worth">First podium wins <b>10% off</b>. All seven, <b>20%</b>.${X.signedIn() ? '' : ` <a data-signin href="${esc(X.signInUrl || '#')}">Sign in</a>`}</p>`;
     }
 
-    function open(id) {
+    function open(id, said) { // said: something the player should know, shown for a while at the top
       X.stop(); build(); const next = pages.findIndex(p => p.kind === 'race' && X.open(p.id) && !X.won(p.id)); let start = pages.findIndex(p => p.id === id); if (start < 0) start = Math.max(0, next);
       reel.classList.remove('off', 'deep');
       const el = show($(`<section class="fbr-screen fbr-home"><div class="fbr-pages">${pages.map(panel).join('')}</div>
@@ -95,6 +95,7 @@
       let rest = 0; rail.addEventListener('scroll', () => { const p = rail.scrollLeft / width(); lay(p); clearTimeout(rest); const near = Math.round(p); if (Math.abs(p - near) < 0.02) { if (near !== at) { buzz(8); land(near); } } else rest = setTimeout(() => { const k = Math.round(rail.scrollLeft / width()); if (k !== at) land(k); }, 140); }, { passive: true });
       const fit = () => { if (!el.isConnected) return removeEventListener('resize', fit); el.style.setProperty('--dock', dock.offsetHeight + 'px'); for (const s of shots.values()) s.fresh = false; rail.scrollTo({ left: at * width(), behavior: 'instant' }); shot(at); roll(at); lay(at); };
       at = -1; el.style.setProperty('--dock', dock.offsetHeight + 'px'); rail.scrollTo({ left: start * width(), behavior: 'instant' }); land(start); addEventListener('resize', fit);
+      if (said) { const p = $('<p class="fbr-said" role="status"></p>'); p.textContent = said; el.append(p); setTimeout(() => p.classList.add('off'), 9000); setTimeout(() => p.remove(), 9600); }
       // the presses
       play.onclick = () => { const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
       all('[data-free]').forEach(b => { b.onclick = () => { const p = pages.find(x => x.id === b.dataset.free); buzz([12, 40, 24]); b.disabled = true; wipe(() => X.skate(p.c, { free: true })); }; });
