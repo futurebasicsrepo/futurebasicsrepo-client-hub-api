@@ -146,13 +146,7 @@
   function skater(T, scene, o = {}) {
     const root = new T.Group(), deck = new T.Group(), body = new T.Group(); root.add(deck, body); root.rotation.order = 'ZYX'; root.userData.hill = 'own'; scene.add(root); deck.rotation.order = 'ZYX';
     const mat = (color, x) => new T.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, ...(x || {}) }), cast = m => { m.castShadow = true; m.frustumCulled = false; return m; };
-    // the board: a deck with a kick at each end, grip on top and the shop's red underneath, two trucks, four wheels
-    { const top = mat(0x17181a, { roughness: 0.95 }), wood = mat(0xc9a36b), c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#c1121f'; g.fillRect(0, 0, 512, 128); if (window.FBWord) window.FBWord.draw(g, 256, 64, 430, '#ffffff');
-      const art = new T.CanvasTexture(c); art.colorSpace = T.SRGBColorSpace; const under = new T.MeshStandardMaterial({ map: art, roughness: 0.5 });
-      const slab = (len, x, z, tilt) => { const m = cast(new T.Mesh(new T.BoxGeometry(len, 0.215, 0.02), [wood, wood, wood, wood, top, under])); m.position.set(x, 0, z); m.rotation.y = tilt; deck.add(m); };
-      slab(0.56, 0, 0.105, 0); slab(0.17, 0.355, 0.122, -0.24); slab(0.17, -0.355, 0.122, 0.24);
-      const metal = mat(0xb9bec4, { metalness: 0.8, roughness: 0.35 }), wheel = mat(0xc9c5b8, { roughness: 0.6 }), wg = new T.CylinderGeometry(0.03, 0.03, 0.036, 12);
-      for (const tx of [0.21, -0.21]) { const t = new T.Mesh(new T.BoxGeometry(0.05, 0.17, 0.03), metal); t.position.set(tx, 0, 0.075); deck.add(t); for (const wy of [0.105, -0.105]) { const w = cast(new T.Mesh(wg, wheel)); w.position.set(tx, wy, 0.03); deck.add(w); } } }
+    deck.add(window.FBGear.board(T)); // the board (gear.js)
     // the figure
     const tee = mat(0x1b1c1f), pants = mat(0x5c6140), skin = mat(0xd9a577, { roughness: 0.6 }), shoe = mat(0xf2f0ea), hat = mat(0xe0a82e), Y = new T.Vector3(0, 1, 0);
     const bone = (r, len, m) => { const b = cast(new T.Mesh(new T.CapsuleGeometry(r, len, 4, 10), m)); body.add(b); return b; }, V = (x, y, z) => new T.Vector3(x, y, z);
@@ -241,7 +235,7 @@
     function wear(gltf) {
       try {
         const sc = gltf && gltf.scene, wrap = new T.Group(), B = {}; if (!sc) return false; wrap.rotation.x = Math.PI / 2; wrap.add(sc);
-        sc.traverse(n => { if (n.isBone) B[n.name] = n; if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; const m = n.material; if (m && m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; } if (m && m.name === 'skin') m.color.setRGB(0.8, 0.66, 0.57); /* the stock skin is pale; out of doors it is warmer */ } });
+        sc.traverse(n => { if (n.isBone) B[n.name] = n; if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; const m = n.material; if (m && m.name === 'outfit') window.FBGear.loosen(T, n); if (m && m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; } if (m && m.name === 'skin') m.color.setRGB(0.8, 0.66, 0.57); /* the stock skin is pale; out of doors it is warmer */ } });
         if (BONES.some(n => !B[n])) return false;
         // the model is shared between runs: its bones go back to how they were made before anything is measured
         const made = gltf.userData.made || (gltf.userData.made = Object.fromEntries(Object.entries(B).map(([n, b]) => [n, [b.position.clone(), b.quaternion.clone()]])));

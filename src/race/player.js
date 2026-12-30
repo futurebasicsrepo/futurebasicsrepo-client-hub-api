@@ -39,7 +39,7 @@
     return known[who] ||= import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => new m.GLTFLoader().loadAsync(`${base}/real/crew-${who}.glb`)).then(g => {
       smaller(g);
       const lent = {}; skater.scene.traverse(n => { if (n.isMesh) lent[n.material.name] = n.material; }); const plain = skater.userData.plain;
-      g.scene.traverse(n => { if (!n.isMesh) return; const m = n.material, from = lent[m.name]; if (m.name === 'hair') { m.side = T.DoubleSide; m.alphaTest = 0.4; return; } if (from && !m.map && m.name !== 'beanie') { m.color.setRGB(1, 1, 1); m.map = m.name === 'outfit' && plain ? plain.map : from.map; m.normalMap = from.normalMap; m.normalScale = from.normalScale; m.roughness = from.roughness; } });
+      g.scene.traverse(n => { if (!n.isMesh) return; const m = n.material, from = lent[m.name]; if (m.name === 'outfit' && window.FBGear) window.FBGear.loosen(T, n); if (m.name === 'hair') { m.side = T.DoubleSide; m.alphaTest = 0.4; return; } if (from && !m.map && m.name !== 'beanie') { m.color.setRGB(1, 1, 1); m.map = m.name === 'outfit' && plain ? plain.map : from.map; m.normalMap = from.normalMap; m.normalScale = from.normalScale; m.roughness = from.roughness; } });
       return g; }).catch(() => { known[who] = null; return null; });
   }
 

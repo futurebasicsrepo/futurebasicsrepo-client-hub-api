@@ -11,14 +11,14 @@ export const SETS = {
     { id: 'lvwide', near: 'Fountains', v: 0.01, n: 60, pack: FAR, hand: .1, cam: f(X => ({ p: X.mark('Fountains', X.lerp(-40, 30, X.u), X.lerp(120, 96, X.u), X.lerp(9, 20, X.u)), l: X.mark('Fountains', 0, -10, 26), fov: 52, tall: 72, lens: 0 })) },
     { id: 'lvside', i: 612, v: 66, n: 34, pack: [[.1, -2.9], [1.6, 2.8], [2.8, -2.4], [-1.6, 2.6], [-2.6, -2]], hand: .8, cam: f(X => ({ p: X.at(X.lerp(-3.2, 2.6, X.ease(X.u)), 4.6, .5), l: X.at(X.lerp(.6, .2, X.u), -.6, .55), fov: 46, tall: 58, lens: .1 })) },
     { id: 'cockpit', i: 590, v: 60, n: 30, pack: AHEAD, view: 'cockpit', cam: f(X => null) },
-    { id: 'crash', i: 602, lane: -5, turn: .72, v: 60, n: 16, pre: 2, steer: false, follow: .06, pack: [[-2, -2], [-3.4, 1.5], [-5, 0], [-7, 2], [-9, -2]], hand: .9, cam: f(X => ({ p: X.at(X.lerp(5.4, 4.8, X.u), X.lerp(-5.4, -4.8, X.u), .6), l: X.at(1.2, .4, .8), fov: 46, tall: 58, lens: .08, quick: 2 })) } ] },
+    { id: 'crash', i: 602, lane: -5, turn: .72, v: 60, n: 19, pre: 2, slow: [[0, 1], [5, 1], [6, .4]], dim: true, steer: false, centre: 0, pack: [[-6, -2], [-8, 1.5], [-10, 0], [-12, 2], [-14, -2]], hand: 1, cam: f(X => ({ p: X.road(605.25, 11.2, .5), l: X.wide ? X.road(604.3, X.lerp(10.6, 11.4, X.u), .75) : X.road(604.35, X.lerp(11.5, 12.0, X.u), .85), fov: 27, tall: 44, lens: .05, quick: 2 })) } ] },
   tk: { city: 'tokyo', sky: 'storm', car: 'tokyo', shots: [
     { id: 'tkwide', near: 'Wako', v: 0.01, n: 56, pack: FAR, hand: .12, cam: f(X => ({ p: X.mark('Wako', X.lerp(-37, -31, X.u), X.lerp(28, 23, X.u), X.lerp(1.4, 3.4, X.u)), l: X.mark('Wako', 0, 0, 14), fov: 52, tall: 70, lens: .05 })) },
     { id: 'tkrain', i: 172, v: 60, n: 30, pack: AHEAD, hand: .7, cam: f(X => ({ p: X.at(X.lerp(-6.2, -4.8, X.u), X.lerp(-1.8, 1.4, X.ease(X.u)), .5), l: X.at(9, 0, 1.0), fov: 48, tall: 62, lens: .1, drops: .25 })) },
     { id: 'tkface', i: 60, v: 56, n: 30, pack: [[-1.6, -3], [-3, 3], [-5, -2], [-7, 2], [-9, 0]], hand: .7, cam: f(X => ({ p: X.at(X.lerp(7.6, 5.0, X.u), X.lerp(-2.4, -1.2, X.u), .42), l: X.at(0, .2, .62), fov: 40, tall: 52, lens: .16, drops: .15 })) } ] },
   tkf: { city: 'tokyo', sky: 'storm', car: 'formula', shots: [
     { id: 'nwheel', centre: 0, i: 60, v: 0.01, n: 46, pre: 10, pack: FAR, hand: .1, cam: f(X => ({ p: X.at(X.lerp(3.0, 2.5, X.u), -2.2, .42), l: X.at(1.55, -.72, X.wide ? .38 : .46), fov: 28, tall: 40, lens: .5 })) },
-    { id: 'nhelmet', i: 60, v: 0.01, n: 46, pre: 10, pack: FAR, hand: .1, cam: f(X => ({ p: X.at(X.lerp(2.7, 2.2, X.u), X.lerp(-1.35, -1.05, X.u), .96), l: X.at(-.15, 0, .88), fov: 22, tall: 28, lens: .5 })) },
+    { id: 'nhelmet', centre: 0, i: 60, v: 0.01, n: 46, pre: 10, pack: FAR, hand: .1, cam: f(X => ({ p: X.at(X.lerp(2.35, 2.0, X.u), X.lerp(-.75, -.5, X.u), X.lerp(1.74, 1.62, X.u)), l: X.at(-.05, -.02, .86), fov: 17, tall: 23, lens: .5 })) },
     { id: 'nwing', centre: .35, i: 60, v: 0.01, n: 30, pre: 10, pack: FAR, hand: .1, cam: f(X => ({ p: X.at(X.lerp(-4.6, -4.2, X.u), X.lerp(1.3, .5, X.u), .5), l: X.at(-1.6, 0, .55), fov: 30, tall: 42, lens: .4 })) },
     { id: 'npack', i: 172, v: 60, n: 30, pack: AHEAD, hand: .8, cam: f(X => ({ p: X.at(X.lerp(-5.6, -4.4, X.u), X.lerp(1.7, -1.0, X.ease(X.u)), .42), l: X.at(9, 0, .9), fov: 48, tall: 60, lens: .1, drops: .3 })) } ] },
   sf: { city: 'san-francisco', sky: 'golden', car: 'blacktop', shots: [
