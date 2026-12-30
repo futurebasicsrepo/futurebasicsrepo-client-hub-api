@@ -155,6 +155,14 @@ driver's eyes are, and the model's own roof, helmet and arms are put away while 
   thumb wheels, three rotary switches, paddles, and the driver's gloves on it.
 - **Road cars** each have their own dash, wheel, trim and set of clocks (`CABINS`, `CLOCKS`). Where they drive on the left the driver sits on the right.
 - **Motorcycles and the quad** have their bars, a clock, gloved hands and mirrors, and the view leans with the machine.
+- **The hands** (`src/race/hands.js`) are one modelled right hand and forearm with a joint in every finger, turned over for the left: bare with a
+  shirt sleeve in a road car, in a stitched and padded glove in the race cars and on the bikes, in the machine's colours. No grip is drawn
+  beforehand: `close` curls each finger joint by joint until it touches the bar it is given, and brings the thumb round to meet it, so the same
+  hand fits a thin rim and a fat one (a test closes it round every size). The forearm bends at the wrist towards an elbow that stays put. They
+  press as the wheel loads up, the first two fingers pull a paddle at each change of gear, and reach for the lever when a bike brakes. The model
+  is `src/race/real/hand.glb` with its pictures `hand-*.webp` (440 KB in all, fetched with the garage and the race), from MakeHuman's CC0 body:
+  `blender -b --python scripts/race/skater/hand.py -- <out>`, then `hand2.py -- <out> <skin picture>`, then dedup, prune, weld and quantize as
+  for the skater. Until it has come, or on a weak device, the plain hands in `cabin.js` stand in.
 - **Clocks** are drawn on a canvas twenty times a second (ten on a slow device) from what the car is doing. None is a picture.
 - **Mirrors** share one small picture of the road behind, drawn every other frame (every sixth on a slow device) of only the road, the walls and the
   grid (`LAYER`). A mirror that is knocked off goes dark.

@@ -183,6 +183,12 @@ export async function imageFrom(provider, prompt, cfg) {
   if (!canOpenai(cfg)) throw Object.assign(new Error('No OpenAI key is set'), { status: 0 });
   return withFallback(cfg, c => openaiImageOnce(prompt, c));
 }
+// the same, naming the model too, from words or from pictures: one model against another on one brief (the Image models page), so nothing falls back
+export async function pictureBy({ by, model, prompt, images = [] }, cfg) {
+  if (by === 'google') { if (!canGoogle(cfg)) throw Object.assign(new Error('No Google AI key is set'), { status: 0 }); return geminiImage({ prompt, images, size: cfg.size, cfg: { ...cfg.google, model, fallbackModel: null } }); }
+  if (!canOpenai(cfg)) throw Object.assign(new Error('No OpenAI key is set'), { status: 0 });
+  const c = { ...cfg, model, fallbackModel: null }; return images.length ? openaiEditOnce({ images, prompt, cfg: c, mask: null }) : openaiImageOnce(prompt, c);
+}
 export const imageEngines = cfg => ({ openai: canOpenai(cfg) && cfg?.provider !== 'fixture', google: canGoogle(cfg) && cfg?.provider !== 'fixture' });
 async function openaiImageOnce(prompt, cfg) {
   const res = await trackedFetch('imagegen', 'https://api.openai.com/v1/images/generations', {

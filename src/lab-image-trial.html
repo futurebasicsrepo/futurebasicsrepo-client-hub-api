@@ -33,6 +33,8 @@ body>header{height:72px;padding:0 clamp(16px,4vw,48px);display:flex;align-items:
 .tally{display:grid;gap:8px}.tl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;font-size:13px}.tl b{font-weight:600}.tl .n{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .bar{grid-column:1/-1;display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--fog)}.bar i{display:block;height:100%}.bar .a{background:#141416}.bar .s{background:#b9b9b3}.bar .b{background:var(--cue)}
 .key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--dim)}.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+/* one brief, every model */
+#cmpText{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical}.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.cmp figure{margin:0;display:grid;gap:6px;align-content:start}.cmp .f{aspect-ratio:1;border-radius:12px;background:var(--fog);overflow:hidden;display:grid;place-items:center;text-align:center;padding:0;font-size:13px;color:var(--dim)}.cmp img{width:100%;height:100%;object-fit:contain}.cmp figcaption{display:flex;justify-content:space-between;font-size:12.5px}
 /* the pairs */
 .filters{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.filters::-webkit-scrollbar{display:none}.filters button{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-weight:600;font-size:12.5px;cursor:pointer;min-height:34px}.filters button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 .pairs{display:grid;gap:14px}
@@ -59,6 +61,14 @@ body>header{height:72px;padding:0 clamp(16px,4vw,48px);display:flex;align-items:
   <div class="pagehead"><span class="mono">Design Lab · Image models</span><h1>Image models, side by side</h1>
     <p>Try a new image model beside the one in use, on your own pieces. While the trial is on, every picture the Lab draws is drawn a second time by the new model, from the same words and the same reference pictures. Pick the better one in each pair, then switch the new model on here.</p></div>
   <div class="note" id="status" role="status">Loading…</div>
+
+  <section class="panel" id="cmpSec" aria-labelledby="cmpH">
+    <h2 id="cmpH">One brief, every model</h2>
+    <p class="note">Write what to draw, add a picture for them to work from if you have one, and each model draws it at the same time. Nothing the Lab draws for anyone changes.</p>
+    <label class="mono" for="cmpText">The brief</label><textarea id="cmpText" rows="3" maxlength="3000" placeholder="Photo-real studio product shot of over-ear headphones, matt black, soft side light, plain light-grey background"></textarea>
+    <div class="row"><input type="file" id="cmpPic" accept="image/png,image/jpeg,image/webp" aria-label="A picture to work from (not needed)"><button class="btn go" id="cmpBtn" type="button">Draw it with every model</button></div>
+    <p class="note" id="cmpMsg" role="status"></p><div class="cmp" id="cmpOut"></div>
+  </section>
 
   <section class="panel hidden" id="trialSec" aria-labelledby="trialH">
     <div class="row" style="justify-content:space-between"><h2 id="trialH">The trial</h2><span class="pill off" id="trialPill">Off</span></div>
@@ -147,6 +157,12 @@ $('#pairs').addEventListener('click',async e=>{const art=e.target.closest('.pair
 // the same count the service makes (src/image-trial.js trialTally), so a pick shows at once
 function tallyOf(ps){const by=new Map();for(const p of ps){const t=by.get(p.job)||{job:p.job,pairs:0,a:0,b:0,same:0,open:0,failed:0};t.pairs++;if(p.b.error)t.failed++;else if(p.pick)t[p.pick]++;else t.open++;by.set(p.job,t)}return [...by.values()].sort((x,y)=>y.pairs-x.pairs||x.job.localeCompare(y.job))}
 $('#zA').onclick=()=>zoomShow('a');$('#zB').onclick=()=>zoomShow('b');$('#zX').onclick=()=>$('#zoom').close();$('#zoomImg').onclick=()=>zoomShow(Z?.side==='a'&&!$('#zB').classList.contains('hidden')?'b':'a');
+// one brief, every model: each picture appears as its model finishes
+function cmpPaint(j){$('#cmpOut').innerHTML=j.models.map(m=>`<figure><div class="f">${m.picture?`<img alt="Drawn by ${esc(m.name)}" src="${m.picture}">`:esc(m.done?m.error||'No picture':'Drawing…')}</div><figcaption><b>${esc(m.name)}</b><span>${m.done?Math.round(m.ms/1000)+' s':''}</span></figcaption></figure>`).join('')}
+$('#cmpBtn').onclick=async()=>{const b=$('#cmpBtn'),f=$('#cmpPic').files[0],say=(t,bad)=>{$('#cmpMsg').innerHTML=`<span class="${bad?'err':''}">${esc(t)}</span>`};b.disabled=true;say('');
+  try{const picture=f?await new Promise((r,x)=>{const q=new FileReader();q.onload=()=>r(q.result);q.onerror=()=>x(new Error('The picture could not be read'));q.readAsDataURL(f)}):undefined;
+    const {id}=await api('/v1/lab/image-trial/compare',{body:{prompt:$('#cmpText').value,picture}});for(;;){const j=await api('/v1/lab/image-trial/compare/'+id);cmpPaint(j);if(j.models.every(m=>m.done))break;say('Drawing. It can take a minute or two.');await new Promise(r=>setTimeout(r,2000))}say('Done.')}
+  catch(e){say(e.message,true)}b.disabled=false};
 load();
 </script>
 <script src="/console-nav.js" defer></script>

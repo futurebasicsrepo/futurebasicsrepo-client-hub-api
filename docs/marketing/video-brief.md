@@ -58,12 +58,12 @@ The ones to lead with are first.
 ### Recipe menu (lead with this)
 `/lab/recipe`. Design by picking, the way you would order food.
 
-1. **Pick a base:** 548 in all, on 20 shelves, with a search box over every one. First the 26 staples at their usual fit: the tee (classic,
+1. **Pick a base:** 561 in all, on 20 shelves, with a search box over every one. First the 26 staples at their usual fit: the tee (classic,
    boxy, oversized), long-sleeve, tank, polo, crewneck, hoodie, zip hoodie, button-up and camp shirts, zip jacket, vest, coat, straight and
    wide trousers, shorts, leggings, dress, skirt, cami, bodysuit, six-panel cap, bucket hat, beanie and tote. Then a shelf for everything
    else there is a drawing of: all 382 sketches from the sketch pack (tops, outerwear, bottoms, dresses, swim and underwear, headwear), the
    11 library bags, the 38 library shoes, 70 product types (drinkware, wall art, home textiles, tech, paper goods, pets, sports, automotive,
-   accessories), 7 plush shapes and 14 electronics and objects. Every card has its picture.
+   accessories), 20 plush and 14 electronics and objects. Every card has its picture.
 2. **Add details** (42 add-ons, plus 275 parts: any pocket, zip, button, piece of hardware, collar or trim, up to 8 on a piece): pockets, zips, plackets, drawcords, collars (polo, johnny, rugby, henley, V-neck, button-down, camp, stand,
    shearling, thin crew, mock neck, turtleneck…), pleats, cropped (with any collar: a cropped shearling aviator), contrast pockets, and wash &
    wear (garment dyed, vintage stone wash, acid wash, sun faded, dirty vintage tint, worn edges, distressed, heavily destroyed).
@@ -125,7 +125,7 @@ already has show as "on the sketch".
   own picks.
 
 ### Sketch pack
-`/lab/sketches`. 524 drawings: 382 flat sketches (men's, women's and accessories), 11 bags, 38 shoes, 70 product types, 7 plush shapes,
+`/lab/sketches`. 537 drawings: 382 flat sketches (men's, women's and accessories), 11 bags, 38 shoes, 70 product types, 20 plush,
 14 electronics and objects, the beanie and the tote; and 275 parts: pockets, zips, buttons, hardware, collars and trims. Pick one and
 open it in the Studio with your material and colour already applied. The cloth is ranked for the sketch you picked: for a tee, the best tee jerseys come first, then what also suits it,
 then what works with changes, with the cloth that does not suit it folded away. Type to filter by any word or weight ("organic", "180").
@@ -208,7 +208,7 @@ Labels chosen on a garment are drawn on its flats where they are sewn, with thei
 ### Beyond clothing (good for a "it does more than tees" cut)
 - **Bags:** backpacks, slings, totes, helmet bags, work bags, messengers, duffels and waist bags, designed as a bag designer would and rendered on a set that suits each; a design sheet; drawn in panels a designer recolours and reshapes with the Studio's own tools (fill, liquify, brush, shapes, words, graphics from the library); a library of eleven original bag flats to start from; and a pattern for every kind on the Pattern page (panels, gussets, straps and handles, pockets, linings, and the zips, webbing and buckles in the trims), exploded from the bag into its pieces like a garment's.
 - **Footwear:** concepts drawn as designer-grade three-quarter renders on a set that suits the shoe, a design sheet (side, top, outsole, heel and four colourways on one board), the shoe drawn as a technical flat in five views and traced into panels a designer recolours and reshapes in the Studio with its own tools (fill, liquify, brush, shapes, words, graphics), a parametric shoe last, the upper flattened off the last into pattern pieces (and sandals, clogs, slides and mules patterned too: straps measured over the foot and tucked under a footbed, or one injection mould), a size run, and a tech flat from four sides; and a library of original footwear flats by type (38 drawn, from a catalogue of 91 styles in 13 types) to start from, at no charge.
-- **Plush:** photo-real concepts, patterned like clothing; and a parts library to bolt a plush together: eight bodies, four heads, and ears, faces, arms, legs, tails, horns, wings and manes, starting from any of twenty plush (a teddy bear, a dragon, an octopus, a whale…). Every part is drafted to where it is sewn on, so the pattern is ready the moment a part is picked. AI plush concepts are built from the same parts, so the toy in the picture is the toy the pattern makes.
+- **Plush:** photo-real concepts, patterned like clothing; and a parts library to bolt a plush together: nine bodies, four heads, and ears, faces, arms, legs, tails, horns, wings and manes, starting from any of twenty plush (a teddy bear, a dragon, an octopus, a whale…). Every part is drafted to where it is sewn on, so the pattern is ready the moment a part is picked. AI plush concepts are built from the same parts, so the toy in the picture is the toy the pattern makes.
 - **Products that are not sewn:** 70 product types drawn as measured flats with their print area, to place artwork on: drinkware (mugs, tumblers,
   bottles, glasses), wall art (posters, canvas, metal signs, tapestries, flags), home textiles (pillows, blankets, towels, rugs, curtains, aprons),
   tech (phone cases, mouse pads, desk mats, laptop sleeves), paper goods (stickers, notebooks, puzzles), pet, sports and car products, socks,

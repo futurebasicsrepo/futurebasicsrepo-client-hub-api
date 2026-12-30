@@ -1562,9 +1562,12 @@ export function plushPattern(input = {}) {
   for (const q of pieces) if (q.fabric === 'self') q.fabric = firm ? 'leather' : 'pile';
   notes.push(...(firm ? [`${PLUSH_FABRICS[s.fabric]}: it does not stretch, so the pieces are eased and the curves notched; cut each piece from sound skin, the grain running down the toy`, '⅜ in seam allowance, sewn at 8–9 stitches an inch with a leather needle and bonded nylon thread; seams pressed open with a roller, not an iron', 'Stuffed firm and slowly: leather shows every lump']
     : [`${PLUSH_FABRICS[s.fabric]}: the pile runs down the grain arrow`, '¼ in seam allowance, sewn at 10–12 stitches an inch, backstitched at the opening']));
-  return { kind: 'plush', spec: s, label: s.animal && !PLUSH_TYPE[s.shape].toLowerCase().startsWith(s.animal) ? `${s.animal[0].toUpperCase()}${s.animal.slice(1)} · ${PLUSH_TYPE[s.shape].toLowerCase()} body` : PLUSH_TYPE[s.shape], size: s.shape === 'sea' || built?.horizontal ? `${s.height} in long` : `${s.height} in tall`, sa: firm ? .375 : .25, pieces, notes, checks: plushChecks(s, pieces), ...(built ? { build: { joints: built.joints, views: built.views, lines: built.lines, face: built.face, opening: built.opening, horizontal: built.horizontal, parts: built.build } }
+  const made = { kind: 'plush', spec: s, label: s.animal && !PLUSH_TYPE[s.shape].toLowerCase().startsWith(s.animal) ? `${s.animal[0].toUpperCase()}${s.animal.slice(1)} · ${PLUSH_TYPE[s.shape].toLowerCase()} body` : PLUSH_TYPE[s.shape], size: s.shape === 'sea' || built?.horizontal ? `${s.height} in long` : `${s.height} in tall`, sa: firm ? .375 : .25, pieces, notes, checks: plushChecks(s, pieces), ...(built ? { build: { joints: built.joints, views: built.views, face: built.face, opening: built.opening, horizontal: built.horizontal, parts: built.build } }
       // a fixed body type: how it goes together (every seam as its two runs, every edge finished on its own, the stuffing opening), and the pieces the seams are walked on
       : { assembly: fixed.asm, shell: Object.fromEntries(pieces.filter(q => q.at && q.cut).map(q => [q.id, q])) }), trims: plushTrims(s, pieces) };
+  // the stuffed toy itself, for its pictures (src/lab-plush-views.js): never saved or sent with the pattern, which is drafted again wherever it is read
+  if (built) Object.defineProperty(made.build, 'soft', { value: built.soft });
+  return made;
 }
 // what a plush is made with besides its cloth: its fill, thread, eyes and nose, the sewn-in law label, and what its parts call for (a pouch
 // of pellets on a bean's base, yarn for a tufted tail, interfacing behind what has to stand)

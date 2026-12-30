@@ -230,7 +230,7 @@ async function paintOther(){const b=baseOf(S.base),was=S.base,live=()=>S.base===
   try{if(b.kind==='bag'||b.kind==='shoe'){if(!LIB[b.id]){put(`<p class="note" style="padding:20px;text-align:center">Loading the ${b.kind}…</p>`);LIB[b.id]=await api(`/v1/lab/library/${b.kind==='shoe'?'footwear':'bags'}/${b.library}`)}if(!live())return;
       const v=bodyIn(LIB[b.id].views,COOKED.colour?.hex),main=b.kind==='shoe'?'lateral':'front',sides=(b.kind==='shoe'?['medial','top','back']:['back','side']).filter(k=>v[k]);
       put(`<div class="lib"><div class="main">${librarySvg(v[main],0)}</div><div class="sides">${sides.map(k=>`<div>${librarySvg(v[k],0)}<span class="mono">${k==='medial'?'inside':k==='back'&&b.kind==='shoe'?'heel':k}</span></div>`).join('')}</div></div>`)}
-    else if(b.kind==='plush'){const a=await plushArt(b.shape);put(`<div class="lib"><div class="main">${a.front}</div><div class="sides">${['back','side'].filter(k=>a[k]).map(k=>`<div>${a[k]}<span class="mono">${k}</span></div>`).join('')}</div></div>`)}
+    else if(b.kind==='plush'){const a=await plushArt(b);put(`<div class="lib"><div class="main">${a.front}</div><div class="sides">${['back','side'].filter(k=>a[k]).map(k=>`<div>${a[k]}<span class="mono">${k}</span></div>`).join('')}</div></div>`)}
     else{const a=await objectArt(b.arch,760);put(`<div class="lib"><div class="main"><img alt="" src="${a.url}"></div><span class="mono">${esc(a.views.map(v=>`${v.name} ${v.mm[0]} × ${v.mm[1]} mm`).join(' · '))}</span></div>`)}}
   catch(x){put(`<p class="note" style="padding:20px;text-align:center">${esc(x.message||'It could not be drawn')}</p>`)}}
 // the bar at the foot (phones): the same drawing, small, its name, and Open

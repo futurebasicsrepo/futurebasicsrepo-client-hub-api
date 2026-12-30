@@ -57,7 +57,10 @@ export const baseSketch = b => b.sketch || (b.style ? defaultTemplate(b.style, b
 // ({ start: { via, body } }), which the service runs (src/lab-concept-routes.js). The plush shapes and the engineered kinds are listed here
 // by name, so the page does not load the pattern and assembly code to show a list (test/lab-recipe.test.js keeps them in step with
 // PLUSH_TYPE in src/lab-pattern.js and ARCHES in src/lab-assembly.js).
-export const RECIPE_PLUSH = { bear: 'Bear', quad: 'Four-legged sitting', elephant: 'Elephant', sea: 'Sea creature', bean: 'Bean character', bunny: 'Bunny', pillow: 'Pillow character' };
+// each opens built from parts (src/lab-plush-parts.js PLUSH_PRESETS), so any part of it can be swapped. The older fixed body types are no longer
+// on the shelf; a recipe kept with one still opens
+export const RECIPE_PLUSH = { bear: 'Teddy bear', bunny: 'Bunny', cat: 'Cat', dog: 'Dog', fox: 'Fox', lion: 'Lion', unicorn: 'Unicorn', dragon: 'Dragon', elephant: 'Elephant', owl: 'Owl', penguin: 'Penguin', frog: 'Frog', octopus: 'Octopus', monster: 'Monster', bee: 'Bee', whale: 'Whale', shark: 'Shark', caterpillar: 'Caterpillar', sausage: 'Sausage dog', cloud: 'Cloud friend' };
+const PLUSH_FIXED = { quad: 'Four-legged sitting', sea: 'Sea creature', bean: 'Bean character', pillow: 'Pillow character' };
 export const RECIPE_OBJECTS = {
   puck: ['Round device', 'electronics', 'A speaker, hub or puck'], handheld: ['Handheld', 'electronics', 'A remote, power bank or tracker'], desk: ['Desk device with a display', 'electronics', 'A clock or station'],
   speaker: ['Powered speaker', 'electronics', 'Bookshelf, Bluetooth'], smartspeaker: ['Smart speaker', 'electronics', 'Wi-Fi, mics, light ring'], headphones: ['Over-ear headphones', 'electronics', 'Bluetooth'],
@@ -81,7 +84,7 @@ function otherBase(id) {
   if (k === 'st') return other(id, () => STYLES[v]?.kind === 'goods' && v !== 'other' && goodsShelf(v) && { id, kind: 'type', label: STYLES[v].label, style: v, fit: 'regular', note: GOODS[v]?.group ? `${GOODS[v].group}. Drawn from its measurements.` : 'Drawn from its measurements.', options: {}, shelf: goodsShelf(v) });
   if (k === 'bag') return other(id, () => { const t = BAG_TEMPLATES.find(x => x.id === v); return t && { id, kind: 'bag', label: t.label, note: t.size || 'A bag from the library.', category: 'bags', library: t.id, shelf: 'bags' }; });
   if (k === 'shoe') return other(id, () => { const t = FOOTWEAR_TEMPLATES.find(x => x.id === v); return t && { id, kind: 'shoe', label: t.label, note: [t.group, t.built].filter(Boolean).join(' · '), category: 'footwear', library: t.id, shelf: 'footwear' }; });
-  if (k === 'plush') return other(id, () => RECIPE_PLUSH[v] && { id, kind: 'plush', label: `Plush ${RECIPE_PLUSH[v].toLowerCase()}`, note: 'A plush shape, with its pattern.', category: 'plush', shape: v, shelf: 'plush' });
+  if (k === 'plush') return other(id, () => { const n = RECIPE_PLUSH[v] || PLUSH_FIXED[v]; return n && { id, kind: 'plush', label: `Plush ${n.toLowerCase()}`, note: 'A plush with its pattern: swap any part.', category: 'plush', ...(RECIPE_PLUSH[v] ? { preset: v } : { shape: v }), shelf: 'plush' }; });
   if (k === 'obj') return other(id, () => RECIPE_OBJECTS[v] && { id, kind: 'object', label: RECIPE_OBJECTS[v][0], note: RECIPE_OBJECTS[v][2] + '.', category: RECIPE_OBJECTS[v][1], arch: v, shelf: 'objects' });
   return null;
 }
@@ -262,7 +265,7 @@ export function cookRecipe({ base, addons = [], parts = [], system = null, colou
     const coloured = b.kind === 'bag' || b.kind === 'shoe', i = Math.min(Math.max(Math.round(Number(colour) || 0), 0), (sys?.colours.length || 1) - 1), main = coloured ? sys?.colours[i] || null : null;
     const nm = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 120) || (main ? `${main.name} ${b.label.toLowerCase()}` : b.label);
     const start = coloured ? { via: `/v1/lab/concepts/from-library-${b.kind === 'bag' ? 'bag' : 'footwear'}`, body: { template: b.library, name: nm, ...(main ? { colour: { name: main.name, hex: main.hex } } : {}) } }
-      : { via: '/v1/lab/concepts/from-scratch', body: { category: b.category, name: nm, ...(b.kind === 'plush' ? { shape: b.shape } : { arch: b.arch }) } };
+      : { via: '/v1/lab/concepts/from-scratch', body: { category: b.category, name: nm, ...(b.kind === 'plush' ? (b.preset ? { preset: b.preset } : { shape: b.shape }) : { arch: b.arch }) } };
     return { start, kind: b.kind, category: b.category, addons: [], parts: [], name: nm, sketch: b.label, words: `${b.label}.${main ? ` In ${main.name.toLowerCase()}.` : ''}`, colourIndex: i, fit: { m: {}, adjust: {} }, silhouette: b.label, details: [], colourways: [], colour: main };
   }
   const fits = addonsFor(b), picked = [], seenOne = new Set();

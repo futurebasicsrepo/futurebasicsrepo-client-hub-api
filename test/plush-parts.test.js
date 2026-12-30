@@ -2,7 +2,7 @@
 // construction check (src/lab-pattern-check.js), at any size, for every part on every body it goes on, and the toy comes out the size asked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLUSH_LIBRARY, PLUSH_PRESETS, PLUSH_SLOTS, cleanBuild, partsFor, partThumb, buildPlush, partsMenu, buildWords, buildFromKit, PLUSH_BUILD_SCHEMA } from '../src/lab-plush-parts.js';
+import { PLUSH_LIBRARY, PLUSH_PRESETS, PLUSH_SLOTS, cleanBuild, partsFor, partPicture, buildPlush, partsMenu, buildWords, buildFromKit, PLUSH_BUILD_SCHEMA } from '../src/lab-plush-parts.js';
 import { plushProposal, PLUSH_READ_SCHEMA } from '../src/lab-plush-read.js';
 import { applyFix, mergeFixes } from '../src/lab-plush-review.js';
 import { plushPattern, cleanPlush, layoutOf } from '../src/lab-pattern.js';
@@ -52,7 +52,7 @@ test('it is drawn from its parts, cut on the table, and every part has a picture
     assert.ok(layoutOf(pat).length >= 1);
     assert.ok(pat.trims.some(t => t.item === 'Law label') && pat.trims.some(t => /fill/i.test(t.item)));
   }
-  for (const [slot] of PLUSH_SLOTS) for (const id of Object.keys(PLUSH_LIBRARY[slot])) assert.match(partThumb(slot, id), /^<svg[^>]*viewBox="[-\d. ]+"/, `${slot} ${id}`);
+  for (const [slot] of PLUSH_SLOTS) for (const id of Object.keys(PLUSH_LIBRARY[slot])) if (id !== 'none') assert.ok(partPicture(slot, id).toy.parts.length, `${slot} ${id}`);
 });
 
 // the AI concepts, the picture reader and the reviewer build plush from parts too (src/lab-concepts.js, src/lab-plush-read.js, src/lab-plush-review.js)

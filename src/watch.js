@@ -30,7 +30,7 @@ const HOUR = 3600_000;
 export function kindOf(path) {
   const p = String(path || '').split('?')[0];
   if (/^\/lab\/flat-templates\/thumbs\//.test(p)) return 'thumb';
-  if (/^\/lab\/(flat-templates|flat-masks|flat-parts)\//.test(p)) return 'sketch';
+  if (/^\/lab\/(flat-templates|flat-masks|flat-parts|plush-pictures)\//.test(p)) return 'sketch';
   if (/^\/lab\/material-photos\//.test(p) || /^\/v1\/lab\/materials\/[^/]+\/swatch$/.test(p)) return 'swatch';
   if (/^\/v1\/lab\/library\/graphics\/[^/]+\/(vector\.svg|embroidery)$/.test(p)) return 'graphic';
   if (/^\/v1\/lab\/library\/(technique-photos\/[^/]+|techniques\/[^/]+\/sample)$/.test(p)) return 'technique';

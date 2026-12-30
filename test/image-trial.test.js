@@ -135,3 +135,15 @@ test('a graphic is drawn by Google on one flat colour, which is cut out; anythin
 test('the ground is a colour the graphic does not use', () => {
   assert.equal(groundFor('a forest green pine').name, 'magenta'); assert.equal(groundFor('a purple iris').name, 'green'); assert.notEqual(groundFor('pink flamingo, green palms').name, 'green'); assert.equal(groundFor('ink #1f3a5f on #f2ebdd').name, 'magenta'); assert.equal(groundFor('').name, 'magenta');
 });
+
+test('one brief is drawn by every model connected, each on its own; one that fails says so beside the others', async () => {
+  const { default: Fastify } = await import('fastify'), { registerLabImageTrialRoutes } = await import('../src/lab-image-trial-routes.js');
+  const app = Fastify(), asked = [], pool = { query: async () => ({ rows: [], rowCount: 0 }) }, cfg = imageConfig({ OPENAI_API_KEY: 'k', GEMINI_API_KEY: KEY });
+  registerLabImageTrialRoutes(app, { pool, authenticate: async () => {}, staffOnly: async (q, r) => { if (q.headers['x-no']) return r.code(403).send({ error: 'no' }); }, imageCfg: () => cfg, log: {}, compareDraw: async (o) => { asked.push(o); if (o.model === NANO_BANANA_3) throw new Error('no credit'); return png; } });
+  const post = (payload, headers = {}) => app.inject({ method: 'POST', url: '/v1/lab/image-trial/compare', payload, headers });
+  assert.equal((await post({ prompt: 'a pair of headphones' }, { 'x-no': '1' })).statusCode, 403); assert.equal((await post({ prompt: 'x' })).statusCode, 422); assert.equal((await post({ prompt: 'a pair of headphones', picture: 'data:text/html;base64,AAAA' })).statusCode, 422); assert.equal(asked.length, 0);
+  const r = await post({ prompt: 'a pair of headphones', picture: `data:image/png;base64,${png.toString('base64')}` }); assert.equal(r.statusCode, 202); assert.deepEqual(r.json().models, ['OpenAI', 'Nano Banana Pro', 'Nano Banana 3']);
+  let j; for (let i = 0; i < 100; i++) { j = (await app.inject(`/v1/lab/image-trial/compare/${r.json().id}`)).json(); if (j.models.every(m => m.done)) break; await new Promise(x => setTimeout(x, 20)); }
+  assert.deepEqual(asked.map(o => [o.by, o.images.length]), [['openai', 1], ['google', 1], ['google', 1]]); assert.ok(j.models[0].picture.startsWith('data:image/jpeg') && j.models[1].picture && !j.models[2].picture && j.models[2].error === 'no credit');
+  assert.equal((await app.inject('/v1/lab/image-trial/compare/nope')).statusCode, 404); await app.close();
+});

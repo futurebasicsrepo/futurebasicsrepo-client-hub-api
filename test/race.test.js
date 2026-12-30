@@ -940,3 +940,12 @@ test('the home screen and a run do not dress their parts under the same name', (
   const named = (...files) => new Set(files.flatMap(f => [...src(`race/${f}.js`).matchAll(/class="([^"]*)"/g)].flatMap(m => m[1].match(/fbr-[a-z0-9]+/g) || []))), home = named('home'), run = named('game', 'chart', 'pads'), whole = ['fbr-screen', 'fbr-load'];
   assert.ok(home.has('fbr-words') && run.has('fbr-bubbles')); assert.deepEqual([...home].filter(k => run.has(k) && !whole.includes(k)), []);
 });
+
+test('hands: every finger closes on the bar, thick or thin, and none goes through it', () => {
+  const w = {}; new Function('window', 'document', src('race/hands.js'))(w, {}); const { close } = w.FBHands;
+  // where the joints of real/hand.glb are at rest (metres)
+  const J = { hand: [-0.516, -0.219, 1.125], arm: [-0.375, -0.018, 1.259], thumb: [[-0.517, -0.27, 1.117], [-0.493, -0.294, 1.108], [-0.479, -0.331, 1.094], [-0.473, -0.355, 1.075]], index: [[-0.547, -0.329, 1.082], [-0.551, -0.353, 1.065], [-0.55, -0.373, 1.047], [-0.547, -0.394, 1.026]], middle: [[-0.565, -0.309, 1.068], [-0.574, -0.334, 1.04], [-0.577, -0.354, 1.016], [-0.577, -0.372, 0.991]], ring: [[-0.574, -0.29, 1.059], [-0.585, -0.307, 1.032], [-0.59, -0.322, 1.008], [-0.593, -0.336, 0.982]], pinky: [[-0.576, -0.268, 1.048], [-0.583, -0.277, 1.027], [-0.585, -0.285, 1.011], [-0.588, -0.293, 0.99]] };
+  for (const r of [0.011, 0.014, 0.017, 0.020]) for (const skin of [0, 0.0016]) { const g = close(J, r, skin);
+    for (const [f, q] of Object.entries(g.fingers)) { assert.ok(q.miss > 0.004 && q.miss < 0.02, `${f} tip is ${(q.miss * 1000).toFixed(1)} mm off a ${r * 1000} mm bar`); assert.ok(q.bend[1] + q.bend[2] > 60, `${f} is curled round it`); }
+    assert.ok(g.thumb.miss < 0.02, `the thumb is ${(g.thumb.miss * 1000).toFixed(1)} mm from where it rests`); }
+});

@@ -9,6 +9,8 @@
 import { strokesSvg } from './lab-sketch.js';
 import { lookDefs } from './lab-looks.js';
 import { logoMarkup } from './lab-logos.js';
+import { softImage } from './lab-plush-soft.js';
+import { buildColours, buildPlush } from './lab-plush-parts.js';
 
 const r3 = v => Math.round(v * 1000) / 1000, P = pts => 'M' + pts.map(q => `${r3(q[0])} ${r3(q[1])}`).join(' L') + ' Z', L_ = pts => 'M' + pts.map(q => `${r3(q[0])} ${r3(q[1])}`).join(' L');
 const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -29,9 +31,11 @@ const COLOURS = { minky: '#e9dccb', shortpile: '#e3cfb2', velboa: '#ead8bd', fle
 const SURFACE = { suede: 'nap', velvet: 'nap', leather: 'pebble', vegan: 'pebble', boucle: 'knit', fur: 'fur' };
 const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k)))); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
 const lum = hex => { const n = parseInt(String(hex).slice(1), 16); return ((n >> 16) * .299 + ((n >> 8) & 255) * .587 + (n & 255) * .114) / 255; };
-function palette(pat, given = {}) { const c = { ...(pat.spec.colours || {}), ...given }, body = c.body || COLOURS[pat.spec.fabric] || '#e9dccb', contrast = c.contrast || shade(body, 1.06); return { body, contrast,
+function palette(pat, given = {}) { const own = { ...(pat.spec.colours || {}), ...given }, kit = pat.spec.build && !own.body ? buildColours(pat.spec.build) : null, c = { ...(kit || {}), ...own }, body = c.body || COLOURS[pat.spec.fabric] || '#e9dccb', contrast = c.contrast || shade(body, 1.06); return { body, contrast,
     // a mane in its own colour, read or chosen; else a pale body's in its contrast (a unicorn's), a darker one's a tone deeper (a lion's)
-    mane: c.mane || (lum(body) > .78 ? contrast : shade(body, .72)), features: c.features || '#2b2724', line: '#2b2a28', stitch: '#6b655d', blush: '#f2c1b4', fur: pat.spec.fabric === 'fur' }; }
+    mane: c.mane || (lum(body) > .78 ? contrast : shade(body, .72)), features: c.features || '#2b2724', line: '#2b2a28', stitch: '#6b655d', blush: '#f2c1b4', fur: pat.spec.fabric === 'fur',
+    // for the furred toy: every colour it was given, and marks that read on it
+    soft: { body, contrast, mane: c.mane, features: c.features, horn: c.horn, wing: c.wing, beak: c.beak, spot: c.spot }, mark: lum(body) > .5 ? '#6b655d' : '#e9e4da' }; }
 
 // ---- drawing ----
 function painter(pat, C) {
@@ -523,31 +527,37 @@ function sea(pat, C, view) {
   return { svg: d.svg(), pts: all };
 }
 
-// ---- a plush built from parts (src/lab-plush-parts.js): each part's outline as the parts library places it, back to front, the seams that
-// show, the face as the eyes chosen make it, the opening left to stuff ----
+// ---- a plush built from parts (src/lab-plush-parts.js): the toy itself, stuffed and furred, seen from each side (src/lab-plush-soft.js), with
+// what a maker needs marked on it: the opening left to stuff, closed by hand, and the sewn-in label ----
+// the toy in three dimensions: with the pattern it was drafted with, or drafted again for a pattern that has been sent or saved
+// the stuffing opening closed by hand: a ladder stitch along its seam, which bends with the body
+function closedBy(d, ink, P) {
+  d.line(P, .015, ink); const L = [0]; for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const all = L[L.length - 1], n = Math.max(4, Math.round(all / .25)); for (let k = 0; k <= n; k++) { const s = all * k / n; let i = 1; while (i < L.length - 1 && L[i] < s) i++; const t = (s - L[i - 1]) / (L[i] - L[i - 1] || 1), a = P[i - 1], b = P[i], x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, u = (b[0] - a[0]) / (L[i] - L[i - 1] || 1), v = (b[1] - a[1]) / (L[i] - L[i - 1] || 1); d.line([[x + v * .07, y - u * .07], [x - v * .07, y + u * .07]], .02, ink); }
+}
+const softOf = pat => pat.build.soft || buildPlush(pat.spec).soft;
+const SHOTS = new Map(); // a view already drawn: the page asks for the same one again whenever anything beside it changes
+const jobOf = (pat, C, view, px) => { const s = pat.spec, o = { view, px, colours: C.soft, pile: s.fabric, eyes: s.eyes }; return { key: JSON.stringify([s.build, s.height, o]), spec: { build: s.build, height: s.height }, o }; };
+export const keepShot = (key, q) => { if (SHOTS.size > 48) SHOTS.delete(SHOTS.keys().next().value); SHOTS.set(key, q); };
+function shot(pat, C, view) {
+  const full = jobOf(pat, C, view, C.px), had = SHOTS.get(full.key); if (had) return had;
+  const J = C.draft ? jobOf(pat, C, view, C.draft) : full; let q = SHOTS.get(J.key); if (!q) { q = softImage(softOf(pat), J.o); keepShot(J.key, q); } return q;
+}
+// a page draws a quick, small picture first ({ draft: px } to plushViews) and has the full one drawn off to the side (src/lab-plush-worker.js):
+// the pictures still to be drawn in full, each { key, spec, o }; what comes back is kept with keepShot(key, picture) and the page drawn again
+export const shotsToDraw = (pat, { colours = {}, px = 640 } = {}) => (pat.build ? ['front', 'side', 'back'].map(v => jobOf(pat, palette(pat, colours), v, px)).filter(J => !SHOTS.has(J.key)) : []);
 function built(pat, C, view) {
-  const B = pat.build, s = pat.spec, d = painter(pat, C), all = [], F = B.face || {};
-  const fillOf = t => ({ body: C.body, contrast: C.contrast, mane: C.mane, horn: shade(C.contrast, .96), wing: shade(C.body, .9), beak: '#efb04a', dark: C.features, blush: C.blush, spot: shade(C.body, .8) })[t] || C.body;
-  const items = (B.views[view] || []).map((it, i) => ({ ...it, i })).sort((a, b) => (a.z || 0) - (b.z || 0) || a.i - b.i), lines = (B.lines[view] || []).slice();
-  for (const it of items) {
-    if (it.tone === 'blush' || it.tone === 'spot') d.fill(it.pts, fillOf(it.tone), it.tone === 'blush' ? .75 : 1); else d.shape(it.pts, fillOf(it.tone), .03, it.tone === 'dark');
-    all.push(...it.pts);
-    // the seams on what has just been drawn: the body's after the body, the head's after the head
-    for (let k = lines.length - 1; k >= 0; k--) if ((lines[k].z ?? 0) <= (it.z || 0) + 1e-6 && (it.z || 0) >= (lines[k].z ?? 0)) { d.seam(lines[k].pts, lines[k].closed); lines.splice(k, 1); }
-  }
-  for (const l of lines) d.seam(l.pts, l.closed);
-  const parts = B.parts || {}, noNose = parts.face === 'beak' || parts.face === 'trunk';
-  if (view === 'front' && F.front) { eyes(d, C, s.eyes, F.front.eyes, F.size || s.height * .025); if (!noNose && parts.face !== 'nose') noseMouth(d, C, F.front.nose[0], F.front.nose[1], (F.size || .3) * 1.6); }
-  if (view === 'side' && F.side) { eyes(d, C, s.eyes, [F.side.eye], F.size || s.height * .025); if (!noNose && parts.face !== 'nose') d.fill(ellipse(F.side.nose[0], F.side.nose[1], (F.size || .3) * .7, (F.size || .3) * .55), C.features); }
-  const op = B.opening; if (op && op.view === view) { const [x, y] = op.at, h = op.len / 2; ladder(d, C, op.flat ? [x - h, y] : [x, y - h], op.flat ? [x + h, y] : [x, y + h]); }
-  if (view === 'back' && all.length) { const b = box(all); lawLabel(d, b.x1 - (b.x1 - b.x0) * .12, b.y0 + (b.y1 - b.y0) * .8, 1); }
-  return { svg: d.svg(), pts: all };
+  const B = pat.build, soft = softOf(pat), d = painter(pat, C), q = shot(pat, C, view), b = q.box, m = q.made, at = `x="${r3(b.x0)}" y="${r3(b.y0)}" width="${r3(b.x1 - b.x0)}" height="${r3(b.y1 - b.y0)}" preserveAspectRatio="none"`, id = `sm-${C.uid}-${view}`;
+  d.raw(`<mask id="${id}" maskUnits="userSpaceOnUse" ${at.replace(/ preserveAspectRatio="none"/, '')}><image ${at} href="${q.mask}"/></mask><g mask="url(#${id})"><image ${at} href="${q.href}"/></g>`);
+  const op = soft.hole, len = (B.opening?.len || 2.5) / 2; if (op.view === view) closedBy(d, C.mark, op.path(len * 2));
+  if (view === 'back') lawLabel(d, soft.label[0] - .1, soft.label[1], 1);
+  return { svg: d.svg(), pts: [[m.x0, m.y0], [m.x1, m.y0], [m.x1, m.y1], [m.x0, m.y1]] };
 }
 const DRAW = { bear, bean, bunny: bean, pillow, elephant, quad, sea, build: built };
 let SEQ = 0;
-export function plushViews(pat, { colours = {}, tex = {}, hrefs = {} } = {}) {
+export function plushViews(pat, { colours = {}, tex = {}, hrefs = {}, px = 640, draft = 0, only = null } = {}) {
   const surf = { ...(SURFACE[pat.spec.fabric] && !tex.body ? { body: SURFACE[pat.spec.fabric] } : {}), ...tex }; tex = surf;
-  const C = { ...palette(pat, colours), tex, uid: `p${++SEQ}` }; if (tex.body === 'fur') C.fur = true;
+  const C = { ...palette(pat, colours), tex, px, draft, uid: `p${++SEQ}` }; if (tex.body === 'fur') C.fur = true;
   const firm = /leather|vegan/.test(pat.spec.fabric || ''), vol = `<radialGradient id="vol-${C.uid}" cx=".36" cy=".3" r=".78" fx=".32" fy=".24"><stop offset="0" stop-color="#fff" stop-opacity="${firm ? .42 : .26}"/><stop offset="${firm ? .22 : .4}" stop-color="#fff" stop-opacity="0"/><stop offset=".72" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity="${firm ? .3 : .24}"/></radialGradient>`
     + `<filter id="soft-${C.uid}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".12"/></filter><radialGradient id="gnd-${C.uid}"><stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`;
   const defs = lookDefs(C.uid, tex) + vol, draw = DRAW[pat.spec.shape] || bean, out = {}, sk = pat.spec.sketches || [];
@@ -559,7 +569,7 @@ export function plushViews(pat, { colours = {}, tex = {}, hrefs = {} } = {}) {
   if (!pat.build && DRAW[pat.spec.shape]) { const s = pat.spec, long = s.shape === 'sea', bare = { ears: 'none', horn: 'none', mane: 'none', wings: false, spikes: false };
     const sizeOf = sp => { const bx = box(draw({ ...pat, spec: { ...sp, ...bare }, drawAt: sp.height }, C, 'side').pts); return long ? bx.x1 - bx.x0 : bx.y1 - bx.y0; };
     const usual = sizeOf({ ...s, legs: true, head: 1 }), own = sizeOf(s); if (own > 0 && Math.abs(usual / own - 1) > .005) drawn = { ...pat, drawAt: s.height * usual / own }; }
-  for (const key of ['front', 'back', 'side']) {
+  for (const key of only || ['front', 'back', 'side']) {
     const r = draw(drawn, C, key), b = box(r.pts);
     // it stands (or sits) on the ground: a soft shadow under it
     let svg = `<ellipse cx="${r3((b.x0 + b.x1) / 2)}" cy="${r3(b.y1 - .05)}" rx="${r3((b.x1 - b.x0) * .52)}" ry="${r3(Math.max(.3, (b.x1 - b.x0) * .07))}" fill="url(#gnd-${C.uid})"/>` + r.svg;

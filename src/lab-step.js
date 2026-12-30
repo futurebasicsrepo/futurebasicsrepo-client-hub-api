@@ -5,7 +5,8 @@
 // ellipsoid; both are still closed solids. (The detailed parts the 3D view draws, src/lab-parts3d.js, are pictures; these are the bodies.)
 //   stepOf(spec, { t, only, title }) → text: one solid per part (qty drawn once) and one for each body moulded on it (a lip), pulled apart by
 //   t (0 = assembled), or one part only
-import { cleanAssembly, explodeOffsets, featuresOf, loopSegs } from './lab-assembly.js';
+import { trisOf } from './lab-forms.js';
+import { cleanAssembly, meshOf, explodeOffsets, featuresOf, loopSegs } from './lab-assembly.js';
 
 const fmt = v => { const r = Math.round(v * 1e6) / 1e6; return Number.isInteger(r) ? `${r}.` : String(r); }; // STEP reals carry a point
 const esc = s => String(s ?? '').replace(/[\\']/g, c => (c === "'" ? "''" : '\\\\')).replace(/[^\x20-\x7e]/g, '?').slice(0, 120);
@@ -45,6 +46,9 @@ export function stepOf(s0, { t = 0, only = null, title = '' } = {}) {
   function solidOf(p) {
     const at = p.at.map((v, k) => v + (off[p.id]?.[k] || 0)), W = q => { const w = turn(p, q); return [w[0] + at[0], w[1] + at[1], w[2] + at[2]]; }, R = v => turn(p, v);
     const faces = [];
+    if (p.form) return facets(p, trisOf(p.form, .45), q => q.map((v, k) => v + at[k]));
+    const crown = p.crown ? featuresOf(p).crown : null, trueFillet = crown && (p.shape === 'shell' || Math.abs(p.size[0] + p.size[1] + p.size[2] - 2 * localDims(p)[0] - localDims(p)[2]) < 1e-6);
+    if (crown && !trueFillet) { const m = meshOf({ ...p, adds: undefined }, at.map((v, k) => v - p.at[k])), T = []; for (let i = 0; i < m.length; i += 3) T.push([m[i], m[i + 1], m[i + 2]]); return facets(p, T, q => q); } // an oval housing rounded over: in facets
     if (p.shape === 'ball') return polyhedron(p, W, R);
     const [w, d, L] = localDims(p), z0 = -L / 2, z1 = L / 2, tk = shellLike(p) ? Math.min(p.wall, Math.min(w, d) / 2 - .2) : 0;
     // the windows in a housing's side walls (featuresOf): the outline is split where a window's sides are, outer and inner at the same places,
@@ -92,9 +96,17 @@ export function stepOf(s0, { t = 0, only = null, title = '' } = {}) {
     if (!innP && F.flange) { const { k, za, zb } = F.flange, bodP = round(w * k, d * k), low = za <= z0 + 1e-9; // a flanged round part: flange, step, body
       wall(outP, za, zb, false); wall(bodP, low ? zb : z0, low ? z1 : za, false); cap(outP, low ? z0 : z1, !low); cap(outP, low ? zb : za, low, bodP); cap(bodP, low ? z1 : z0, low); }
     else if (!innP) { wall(outP, z0, z1, false); cap(outP, z0, false, own); cap(outP, z1, true, own); for (const h of own) wall(h, z0, z1, true); }
-    else { const o = p.shape === 'ring' || p.open === 'both' ? 'both' : p.open === '-' ? '-' : '+', up = o === '+', zo = up ? z0 : z1, zi = o === 'both' ? null : up ? z0 + tk : z1 - tk, ilo = o === '+' ? zi : z0, ihi = o === '-' ? zi : z1, lo = (a, b) => Math.min(a, b), hi = (a, b) => Math.max(a, b);
+    else { const o = p.shape === 'ring' || p.open === 'both' ? 'both' : p.open === '-' ? '-' : '+', up = o === '+', zo = up ? z0 : z1, zi = o === 'both' ? null : up ? z0 + tk : z1 - tk, lo = (a, b) => Math.min(a, b), hi = (a, b) => Math.max(a, b); let ilo = o === '+' ? zi : z0, ihi = o === '-' ? zi : z1;
       const zr = up ? z1 : z0, gz = G ? [lo(zg, zr), hi(zg, zr)] : null, inG = (a, b) => Boolean(gz) && a > gz[0] - 1e-9 && b < gz[1] + 1e-9, innOf = (a, b) => (inG(a, b) ? midP : innP);
-      layered(outP, z0, z1, false); if (!G) layered(innP, ilo, ihi, true); else { layered(innP, up ? ilo : zg, up ? zg : ihi, true); layered(midP, gz[0], gz[1], true); }
+      // its closed end rounded over (featuresOf): a fillet round the outside and one round the inside, each a cylinder along a straight side and a torus
+      // round a corner, between the flat end's smaller outline and the wall's
+      const K = crown && o !== 'both' ? crown : null, sd = up ? 1 : -1, ri = K ? Math.max(0, K.r - tk) : 0, outQ = K ? prof(w - 2 * K.r, d - 2 * K.r, Math.max((p.r ?? 0) - K.r, 0)) : outP, innQ = ri > 0 ? prof(w - 2 * (tk + ri), d - 2 * (tk + ri), Math.max((p.r ?? 0) - tk - ri, 0)) : innP;
+      const fillet = (Q, P, z, rad, inward) => { const zp = z + sd * rad, A = level(Q, z), B = level(P, zp), arcs = P.map((sg, i) => { const q = Q[i].a, n = [sg.a[0] - q[0], sg.a[1] - q[1]], l = Math.hypot(...n), nx = [n[0] / l, n[1] / l, 0], x = [0, 0, -sd], ax = [x[1] * nx[2] - x[2] * nx[1], x[2] * nx[0] - x[0] * nx[2], x[0] * nx[1] - x[1] * nx[0]]; return put(`EDGE_CURVE('',${A.V[i]},${B.V[i]},${put(`CIRCLE('',${place(W([q[0], q[1], zp]), R(ax), R(x))},${fmt(rad)})`)},.T.)`); });
+        P.forEach((sg, i) => { const j = (i + 1) % P.length, out = (up ? [oe(A.E[i], true), oe(arcs[j], true), oe(B.E[i], false), oe(arcs[i], false)] : [oe(B.E[i], true), oe(arcs[j], false), oe(A.E[i], false), oe(arcs[i], true)]), back = up ? [oe(A.E[i], false), oe(arcs[i], true), oe(B.E[i], true), oe(arcs[j], false)] : [oe(B.E[i], false), oe(arcs[i], false), oe(A.E[i], true), oe(arcs[j], true)];
+          const surf = sg.line ? put(`CYLINDRICAL_SURFACE('',${place(W([Q[i].a[0], Q[i].a[1], zp]), R([sg.b[0] - sg.a[0], sg.b[1] - sg.a[1], 0]), R([0, 0, 1]))},${fmt(rad)})`) : Q[i].r > rad ? put(`TOROIDAL_SURFACE('',${place(W([sg.c[0], sg.c[1], zp]), R([0, 0, 1]), R([1, 0, 0]))},${fmt(Q[i].r)},${fmt(rad)})`) : put(`DEGENERATE_TOROIDAL_SURFACE('',${place(W([sg.c[0], sg.c[1], zp]), R([0, 0, 1]), R([1, 0, 0]))},${fmt(Q[i].r)},${fmt(rad)},.T.)`);
+          faces.push(put(`ADVANCED_FACE('',(${put(`FACE_OUTER_BOUND('',${put(`EDGE_LOOP('',(${(inward ? back : out).join(',')}))`)},.T.)`)}),${surf},${inward ? '.F.' : '.T.'})`)); }); };
+      if (K) { fillet(outQ, outP, zo, K.r, false); if (ri > 0) fillet(innQ, innP, zi, ri, true); if (up) ilo += ri; else ihi -= ri; }
+      layered(outP, K && up ? z0 + K.r : z0, K && !up ? z1 - K.r : z1, false); if (!G) layered(innP, ilo, ihi, true); else { layered(innP, up ? ilo : zg, up ? zg : ihi, true); layered(midP, gz[0], gz[1], true); }
       // a line across the wall's thickness at an outline point, at a height: shared by a window's side and its sill or head, or the rim
       const n = outP.length, ni = innP.length, cols = new Map(); outP.forEach((sg, i) => { if (sg.col) cols.set(sg.col, { io: i }); }); innP.forEach((sg, i) => { if (sg.col && cols.has(sg.col)) cols.get(sg.col).ii = i; }); (midP || []).forEach((sg, i) => { if (sg.col && cols.has(sg.col)) cols.get(sg.col).im = i; });
       const across = new Map(), spoke = (Pa, va, Pb, vb, z) => { const k = `${Pa.key ??= ++keys}:${va}:${Pb.key ??= ++keys}:${z}`; if (!across.has(k)) { const a = Pa[va].a, b = Pb[vb].a; across.set(k, put(`EDGE_CURVE('',${level(Pa, z).V[va]},${level(Pb, z).V[vb]},${put(`LINE('',${pt(W([a[0], a[1], z]))},${put(`VECTOR('',${dir(R([b[0] - a[0], b[1] - a[1], 0]))},${fmt(Math.hypot(b[0] - a[0], b[1] - a[1]))})`)})`)},.T.)`)); } return across.get(k); };
@@ -121,7 +133,7 @@ export function stepOf(s0, { t = 0, only = null, title = '' } = {}) {
       const rim = (z, upward) => band(z, outP, innP, 'io', 'ii', upward, steps(ilo, ihi)[near(z, ilo) ? 0 : steps(ilo, ihi).length - 1]);
       if (o === 'both') { rim(z0, false); rim(z1, true); }
       else { if (G) { band(zr, outP, midP, 'io', 'im', up, gz); band(zg, midP, innP, 'im', 'ii', up, gz); } else rim(zr, up);
-        cap(outP, zo, !up, through); cap(innP, zi, up, [...own, ...bossP.map(q => q.ring)]); for (const h of own) wall(h, lo(zo, zi), hi(zo, zi), true);
+        cap(outQ, zo, !up, through); cap(innQ, zi, up, [...own, ...bossP.map(q => q.ring)]); for (const h of own) wall(h, lo(zo, zi), hi(zo, zi), true);
         for (const { b, ring, bore } of bossP) { const ze = F.sgn * b.ue, zb = b.bore ? zo : zi; wall(ring, lo(zi, ze), hi(zi, ze), false); cap(ring, ze, up, [bore]); wall(bore, lo(zb, ze), hi(zb, ze), true); if (!b.bore) cap(bore, zi, up); } } }
     return put(`MANIFOLD_SOLID_BREP('${esc(p.name)}',${put(`CLOSED_SHELL('',(${faces.join(',')}))`)})`);
   }
@@ -133,6 +145,15 @@ export function stepOf(s0, { t = 0, only = null, title = '' } = {}) {
     const faces = [], face = vs => { const ws = vs.map(v => W(v.at)), u = ws[1].map((x, q) => x - ws[0][q]), v2 = ws[2].map((x, q) => x - ws[0][q]), nn = [u[1] * v2[2] - u[2] * v2[1], u[2] * v2[0] - u[0] * v2[2], u[0] * v2[1] - u[1] * v2[0]];
       faces.push(put(`ADVANCED_FACE('',(${put(`FACE_OUTER_BOUND('',${put(`EDGE_LOOP('',(${vs.map((v, q) => edge(v, vs[(q + 1) % vs.length])).join(',')}))`)},.T.)`)}),${put(`PLANE('',${place(ws[0], nn, u)})`)},.T.)`)); };
     for (let i = 0; i < m; i++) for (let j = 0; j < k; j++) { const A = V(i, j), B = V(i + 1, j), C = V(i + 1, j + 1), D = V(i, j + 1); if (i === 0) face([A, B, C]); else if (i === m - 1) face([A, B, D]); else face([A, B, C, D]); }
+    return put(`MANIFOLD_SOLID_BREP('${esc(p.name)}',${put(`CLOSED_SHELL('',(${faces.join(',')}))`)})`);
+  }
+
+  // a curved part (src/lab-forms.js): its surface in flat triangles, every edge shared by the two faces it lies between
+  function facets(p, T, W) {
+    const vid = new Map(), V = q => { const w = W(q), key = w.map(v => Math.round(v * 200)).join(); if (!vid.has(key)) vid.set(key, { at: w, ref: put(`VERTEX_POINT('',${pt(w)})`) }); return vid.get(key); }, edges = new Map(), faces = [];
+    const edge = (A, B) => { const key = A.ref < B.ref ? A.ref + B.ref : B.ref + A.ref; if (!edges.has(key)) { const d = B.at.map((v, q) => v - A.at[q]); edges.set(key, { from: A.ref, ref: put(`EDGE_CURVE('',${A.ref},${B.ref},${put(`LINE('',${pt(A.at)},${put(`VECTOR('',${dir(d)},${fmt(Math.hypot(...d))})`)})`)},.T.)`) }); } const e = edges.get(key); return put(`ORIENTED_EDGE('',*,*,${e.ref},${e.from === A.ref ? '.T.' : '.F.'})`); };
+    for (let i = 0; i < T.length; i += 3) { const vs = [V(T[i]), V(T[i + 1]), V(T[i + 2])]; if (vs[0] === vs[1] || vs[1] === vs[2] || vs[0] === vs[2]) continue; const u = vs[1].at.map((x, q) => x - vs[0].at[q]), v = vs[2].at.map((x, q) => x - vs[0].at[q]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (Math.hypot(...n) < 1e-9) continue;
+      faces.push(put(`ADVANCED_FACE('',(${put(`FACE_OUTER_BOUND('',${put(`EDGE_LOOP('',(${vs.map((q, k) => edge(q, vs[(k + 1) % 3])).join(',')}))`)},.T.)`)}),${put(`PLANE('',${place(vs[0].at, n, u)})`)},.T.)`)); }
     return put(`MANIFOLD_SOLID_BREP('${esc(p.name)}',${put(`CLOSED_SHELL('',(${faces.join(',')}))`)})`);
   }
 

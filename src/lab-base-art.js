@@ -2,9 +2,9 @@
 // (src/lab-recipe.html) and the sketch pack (src/lab-sketches.html), so a mug, a plush bear or a turntable is drawn the same way in both.
 //   a sketch, a library bag, a library shoe   their own thumbnail, already drawn
 //   a style drawn from its measurements        the flats' own drawing of it (a beanie, a tote, a mug): nothing is kept in a file to go stale
-//   a plush shape                              its front view, drawn from its default pattern (src/lab-plush-views.js)
+//   a plush from the library                   its own picture (src/plush-pictures/); its three views are drawn from its pattern when it is picked
 //   an engineered product                      its starting assembly from the top and the front, as lines (src/lab-assembly.js lineViews)
-// The last two load the pattern and assembly code the first time one is asked for, and not before: a page that never shows them never pays.
+// The last one, and a plush's views, load the pattern and assembly code the first time one is asked for, and not before: a page that never shows them never pays.
 import { renderSvg, defaultParams } from './lab-flats.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,15 +17,17 @@ export function styleThumb(style) {
   return STYLE_ART.get(style);
 }
 
-// a plush shape's views, each a whole SVG: { front, back, side }
+// a plush's views, each a whole SVG: { front, back, side }: one from the library (b.preset), or a fixed body type (b.shape)
 const PLUSH_ART = new Map();
-export async function plushArt(shape) {
-  if (!PLUSH_ART.has(shape)) PLUSH_ART.set(shape, (async () => {
-    const [P, V] = await Promise.all([import('./lab-pattern.js'), import('./lab-plush-views.js')]), views = V.plushViews(P.plushPattern(P.plushDefaults(shape))), out = {};
+export async function plushArt(b) {
+  const k0 = b.preset ? `build:${b.preset}` : b.shape;
+  if (!PLUSH_ART.has(k0)) PLUSH_ART.set(k0, (async () => {
+    const [P, V, K] = await Promise.all([import('./lab-pattern.js'), import('./lab-plush-views.js'), import('./lab-plush-parts.js')]), pat = P.plushPattern(b.preset ? { ...P.plushDefaults('build'), build: K.PLUSH_PRESETS[b.preset].build } : P.plushDefaults(b.shape)), out = {}, views = {};
+    for (const k of ['front', 'back', 'side']) { views[k] = V.plushViews(pat, { px: k === 'front' ? 420 : 240, only: [k] })[k]; await new Promise(r => setTimeout(r, 0)); } // one at a time, so the page answers in between
     for (const k of ['front', 'back', 'side']) { const v = views[k]; if (!v) continue; const b = v.box, pad = .6; out[k] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x0 - pad} ${b.y0 - pad} ${b.x1 - b.x0 + 2 * pad} ${b.y1 - b.y0 + 2 * pad}">${v.svg}</svg>`; }
     return out;
   })());
-  return PLUSH_ART.get(shape);
+  return PLUSH_ART.get(k0);
 }
 
 // an engineered product's starting assembly as a picture: from the top, over from the front, at one scale; each view's size in mm with it
@@ -50,11 +52,12 @@ export function thumbNow(b, sketch = b?.sketch) {
   if (!b) return '';
   if (b.kind === 'bag') return `/lab/bag-templates/thumbs/${b.library}.webp`;
   if (b.kind === 'shoe') return `/lab/footwear-templates/thumbs/${b.library}.webp`;
+  if (b.kind === 'plush' && b.preset) return `/lab/plush-pictures/plush-${b.preset}.webp`;
   if (b.kind === 'plush' || b.kind === 'object') return '';
   return sketch ? `/lab/flat-templates/thumbs/${sketch}.webp` : styleThumb(b.style);
 }
 export async function thumbLater(b) {
-  if (b?.kind === 'plush') return svgUrl((await plushArt(b.shape)).front);
+  if (b?.kind === 'plush') return svgUrl((await plushArt(b)).front);
   if (b?.kind === 'object') return (await objectArt(b.arch)).url;
   return thumbNow(b);
 }
