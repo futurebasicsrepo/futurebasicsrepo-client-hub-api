@@ -20,13 +20,22 @@
   const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.592, haze: 0x9da3b2 }, gold: { file: 'sky-gold.jpg', sunU: 0.598, haze: 0xc9cdd0 }, grey: { file: 'sky-grey.jpg', sunU: 0.47, haze: 0x9a9b9b }, dusk: { file: 'sky-dusk.jpg', sunU: 0.655, haze: 0x6b6784 } }; // gold: a low clear sun (21° up), for the skate run
   // mirror: how sharp the wet road's reflection is (a share of the screen; 0: none)
   const MOST = 2.6e6; // the most points a frame is drawn with: a laptop's whole screen at its full sharpness is five million, more than its graphics chip can keep up with
-  const LEVELS = [{ dpr: 0.75, shadow: 0, post: false, mirror: 0 }, { dpr: 1, shadow: 1024, post: false, mirror: 0.3 }, { dpr: 1.25, shadow: 1024, post: true, mirror: 0.4 }, { dpr: 2, shadow: 2048, post: true, mirror: 0.5 }];
+  const LEVELS = [{ dpr: 0.85, shadow: 0, post: false, mirror: 0 }, { dpr: 1.15, shadow: 1024, post: false, mirror: 0.3 }, { dpr: 1.5, shadow: 1024, post: true, mirror: 0.4 }, { dpr: 2, shadow: 2048, post: true, mirror: 0.5 }];
+
+  // Keeping up. A level is what a run is built with, and it stays: taking shadows or the film away part-way through makes every surface be worked out
+  // again, which is seen as a stutter, and what is left looks like another game. What gives is sharpness, a seventh or so at a time (STEPS).
+  // Only a device that cannot hold twenty-odd frames a second at the last step loses a level.
+  // `capped`: the browser itself gives no more than thirty frames a second (an iPhone in Low Power Mode, a battery saver). That is not a slow phone.
+  const STEPS = [1, 0.86, 0.74, 0.64];
+  // one frame's time, weighed. s: { slow, warm, trim, level }  → '' | 'trim' | 'level': what changed. slow and warm are in ms, so a slow phone is not
+  // made to wait longer for being slow: three seconds to settle, then a little under four of slow frames a step
+  const weigh = (s, ms, capped) => { if (!(ms < 250) || (s.warm += ms) < 3000) return ''; const want = capped || s.trim > 1 ? 43 : 28; s.slow = ms > want ? s.slow + ms : Math.max(0, s.slow - ms * 1.5);
+    if (s.trim < STEPS.length - 1) { if (s.slow > 3700) { s.trim++; s.slow = 0; s.warm = 2000; return 'trim'; } } else if (s.slow > 9000 && s.level > 1) { s.level--; s.slow = s.warm = 0; return 'level'; } return ''; };
 
   // A skate run holds a third more than a race (its people, their skins, the furniture of the street), and a phone's browser closes a page that holds too
-  // much: it reloads it, with nothing said. So on a phone a crowded scene (o.crowded) is drawn a little less sharp, with smaller shadows, softer edges
-  // and no picture larger than it can show.
+  // much: it reloads it, with nothing said. So on a phone no picture in a crowded scene (o.crowded) is larger than it can show. It is drawn as sharp as a race, with the same edges and shadows.
   const hand = () => { try { return window.matchMedia('(pointer: coarse)').matches && Math.min(window.screen.width, window.screen.height) < 600; } catch { return false; } };
-  const LIGHT = { dpr: 1.6, shadow: 1024, samples: 2, picture: 1536 };
+  const LIGHT = { picture: 1536 };
 
   const SKY_VERT = 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }';
   // the sky: a colour for straight up and one for the horizon, a sun (or moon) with its glow, clouds by day, stars by night
@@ -85,6 +94,8 @@
         if (uDrops > 0.0) { vec3 a = drop(vUv, 9.0, uTime), b = drop(vUv + 3.7, 17.0, uTime * 1.3); vec2 o = a.xy * 0.05 + b.xy * 0.028; uv += o * uDrops; wet = clamp(a.z + b.z, 0.0, 1.0) * uDrops; }
         vec2 c = uv - 0.5; float r2 = dot(c, c); vec2 fr = c * r2 * 0.0035; vec3 col = vec3(texture2D(tDiffuse, uv + fr).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - fr).b);
         if (uSpeed > 0.0) { vec2 e = uv - vec2(0.5, 0.56); float amt = uSpeed * 0.03 * smoothstep(0.25, 0.8, length(e)); vec3 s = col; for (int i = 1; i < 5; i++) s += texture2D(tDiffuse, uv - e * amt * (float(i) / 4.0)).rgb; col = s / 5.0; }
+        // drawn at two points to a phone's three, so the edges are brought up a little, and never past what is beside them (no halos)
+        { vec2 px = 1.0 / vec2(textureSize(tDiffuse, 0)); vec3 n = texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb, s = texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb, e = texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb, w = texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb, lo = min(col, min(min(n, s), min(e, w))), hi = max(col, max(max(n, s), max(e, w))); col = clamp(col + (col - (n + s + e + w) * 0.25) * 0.55, lo * 0.94, hi * 1.06); }
         col *= 1.0 + wet * 0.25;
         col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uGrade.x); col = 0.18 * pow(max(col, vec3(0.0)) / 0.18, vec3(uGrade.y)) * uTint;
         col *= 1.0 - uVig * smoothstep(0.35, 1.0, length(vUv - 0.5) * 1.35);
@@ -111,7 +122,7 @@
     scene.fog = th.air ? new T.FogExp2(new T.Color(th.haze ?? low.getHex()), th.air) : new T.Fog(low.clone().lerp(top, 0.25), night ? 300 : 700, night ? 3200 : 6500);
     const hemi = new T.HemisphereLight(th.shade != null ? new T.Color(th.shade) : top.clone().lerp(new T.Color(0xffffff), night ? 0.2 : 0.55), new T.Color(th.ground ?? 0x8a8a84), th.fill ?? (night ? 2.1 : 0.95)); hemi.position.set(0, 0, 1); scene.add(hemi);
     const sun = new T.DirectionalLight(sunCol, th.sunPower ?? (night ? 0.5 : 2.9)); sun.castShadow = true; scene.add(sun); sun.target.userData.hill = 'own'; scene.add(sun.target);
-    sun.shadow.camera.left = -95; sun.shadow.camera.right = 95; sun.shadow.camera.top = 95; sun.shadow.camera.bottom = -95; sun.shadow.camera.near = 20; sun.shadow.camera.far = 700; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.4;
+    const cast = o.crowded ? 72 : 95; /* a skater goes slower than a car: the same map over less ground, so her shadow has edges */ sun.shadow.camera.left = -cast; sun.shadow.camera.right = cast; sun.shadow.camera.top = cast; sun.shadow.camera.bottom = -cast; sun.shadow.camera.near = 20; sun.shadow.camera.far = 700; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.4;
     // what shiny things reflect: the same sky, and at night a few bright signs so the wet road and the paint pick up colour
     const pmrem = new T.PMREMGenerator(renderer), envScene = new T.Scene(), envSky = new T.Mesh(new T.SphereGeometry(900, 32, 16), skyMat()); envScene.add(envSky);
     // On a wet night the paint shows the street: two rows of lamps running away each side, lit fronts below them, black road underneath.
@@ -132,7 +143,10 @@
 
     // ---------- glow and speed blur, when the device can afford them ----------
     let composer = null, bloom = null, final = null, shutter = null, W = 2, H = 2; const vp = new T.Matrix4(), was = new T.Matrix4(); let hadWas = false, storm = null, odd = false;
-    if (PP) { const rt = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: light ? LIGHT.samples : 4 }); rt.depthTexture = new T.DepthTexture(2, 2, T.UnsignedIntType); composer = new PP.EffectComposer(renderer, rt); const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
+    if (PP) { const rt = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, samples: 4 }); rt.depthTexture = new T.DepthTexture(2, 2, T.UnsignedIntType); composer = new PP.EffectComposer(renderer, rt);
+      // the street is always drawn into the second of the two pictures the passes hand to and fro (see render): only that one needs smooth edges and depth,
+      // which are most of what the pair would hold on the graphics chip
+      composer.renderTarget1.samples = 0; composer.renderTarget1.depthBuffer = false; if (composer.renderTarget1.depthTexture) { composer.renderTarget1.depthTexture.dispose(); composer.renderTarget1.depthTexture = null; } const rp = new PP.RenderPass(scene, null); composer.addPass(rp); composer.userData = { rp };
       shutter = new PP.ShaderPass(SHUTTER); shutter.uniforms.uPeak.value = night ? 14 : 2.6; shutter.uniforms.uBack.value = new T.Matrix4(); shutter.uniforms.uWas.value = new T.Matrix4(); shutter.uniforms.uGlow.value = new T.Color(th.sunColor ?? 0xfff1d6).multiplyScalar(night || th.dull ? 0 : 0.12); shutter.uniforms.uSunW.value = sunDir; shutter.uniforms.uEye.value = new T.Vector3(); shutter.uniforms.uThick.value = (th.air || 0.0008) * 1.5; shutter.uniforms.uShade.value = night ? 0.55 : 0.9; { const draw = shutter.render.bind(shutter); shutter.render = (r, write, read, dt, mask) => { shutter.uniforms.tDepth.value = read.depthTexture; draw(r, write, read, dt, mask); }; } composer.addPass(shutter);
       bloom = new PP.UnrealBloomPass(new T.Vector2(2, 2), th.bloom ?? (night ? 0.42 : 0.18), 0.55, night ? 0.9 : 0.96); composer.addPass(bloom); final = new PP.ShaderPass(FINAL); const gr = th.grade || {}; final.uniforms.uGrade.value = new T.Vector2(gr.sat ?? 1, gr.contrast ?? 1); final.uniforms.uTint.value = new T.Color(gr.tint ?? 0xffffff); final.uniforms.uGrain.value = gr.grain ?? 0.02; if (gr.vignette != null) final.uniforms.uVig.value = gr.vignette; composer.addPass(final); composer.addPass(new PP.OutputPass()); }
     // what moves with the camera is marked, so the shutter leaves it sharp. Only while there is a shutter: with the film off (a slower device)
@@ -140,10 +154,10 @@
     const steady = root => root.traverse(x => { if (!x.isMesh) return; for (const m of [].concat(x.material)) { if (m.userData.fbSteady || m.transparent) continue; m.userData.fbSteady = true; const f = m.onBeforeCompile, k = m.customProgramCacheKey ? m.customProgramCacheKey.call(m) : ''; m.onBeforeCompile = function (sh, r) { if (f) f.call(this, sh, r); sh.uniforms.uFbMark = mark; sh.fragmentShader = 'uniform float uFbMark;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = uFbMark;'); }; m.customProgramCacheKey = () => k + '|steady'; m.needsUpdate = true; } });
 
     // ---------- keeping the frame rate ----------
-    const pinned = Number.isInteger(o.quality) ? clamp(o.quality, 0, LEVELS.length - 1) : null; let level = pinned ?? Math.min(LEVELS.length - 1, o.most ?? 9), slow = 0, warm = 0, lastFrame = 0, down = false, lost = false;
+    const pinned = Number.isInteger(o.quality) ? clamp(o.quality, 0, LEVELS.length - 1) : null; const keep = { slow: 0, warm: 0, trim: 0, level: pinned ?? Math.min(LEVELS.length - 1, o.most ?? 9) }; let level = keep.level, capped = (o.pace || 0) > 28, asked = capped, hold = 0, held = [], lastFrame = 0, down = false, lost = false;
     // the picture taken away by the browser, and given back (game.js waits meanwhile): what was drawn once, for things to reflect, is drawn again
-    canvas.addEventListener('webglcontextlost', () => { lost = true; }); canvas.addEventListener('webglcontextrestored', () => { lost = false; if (pinned == null && level > 0) level--; relight(); down = true; lastFrame = 0; });
-    const apply = () => { rich.value = level > 0 ? 1 : 0; const q = light ? { ...LEVELS[level], shadow: Math.min(LEVELS[level].shadow, LIGHT.shadow) } : LEVELS[level], dpr = Math.max(0.6, Math.min(window.devicePixelRatio || 1, wet ? Math.min(q.dpr, 1.6) : light ? Math.min(q.dpr, LIGHT.dpr) : q.dpr, Math.sqrt(MOST / (W * H)))); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.resolution.set(W * dpr / 2, H * dpr / 2); shutter.uniforms.uAspect.value = W / H; final.uniforms.uAspect.value = H / W; } hadWas = false;
+    canvas.addEventListener('webglcontextlost', () => { lost = true; }); canvas.addEventListener('webglcontextrestored', () => { lost = false; if (pinned == null && level > 1) keep.level = --level; relight(); down = true; lastFrame = 0; });
+    const apply = () => { rich.value = level > 0 ? 1 : 0; const q = LEVELS[level], dpr = Math.max(0.6, STEPS[keep.trim] * Math.min(window.devicePixelRatio || 1, wet ? Math.min(q.dpr, 1.7) : q.dpr, Math.sqrt(MOST / (W * H)))); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); if (composer) { composer.setPixelRatio(dpr); composer.setSize(W, H); bloom.resolution.set(W * dpr / 2, H * dpr / 2); shutter.uniforms.uAspect.value = W / H; final.uniforms.uAspect.value = H / W; } hadWas = false;
       sun.castShadow = q.shadow > 0; if (q.shadow && sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } };
     // ---------- smoke off the tyres, dust off the kerb, sparks off the wall: a small pool of sprites, used again and again ----------
     const puff = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 34; i++) { const a = i * 2.4, d = 32 * Math.sqrt(i / 34), r = 13 + (i * 7 % 11), x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, `rgba(255,255,255,${0.16 + (i * 5 % 7) * 0.03})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); } return new T.CanvasTexture(c); })();
@@ -154,20 +168,23 @@
       steam(x, y, z, k) { emit(x + (Math.random() - 0.5) * 0.5, y + (Math.random() - 0.5) * 0.5, z, { life: 1.0 + k * 0.5, vz: 1.5, s0: 0.35, s1: 1.6 + k * 1.6, a: (night ? 0.16 : 0.22) + k * 0.2, color: k > 0.7 ? 0x3c3c40 : k > 0.45 ? 0x8d8f94 : 0xdcdee2 }); }, // out of a bent nose: white at first, black when it is bad
       sparks(x, y, dx, dy, n = 9) { for (let i = 0; i < n; i++) emit(x, y, 0.15 + Math.random() * 0.4, { life: 0.32 + Math.random() * 0.2, vx: dx * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vy: dy * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vz: 2 + Math.random() * 4, g: 14, s0: 0.10, s1: 0.03, a: 1, color: 0xffa040, add: true }); },
       update(dt) { for (const b of bits) { if (b.life <= 0) continue; b.life -= dt; if (b.life <= 0) { b.sp.visible = false; continue; } const t = 1 - b.life / b.span, k = b.s0 + (b.s1 - b.s0) * t; b.vz -= b.g * dt; b.sp.position.x += b.vx * dt; b.sp.position.y += b.vy * dt; b.sp.position.z = Math.max(floor - 0.6, b.sp.position.z + b.vz * dt); b.sp.scale.set(k, k, 1); b.o = b.sp.material.opacity = b.a * (1 - t) * (t < 0.1 ? t * 10 : 1); } } };
-    const stage = { scene, renderer, sun, night, wet, theme: th, fx, steady, sunDir, dull: Boolean(th.dull), set storm(x) { storm = x; }, get storm() { return storm; }, cut() { hadWas = false; }, assets: o.assets || '', get level() { return level; }, get lost() { return lost; },
+    const stage = { scene, renderer, sun, night, wet, theme: th, fx, steady, sunDir, dull: Boolean(th.dull), set storm(x) { storm = x; }, get storm() { return storm; }, cut() { hadWas = false; }, assets: o.assets || '', get level() { return level; }, get trim() { return keep.trim; }, get capped() { return capped; }, get lost() { return lost; },
       resize(w, h) { W = Math.max(2, w); H = Math.max(2, h); apply(); },
       // the sun's shadows are drawn only round the car, so the light is carried along with it
       follow(x, y, z = 0) { floor = z; sun.target.position.set(x, y, z); sun.position.set(x + sunDir.x * 320, y + sunDir.y * 320, z + sunDir.z * 320); },
-      render(camera, f) { if (lost) return; const now = performance.now(); if (down) { down = false; apply(); } // a change of size wipes the canvas, so it is made before a frame is drawn, never after
+      render(camera, f) { if (lost) return; const now = performance.now();
+        if (hold) { held.push(now - lastFrame); lastFrame = now; if (--hold) return; const h = held.slice(2); capped = Math.min(...h) > 28; keep.slow = 0; } // (below) asked to wait: how fast do frames come with nothing drawn?
+        if (down) { down = false; apply(); } // a change of size wipes the canvas, so it is made before a frame is drawn, never after
         sky.position.copy(camera.position); sky.material.uniforms.uTime.value = now / 1000;
-        const q = LEVELS[level]; f = f || {}; if (storm && (level > 1 || (odd = !odd))) storm.mirror(renderer, scene, camera, q.mirror); // on a slower device the road's reflection is redrawn every other frame
+        const q = LEVELS[level]; f = f || {}; if (storm && ((level > 1 && keep.trim < 2) || (odd = !odd))) storm.mirror(renderer, scene, camera, q.mirror); // on a slower device the road's reflection is redrawn every other frame
         mark.value = composer && q.post ? 0 : 1;
         if (composer && q.post) { composer.userData.rp.camera = camera; const u = shutter.uniforms; camera.updateMatrixWorld(); vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert());
           // the shutter is open for an eightieth of a second, whatever the device's own frame rate is (f.dt: how much time the drawn movement covers)
           const gap = Math.max(4, f.dt ? f.dt * 1000 : now - (lastFrame || now - 16)); u.uBack.value.copy(vp).invert(); u.uWas.value.copy(was); u.uOpen.value = hadWas ? Math.min(1.6, 12.5 / gap) : 0; was.copy(vp); hadWas = true; u.uNear.value = camera.near; u.uTan.value = Math.tan((camera.fov || 50) * Math.PI / 360) / (camera.zoom || 1); u.uEye.value.setFromMatrixPosition(camera.matrixWorld); u.uFar.value = camera.far; u.uFocus.value = f.focus || 10; u.uLens.value = f.lens || 0;
-          final.uniforms.uSpeed.value = clamp(f.speed || 0, 0, 1); final.uniforms.uTime.value = (now / 1000) % 1000; final.uniforms.uDrops.value = f.drops || 0; composer.render(); } else renderer.render(scene, camera);
-        // a frame that takes too long, for a couple of seconds running, gives up one step of detail (never while pinned)
-        if (pinned == null && lastFrame) { const ms = now - lastFrame; if (++warm > 60 && ms < 1500) { slow = ms > 60 ? slow + 4 : ms > 26 ? slow + 1 : Math.max(0, slow - 2); if (slow > 100 && level > 0) { level--; slow = 0; warm = 20; down = true; } } } lastFrame = now; },
+          final.uniforms.uSpeed.value = clamp(f.speed || 0, 0, 1); final.uniforms.uTime.value = (now / 1000) % 1000; final.uniforms.uDrops.value = f.drops || 0; composer.readBuffer = composer.renderTarget2; composer.writeBuffer = composer.renderTarget1; composer.render(); } else renderer.render(scene, camera);
+        // frames that come too slowly for a few seconds running ease the sharpness a step (never while pinned). Before the first step the game holds the
+        // picture for a tenth of a second or two and counts: if frames come no faster with nothing to draw, it is the browser that is holding them back
+        if (pinned == null && lastFrame) { const ms = now - lastFrame; if (!asked && keep.slow > 3500 && ms > 28 && ms < 38) { asked = true; hold = 7; held = []; } else if (weigh(keep, ms, capped)) { level = keep.level; down = true; } } lastFrame = now; },
       dispose() { if (storm) storm.dispose(); renderer.dispose(); if (composer) composer.dispose(); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'emissiveMap', 'roughnessMap', 'alphaMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); if (scene.environment) scene.environment.dispose(); } };
     return stage;
   }
@@ -295,5 +312,5 @@
     return { start };
   }
 
-  window.FBLook = { create, hand, road, LEVELS, standSpot };
+  window.FBLook = { create, hand, road, LEVELS, STEPS, weigh, standSpot };
 })();
