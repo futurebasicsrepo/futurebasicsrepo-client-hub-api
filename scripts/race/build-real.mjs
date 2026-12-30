@@ -211,10 +211,14 @@ for (const e of (roadData && roadData.elements) || []) { const t = e.tags || {},
 
 // ---------- the ground, photographed from the air ----------
 const la = circuit.points.map(p => p[0]), lo = circuit.points.map(p => p[1]), PAD = 520, S = Math.min(...la) - PAD / 110540, N = Math.max(...la) + PAD / 110540, W = Math.min(...lo) - PAD / (111320 * k), E = Math.max(...lo) + PAD / (111320 * k);
-const [gx0, gy0] = XY(S, W), [gx1, gy1] = XY(N, E), BIG = 2560, tall = Math.round(BIG * (gy1 - gy0) / (gx1 - gx0)), bigFile = new URL(`../../src/race/real/${ID}-ground.jpg`, import.meta.url), smallFile = new URL(`../../src/race/real/${ID}-ground-small.jpg`, import.meta.url);
+const [gx0, ay0] = XY(S, W), [gx1, ay1] = XY(N, E), BIG = 2560, tall = Math.round(BIG * (ay1 - ay0) / (gx1 - gx0));
+// The picture is asked for in degrees, and the service keeps its dots square in degrees: it widens the box north and south to do it. So the box is
+// widened here first, and what is written down is the ground the picture really covers. (It used to say the narrower box, and the streets in the
+// photograph lay up to 130 m from the streets on the plan.)
+const halfDeg = (E - W) * tall / BIG / 2, midDeg = (S + N) / 2, S2 = midDeg - halfDeg, N2 = midDeg + halfDeg, gy0 = XY(S2, W)[1], gy1 = XY(N2, E)[1], bigFile = new URL(`../../src/race/real/${ID}-ground.jpg`, import.meta.url), smallFile = new URL(`../../src/race/real/${ID}-ground-small.jpg`, import.meta.url);
 let ground = null;
 if (GROUND && PHOTOGRAPHED.includes(CITY)) {
-  const url = `https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox=${W.toFixed(6)},${S.toFixed(6)},${E.toFixed(6)},${N.toFixed(6)}&bboxSR=4326&imageSR=4326&size=${BIG},${tall}&format=jpg&f=image`;
+  const url = `https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox=${W.toFixed(6)},${S2.toFixed(6)},${E.toFixed(6)},${N2.toFixed(6)}&bboxSR=4326&imageSR=4326&size=${BIG},${tall}&format=jpg&f=image`;
   let photo = null; // the imagery server times out now and then: ask up to four times
   for (let go = 0; go < 4 && !photo; go++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(170000) }); if (r.ok && /image/.test(r.headers.get('content-type') || '')) photo = Buffer.from(await r.arrayBuffer()); else console.error(`ground photo: ${r.status}, asking again`); } catch (e) { console.error(`ground photo: ${e.message}, asking again`); } if (!photo) await new Promise(ok => setTimeout(ok, 4000)); }
   if (!photo) throw new Error('the ground photo did not come');

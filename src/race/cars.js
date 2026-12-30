@@ -181,9 +181,9 @@
     { const rack = g.userData.rack; if (rack) fuse(rack); fuse(body, rack ? new Set([rack]) : null); for (const w of wheels) fuse(w.spin); }
 
     // what moves: the wheels turn with the road and the front pair steer; the body leans out of a corner and dips under braking
-    let lean = 0, dip = 0, turn = 0, glow = 0, clock = Math.random();
+    const give = race ? 0.02 : 0.055; let lean = 0, dip = 0, turn = 0, glow = 0, clock = Math.random(); // give: how far it leans, a racer hardly at all
     g.userData.update = (dt, s) => { const v = s.v || 0, st = clamp(s.steer || 0, -1, 1), k = Math.min(1, dt * 8);
-      turn = lerp(turn, st * 0.3 * clamp(1.2 - v / 90, 0.25, 1), k); lean = lerp(lean, -st * clamp(v / 60, 0, 1) * 0.05, k); dip = lerp(dip, s.braking ? 0.022 : -0.004 * clamp(v / 40, 0, 1), k);
+      turn = lerp(turn, st * 0.3 * clamp(1.2 - v / 90, 0.25, 1), k); lean = lerp(lean, s.lat !== undefined ? -s.lat * give * 1.3 : st * clamp(v / 60, 0, 1) * 0.05, k); dip = lerp(dip, s.load !== undefined ? -s.load * (s.load < 0 ? 0.036 : 0.026) * (give / 0.05) : s.braking ? 0.022 : -0.004 * clamp(v / 40, 0, 1), k); /* the driver's own car says where its weight is */
       for (const w of wheels) { w.spin.rotation.y += v / w.r * dt; if (w.steer) w.pivot.rotation.z = turn; }
       body.rotation.x = lean; body.rotation.y = dip;
       if (g.userData.rack) g.userData.rack.rotation.x = -turn * 4;
