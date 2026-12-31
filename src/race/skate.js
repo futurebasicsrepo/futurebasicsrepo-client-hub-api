@@ -202,7 +202,7 @@
       open0 = lerp(open0, slide || bailed ? 0.05 : pushing ? 0.5 : air ? 0.4 : grind ? 0.42 : 0.5, Math.min(1, dt * 8)); pose.open = open0;
       const k = Math.min(1, dt * (fr ? 24 : shook > 0.1 || me.slide ? 17 : flip || bailed || (air && at < 0.2) ? 20 : pushing ? 16 : 12)); for (const key of Object.keys(now)) now[key].lerp(want[key], k);
       // the limbs: the real figure's skeleton when it is worn, the jointed one until then
-      if (rig) rig(); else {
+      if (rig) { rig(); if (suit) suit.set({ wind: clamp(((me && me.v) || 0) / 13, 0, 1), left: knees[0], right: knees[1], t }); } else {
       hpF.copy(now.hip).x += 0.1; hpB.copy(now.hip).x -= 0.1; sF.copy(now.neck); sF.x += 0.18; sF.z -= 0.04; sB.copy(now.neck); sB.x -= 0.18; sB.z -= 0.04;
       bend(hpF, now.fF, A, B, hintF, kF); bend(hpB, now.fB, A, B, hintB, kB); bend(sF, now.hF, U, F, hintE, eF); bend(sB, now.hB, U, F, hintE, eB);
       between(parts.thF, hpF, kF); between(parts.shF, kF, now.fF); between(parts.thB, hpB, kB); between(parts.shB, kB, now.fB); between(parts.uaF, sF, eF); between(parts.faF, eF, now.hF); between(parts.uaB, sB, eB); between(parts.faB, eB, now.hB);
@@ -232,11 +232,11 @@
     // The same hips, neck, feet and hands are asked for; here the thigh, shin and arm bones are turned to reach them, the spine leans
     // and opens towards the way she is going, and the head turns to look down the road. Lengths and the standing pose are read from
     // the model, so another model with the same bone names can be swapped in.
-    let rig = null;
+    let rig = null, suit = null; const knees = [0.3, 0.3]; // suit: her clothes as cloth (gear.js); knees: how far each is bent
     function wear(gltf) {
       try {
         const sc = gltf && gltf.scene, wrap = new T.Group(), B = {}; if (!sc) return false; wrap.rotation.x = Math.PI / 2; wrap.add(sc);
-        sc.traverse(n => { if (n.isBone) B[n.name] = n; if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; const m = n.material; if (m && m.name === 'outfit') window.FBGear.loosen(T, n); if (m && m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; } if (m && m.name === 'skin') m.color.setRGB(0.8, 0.66, 0.57); /* the stock skin is pale; out of doors it is warmer */ } });
+        sc.traverse(n => { if (n.isBone) B[n.name] = n; if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; const m = n.material; if (m && m.name === 'outfit') { window.FBGear.loosen(T, n); suit = window.FBGear.cloth(T, n); } if (m && m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; } if (m && m.name === 'skin') m.color.setRGB(0.8, 0.66, 0.57); /* the stock skin is pale; out of doors it is warmer */ } });
         if (BONES.some(n => !B[n])) return false;
         // the model is shared between runs: its bones go back to how they were made before anything is measured
         const made = gltf.userData.made || (gltf.userData.made = Object.fromEntries(Object.entries(B).map(([n, b]) => [n, [b.position.clone(), b.quaternion.clone()]])));
@@ -283,6 +283,7 @@
           const flat = down < 0.4, yF = 0.50 + 0.35 * push, yB = 1.45 * push;
           goal.copy(now.fF); goal.z += rise; goal.y += 0.06; goal.applyMatrix4(toA); limb('thigh_l', 'calf_l', 'foot_l', TH, SH, kn.copy(kneeF).applyAxisAngle(upA, open), flat ? foot.setFromAxisAngle(upA, yF).multiply(R.foot_l.q) : null);
           goal.copy(now.fB); goal.z += rise; goal.y += 0.06 * (1 - push); goal.applyMatrix4(toA); limb('thigh_r', 'calf_r', 'foot_r', TH, SH, kn.copy(kneeB).applyAxisAngle(upA, open), flat ? foot.setFromAxisAngle(upA, yB).multiply(R.foot_r.q) : null);
+          for (const [i, s] of ['l', 'r'].entries()) knees[i] = clamp((1 - low.subVectors(W['foot_' + s].p, W['thigh_' + s].p).length() / (TH + SH)) * 2.6, 0, 1);
           // never under the road: whatever of her is lowest (a hand, her head, a hip) rests on it
           let under = 0; if (down > 0.02) for (const [name, pad] of PADS) { const z = low.copy(W[name].p).applyMatrix4(fromA).z - pad + 0.02; if (z < under) under = z; } pose.lift = -under; pose.pads = down > 0.02 ? (pose.kept ||= PADS.map(([n, r]) => [V(0, 0, 0), r])) : null; if (pose.pads) PADS.forEach(([name], i) => pose.pads[i][0].copy(W[name].p).applyMatrix4(fromA));
         };

@@ -10,7 +10,7 @@
  *
  *   FBChart.create({ $, hud, T, scene, c, track, course, real, at, ground, marks, flights, places, buzz, hold(on), title }) →
  *     { tick(me, now), open(), close(), pick(id), get dest() }
- *   places() → [{ id, face: 'talk' | 'soccer' | 'hoops' | 'bar' | 'bag' | 'star' | 'car', name, sub, x, y, s, open }], s: metres along the course; open: it can be gone to now
+ *   places() → [{ id, face: 'talk' | 'soccer' | 'hoops' | 'bar' | 'bag' | 'star' | 'car' | 'patrol', name, sub, x, y, s, open }], s: metres along the course; open: it can be gone to now; passing: shown on the map, and not in the list of where to go
  */
 (function () {
   'use strict';
@@ -18,12 +18,13 @@
   const INK = '#17171a', GOLD = '#f6c343', C = { ground: '#24272b', park: '#2d4a34', water: '#22506a', block: '#3a3f46', edge: '#4a5058', road: '#5d646d', main: '#9aa1aa' };
   // the little pictures on the pins, each in a circle of radius r at (x, y)
   function face(g, kind, x, y, r, on = true) {
-    g.save(); g.translate(x, y); g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = on ? GOLD : '#8b9098'; g.fill(); g.lineWidth = r * 0.16; g.strokeStyle = INK; g.stroke(); const k = r / 12; g.scale(k, k); g.fillStyle = g.strokeStyle = INK; g.lineWidth = 1.4; g.lineCap = 'round';
+    g.save(); g.translate(x, y); g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = kind === 'patrol' ? '#e5383b' : on ? GOLD : '#8b9098'; g.fill(); g.lineWidth = r * 0.16; g.strokeStyle = INK; g.stroke(); const k = r / 12; g.scale(k, k); g.fillStyle = g.strokeStyle = INK; g.lineWidth = 1.4; g.lineCap = 'round';
     if (kind === 'talk') { g.beginPath(); g.moveTo(-6, -5); g.lineTo(6, -5); g.lineTo(6, 3); g.lineTo(-1, 3); g.lineTo(-4, 6.5); g.lineTo(-4, 3); g.lineTo(-6, 3); g.closePath(); g.fill(); g.fillStyle = on ? GOLD : '#8b9098'; for (const q of [-3, 0, 3]) { g.beginPath(); g.arc(q, -1, 1, 0, TAU); g.fill(); } }
     else if (kind === 'soccer') { g.beginPath(); g.arc(0, 0, 6.6, 0, TAU); g.fillStyle = '#fff'; g.fill(); g.stroke(); g.fillStyle = INK; g.beginPath(); for (let i = 0; i < 5; i++) g.lineTo(2.7 * Math.sin(i * TAU / 5), -2.7 * Math.cos(i * TAU / 5)); g.fill(); for (let i = 0; i < 5; i++) { const a = i * TAU / 5; g.beginPath(); g.moveTo(2.7 * Math.sin(a), -2.7 * Math.cos(a)); g.lineTo(6.2 * Math.sin(a), -6.2 * Math.cos(a)); g.stroke(); } }
     else if (kind === 'hoops') { g.beginPath(); g.arc(0, 0, 6.6, 0, TAU); g.fillStyle = '#e07b39'; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-6.6, 0); g.lineTo(6.6, 0); g.moveTo(0, -6.6); g.lineTo(0, 6.6); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.arc(s * 8.4, 0, 5.6, s > 0 ? 2.25 : -0.9, s > 0 ? 4.03 : 0.9); g.stroke(); } }
     else if (kind === 'bar') { g.beginPath(); g.moveTo(-5, -5); g.lineTo(3.5, -5); g.lineTo(2.6, 6.5); g.lineTo(-4.1, 6.5); g.closePath(); g.fill(); g.beginPath(); g.arc(4, 0, 2.6, -Math.PI / 2, Math.PI / 2); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(-3, -5, 2, 0, TAU); g.arc(0, -5.6, 2.3, 0, TAU); g.arc(2.6, -5, 1.8, 0, TAU); g.fill(); }
     else if (kind === 'star') { g.beginPath(); for (let i = 0; i < 10; i++) { const q = i % 2 ? 3.2 : 7.6, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(q * Math.cos(a), q * Math.sin(a)); } g.fill(); }
+    else if (kind === 'patrol') { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(-6.4, 3); g.lineTo(-5.4, -0.8); g.lineTo(-3, -1.4); g.lineTo(-1.4, -4); g.lineTo(2.8, -4); g.lineTo(4.4, -1.4); g.lineTo(6.4, -0.6); g.lineTo(6.4, 3); g.fill(); g.fillStyle = '#1f5bff'; g.fillRect(-1, -6.8, 3.4, 2.2); }
     else if (kind === 'car') { g.beginPath(); g.moveTo(-7, 3); g.lineTo(-6, -1); g.lineTo(-3.4, -1.6); g.lineTo(-1.6, -4.6); g.lineTo(3, -4.6); g.lineTo(4.8, -1.6); g.lineTo(7, -0.8); g.lineTo(7, 3); g.fill(); for (const q of [-3.6, 3.8]) { g.beginPath(); g.arc(q, 3.4, 2, 0, TAU); g.fill(); } }
     else { g.fillRect(-5, -2.5, 10, 8.5); g.beginPath(); g.arc(0, -2.5, 3, Math.PI, 0); g.stroke(); }
     g.restore();
@@ -68,7 +69,7 @@
       pg.font = '600 11px "Space Grotesk",Arial,sans-serif'; pg.textAlign = 'center'; for (const m of o.marks || []) { if (!m.call || m.minor) continue; const [a, b] = put(m.x, m.y); if (a < -40 || a > w + 40 || b < 60 || b > h) continue; pg.lineWidth = 3.5; pg.strokeStyle = 'rgba(20,20,22,.85)'; pg.lineJoin = 'round'; pg.strokeText(m.name, a, b); pg.fillStyle = '#d5dae0'; pg.fillText(m.name, a, b); }
       for (const p of o.places()) { const [a, b] = put(p.x, p.y), on = shown && shown.id === p.id; face(pg, p.face, a, b, on ? 19 : 15, p.open); if (on) { pg.beginPath(); pg.arc(a, b, 25, 0, TAU); pg.lineWidth = 2.5; pg.strokeStyle = '#fff'; pg.stroke(); } }
       const [a, b] = put(me.x, me.y); arrow(pg, a, b, 12, Math.PI / 2 - me.dir); }
-    function fill() { const all = o.places().map(p => ({ ...p, d: way(me, p).d })).sort((a, b) => b.open - a.open || a.d - b.d); list.innerHTML = '<p>Where to?</p>'; for (const p of all) { const e = o.$(`<button ${p.open ? '' : 'disabled'} class="${shown && shown.id === p.id ? 'on' : ''}"><canvas width="72" height="72"></canvas><span><b></b><small></small></span><i></i></button>`); face(e.querySelector('canvas').getContext('2d'), p.face, 36, 36, 30, p.open); e.querySelector('b').textContent = p.name; e.querySelector('small').textContent = p.sub; e.querySelector('i').textContent = p.open ? feet(p.d) : 'Done'; e.onclick = () => { if (shown && shown.id === p.id) { chosen = null; api.close(); return; } api.pick(p.id); api.close(); }; list.append(e); } }
+    function fill() { const all = o.places().filter(p => !p.passing).map(p => ({ ...p, d: way(me, p).d })).sort((a, b) => b.open - a.open || a.d - b.d); list.innerHTML = '<p>Where to?</p>'; for (const p of all) { const e = o.$(`<button ${p.open ? '' : 'disabled'} class="${shown && shown.id === p.id ? 'on' : ''}"><canvas width="72" height="72"></canvas><span><b></b><small></small></span><i></i></button>`); face(e.querySelector('canvas').getContext('2d'), p.face, 36, 36, 30, p.open); e.querySelector('b').textContent = p.name; e.querySelector('small').textContent = p.sub; e.querySelector('i').textContent = p.open ? feet(p.d) : 'Done'; e.onclick = () => { if (shown && shown.id === p.id) { chosen = null; api.close(); return; } api.pick(p.id); api.close(); }; list.append(e); } }
     const refresh = () => { shown = target(); route = shown ? way(me, shown) : null; };
     const api = {
       // the same map on a screen in a car (cabin.js): the box it is drawn in, and which way the car faces

@@ -161,9 +161,9 @@ if (ARGS.includes('--fronts')) { const { execFileSync } = await import('node:chi
 // asphalt and concrete pavers, each with the map of its surface relief. The numbers the game needs about the sky (where its sun is, the
 // colour of its haze) are printed, and kept in src/race/look.js.
 if (ARGS.includes('--surfaces')) { const PH = 'https://dl.polyhaven.org/file/ph-assets/', real = name => new URL(`../../src/race/real/${name}`, import.meta.url), get = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(280000) }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return Buffer.from(await r.arrayBuffer()); };
-  // four skies: the middle of a bright day, a low clear sun, a grey day, and just after sunset
-  for (const [name, id] of [['sky-day', 'kloofendal_48d_partly_cloudy_puresky'], ['sky-gold', 'syferfontein_18d_clear_puresky'], ['sky-grey', 'overcast_soil_puresky'], ['sky-dusk', 'belfast_sunset_puresky']]) { const sky = await get(PH + `HDRIs/extra/Tonemapped%20JPG/${id}.jpg`);
-    writeFileSync(real(`${name}.jpg`), await sharp(sky).resize(2048, 1024).jpeg({ quality: 82, mozjpeg: true }).toBuffer());
+  // four skies: the middle of a bright day, a low sun among lit clouds, a grey day, and just after sunset
+  for (const [name, id] of [['sky-day', 'kloofendal_48d_partly_cloudy_puresky'], ['sky-gold', 'kloppenheim_06_puresky'], ['sky-grey', 'overcast_soil_puresky'], ['sky-dusk', 'belfast_sunset_puresky']]) { const sky = await get(PH + `HDRIs/extra/Tonemapped%20JPG/${id}.jpg`);
+    writeFileSync(real(`${name}.jpg`), await sharp(await sharp(sky).resize(3072, 1536).toBuffer()).extract({ left: 0, top: 0, width: 3072, height: 768 }) /* what is over the horizon: the rest is never seen */.jpeg({ quality: 84, mozjpeg: true }).toBuffer());
     const small = await sharp(sky).resize(720, 360).blur(3).greyscale().raw().toBuffer(); let at = 0; for (let i = 0; i < small.length; i++) if (small[i] > small[at]) at = i;
     const band = await sharp(await sharp(sky).resize(1024, 512).extract({ left: 0, top: 236, width: 1024, height: 14 }).toBuffer()).stats();
     console.log(`${name}.jpg: sun at u ${(((at % 720) + 0.5) / 720).toFixed(3)}, ${(90 - (Math.floor(at / 720) + 0.5) / 360 * 180).toFixed(1)}° up; haze #${band.channels.slice(0, 3).map(c => Math.round(c.mean).toString(16).padStart(2, '0')).join('')}`); }

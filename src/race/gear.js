@@ -6,6 +6,8 @@
  *   FBGear.board(T, { art }) → a street deck: seven plies, pressed with a dish across it and a kick at each end, round at the nose and tail, grip on
  *       top and the graphic beneath, with trucks, bolts, bushings and round-edged wheels. x along it, z up, its wheels on z = 0.
  *   FBGear.loosen(T, mesh) → a figure's clothes, eased off the body
+ *   FBGear.cloth(T, mesh) → those clothes as cloth: creases where a body bends, deeper the more it is bent, and an edge that the wind gets under.
+ *       → { set({ wind, left, right, t }) }: how hard it blows (0 to 1), how far each knee is bent (0 to 1), and the time
  */
 (function () {
   'use strict';
@@ -84,5 +86,53 @@
     for (let i = 0; i < p.count; i++) { out[i * 3] = p.getX(i) + n.getX(i) * k; out[i * 3 + 1] = p.getY(i) + n.getY(i) * k; out[i * 3 + 2] = p.getZ(i) + n.getZ(i) * k; } g.setAttribute('position', new T.BufferAttribute(out, 3));
   }
 
-  window.FBGear = { lid, board, loosen, half, lift, LONG, WIDE, UNDER: HIGH - PLY };
+  // ---------- cloth ----------
+  // Worked out on the clothes as they were cut, before the body in them moves: `vCut` is where a point is on the suit, in metres (0 at the cuffs, 1.45 at the
+  // collar, x to the wearer's left). Creases gather at the knees, the hips, the waist and the elbows, and stack over the shoes; the tee hangs in long soft
+  // folds. Each has a lit side and a dark bottom. The wind gets under the tail of the tee and the legs of the trousers.
+  const CREASE = `
+    varying vec3 vCut; uniform vec4 uCloth; uniform float uBaggy;
+    float ch(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+    float cn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(ch(i), ch(i + vec3(1,0,0)), f.x), mix(ch(i + vec3(0,1,0)), ch(i + vec3(1,1,0)), f.x), f.y), mix(mix(ch(i + vec3(0,0,1)), ch(i + vec3(1,0,1)), f.x), mix(ch(i + vec3(0,1,1)), ch(i + vec3(1,1,1)), f.x), f.y), f.z); }
+    float cr(float n){ n = 1.0 - abs(n * 2.0 - 1.0); return n * n; }   // a crease: a sharp line with soft banks
+    float around(float y, float at, float wide){ float d = (y - at) / wide; return exp(-d * d); }
+    float folds(vec3 p){ float side = sign(p.x), leg = 1.0 - smoothstep(0.84, 0.90, p.y), bent = side > 0.0 ? uCloth.y : uCloth.z, lean = p.z * 9.0 * side;
+      float knee = around(p.y, 0.43, 0.13) * (0.30 + 0.95 * bent), hip = around(p.y, 0.74, 0.10) * (0.30 + 0.70 * max(uCloth.y, uCloth.z)), cuff = around(p.y, 0.03, 0.11) * 0.95;
+      float h = 0.0;
+      if (leg > 0.0) { if (knee > 0.04) h += leg * knee * cr(cn(vec3(p.x * 7.0, p.y * 27.0 + lean * 1.6, p.z * 7.0 + 3.0)));
+        if (hip > 0.04) h += leg * hip * cr(cn(vec3(p.x * 9.0 + 5.0, p.y * 17.0 - abs(p.x) * 34.0, p.z * 6.0)));
+        if (cuff > 0.04) h += leg * cuff * cr(cn(vec3(p.x * 6.0, p.y * 38.0 + lean * 0.8 + 9.0, p.z * 6.0)));
+        h += leg * 0.34 * cr(cn(vec3(p.x * 13.0, p.y * 3.6 + 2.0, p.z * 13.0))); }
+      if (leg < 1.0) { float arm = smoothstep(0.17, 0.23, abs(p.x)), tail = around(p.y, 0.93, 0.13); float tee = 1.0 - leg, pit = around(abs(p.x), 0.19, 0.045);
+        if (arm < 0.96) h += tee * (1.0 - arm) * (0.42 + 0.35 * tail) * cr(cn(vec3(p.x * 11.0, p.y * 5.5 - p.x * 7.0 * side, p.z * 10.0 + 6.0)));
+        if (tail > 0.04) h += tee * tail * 0.55 * cr(cn(vec3(p.x * 8.0, p.y * 25.0 + p.x * 16.0, p.z * 8.0)));
+        if (pit > 0.04) h += tee * pit * 0.75 * cr(cn(vec3(p.x * 30.0 * side + p.y * 12.0, p.y * 11.0, p.z * 9.0)));
+        if (arm > 0.04) h += tee * arm * 0.45 * cr(cn(vec3(p.x * 24.0, p.y * 9.0, p.z * 14.0))); }
+      return h; }`;
+  const cut = new WeakMap();
+  function cloth(T, mesh, o = {}) {
+    const mat = mesh.material, g = mesh.geometry; if (!mat || !g || !g.attributes.position) return null; if (cut.has(mat)) return cut.get(mat);
+    g.computeBoundingBox(); const b = g.boundingBox, k = 1.45 / Math.max(1e-6, b.max.y - b.min.y), U = { uCloth: { value: new T.Vector4(0, 0.3, 0.3, 0) }, uCutK: { value: k }, uCutAt: { value: new T.Vector3((b.max.x + b.min.x) / 2, b.min.y, (b.max.z + b.min.z) / 2) }, uBaggy: { value: o.baggy ?? 1 } };
+    const was = mat.onBeforeCompile, key = mat.customProgramCacheKey ? mat.customProgramCacheKey.call(mat) : '';
+    mat.onBeforeCompile = function (sh, r) { if (was) was.call(this, sh, r); Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'varying vec3 vCut; uniform vec4 uCloth; uniform float uCutK, uBaggy; uniform vec3 uCutAt;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vCut = (position - uCutAt) * uCutK;
+        { float y = vCut.y, leg = 1.0 - smoothstep(0.80, 0.86, y), calf = leg * smoothstep(0.62, 0.20, y), tail = (1.0 - leg) * smoothstep(1.12, 0.90, y) * (1.0 - smoothstep(0.15, 0.20, abs(vCut.x))), sleeve = smoothstep(0.24, 0.31, abs(vCut.x));
+          float loose = uBaggy * (0.004 * leg + 0.013 * calf + 0.012 * tail + 0.007 * sleeve), t = uCloth.w;
+          float flap = uCloth.x * (sin(t * 17.0 + y * 21.0 + vCut.x * 9.0) + 0.6 * sin(t * 26.0 - y * 34.0 + vCut.z * 15.0)) * (0.0055 * calf + 0.0090 * tail + 0.005 * sleeve);
+          transformed += objectNormal * (loose + flap + uCloth.x * 0.010 * (calf * 0.7 + tail) * step(vCut.z, 0.0)) / uCutK; }`);
+      sh.fragmentShader = CREASE + '\nfloat fbFold = 0.0;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        { float seen = 1.0 - smoothstep(9.0, 22.0, length(vViewPosition)); if (seen > 0.0) fbFold = folds(vCut) * seen; float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+          diffuseColor.rgb += vec3(0.0125, 0.0125, 0.0135) * smoothstep(0.035, 0.0, lum);                       // washed black is not quite black
+          diffuseColor.rgb *= 1.10 - 0.42 * smoothstep(0.35, 0.95, fbFold) + 0.10 * (cn(vCut * 55.0) - 0.5); }`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition); float hx = -dFdx(fbFold) * 0.0170, hy = -dFdy(fbFold) * 0.0170; vec3 r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1); vec3 gr = sign(det) * (hx * r1 + hy * r2); normal = normalize(abs(det) * normal + gr); }`)
+        // the nap of cotton catches light along its edges
+        .replace('#include <opaque_fragment>', `{ float rim = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0); outgoingLight += (diffuseColor.rgb * 0.6 + 0.012) * rim * reflectedLight.indirectDiffuse / max(diffuseColor.rgb, vec3(0.02)) * 0.5; }
+        #include <opaque_fragment>`); };
+    mat.customProgramCacheKey = () => key + '|cloth'; mat.needsUpdate = true;
+    const out = { set(s) { U.uCloth.value.set(clamp(s.wind || 0, 0, 1), clamp(s.left ?? 0.3, 0, 1), clamp(s.right ?? 0.3, 0, 1), (s.t || 0) % 1000); } }; cut.set(mat, out); return out;
+  }
+
+  window.FBGear = { lid, board, loosen, cloth, half, lift, LONG, WIDE, UNDER: HIGH - PLY };
 })();
