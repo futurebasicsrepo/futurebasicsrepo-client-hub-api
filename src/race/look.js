@@ -109,6 +109,7 @@
     let PP = null; try { const [ec, rp, bp, sp, op] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'ShaderPass', 'OutputPass'].map(f => import(A + 'postprocessing/' + f + '.js'))); PP = { EffectComposer: ec.EffectComposer, RenderPass: rp.RenderPass, UnrealBloomPass: bp.UnrealBloomPass, ShaderPass: sp.ShaderPass, OutputPass: op.OutputPass }; } catch (e) { PP = null; }
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const light = Boolean(o.crowded) && hand(); if (light) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, LIGHT.picture); // three.js scales down whatever is larger as it is sent to the graphics chip
+    if (window.FBPictures) window.FBPictures.ready(renderer, o.assets || '');
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = th.exposure ?? (night ? 1.25 : 0.78);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
     const scene = new T.Scene();

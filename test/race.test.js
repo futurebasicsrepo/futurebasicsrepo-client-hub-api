@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
+import sharp from 'sharp';
 import { CITIES, CARS, TIERS, SKATE, skateKey, isSkateKey, checkSkate, seal, unseal, customerOf, customerToken, leastMs, checkFinish, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail } from '../src/race.js';
 
 const src = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
@@ -490,7 +491,7 @@ test("the skate run's skater is a real figure: a model with the skeleton the gam
   // the game fetches it beside the street, wears it when it arrives, and keeps the jointed figure until then; the hub serves the model and its reader
   assert.match(src('race/skate.js'), /return \{ root, pose, wear, get real\(\)/); assert.match(src('race/skate.js'), /if \(rig\) rig\(\); else \{/); assert.match(src('race/skate.js'), /real\/skater\.glb/);
   assert.match(src('race/game.js'), /S\.model \? S\.model\(assets\)/); assert.match(src('race/game.js'), /set\.skater\.wear\(g\)/);
-  assert.match(src('race-routes.js'), /loaders\\\/GLTFLoader\\\.js/); assert.match(src('race-routes.js'), /model\/gltf-binary/); assert.match(src('race-routes.js'), /connect-src 'self' blob:/);
+  assert.match(src('race-routes.js'), /loaders\\\/\(GLTF\|KTX2\)Loader\\\.js/); assert.match(src('race-routes.js'), /model\/gltf-binary/); assert.match(src('race-routes.js'), /connect-src 'self' blob:/);
   // pushing, the hips open down the road and the back foot points that way; fallen, the figure is lifted to rest on the road
   assert.match(src('race/skate.js'), /open = 0\.8 \* push \* \(1 - down\)/); assert.match(src('race/skate.js'), /yB = 1\.45 \* push/); assert.match(src('race/skate.js'), /pose\.lift = -under/); assert.match(src('race/skate.js'), /body\.position\.set\(0, 0, pose\.lift\)/);
   for (const f of ['figure.py', 'dress.py', 'textures.mjs', 'README.md']) assert.ok(existsSync(new URL(`../scripts/race/skater/${f}`, import.meta.url)), `${f} is missing`);
@@ -959,4 +960,27 @@ test('hands: every finger closes on the bar, thick or thin, and none goes throug
   for (const r of [0.011, 0.014, 0.017, 0.020]) for (const skin of [0, 0.0016]) { const g = close(J, r, skin);
     for (const [f, q] of Object.entries(g.fingers)) { assert.ok(q.miss > 0.004 && q.miss < 0.02, `${f} tip is ${(q.miss * 1000).toFixed(1)} mm off a ${r * 1000} mm bar`); assert.ok(q.bend[1] + q.bend[2] > 60, `${f} is curled round it`); }
     assert.ok(g.thumb.miss < 0.02, `the thumb is ${(g.thumb.miss * 1000).toFixed(1)} mm from where it rests`); }
+});
+
+test('the pictures a phone can hold: the ground, the trees and the people in the form a graphics chip keeps them, with the JPEG behind them', async () => {
+  const real = new URL('../src/race/real/', import.meta.url), MAGIC = Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]), ktx = b => { assert.ok(b.subarray(0, 12).equals(MAGIC)); return { w: b.readUInt32LE(20), h: b.readUInt32LE(24), levels: b.readUInt32LE(40), basis: b.readUInt32LE(44) }; };
+  const grounds = readdirSync(real).filter(f => /-ground\.jpg$/.test(f)); assert.ok(grounds.length >= 8);
+  for (const f of [...grounds, 'tree-street.webp', 'tree-broad.webp']) { const from = await sharp(readFileSync(new URL(f, real))).metadata(), k = ktx(readFileSync(new URL(f.replace(/\.\w+$/, '.ktx2'), real))); assert.deepEqual([k.w, k.h], [from.width & ~3, from.height & ~3], f + ' at its full size, in whole blocks'); assert.ok(k.levels > 8 && k.basis === 1, f + ' has its smaller sizes too'); }
+  for (const f of readdirSync(real).filter(f => /^((walk|crew)-[a-z]+|street)\.glb$/.test(f))) { const b = readFileSync(new URL(f, real)), n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n)); assert.equal(b.readUInt32LE(8), b.length, f); assert.ok(j.extensionsRequired.includes('KHR_texture_basisu'), f);
+    for (const m of j.materials) { const t = m.pbrMetallicRoughness?.baseColorTexture; if (!t) continue; const im = j.images[j.textures[t.index].extensions.KHR_texture_basisu.source], v = j.bufferViews[im.bufferView]; assert.equal(im.mimeType, 'image/ktx2'); ktx(b.subarray(28 + n + v.byteOffset, 28 + n + v.byteOffset + v.byteLength)); } }
+  // what does not come is done without: no renderer yet, or no unpacker
+  const w = {}; vm.runInNewContext(src('race/pictures.js'), { window: w, setTimeout: () => 0, clearTimeout: () => {} }); assert.equal(await w.FBPictures.colour('x.ktx2'), null); assert.equal(await w.FBPictures.model({}, 'x.glb'), null);
+  assert.match(src('race/city.js'), /t \? lay\(t\) : plain\(\)/); assert.match(src('race/street.js'), /return t \|\| picture\(T, base \+ name \+ '\.webp', true\)/);
+});
+
+test('the pictures are unpacked without compiling text, so the hub page keeps its rule against it', async () => {
+  const { withoutEval } = await import('../src/race.js'), B = new URL('../node_modules/three/examples/jsm/libs/basis/', import.meta.url), js = withoutEval(readFileSync(new URL('basis_transcoder.js', B), 'utf8'));
+  const box = vm.createContext({ console, WebAssembly, URL, TextDecoder, TextEncoder, performance, setTimeout, clearTimeout, self: {}, location: { href: 'https://x.test/' } }, { codeGeneration: { strings: false, wasm: true } }); assert.throws(() => vm.runInContext("new Function('return 1')()", box));
+  vm.runInContext(js + '\nglobalThis.BASIS = BASIS;', box); box.bytes = new Uint8Array(readFileSync(new URL('basis_transcoder.wasm', B))); const M = await vm.runInContext('BASIS({ wasmBinary: bytes })', box); M.initializeBasis();
+  // the ground of a city, turned into an iPhone's form (ETC2) and into plain dots, which are the JPEG's upside down
+  const f = new M.KTX2File(new Uint8Array(readFileSync(new URL('../src/race/real/tree-broad.ktx2', import.meta.url)))); assert.ok(f.isValid() && f.isETC1S() && f.getHasAlpha()); assert.ok(f.startTranscoding()); const lv = 2, li = f.getImageLevelInfo(lv, 0, 0);
+  const etc = new Uint8Array(f.getImageTranscodedSizeInBytes(lv, 0, 0, 1)); assert.ok(f.transcodeImage(etc, lv, 0, 0, 1, 0, -1, -1)); assert.equal(etc.length, li.numBlocksX * li.numBlocksY * 16, 'a byte a dot'); assert.ok(etc.some(Boolean));
+  const dots = new Uint8Array(f.getImageTranscodedSizeInBytes(lv, 0, 0, 13)); assert.ok(f.transcodeImage(dots, lv, 0, 0, 13, 0, -1, -1)); const w = li.origWidth, h = li.origHeight, was = await sharp(readFileSync(new URL('../src/race/real/tree-broad.webp', import.meta.url))).resize(w, h, { fit: 'fill' }).flip().raw().toBuffer(); let off = 0, n = 0; const W = dots.length / 4 / h;
+  for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) { off += Math.abs(dots[(y * W + x) * 4 + 3] - was[(y * w + x) * 4 + 3]); n++; } assert.ok(off / n < 14, `the leaves' outline is ${(off / n).toFixed(1)} of 255 out`); f.close(); f.delete();
+  assert.throws(() => withoutEval('something else'), /has changed/);
 });

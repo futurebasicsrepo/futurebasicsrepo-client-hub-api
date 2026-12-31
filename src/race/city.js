@@ -305,7 +305,8 @@
     const seen = []; let shot = null, worn = null; // what else waits for the photograph; and how the ground wears it, for a hill
     if (photo) { const slow = (window.devicePixelRatio || 1) < 2 || (navigator.deviceMemory || 8) < 4 || Math.min(window.innerWidth, window.innerHeight) < 360;
       const m = flatMesh(new T.PlaneGeometry(photo.x1 - photo.x0, photo.y1 - photo.y0), night ? 0x55585f : 0xa9a9a9, -25, -0.055, { roughness: 1, envMapIntensity: 0.25 }); m.position.x = (photo.x0 + photo.x1) / 2; m.position.y = (photo.y0 + photo.y1) / 2; m.visible = false; if (hill) { m.geometry = hill.ground(photo); m.position.set(0, 0, -0.055); m.frustumCulled = false; m.userData.hill = 'set'; }
-      new T.TextureLoader().load(opts.base + (slow ? photo.small : photo.file), t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; m.material.map = t; m.material.needsUpdate = true; m.visible = true; for (const f of seen) f(t); seen.length = 0; shot = t; }, undefined, () => { /* the plain ground stays */ });
+      const lay = t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; m.material.map = t; m.material.needsUpdate = true; m.visible = true; for (const f of seen) f(t); seen.length = 0; shot = t; }, plain = () => new T.TextureLoader().load(opts.base + (slow ? photo.small : photo.file), lay, undefined, () => { /* the plain ground stays */ });
+      if (window.FBPictures) window.FBPictures.colour(opts.base + photo.file.replace(/\.jpg$/, '.ktx2')).then(t => (t ? lay(t) : plain())); else plain();
       // The photograph is a metre or two to the dot, so close to it is a blur. A fine grain is laid over it, stronger where it is green: grass
       // reads as grass and paving as paving at the height of a car, and the blur stops being seen.
       const gc = document.createElement('canvas'); gc.width = gc.height = 256; const gg = gc.getContext('2d'), gq = rng(57); gg.fillStyle = '#808080'; gg.fillRect(0, 0, 256, 256);

@@ -679,6 +679,21 @@ pinch it, or pick from the "Where to?" list. What is picked, or a job that has a
 arrows on the ground, and its name with an arrow and how far. It is drawn from the same OpenStreetMap streets and buildings as the city
 (`src/race/chart.js`), so it needs no key. Somebody passed by, or a game that was left, is offered again after going 38 m away.
 
+### Pictures a phone can hold
+
+A JPEG takes four bytes for every dot once it is on the graphics chip, whatever it weighed on the way: 31 MB for one city's ground. So on a phone
+the ground was cut to 1,536 across and the people to 512. The ground, the trees, the people and the street's furniture now come as KTX2 (Basis
+ETC1S), which the chip reads as it is, at an eighth of that (a quarter where there is transparency): 3.9 MB for the same ground at its full 2,560.
+A skate run holds about 20 MB less than it did, with sharper pictures. `src/race/pictures.js` loads them with three.js's own loader and lets its
+workers go when nothing has been asked for in 12 seconds.
+
+- **Made by** `scripts/race/ktx/encode.mjs` (the commands are at its top). After making a ground, a tree sheet, a `walk-`, a `crew-` or
+  `street.glb` again, run it for that one; the test compares sizes. It also mends the people's clothes: scraps of a badge that were not marked
+  as cloth to be dyed.
+- **Colours only.** Relief and shine lose too much this way and stay as they were. So do the skater's own pictures, which are drawn on.
+- **If it does not come**, the JPEG or WebP beside it is used; a passer-by is left as the city's small figure. The hub's `/race` page allows
+  `wasm-unsafe-eval` and workers from `blob:` for it.
+
 ### The people on the street of a skate run
 
 The nearest 12 to 38 people (by how strong the device is) are real figures going about their day: walking, waiting, on the phone, talking.
