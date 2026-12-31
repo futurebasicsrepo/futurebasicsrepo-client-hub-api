@@ -67,7 +67,7 @@
       let kind = pick(); while (kind === last) kind = pick(); last = kind;
       const li = Math.floor(r() * 4), used = lay(kind, at, LANES[li]);
       // now and then a second thing beside the first, well across the road: two lines to choose between
-      if (r() < 0.4) { const other = LANES[(li + 2) % 4]; lay(kind === 'rail' || kind === 'ledge' ? (r() < 0.5 ? 'block' : 'kicker') : 'rail', at + 1, other); }
+      if (r() < 0.4) { const other = LANES[(li + 2) % 4]; if (other !== LANES[li]) lay(kind === 'rail' || kind === 'ledge' ? (r() < 0.5 ? 'block' : 'kicker') : 'rail', at + 1, other); }
       at += used + (15 + r() * 12) * (1 + 3.2 * Math.max(0, gradeAt(pts, at))); // further apart where the hill makes her faster
     }
     feats.sort((a, b) => a.s0 - b.s0);

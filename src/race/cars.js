@@ -193,7 +193,7 @@
     { const rack = g.userData.rack; if (rack) fuse(rack); for (const p of Object.values(loose)) { p.userData.mid = new T.Box3().setFromObject(p).getCenter(new T.Vector3()).toArray(); fuse(p); } if (mine) fuse(driver, new Set(rack ? [rack] : [])); fuse(body, new Set([...(mine ? [driver] : []), ...(rack ? [rack] : []), ...Object.values(loose), ...(road && road.door ? [road.door.group, road.door.tub] : []), ...(bike ? wheels.map(w => w.pivot) : [])])); if (road && road.door) { const D = road.door; fuse(D.leaf); fuse(D.tub, new Set([D.tub.userData.wheel])); D.from(body.children.find(m => m.isMesh && m.material === road.paint)); g.userData.door = D; } for (const w of wheels) { fuse(w.spin); if (bike) { for (const m of w.pivot.children) m.castShadow = true; } } }
     // a car that can be hit: its paint shows scrapes, its skin bends, and what is loose comes away
     if (o.wreck && window.FBCrash) { const W = window.FBCrash.wrap(T, skins); g.userData.hit = W.fit(body, loose); g.userData.worst = W.worst; }
-    g.userData.body = body; g.userData.loose = loose; g.userData.inside = on => { if (mine) driver.visible = !on; if (road) road.inside(on); };
+    g.userData.body = body; g.userData.wheels = wheels; g.userData.loose = loose; g.userData.inside = on => { if (mine) driver.visible = !on; if (road) road.inside(on); };
 
     // what moves: the wheels turn with the road and the front pair steer; the body leans out of a corner and dips under braking
     const give = race ? 0.02 : 0.055; let tilt = 0, lean = 0, dip = 0, turn = 0, glow = 0, clock = Math.random(); // give: how far it leans, a racer hardly at all

@@ -42,6 +42,7 @@
     }
     function walk(p, dt) {
       const q = W.near(p.x, p.y), nx = -q.ty, ny = q.tx; let dx = q.tx * p.dir + nx * clamp((p.off - q.off) * 0.5, -0.7, 0.7), dy = q.ty * p.dir + ny * clamp((p.off - q.off) * 0.5, -0.7, 0.7); const L = hyp(dx, dy) || 1; dx /= L; dy /= L; p.skip = Math.max(0, p.skip - dt);
+      if (W.flow && W.flow.hold(p.x, p.y, p.x + dx * 0.8, p.y + dy * 0.8)) { p.v = Math.max(0, p.v - dt * 5); p.face = Math.atan2(dy, dx); return; } // at the kerb, for the lights
       if (!room(p.x + dx * 0.9, p.y + dy * 0.9)) { if (p.skip <= 0) { p.skip = 0.5; const out = Math.sign(p.off) || 1; let ok = false; for (const k of [out * 0.9, -out * 0.9, out * 1.8, -out * 1.8]) if (Math.abs(p.off + k) > 9.4 && room(p.x + dx * 0.8 + nx * k, p.y + dy * 0.8 + ny * k) && room(p.x + nx * k * 0.6, p.y + ny * k * 0.6)) { p.off += k; ok = true; break; } if (!ok) { p.dir = -p.dir; p.off = q.off; } } p.v += (0.5 - p.v) * Math.min(1, dt * 6); } else p.v += (p.pace - p.v) * Math.min(1, dt * 3);
       for (const o of live) if (o !== p) { const ox = o.x - p.x, oy = o.y - p.y, f = ox * dx + oy * dy; if (f > 0 && f < 1.5 && Math.abs(ox * dy - oy * dx) < 0.55) { const k = (ox * nx + oy * ny) > 0 ? -1 : 1; if (Math.abs(p.off + k * 0.6) > 8.8 && room(p.x + nx * k * 0.6, p.y + ny * k * 0.6)) p.off += k * 1.6 * dt; else if (f < 0.8 && o.v <= p.v) p.v *= 1 - Math.min(1, dt * 6); break; } }
       const nX = p.x + dx * p.v * dt, nY = p.y + dy * p.v * dt; if (room(nX, nY)) { p.x = nX; p.y = nY; } else p.v = 0; p.face = Math.atan2(dy, dx);
