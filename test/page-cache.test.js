@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { PAGE_CC, IMMUTABLE_CC, assetFile, assetVersion, versionAssets, isCurrentAsset, fileHash, guardPage, SIGNED_OUT_GUARD } from '../src/page-cache.js';
+import { PAGE_CC, IMMUTABLE_CC, assetFile, assetVersion, versionAssets, isCurrentAsset, fileHash, guardPage, SIGNED_OUT_GUARD, sharedRule } from '../src/page-cache.js';
 
 const SRC = new URL('../src/', import.meta.url);
 const read = f => readFileSync(new URL(f, SRC), 'utf8');
@@ -88,4 +88,18 @@ test('a kept page hides itself when it comes back after a sign-out', () => {
   assert.equal(guardPage('<p>no head</p>'), '<p>no head</p>');
   assert.match(SIGNED_OUT_GUARD, /fb\.admin\.token/); assert.match(SIGNED_OUT_GUARD, /fb\.client\.token/);
   new Function(SIGNED_OUT_GUARD.replace(/^<script>|<\/script>$/g, '').replace('addEventListener', '(function(){})')); // it parses
+});
+
+test('behind a CDN, only what a route marks public may be kept there', () => {
+  // no marking at all: a picture, a file, an answer from the API
+  assert.equal(sharedRule(undefined, 200, false), 'private'); assert.equal(sharedRule('', 200, true), PAGE_CC);
+  // marked for the browser only, or not at all: left as it is
+  for (const v of ['private, max-age=300', 'no-store', 'no-store, max-age=0', PAGE_CC]) assert.equal(sharedRule(v), v);
+  // a rule that forgot to say who may keep it is read as the browser alone
+  assert.equal(sharedRule('no-cache'), 'private, no-cache'); assert.equal(sharedRule('max-age=60'), 'private, max-age=60');
+  // said out loud: kept, but never a refusal
+  assert.equal(sharedRule('public, max-age=300'), 'public, max-age=300'); assert.equal(sharedRule(IMMUTABLE_CC), IMMUTABLE_CC); for (const s of [401, 404, 416, 500]) assert.equal(sharedRule('public, max-age=300', s), 'no-store');
+  assert.match(server, /reply\.header\('cache-control', sharedRule\(reply\.getHeader\('cache-control'\), reply\.statusCode, isText\)\)/);
+  // nothing somebody uploaded, and nothing read for one person, is marked public
+  for (const [i, line] of [...server.split('\n'), ...routeFiles.flatMap(f => f.split('\n'))].entries()) if (/['"`]public, max-age/.test(line)) assert.doesNotMatch(line, /uploadDir|row\.image|req\.auth|storage_name|r\.image/, `line ${i + 1}`);
 });

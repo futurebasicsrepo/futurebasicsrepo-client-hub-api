@@ -914,6 +914,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
 | Circuits, street names and scenery (generated) | `src/race/circuits.json`, built by `node scripts/race/build-circuits.mjs` from the corners, landmarks and colours in `scripts/race/cities.mjs` and OpenStreetMap streets |
+| How the game's files are sent, and kept by the browser and the CDN | `src/race-routes.js`; `docs/speed.md`, part 4 |
 | The hub's own page of the game, for trying a build | `src/race.html` at `/race` (not listed by search engines) |
 | Rules | `src/race.js` |
 | Routes | `src/race-routes.js` |

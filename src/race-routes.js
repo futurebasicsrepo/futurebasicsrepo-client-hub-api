@@ -14,6 +14,7 @@
 // and the hub emails the code to the address on their Shopify account.
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
+import { IMMUTABLE_CC } from './page-cache.js';
 import { byteRange, CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail, withoutEval } from './race.js';
 
 const file = name => readFileSync(new URL(name, import.meta.url));
@@ -41,9 +42,14 @@ export function registerRaceRoutes(app, d) {
   // a city's skate run: how long its stretch of the course is, and the score that wins it (from circuits.json, as the game reads them)
   // (a street with a course of its own is kept under the city it is in)
   const skateOf = Object.fromEntries([...circuits, ...runs].filter(c => c.skate && SKATE.includes(c.city || c.id)).map(c => { const k = Math.cos(c.center[0] * Math.PI / 180); let m = 0; for (let i = c.skate.from; i < c.skate.to; i++) { const a = c.points[i % c.points.length], b = c.points[(i + 1) % c.points.length]; m += Math.hypot((b[1] - a[1]) * 111320 * k, (b[0] - a[0]) * 110540); } return [c.city || c.id, { metres: m, target: c.skate.target }]; }));
-  for (const [path, [name, type]] of Object.entries(assets)) {
-    const body = file(name), etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
-    app.get(path, async (req, reply) => { const film = type === 'video/mp4' || type === 'audio/mp4'; reply.header('ETag', etag).header('Cache-Control', film ? 'public, max-age=86400' : 'public, max-age=300').header('Access-Control-Allow-Origin', '*');
+  // The game asks for all of them under a fingerprint of the whole build, /race/b/<build>/…: a changed file is a new address, so a browser and
+  // the CDN keep them for good, and one visit never mixes two versions. game.js is told the build as it is sent; it and the stylesheet are
+  // the two the shop's page names, so they are asked for again every five minutes. An older build's address answers with today's file, kept briefly.
+  const bodies = Object.fromEntries(Object.entries(assets).map(([path, [name]]) => [path, file(name)])), build = Object.keys(bodies).sort().reduce((h, p) => h.update(p).update(bodies[p]), createHash('sha1')).digest('hex').slice(0, 12), kept = v => (v === build ? IMMUTABLE_CC : '');
+  bodies['/race/game.js'] = Buffer.from(bodies['/race/game.js'].toString('utf8').replace("const BUILD = '';", `const BUILD = '${build}';`));
+  for (const [path, [, type]] of Object.entries(assets)) {
+    const body = bodies[path], etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
+    for (const at of [path, path.replace('/race/', '/race/b/:build/')]) app.get(at, async (req, reply) => { const film = type === 'video/mp4' || type === 'audio/mp4'; reply.header('ETag', etag).header('Cache-Control', kept(req.params.build) || (film ? 'public, max-age=86400' : 'public, max-age=300')).header('Access-Control-Allow-Origin', '*');
       if (req.headers['if-none-match'] === etag) return reply.code(304).send(); if (!film) return reply.type(type).send(body);
       // a film is asked for in pieces: an iPhone will not play one from a server that cannot answer that
       reply.header('Accept-Ranges', 'bytes'); const want = byteRange(req.headers.range, body.length); if (!want) return reply.type(type).send(body);
@@ -53,12 +59,13 @@ export function registerRaceRoutes(app, d) {
   // three.js, the same copy the Lab uses (from node_modules), for the shop's page to load from here. Its add-ons import "three" by name,
   // which only works on a page that maps the name; here the name is written out as this address instead.
   const THREE_DIR = new URL('../node_modules/three/', import.meta.url), vendor = new Map();
-  app.get('/race/vendor/three/*', async (req, reply) => {
-    const rel = String(req.params['*'] || '');
+  for (const base of ['/race', '/race/b/:build']) app.get(`${base}/vendor/three/*`, async (req, reply) => {
+    const rel = String(req.params['*'] || ''), home = /^[0-9a-f]{12}$/.test(req.params.build || '') ? `/race/b/${req.params.build}` : '/race' /* one copy of three.js to a visit: every add-on names the one the game loaded */;
     if (!/^(build\/three\.(module|core)\.js|examples\/jsm\/(postprocessing|shaders|objects|environments|utils|math)\/[A-Za-z0-9]+\.js|examples\/jsm\/loaders\/(GLTF|KTX2)Loader\.js|examples\/jsm\/libs\/(ktx-parse|zstddec)\.module\.js|examples\/jsm\/libs\/basis\/basis_transcoder\.(js|wasm))$/.test(rel)) return reply.code(404).send({ error: 'Not found' });
     const wasm = rel.endsWith('.wasm'); // the piece that turns one packed picture into whatever this device's graphics chip reads (pictures.js)
-    if (!vendor.has(rel)) { try { vendor.set(rel, wasm ? readFileSync(new URL(rel, THREE_DIR)) : rel.endsWith('basis_transcoder.js') ? withoutEval(readFileSync(new URL(rel, THREE_DIR), 'utf8')) : readFileSync(new URL(rel, THREE_DIR), 'utf8').replace(/from\s*(['"])three\1/g, "from '/race/vendor/three/build/three.module.js'")); } catch { return reply.code(404).send({ error: 'Not found' }); } }
-    return reply.header('Cache-Control', 'public, max-age=2592000, immutable').header('Access-Control-Allow-Origin', '*').type(wasm ? 'application/wasm' : 'application/javascript; charset=utf-8').send(vendor.get(rel));
+    if (vendor.size > 200) vendor.clear(); // (addresses of builds gone by)
+    if (!vendor.has(home + rel)) { try { vendor.set(home + rel, wasm ? readFileSync(new URL(rel, THREE_DIR)) : rel.endsWith('basis_transcoder.js') ? withoutEval(readFileSync(new URL(rel, THREE_DIR), 'utf8')) : readFileSync(new URL(rel, THREE_DIR), 'utf8').replace(/from\s*(['"])three\1/g, `from '${home}/vendor/three/build/three.module.js'`)); } catch { return reply.code(404).send({ error: 'Not found' }); } }
+    return reply.header('Cache-Control', kept(req.params.build) || 'public, max-age=2592000, immutable').header('Access-Control-Allow-Origin', '*').type(wasm ? 'application/wasm' : 'application/javascript; charset=utf-8').send(vendor.get(home + rel));
   });
   const page = file('./race.html');
   // the hub's own page of the game uses the shop's two typefaces from Google Fonts, which the hub's usual page rules do not let in

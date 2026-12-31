@@ -19,6 +19,17 @@ import { readFileSync, statSync } from 'node:fs';
 export const PAGE_CC = 'private, no-cache';
 export const IMMUTABLE_CC = 'public, max-age=31536000, immutable';
 
+// A CDN stands in front of the hub (Railway's, docs/speed.md) and keeps whatever it is not told to leave alone, a picture with no marking
+// included. So only an answer a route has marked public may be kept there: anything else goes out private, whatever it is and whoever
+// forgot to say so, and a refusal is never kept at all.
+export function sharedRule(cc, status = 200, text = false) {
+  const v = String(cc || '').trim();
+  if (!v) return text ? PAGE_CC : 'private';
+  if (/\b(private|no-store)\b/i.test(v)) return v;
+  if (!/\bpublic\b/i.test(v)) return `private, ${v}`;
+  return status >= 400 ? 'no-store' : v;
+}
+
 const HERE = new URL('.', import.meta.url);
 const hashes = new Map();
 // a short fingerprint of one file, or of several joined in order (the Studio's own script is five files served as one); '' when a file is missing

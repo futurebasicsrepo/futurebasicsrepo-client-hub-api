@@ -40,14 +40,28 @@ A market read (Line plans → Demand) is the third long wait, and runs in the ba
 Adding one: wrap the work in `progress.during(key, firstStep, step => …)`, add a `…/progress` route behind the same gate as the work, and
 wrap the page's call in `FBWait.during(promise, { title, note, progress, steps })`.
 
+## 4. A CDN in front: Railway's own
+
+Railway can keep copies of what the hub sends at its edges round the world (the hub service → Settings → Edge → **Enable CDN Caching**; free,
+no DNS change). It never keeps an answer to a request that carries a sign-in, one that sets a cookie, or one marked `private` or `no-store`.
+But it keeps any picture, script or film that is **not marked at all**, so the hub makes the rule the other way round:
+
+- **Only what a route marks `public` may be kept there** (`sharedRule` in `src/page-cache.js`, applied to every answer the hub sends). No
+  marking, or one that does not say, goes out `private`; an error is never kept. Mark a route `public` only when what it sends is ours and
+  the same for everyone: never an upload, a client's product, or anything read for one person.
+- **The Lab's scripts and clients' pictures stay `private`** on purpose, so the CDN does little for the Studio.
+- **City Circuit** is what it is for. Everything the game loads is asked for under a fingerprint of the whole build, `/race/b/<build>/…`
+  (`src/race-routes.js`), and kept for a year by the browser and the CDN. A deploy that changes any of it changes the address, so nothing
+  needs clearing and one visit never mixes two versions. `game.js` and `game.css` are named by the shop's page, and asked for again after
+  five minutes.
+- **To see it working:** ask for a file twice and look for `x-cache: HIT`. Anything personal must never say HIT.
+
 ## Checks
 
-`test/page-cache.test.js`, `test/picture-send.test.js`, `test/progress.test.js`; journey **J345** (pages, shared files, secret links, a
+`test/page-cache.test.js`, `test/race-files.test.js`, `test/picture-send.test.js`, `test/progress.test.js`; journey **J345** (pages, shared files, secret links, a
 cover at size, the wait card on desktop and phone) and **J302** (the Lab's lists, scripts and page).
 
 ## Not done here
 
-- **A CDN in front** would serve the kept files from near the visitor (Europe, Asia). It needs a DNS change. The headers above are already
-  right for one: pages and anything personal are `private`, shared files are `public` (the Lab's own scripts `private`).
 - **Deploys** restart the one machine, and a request that lands in that moment gets a 502 (two in the week measured). Running two copies
   needs the uploaded files moved off the machine's own disk first.

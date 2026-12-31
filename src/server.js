@@ -72,7 +72,7 @@ import { registerLabRoutes, seedLab } from './lab-routes.js';
 import { registerLabSalesRoutes } from './lab-sales-routes.js';
 import { registerLabSignalRoutes } from './lab-signals-routes.js';
 import { registerLabMarketRoutes } from './lab-market-routes.js';
-import { PAGE_CC, IMMUTABLE_CC, versionAssets, isCurrentAsset, guardPage } from './page-cache.js';
+import { PAGE_CC, IMMUTABLE_CC, versionAssets, isCurrentAsset, guardPage, sharedRule } from './page-cache.js';
 import { askedSql } from './money.js'; // what an invoice asks for itself: its total less the deposits and credits it takes off
 import { registerRaceRoutes } from './race-routes.js'; // City Circuit, the racing game on the shop: its files, wins and discount codes
 import { moneyPaidSql, moneyPaidCountSql, roomMoneyPayments, roomMoneyInvoices, projectOrders } from './room-money.js'; // what a room paid on Money invoices (Stripe, by hand, QuickBooks), beside its store orders
@@ -235,6 +235,7 @@ app.addHook('onSend', async (_req, reply, payload) => {
   // The pages and the pack data are text (a tech pack page is ~300 KB, a published pack with pictures several MB of JSON): compress what the browser can take, so a
   // factory on a phone connection waits for a fifth of it. Streams, PDFs and images are left as they are; nothing here changes what is sent, only how.
   const type = String(reply.getHeader('content-type') || ''), isText = /(json|html|javascript|css|svg|text\/)/i.test(type);
+  reply.header('cache-control', sharedRule(reply.getHeader('cache-control'), reply.statusCode, isText)); // the CDN keeps only what a route marked public (src/page-cache.js)
   // An answer that has not changed is not sent again. A GET answer carries a fingerprint of its bytes (an ETag); the browser sends it back
   // the next time, and the same bytes are answered with 304, "use what you have": the Lab board's list (over a megabyte), a page's
   // scripts. The request is still checked and answered in full on the server (sign-in included), so nobody is shown another person's
@@ -1527,8 +1528,8 @@ app.get('/cp/:id/:sig',async(req,reply)=>{
   if(!/^[0-9a-f-]{36}$/i.test(id)||sig!==cardPhotoSig(id))return reply.code(404).send({error:'Not found'});
   const row=(await pool.query('select image from product_card_photos where product_id=$1',[id])).rows[0];
   if(!row)return reply.code(404).send({error:'No photo'});
-  // each photo has its own address (?v=), so a copy can be kept; a removed or changed photo is asked for under a new one
-  return reply.header('cache-control','public, max-age=86400').type('image/jpeg').send(row.image);
+  // each photo has its own address (?v=), so the browser can keep a copy; a removed or changed photo is asked for under a new one. A client's product: never kept by the CDN
+  return reply.header('cache-control','private, max-age=86400').type('image/jpeg').send(row.image);
 });
 // The Design Lab's artwork (the logo, the woven label, each graphic) goes into the new product's tech pack as artwork, where the Art tab shows it. → how many files were added
 // A product made from a Design Lab concept always gets a pack to carry its artwork and flats, even while the assistant is off (it would otherwise
@@ -6678,7 +6679,7 @@ app.post('/v1/public/consignments/:token/respond',async(req,reply)=>{
 app.get('/v1/public/consignment-images/:id',async(req,reply)=>{
   const image=(await pool.query('select * from consignment_images where id=$1',[String(req.params.id||'').slice(0,64)])).rows[0];
   if(!image)return reply.code(404).send({error:'Not found'});
-  return reply.header('cache-control','public, max-age=86400').type(image.mime_type||'application/octet-stream').send(createReadStream(join(uploadDir,image.storage_name)));
+  return reply.header('cache-control','private, max-age=86400').type(image.mime_type||'application/octet-stream').send(createReadStream(join(uploadDir,image.storage_name))); // the seller's own pictures: the browser may keep them, the CDN may not
 });
 
 app.get('/v1/admin/consignments',{preHandler:[authenticate,adminOnly]},async req=>{
