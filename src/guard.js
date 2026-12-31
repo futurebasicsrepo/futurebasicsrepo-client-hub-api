@@ -12,7 +12,7 @@
 // pack page uses (/lab/nav.js) and the open-source vendor files (/lab/vendor/*). Everything the Lab sends is marked private, so a cache
 // in front of the app (Cloudflare) never hands it to someone else.
 //
-// robots.txt lets search engines see only the public pages (sign-in, pricing, start, help, join) and turns AI crawlers away from all of
+// robots.txt lets search engines see only the public pages (sign-in, pricing, start, help, join), lets anyone read the page of the game, and turns AI crawlers away from all of
 // it; every other response says noindex. That only stops crawlers that obey it; the cookie is what actually keeps the Lab closed.
 import { SignJWT, jwtVerify } from 'jose';
 
@@ -25,11 +25,13 @@ export const labGuarded = p => isLab(p) && !PUBLIC.test(p);
 const isPage = p => !/\.[a-z0-9]{1,5}$/i.test(p.split('/').pop() || '');
 // the pages a search engine may list; everything else is the app
 const INDEXABLE = new Set(['/', '/pricing', '/start', '/help', '/join']);
+// pages people share: a site that shows a link's picture and title (LinkedIn, Slack, iMessage) has to be let in to read them. They still say noindex
+const SHARED = ['/race'];
 // crawlers that gather pages for AI models: none of them may read anything here
 export const AI_CRAWLERS = ['GPTBot', 'ChatGPT-User', 'OAI-SearchBot', 'ClaudeBot', 'Claude-Web', 'anthropic-ai', 'CCBot', 'Google-Extended', 'PerplexityBot', 'Perplexity-User', 'Bytespider', 'Applebot-Extended', 'meta-externalagent', 'FacebookBot', 'Diffbot', 'cohere-ai', 'Omgilibot', 'ImagesiftBot', 'Timpibot', 'YouBot', 'Amazonbot'];
 export function robotsTxt() {
   return [...AI_CRAWLERS.map(a => `User-agent: ${a}\nDisallow: /\n`),
-    `User-agent: *\n${[...INDEXABLE].filter(p => p !== '/').map(p => `Allow: ${p}$`).join('\n')}\nAllow: /$\nDisallow: /\n`].join('\n');
+    `User-agent: *\n${[...INDEXABLE].filter(p => p !== '/').map(p => `Allow: ${p}$`).join('\n')}\n${SHARED.map(p => `Allow: ${p}$\nAllow: ${p}?`).join('\n')}\nAllow: /$\nDisallow: /\n`].join('\n');
 }
 const cookieOf = (req, name) => { for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim()); } return ''; };
 const secureReq = req => req.protocol === 'https' || /^https/i.test(String(req.headers['x-forwarded-proto'] || ''));

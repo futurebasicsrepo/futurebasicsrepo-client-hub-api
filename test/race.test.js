@@ -783,9 +783,12 @@ test('what the skate run is skated on: every piece is the size the rules give it
 
 test('signing in from the hub takes the wins along: the shop\'s page of the game reads them from the address, and nothing else', () => {
   const secret = 'x'.repeat(40), r = [1, 2].map(i => ({ city: 'tokyo', receipt: seal(secret, 'receipt', { id: `id-${i}`, city: 'tokyo', timeMs: 90000 + i, position: 1, at: Date.now() }) })), at = 'https://shop.example/account/login?return_url=/pages/race';
-  const link = G.signInLink(at, r, 'https://hub.example'), back = new URL(link).searchParams.get('return_url'); assert.ok(back.startsWith('/pages/race?win=')); const got = G.carried(new URL(back, 'https://shop.example').search); assert.deepEqual([...got], r.map(x => x.receipt)); assert.equal(unseal(secret, 'receipt', got[0]).city, 'tokyo');
-  assert.equal(G.signInLink(at, r, 'https://shop.example'), at, 'on the shop itself they are already there'); assert.equal(G.signInLink(at, [], 'https://hub.example'), at); assert.equal(G.signInLink('', r, 'https://hub.example'), '#');
-  assert.equal(G.carried('?win=<script>~receipt.a').length, 0); assert.equal(G.carried('').length, 0); assert.ok(link.length < 1200);
+  const link = new URL(G.signInLink(at, r, 'https://hub.example', '/race')), back = link.searchParams.get('return_to'); assert.equal(link.origin + link.pathname, 'https://shop.example/customer_authentication/login'); assert.ok(back.startsWith('/pages/race?win=')); const got = G.carried(new URL(back, 'https://shop.example').search); assert.deepEqual([...got], r.map(x => x.receipt)); assert.equal(unseal(secret, 'receipt', got[0]).city, 'tokyo');
+  // the address the live theme really gives: Shopify's own, which has a question mark in it already and leads to the customer's profile
+  const given = 'https://shop.example/customer_authentication/redirect?locale=en&region_country=US?return_url=/pages/race', to = (url, rs, page) => new URL(G.signInLink(url, rs, 'https://shop.example', page)).searchParams.get('return_to');
+  assert.equal(G.signInLink(given, r, 'https://shop.example', '/pages/race'), 'https://shop.example/customer_authentication/login?return_to=%2Fpages%2Frace', 'on the shop itself the wins are already there');
+  assert.equal(to(given, [], '/fr-fr/pages/arcade'), '/fr-fr/pages/arcade', 'back to the page they were on'); assert.equal(to(given, [], '//evil.example/pages/race'), '/pages/race'); assert.equal(G.signInLink('', r, 'https://hub.example'), '#');
+  assert.equal(G.carried('?win=<script>~receipt.a').length, 0); assert.equal(G.carried('').length, 0); assert.ok(link.href.length < 1200);
 });
 
 test('the radio: every recording is accounted for, in the public domain, and served; and every car has an engine of its own', () => {

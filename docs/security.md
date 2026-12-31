@@ -45,7 +45,7 @@ Before this, the Lab's pages, its engines (`/lab/*.js`: the pattern, footwear, 3
 
 ### Search engines and AI crawlers
 
-- `robots.txt` turns the known AI crawlers away from everything: GPTBot, ClaudeBot, CCBot, Google-Extended, PerplexityBot, Bytespider, Applebot-Extended, meta-externalagent and others. Search engines may see only the public pages (`/`, `/pricing`, `/start`, `/help`, `/join`).
+- `robots.txt` turns the known AI crawlers away from everything: GPTBot, ClaudeBot, CCBot, Google-Extended, PerplexityBot, Bytespider, Applebot-Extended, meta-externalagent and others. Search engines may see only the public pages (`/`, `/pricing`, `/start`, `/help`, `/join`). The game (`/race`) may be read too, so that a link to it shows its picture and title where it is posted (LinkedIn asks `robots.txt` first); it still says `noindex`.
 - Every other response carries `x-robots-tag: noindex, nofollow, noarchive`.
 - This only stops crawlers that obey it. The cookie is what actually keeps the Lab closed.
 

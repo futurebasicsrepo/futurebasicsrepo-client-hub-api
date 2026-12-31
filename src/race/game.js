@@ -299,8 +299,11 @@
   // ---------- signing in ----------
   // A win made while signed out is a receipt the hub signed, kept in this browser for this site. Signing in ends on the shop's page of the game, so
   // when the game is being played somewhere else (the hub's page) the receipts go along in the address the shop comes back to, and are read there.
-  function signInLink(url, receipts, here) { if (!url) return '#'; let u; try { u = new URL(url, here); } catch { return url; } if (u.origin === here || !receipts || !receipts.length) return url;
-    const key = u.searchParams.has('return_to') && !u.searchParams.has('return_url') ? 'return_to' : 'return_url', back = u.searchParams.get(key) || '/'; u.searchParams.set(key, back + (back.includes('?') ? '&' : '?') + 'win=' + receipts.slice(-8).map(r => r.receipt).join('~')); return u.href; }
+  // Only one of the shop's sign-in addresses comes back to the page it is given: /customer_authentication/login with return_to. The one a theme is handed
+  // (routes.account_login_url) goes on to the customer's profile and stays there, so whatever address the page gives, only the shop it names is used.
+  function signInLink(url, receipts, here, page) { if (!url) return '#'; let u; try { u = new URL(url, here); } catch { return url; }
+    const home = u.origin === here, back = home && /^(\/[a-z]{2}(-[a-z]{2})?)?\/pages\/[\w-]+$/i.test(page || '') ? page : '/pages/race', win = home || !receipts || !receipts.length ? '' : '?win=' + receipts.slice(-8).map(r => r.receipt).join('~');
+    return u.origin + '/customer_authentication/login?return_to=' + encodeURIComponent(back + win); }
   const carried = search => (new URLSearchParams(search || '').get('win') || '').split('~').filter(r => /^receipt\.[\w-]+\.[\w-]+$/.test(r)).slice(0, 8);
 
   // The page was closed under the player if the note of what they were playing is still there when it loads (see begun, below): where to open it, and
@@ -314,7 +317,7 @@
     prog.wins ||= {}; prog.rewards ||= []; prog.receipts ||= [];
     // wins made on another site of ours before signing in (the hub's own page of the game) come along in the address: see signInLink
     { const got = carried(location.search); if (got.length) { for (const r of got) prog.receipts = [...prog.receipts.filter(x => x.receipt !== r), { city: 'carried-' + r.slice(-8), receipt: r }].slice(-12); store.set('fbrace.progress', prog); try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address stays as it was */ } } }
-    const signIn = () => signInLink(opts.signInUrl, prog.receipts, location.origin);
+    const signIn = () => signInLink(opts.signInUrl, prog.receipts, location.origin, location.pathname);
     const save = () => store.set('fbrace.progress', prog);
     // the crew: kept with the rest of the progress on this device. gearOn: what the player has put on, from what the crew gave them
     let tale0 = null; const story = () => (window.FBStory ? tale0 ||= window.FBStory.create(prog.story ||= {}, save) : null), gearOn = () => { const on = {}, t = story(); if (t) for (const k of ['cap', 'tee']) { const id = prog.gear && prog.gear[k], q = id && window.FBMissions && window.FBMissions.LIST.find(m => 'm:' + m.id === id && m.gear); if (q) { if (prog.missions && prog.missions[q.id]) on[k] = q.gear.color; } else if (id && t.person(id) && t.joined(id)) on[k] = t.person(id).gear.color; } return on; };
@@ -537,7 +540,7 @@
       // A skate run is skated in the golden hour: a low sun behind and to one side of the way she is going (so the fronts she passes are lit and
       // the shadows run long down the street), under a clear evening sky, with the whole picture a little warmer and deeper.
       const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, dark = Boolean(c.theme && c.theme.night);
-      const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + (c.skate.sun ? c.skate.sun[0] : 125) + 360) % 360, c.skate.sun ? c.skate.sun[1] : 21], sunColor: 0xffd9ad, sunPower: c.skate.sun ? 2.55 : 3.1, fill: 1.5, exposure: c.skate.sun ? 0.86 : 0.95, bloom: o.free ? 0.08 : c.skate.sun ? 0.15 : 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
+      const theme = dark ? c.theme : { ...c.theme, photoSky: 'gold', sun: [(way + (c.skate.sun ? c.skate.sun[0] : 125) + 360) % 360, c.skate.sun ? c.skate.sun[1] : 21], sunColor: 0xffd9ad, sunPower: c.skate.sun ? 2.7 : 3.2, fill: c.skate.sun ? 2.6 : 2.1, exposure: c.skate.sun ? 0.98 : 1.0, bloom: o.free ? 0.08 : c.skate.sun ? 0.15 : 0.28, reflect: 1.05, grade: { sat: 1.12, contrast: 1.04, tint: 0xfff4e4, vignette: 0.4 } }, city = { ...c, theme };
       const look = await window.FBLook.create(T, { canvas: gl, assets, theme, crowded: true, quality: pin == null ? null : Number(pin), most: easier('skate'), pace: pulse() }).catch(() => null); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       const streets = o.free && real && real.roads && window.FBStreets ? window.FBStreets.net(real.roads, track.P, true) : null; // every street of the city, joined up

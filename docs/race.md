@@ -24,7 +24,9 @@ look are original, and the car names are made up (no car maker's model names, no
    that customer.
 
 A shopper who is not signed in can still race. Their win is kept in their browser as a signed receipt, the finish screen asks them to
-sign in, and the receipt is handed in when they come back signed in. Signing in always ends on the shop's page of the game. A browser keeps each
+sign in, and the receipt is handed in when they come back signed in. Signing in always ends on the shop's page of the game: the link is
+built as `/customer_authentication/login?return_to=…`, the only one of Shopify's sign-in addresses that comes back (the theme's
+`routes.account_login_url` ends on the customer's profile). A browser keeps each
 site's wins apart, so from the hub's page the receipts go along in the address (`signInLink`, `carried` in `game.js`).
 
 ## The home screen
@@ -78,9 +80,15 @@ On a Google map none of this scenery is drawn, because the map has the real city
 
 The race is drawn with three.js (the copy the Lab uses, served by the hub at `/race/vendor/three/`), in `src/race/look.js`:
 
-- **Light**: a sky per city (sun height and colour, clouds, stars at night), sun shadows that follow the car, and reflections of that
+- **Light**: a sky per city (sun height and colour, clouds, stars at night), sun shadows (below), and reflections of that
   sky on paint, glass and water. At night the road is wet, so it mirrors lamps and signs; lamps throw pools of light and cars carry
   headlights and tail lights.
+- **Shadows** come from three.js's `SunLight`: two pictures side by side, a sharp one of the ground nearest the camera (about 2 cm to a point on
+  the board) and a wider one out to 90 m on the board, 140 m in a race. Each reaches 260 m further back towards the sun, so a tower out of
+  sight still throws its shadow. If that light does not load, one plain picture round the car does. It costs about a sixth more draws.
+- **Contact shade** (`NOOK`, `SOFT` in `look.js`): the shade things give each other where they are close, worked out from the depth of the picture at
+  half its size and then averaged over exactly the tile its looks are turned in. It used to be done at full size with nothing to smooth it,
+  which left a fine woven pattern on skin, cloth, paint and brick. Full sun mostly washes it out, as it does in the street.
 - **Effects**: glow round bright things, a blur toward the edges at speed, a darker corner to the picture, tyre smoke under hard
   braking, dust off the kerb's edge, sparks off the wall.
 - **A photographed sky** where a city's theme asks for one (`photoSky`, Philadelphia so far): a real sky with its clouds, turned so its sun

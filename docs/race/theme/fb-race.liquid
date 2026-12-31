@@ -31,7 +31,7 @@
       api: {{ hub | json }}, assets: {{ hub | append: '/race' | json }},
       mapsKey: {{ section.settings.maps_key | json }}, mapId: {{ section.settings.map_id | json }}, mapRace: {{ section.settings.map_race | json }},
       customer: {{ who | json }},
-      signInUrl: {{ routes.account_login_url | append: '?return_url=/pages/race' | json }},
+      signInUrl: {{ shop.url | append: '/customer_authentication/login?return_to=%2Fpages%2Frace' | json }},
       shopUrl: {{ shop.url | json }}
     });
   });
