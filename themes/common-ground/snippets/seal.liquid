@@ -2,13 +2,13 @@
   Gold foil "seal of quality": serrated foil edge, black ring with the wording set along the top and bottom, year in the middle.
   `ring` is split on "·": the first part runs along the top, the second along the bottom (both read the right way up).
   Wording shrinks to fit, so longer lines typed in the theme editor never collide.
-  Usage: {% render 'seal', ring: 'COMMON GROUND · SEAL OF QUALITY', center: 'EST.', big: '2012', foot: 'PHILLY', uid: section.id %}
+  Usage: {% render 'seal', ring: 'COMMON GROUND · SEAL OF QUALITY', center: 'EST.', big: '2015', foot: 'PHILLY', uid: section.id %}
 {%- endcomment -%}
 {%- liquid
   assign uid = uid | default: 'seal'
   assign ring = ring | default: 'COMMON GROUND · SEAL OF QUALITY'
   assign center = center | default: 'EST.'
-  assign big = big | default: '2012'
+  assign big = big | default: '2015'
   assign parts = ring | split: '·'
   assign top = parts[0] | strip
   assign bottom = parts[1] | default: '' | strip

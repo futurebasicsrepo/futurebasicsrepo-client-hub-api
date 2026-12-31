@@ -4,13 +4,13 @@
       "type": "hero",
       "settings": {
         "heading": "COMMON GROUND",
-        "subheading": "Kicks, tees, hats, tapes and toys. Philly's consignment spot since 2012 — authenticated in person, one of one, shipped anywhere.",
+        "subheading": "Kicks, tees, hats, tapes and toys. Philly's consignment spot since 2015 — authenticated in person, one of one, shipped anywhere.",
         "button_label": "Shop all",
         "button_link": "shopify://collections/all",
         "button_label_2": "New arrivals",
         "button_link_2": "shopify://collections/all?sort_by=created-descending",
         "sticker_text": "EST.",
-        "seal_year": "2012",
+        "seal_year": "2015",
         "seal_foot": "PHILLY",
         "seal_ring": "COMMON GROUND · SEAL OF QUALITY"
       }
@@ -163,7 +163,7 @@
       "type": "image-with-text",
       "settings": {
         "heading": "Come in. We're open.",
-        "text": "<p>Every pair and piece is checked in person by our team before it hits the floor. Buy, sell, trade — we've been the neighborhood's plug since 2012.</p>",
+        "text": "<p>Every pair and piece is checked in person by our team before it hits the floor. Buy, sell, trade — we've been the neighborhood's plug since 2015.</p>",
         "button_label": "Visit the shop",
         "button_link": "shopify://pages/contact",
         "sticker_text": "IRL"
