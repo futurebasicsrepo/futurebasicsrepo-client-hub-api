@@ -1,6 +1,9 @@
-{%- comment -%} Rotating badge sticker. Usage: {% render 'sticker', text: 'NEW', color: 'hot', size: 'sm' %} {%- endcomment -%}
+{%- comment -%}
+  Badge sticker. md / lg are starbursts; sm (and anything on a product photo) is styled as a VHS label in base.css.
+  Usage: {% render 'sticker', text: 'NEW', color: 'hot', size: 'sm' %}
+{%- endcomment -%}
 {%- liquid
   assign c = color | default: 'hot'
-  assign s = size | default: 'md'
+  assign s = size | default: 'label'
 -%}
-<span class="sticker sticker--{{ c }} sticker--{{ s }}" aria-hidden="true"><span class="sticker__text">{{ text }}</span></span>
+<span class="sticker sticker--{{ c }} sticker--{{ s }}{% if s == 'md' or s == 'lg' %} sticker--burst{% endif %}" aria-hidden="true"><span class="sticker__text">{{ text }}</span></span>

@@ -1,19 +1,18 @@
 {%- assign palette = 'hot,volt,acid,tang' | split: ',' -%}
 <section class="section page-width">
-  <h1 class="h1 reveal">{{ section.settings.heading }}</h1>
+  <h1 class="h1 collection-list__head reveal">{{ section.settings.heading }}</h1>
   <div class="collection-list__grid">
     <a class="ctile ctile--ink reveal" href="{{ routes.all_products_collection_url }}" data-tilt>
-      <div class="ctile__body"><span class="ctile__title">{{ 'sections.header.shop_all' | t }}</span><span class="ctile__cta">{{ 'sections.collection.all_products' | t }} →</span></div>
+      <div class="ctile__media"><img src="{{ 'hero-storefront.jpg' | asset_url }}" width="1207" height="1440" alt="" loading="lazy"><span class="ctile__fence" aria-hidden="true"></span></div>
+      <div class="ctile__body"><span class="ctile__title">{{ 'sections.header.shop_all' | t }}</span><span class="ctile__cta"><span>{{ 'sections.collection.all_products' | t }} {% render 'icon', name: 'arrow' %}</span></span></div>
     </a>
+    {%- comment -%} "-in-stock" collections exist for the register's home screen; shoppers use the In stock filter instead. {%- endcomment -%}
+    {%- assign i = 0 -%}
     {%- for c in collections -%}
-      {%- unless c.handle == 'all' or c.handle == 'frontpage' -%}
-        {%- assign pidx = forloop.index0 | modulo: 4 -%}
-        {%- assign color = palette[pidx] -%}
-        <a class="ctile ctile--{{ color }} reveal" href="{{ c.url }}" data-tilt style="--i:{{ forloop.index0 }}">
-          <div class="ctile__media">{%- assign ci = c.image | default: c.products.first.featured_image -%}{%- if ci -%}<img src="{{ ci | image_url: width: 800 }}" width="{{ ci.width }}" height="{{ ci.height }}" alt="{{ c.title | escape }}" loading="lazy">{%- endif -%}</div>
-          <div class="ctile__body"><span class="ctile__title">{{ c.title }}</span><span class="ctile__cta">{{ 'sections.collection.shop_all_in' | t: collection: c.title }} <span class="ctile__num">{{ c.all_products_count }}</span></span></div>
-        </a>
-      {%- endunless -%}
+      {%- if c.handle == 'all' or c.handle == 'frontpage' or c.handle contains '-in-stock' or c.all_products_count == 0 -%}{%- continue -%}{%- endif -%}
+      {%- assign pidx = i | modulo: 4 -%}
+      {% render 'collection-tile', collection: c, color: palette[pidx], index: i %}
+      {%- assign i = i | plus: 1 -%}
     {%- endfor -%}
   </div>
 </section>
