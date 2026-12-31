@@ -159,3 +159,26 @@ test('asking Stripe whether the key may sell plans, without making anything', as
   r = await ask(deny('/customers', 500, 'down')); assert.deepEqual(r.rows.filter(x => !x.ok).map(x => [x.name, x.ok, x.note]), [['Customers', null, '500']]); assert.equal((await ask(deny('/customers', 0))).rows.find(x => x.name === 'Customers').ok, null);
   assert.equal(await createStripe({ env: {}, log }).planPermissions(), null);
 });
+
+test('engineering a concept: 200 credits, a change 100, taken once, and given back when it fails or the hub restarts', { skip }, async () => {
+  const { pool } = db, { default: Fastify } = await import('fastify'), { registerLabAssemblyRoutes } = await import('../src/lab-assembly-routes.js'), { readFileSync } = await import('node:fs');
+  const answers = JSON.parse(readFileSync(new URL('../scripts/journeys/fixtures/assembly-compose.json', import.meta.url), 'utf8')), env = { LAB_PLANS: 'on', ANTHROPIC_API_KEY: 'x', ENGINEERING_COMPOSE_DAILY: '1' };
+  const plans = createLabPlans({ pool, env, stripe: createStripe({ env: {}, fetchImpl, log: quiet }), log: quiet, hubUrl: 'https://hub.test' }), lab = createLabAccess({ pool, env, plans, log: quiet });
+  const client = (await pool.query(`insert into clients(name, slug, contact_email) values('Gears','gears','g@plans.test') returning id`)).rows[0]; await pool.query(`insert into users(client_id, email, name, role, email_verified_at) values($1,'g@plans.test','G','client',now())`, [client.id]);
+  const plan = (await pool.query(`insert into lab_plans(name, client_id) values('P',$1) returning id`, [client.id])).rows[0].id, c = (await pool.query(`insert into lab_concepts(plan_id, name, category, spec) values($1,'Bike front light','electronics','{}') returning id`, [plan])).rows[0].id;
+  let say, hold = null, i = 0; const lines = [], log = { ...quiet, info: (o, m) => lines.push([m, o]) };
+  const start = () => { const app = Fastify(); registerLabAssemblyRoutes(app, { pool, env, lab, log, authenticate: async req => { req.auth = { role: 'client', clientId: client.id, sub: 'x' }; }, adminOnly: (req, reply) => lab.gate(req, reply), composeImpl: async () => { if (hold) await hold; return say(i++); } }); return app; };
+  let app = start(); const url = `/v1/lab/concepts/${c}/assembly`, left = async () => (await lab.status(client.id)).meter.left, post = body => app.inject({ method: 'POST', url: `${url}/compose`, payload: body });
+  const done = async id => { for (let n = 0; n < 400; n++) { const j = (await app.inject(`${url}/compose/${id}`)).json(); if (j.status !== 'running') return j; await new Promise(r => setTimeout(r, 25)); } throw new Error('still running'); };
+  assert.deepEqual((await app.inject(url)).json().credits, { engineer: 200, adjust: 100, view: 30, redraw: 30 }, 'the page is told what each costs');
+
+  say = () => ({ product: false, why: 'A poem' }); let r = await post({}); assert.equal(r.statusCode, 202); assert.equal((await done(r.json().id)).status, 'failed'); assert.equal(await left(), 250, 'not a product: given back');
+  say = () => { throw new Error('busy'); }; r = await post({}); assert.equal((await done(r.json().id)).status, 'failed'); assert.equal(await left(), 250, 'failed: given back');
+  i = 0; say = n => answers[Math.min(n, answers.length - 1)]; let go; hold = new Promise(x => { go = x; });
+  const two = await Promise.all([post({}), post({})]); assert.deepEqual(two.map(x => x.statusCode).sort(), [202, 409], 'pressed twice, started once'); assert.equal(await left(), 50); assert.equal((await post({})).json().already, true); assert.equal(await left(), 50, 'and charged once');
+  go(); hold = null; const id = two.find(x => x.statusCode === 202).json().id; assert.equal((await done(id)).status, 'done'); assert.equal(await left(), 50); assert.ok(lines.some(([m, o]) => m === 'assembly composed' && 'cents' in o), 'what it cost is logged');
+  r = await post({ change: 'a bigger lens' }); assert.equal(r.statusCode, 402); assert.match(r.json().error, /takes 100 credits and your room has 50/);
+
+  // the hub restarts part way: what was taken comes back
+  await plans.give(client.id, 200); hold = new Promise(() => {}); r = await post({}); assert.equal(r.statusCode, 202, 'past the number a day for our own work: the credits are its limit'); assert.equal(await left(), 50); await app.close(); assert.equal(await left(), 250);
+});

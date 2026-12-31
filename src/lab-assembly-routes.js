@@ -22,7 +22,8 @@ import { realMeshes, isoPicture } from './lab-parts-mesh.js';
 import { packFromAssembly } from './lab-assembly.js';
 import { stepOf } from './lab-step.js';
 import { reviewAssembly, BAR as REVIEW_BAR } from './lab-assembly-review.js';
-import { composeAssembly, askStreaming } from './lab-assembly-compose.js';
+import { composeAssembly, askStreaming, usageCents } from './lab-assembly-compose.js';
+import { CREDITS } from './lab-plans.js';
 import { imageConfig, pictureBy } from './check.js';
 import { NANO_BANANA_3 } from './google-ai.js';
 import { sampleOf, factorsOf, calibrated } from './lab-cost-calibration.js';
@@ -73,7 +74,7 @@ export function registerLabAssemblyRoutes(app, d) {
   app.get('/v1/lab/concepts/:id/assembly', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404);
     const E = engineer(L.spec);
-    return { concept: { id: L.c.id, name: L.c.name, category: L.c.category, productId: L.c.product_id || null }, engineered: ENGINEERED.includes(L.c.category), spec: L.spec, saved: L.saved, start: L.start, hasPicture: Boolean(L.c.has_image), composing: [...composing.values()].find(j => j.conceptId === L.c.id && j.status === 'running')?.id || null, updatedAt: L.updatedAt, options, eng: { ...read(E), calibrated: calibrated(E, (await calibration())[E.spec.kind === 'electronics' ? 'electronics' : 'goods']) }, calibration: await calibration() };
+    return { concept: { id: L.c.id, name: L.c.name, category: L.c.category, productId: L.c.product_id || null }, engineered: ENGINEERED.includes(L.c.category), spec: L.spec, saved: L.saved, start: L.start, hasPicture: Boolean(L.c.has_image), composing: [...composing.values()].find(j => j.conceptId === L.c.id && j.status === 'running')?.id || null, credits: req.lab?.access?.credits ? { engineer: CREDITS.engineer, adjust: CREDITS.adjust, view: CREDITS.view, redraw: CREDITS.redraw } : null, updatedAt: L.updatedAt, options, eng: { ...read(E), calibrated: calibrated(E, (await calibration())[E.spec.kind === 'electronics' ? 'electronics' : 'goods']) }, calibration: await calibration() };
   });
   app.put('/v1/lab/concepts/:id/assembly', { preHandler: pre, bodyLimit: 2_000_000 }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
@@ -93,35 +94,45 @@ export function registerLabAssemblyRoutes(app, d) {
   // page draws the product as its parts arrive, and the result is saved like a start, whether or not the page is still open. ASSEMBLY_COMPOSE_FIXTURE (a list of
   // answers, one per call) stands in for Claude in tests; ENGINEERING_COMPOSE_DAILY (30) caps a day's.
   const composed = { day: '', n: 0 }, composing = new Map();
-  const composeAsk = () => {
+  const composeAsk = onUsage => {
     if (env.AI_FIXTURE || !env.ANTHROPIC_API_KEY) { let list = null; try { const f = String(env.ASSEMBLY_COMPOSE_FIXTURE || '').trim(); list = f ? JSON.parse(f.startsWith('[') ? f : readFileSync(f, 'utf8')) : null; } catch { list = null; } if (!Array.isArray(list) || !list.length) return null; let i = 0;
       return async (system, content, { onText } = {}) => { const a = list[Math.min(i++, list.length - 1)], text = JSON.stringify(a), wait = Number(env.AI_FIXTURE_DELAY_MS) || 0; if (wait && onText) for (const k of [.3, .6, .9]) { await new Promise(res => setTimeout(res, wait)); onText(text.slice(0, Math.round(text.length * k))); } return a; }; }
-    const stream = d.composeImpl || askStreaming(); return (...a) => timed('anthropic', () => stream(...a));
+    const stream = d.composeImpl || askStreaming({ onUsage }); return (...a) => timed('anthropic', () => stream(...a));
   };
+  // what each run going was charged: given back when it fails, when the picture is not a product, and when the service restarts under it
+  const starting = new Set(), owed = new Map(), giveBack = async id => { const labCharges = owed.get(id); owed.delete(id); if (labCharges?.length && d.lab?.refund) await d.lab.refund({ labCharges }).catch(e => log.warn?.({ err: e.message }, 'assembly compose: the charge could not be given back')); };
+  app.addHook?.('onClose', async () => { await Promise.all([...owed.keys()].map(giveBack)); });
   const COMPOSE_MS = Number(env.ENGINEERING_COMPOSE_MS) || 9 * 60e3; // no new round starts after this
   app.post('/v1/lab/concepts/:id/assembly/compose', { preHandler: pre, bodyLimit: 2_000_000 }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const going = [...composing.values()].find(j => j.conceptId === c.id && j.status === 'running'); if (going) return reply.code(202).send({ id: going.id, already: true });
-    const ask = composeAsk();
+    let cents = 0, looks = 0; const ask = composeAsk(u => { cents += usageCents(u); looks++; });
     if (!ask) return bad(reply, 'Designing from the concept needs Claude connected', 503);
-    const today = new Date().toISOString().slice(0, 10); if (composed.day !== today) Object.assign(composed, { day: today, n: 0 });
-    if (composed.n >= (Number(env.ENGINEERING_COMPOSE_DAILY) || 30)) return bad(reply, 'Today\'s designs from concepts are used: start from the library instead, or try tomorrow', 429); composed.n++;
+    // a room on a plan is limited by its credits; our own work and the rooms with no credits share a number a day
+    const byCredits = Boolean(req.lab?.access?.credits), today = new Date().toISOString().slice(0, 10); if (composed.day !== today) Object.assign(composed, { day: today, n: 0 });
+    if (!byCredits && composed.n >= (Number(env.ENGINEERING_COMPOSE_DAILY) || 30)) return bad(reply, 'Today\'s designs from concepts are used: start from the library instead, or try tomorrow', 429);
+    const change = String(req.body?.change || '').trim().slice(0, 1200);
+    if (starting.has(c.id)) return bad(reply, 'This is being started already', 409); starting.add(c.id); try { // one press, one charge
+    if (d.lab?.charge) try { await d.lab.charge(req, { kind: change ? 'adjust' : 'engineer', conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
+    if (!byCredits) composed.n++;
     const photo = (await pool.query('select image from lab_concepts where id=$1', [c.id])).rows[0]?.image || null, b = req.body || {}, who = actorOf(req);
     const id = createHash('sha1').update(`${c.id}${Date.now()}${Math.random()}`).digest('hex').slice(0, 16), job = { id, conceptId: c.id, status: 'running', step: 'reading', n: 1, names: [], parts: null, v: 0, bad: null, match: null, picture: Boolean(photo), started: Date.now() };
+    owed.set(id, [...(req.labCharges || [])]);
     for (const [k, j] of composing) if (j.status !== 'running' && Date.now() - j.started > 1800e3) composing.delete(k);
     composing.set(id, job);
     // a change asked for in words starts from the assembly there is
-    const change = String(b.change || '').trim().slice(0, 1200), from = change ? (b.spec && Array.isArray(b.spec.parts) && b.spec.parts.length ? cleanAssembly({ ...b.spec, name: c.name }) : (await load(c.id)).spec) : null; if (change) Object.assign(job, { change: true, step: 'refining' });
+    const from = change ? (b.spec && Array.isArray(b.spec.parts) && b.spec.parts.length ? cleanAssembly({ ...b.spec, name: c.name }) : (await load(c.id)).spec) : null; if (change) Object.assign(job, { change: true, step: 'refining' });
     composeAssembly({ from, change, ...(change ? { rounds: 3 } : {}), concept: { name: c.name, category: c.category, description: c.spec?.scratch || /^From an uploaded sketch/.test(c.spec?.description || '') ? '' : c.spec?.description, twist: c.twist, notes: String(b.notes || '').slice(0, 600), size: [b.w, b.d, b.h].some(Number) ? `about ${[b.w, b.d, b.h].map(v => Number(v) || '?').join(' × ')} mm` : '' }, photo, ask, until: Date.now() + COMPOSE_MS,
       onStep: st => { Object.assign(job, { step: st.step, n: st.n }); if (st.names) job.names = st.names.slice(-60); if (st.bad != null) job.bad = st.bad; if (st.match != null) job.match = st.match; if (st.parts) { job.parts = st.parts; job.v++; } } })
       .then(async out => {
-        if (out.status === 'not-a-product') return Object.assign(job, { status: 'failed', error: out.why || 'The picture does not show a product made of parts' });
+        if (out.status === 'not-a-product') { await giveBack(id); return Object.assign(job, { status: 'failed', error: out.why || 'The picture does not show a product made of parts' }); }
         const s = out.spec; if (c.category === 'toys' && !s.age) s.age = '3+';
-        const spec = await save(c, s, who); Object.assign(job, { status: 'done', spec, parts: null, match: out.match, compose: { status: out.status, rounds: out.rounds, why: out.why, read: out.read, match: out.match } });
-        log.info?.({ concept: c.id, parts: spec.parts.length, rounds: out.rounds.length, match: out.match, open: out.eng.checks.filter(x => x.level === 'bad').length, ms: Date.now() - job.started }, 'assembly composed');
+        const spec = await save(c, s, who); owed.delete(id); Object.assign(job, { status: 'done', spec, parts: null, match: out.match, compose: { status: out.status, rounds: out.rounds, why: out.why, read: out.read, match: out.match } });
+        log.info?.({ concept: c.id, parts: spec.parts.length, rounds: out.rounds.length, match: out.match, open: out.eng.checks.filter(x => x.level === 'bad').length, ms: Date.now() - job.started, looks, cents: Math.round(cents), change: Boolean(change) }, 'assembly composed');
       })
-      .catch(e => { log.warn?.({ err: e.message, ms: Date.now() - job.started }, `assembly compose failed: ${String(e.message).slice(0, 200)}`); Object.assign(job, { status: 'failed', error: 'It could not be finished this time. Try again; nothing you had was changed.' }); });
+      .catch(async e => { await giveBack(id); log.warn?.({ err: e.message, ms: Date.now() - job.started, looks, cents: Math.round(cents) }, `assembly compose failed: ${String(e.message).slice(0, 200)}`); Object.assign(job, { status: 'failed', error: 'It could not be finished this time. Try again; nothing you had was changed.' }); });
     return reply.code(202).send({ id });
+    } finally { starting.delete(c.id); }
   });
   app.get('/v1/lab/concepts/:id/assembly/compose/:job', { preHandler: pre }, async (req, reply) => {
     const j = composing.get(String(req.params.job)); if (!j || j.conceptId !== req.params.id) return bad(reply, 'That run was interrupted: start it again', 404);

@@ -7,7 +7,8 @@
 //     from, change: an assembly there is already and what the client wants different about it, in words: only the changes are asked for
 //     onStep({ step: 'reading' | 'parts' | 'checking' | 'refining', n, parts, names, bad, match }) as it goes: `parts` are those laid out so far,
 //     so a page can draw the product as it is built
-//   askStreaming({ model, maxTokens }) → such an ask, on the Anthropic SDK
+//   askStreaming({ model, maxTokens, onUsage }) → such an ask, on the Anthropic SDK; onUsage is given each answer's tokens
+//   usageCents(tokens) → about what they cost us
 // The library (ARCHES) is what it learns the level of detail from: the product nearest the concept goes in as a worked example.
 import Anthropic from '@anthropic-ai/sdk';
 import sharp from 'sharp';
@@ -136,13 +137,15 @@ export function readAnswer(text) {
     const word = k => { const m = new RegExp(`"${k}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*"|-?\\d+(?:\\.\\d+)?|true|false)`).exec(t); try { return m ? JSON.parse(m[1]) : undefined; } catch { return undefined; } };
     return { product: word('product'), kind: word('kind'), age: word('age'), read: word('read'), why: word('why'), match: word('match'), look: word('look'), parts, partial: true }; }
 }
+// what an answer costs, in cents: Opus at $4 a million tokens in, $20 out, $5 to keep the instructions and 20 cents to read them back
+export const usageCents = u => ((u.input_tokens || 0) * 4 + (u.output_tokens || 0) * 20 + (u.cache_creation_input_tokens || 0) * 5 + (u.cache_read_input_tokens || 0) * .2) / 1e4;
 // streamed, so a long layout is not cut short and the page can follow it
-export function askStreaming({ client = null, model = process.env.ENGINEERING_MODEL || CHECK_MODEL(), maxTokens = 64000, effort = 'medium' } = {}) {
+export function askStreaming({ client = null, model = process.env.ENGINEERING_MODEL || CHECK_MODEL(), maxTokens = 64000, effort = 'medium', onUsage = () => {} } = {}) {
   const c = client || new Anthropic();
   return async (system, content, { onText = () => {} } = {}) => {
     const stream = c.beta.messages.stream({ model, max_tokens: maxTokens, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content }] });
     let sofar = ''; stream.on('text', d => { sofar += d; onText(sofar); });
-    const msg = await stream.finalMessage(); if (msg.stop_reason === 'refusal') throw new Error('Claude declined this one');
+    const msg = await stream.finalMessage(); onUsage(msg.usage || {}); if (msg.stop_reason === 'refusal') throw new Error('Claude declined this one');
     const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join(''); if (msg.stop_reason === 'max_tokens' && partsSoFar(text).length < 3) throw new Error('the answer ran out of room');
     return readAnswer(text);
   };

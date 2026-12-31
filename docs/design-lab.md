@@ -2475,7 +2475,8 @@ screen, the drawing and the files agree. Routes: `src/lab-assembly-routes.js`; s
   is done, whether or not the page is open: `POST …/assembly/compose` gives an id, `GET …/assembly/compose/:job?v=` says how far it is, with
   the parts laid out so far, and the page builds the product in the view as they arrive. The answer is streamed (`askStreaming`,
   `ENGINEERING_MODEL`, else the checking model): asked for in one piece it ran out of room and nothing came back.
-  `ENGINEERING_COMPOSE_DAILY` (30) caps a day's and `ENGINEERING_COMPOSE_MS` (9 minutes) stops new rounds; `ASSEMBLY_COMPOSE_FIXTURE` stands in
+  It takes 200 credits, and a change 100 (`docs/lab-plans.md`), given back if it fails; the buttons say so.
+  `ENGINEERING_COMPOSE_DAILY` (30) caps a day's for our own work and rooms without credits, and `ENGINEERING_COMPOSE_MS` (9 minutes) stops new rounds; `ASSEMBLY_COMPOSE_FIXTURE` stands in
   for Claude in tests.
 - **Change it…**: what should be different, in words ("a bigger knob, the USB-C on the back"). The same loop, from the assembly there is (`change`):
   only the parts it reaches are changed, then checked.
