@@ -671,6 +671,33 @@ something of theirs to wear (a beanie or a tee, chosen on the Crew screen and wo
   Crew screen are taken in the game (`film.mjs --only crew-`).
 - **Adding somebody:** a line in `CAST`, their body in `crew.py` and `crew-textures.mjs`, and their picture.
 
+### Missions
+
+In a free skate the crew also ring up. Tonight Future Basics has a drop, and nothing is where it should be. Each city with a skate run has four missions,
+one after another; each is a few stages, by car, on the board or on a court.
+
+| Philadelphia | | San Francisco | |
+|---|---|---|---|
+| Samples (Nia) | fetch three boxes by car, unbroken, and take them to the museum end in time | Twelve coffees (Wes) | down Nob Hill in time without spilling them |
+| Shotgun (Tasha) | pick Tasha up, get to the court in time, win a game of hoops | Over the edge (June) | put a car 14 metres through the air, then go and see the picture |
+| The grey sedan (Sal) | catch a car and bump it until it stops, get the box back | Uphill (Mari) | pick Mari up at the bottom, get to the park in time, win a match |
+| Last light (Nia) | beat Dre up the Parkway, then a combo for the camera | First to the bay (Theo) | beat Theo down the hill, then a combo |
+
+- **The call:** about nine seconds into a free skate whoever is next rings. **Answer** starts it; left alone, they ring again later. The phone button under
+  the map (T on a keyboard) lists all four: start, leave, or play one again for a quarter of the points.
+- **On the street:** a ring of light is where to stop; the map and its arrows lead there, or to the nearest car if one is needed. What is asked is on
+  the left, with the time, the count, how whole the boxes are, or how far ahead the other car is.
+- **It goes wrong:** out of time, broken, got away or beaten. **Try again** starts from the last place that makes sense, not from the beginning.
+- **What it earns:** points on the free skate, and something to wear from the last mission in each city (on the Crew screen). It earns no code. Only a
+  timed run does, and there are no missions or cars in one.
+- **The other cars** drive themselves (`auto` in `drive.js`), on the same tyres as the player's: they look along a few lines up the street and take the one
+  with the most room. A raced car lifts when it is well ahead and pushes when it is behind; a chased one slows with every knock.
+- **The rules** (`FBMissions`) have no browser in them. A test plays all eight to the end with a careful driver and checks that there is time to spare, and
+  another checks every way to fail and try again. What stands in the street for them is `errand.js`.
+- **What is kept** is on the device, with the rest of the progress (`missions`, and `gear` as `m:<mission>`).
+- **Memory:** a second car, its driver and somebody waiting add about 25 to 35 MB of pictures, let go of when the mission is over and they are behind you.
+- **Adding one:** a row in `LIST` in `missions.js`, then its lines spoken (`lines.mjs` and `voices.py`, below). A test fails while a line has no voice.
+
 ### Finding your way: the map in the corner
 
 A round map in the corner of a skate run turns with the skater and shows who has something to ask, the soccer cage, the hoops court, and
@@ -853,6 +880,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The ground, water, lawns and trees of those five | `src/race/real/<city>.json` and `<city>-ground.jpg`, made by `scripts/race/build-ground.mjs` |
 | Cars parked along an everyday street | `src/race/parked.js` |
 | Driving one of them: the rules; getting in and out, the views, the crashes | `src/race/drive.js`; `src/race/ride.js` |
+| The missions: the rules; what stands in the street for them | `src/race/missions.js`; `src/race/errand.js` |
 | The film (a 43-second trailer, wide and upright) | `scripts/race/trailer/` (`README.md` says how it is made) |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |
