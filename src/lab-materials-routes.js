@@ -102,6 +102,12 @@ export function registerLabMaterialsRoutes(app, d) {
 
   // ---- what a concept is made of ----
   const concept = async id => (UUID.test(String(id || '')) ? (await pool.query('select id, category, spec, price_cents, cost_cents, status from lab_concepts where id=$1', [id])).rows[0] || null : null);
+  // Each of these reads the concept, changes a part of it and writes it back, so two at once would undo each other (a label taken off comes
+  // back with the note still being saved on it): those to one concept take turns, in the order they were asked for
+  const turns = new Map(), inTurn = h => async (req, reply) => {
+    const id = req.params.id, before = turns.get(id) || Promise.resolve(); let free; const mine = new Promise(r => { free = r; }), last = before.then(() => mine); turns.set(id, last);
+    await before; try { return await h(req, reply); } finally { free(); if (turns.get(id) === last) turns.delete(id); }
+  };
   const picksOf = c => (Array.isArray(c.spec?.materials) ? c.spec.materials : []);
   const costing = c => ({ makingCents: Number.isFinite(Number(c.spec?.costing?.makingCents)) ? Number(c.spec.costing.makingCents) : null, freightPct: Number.isFinite(Number(c.spec?.costing?.freightPct)) ? Number(c.spec.costing.freightPct) : FREIGHT_DUTY_PCT });
   const decosOf = c => (Array.isArray(c.spec?.decorations) ? c.spec.decorations : []);
@@ -122,7 +128,7 @@ export function registerLabMaterialsRoutes(app, d) {
     stretch: v => (['none', 'mechanical', '2-way', '4-way'].includes(String(v)) ? String(v) : undefined), composition: v => clip(v, 120),
     thicknessMm: v => { const n = Math.round(Number(v) * 100) / 100; return n > 0 && n <= 200 ? n : undefined; }, hardness: v => { const n = Math.round(Number(v)); return n >= 5 && n <= 100 ? String(n) : undefined; },
     pileMm: v => { const n = Math.round(Number(v) * 10) / 10; return n > 0 && n <= 80 ? n : undefined; }, safety: v => clip(v, 80) };
-  app.put('/v1/lab/concepts/:id/materials/:mid/spec', { preHandler: pre }, async (req, reply) => {
+  app.put('/v1/lab/concepts/:id/materials/:mid/spec', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply) || !need(req, reply, 'mid')) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     // `part` is a shoe's or plush's part, or for clothing the role the check names (main, contrast, rib, lining)
     const part = clip(req.query?.part, 40), picks = picksOf(c), i = picks.findIndex(p => p.id === req.params.mid && (!part || p.part === part || (!p.part && p.role === part))); if (i < 0) return bad(reply, 'That material is not on this concept', 404);
@@ -132,13 +138,13 @@ export function registerLabMaterialsRoutes(app, d) {
     const spec = { ...(c.spec || {}), materials: picks };
     const lib = (await pool.query(`update lab_materials set spec = spec || $2::jsonb, updated_at = now() where id = $1 and not builtin and ($3::uuid is null or client_id = $3) returning id`, [req.params.mid, JSON.stringify(got), own(req)]).catch(() => ({ rowCount: 0 }))).rowCount > 0;
     return { ...(await withFit({ ...c, spec }, await store(c, spec))), filled: Object.keys(got), library: lib };
-  });
+  }));
   app.get('/v1/lab/concepts/:id/materials', { preHandler: pre }, async (req, reply) => {
     if (!need(req, reply)) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     return withFit(c, summary(c));
   });
   // keep a fabric the check calls wrong, on purpose, with the reason written down (who and when are kept with it); DELETE takes it back
-  app.put('/v1/lab/concepts/:id/fabric-accept', { preHandler: pre }, async (req, reply) => {
+  app.put('/v1/lab/concepts/:id/fabric-accept', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply)) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const reason = clip(req.body?.reason, 300); if (reason.length < 8) return bad(reply, 'Say why this fabric is right for it, in a few words');
     const main = mainOf(picksOf(c)); if (!main) return bad(reply, 'Choose the main fabric first', 409);
@@ -146,13 +152,13 @@ export function registerLabMaterialsRoutes(app, d) {
     const spec = { ...(c.spec || {}), fabricAccept: { reason, by, at: new Date().toISOString(), main: main.id } };
     await pool.query('update lab_concepts set spec=$2, updated_at=now() where id=$1', [c.id, spec]);
     return withFit({ ...c, spec }, summary({ ...c, spec }));
-  });
-  app.delete('/v1/lab/concepts/:id/fabric-accept', { preHandler: pre }, async (req, reply) => {
+  }));
+  app.delete('/v1/lab/concepts/:id/fabric-accept', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply)) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const { fabricAccept, ...spec } = c.spec || {}; await pool.query('update lab_concepts set spec=$2, updated_at=now() where id=$1', [c.id, spec]);
     return withFit({ ...c, spec }, summary({ ...c, spec }));
-  });
-  app.post('/v1/lab/concepts/:id/materials', { preHandler: pre }, async (req, reply) => {
+  }));
+  app.post('/v1/lab/concepts/:id/materials', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply)) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const m = await one(req.body?.material, req); if (!m) return bad(reply, 'That material is not in the library', 404);
     const picks = picksOf(c); if (picks.length >= 40) return bad(reply, 'This concept already lists 40 materials', 409);
@@ -165,8 +171,8 @@ export function registerLabMaterialsRoutes(app, d) {
     const spec = { ...(c.spec || {}), materials: [...picks.filter(p => p !== was && (pick.part ? p.part !== pick.part : !(p.id === m.id && p.role === pick.role && !p.part))), pick] };
     if (m.kind === 'fabric' && (pick.role === 'main' || cp?.role === 'main')) spec.fabric = clip(`${m.name}${pick.colour?.name ? `, ${pick.colour.name}` : ''}`, 160); // the words on the concept follow the fabric
     return reply.code(201).send(await withFit({ ...c, spec }, await store(c, spec)));
-  });
-  app.put('/v1/lab/concepts/:id/materials/:mid', { preHandler: pre }, async (req, reply) => {
+  }));
+  app.put('/v1/lab/concepts/:id/materials/:mid', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply) || !need(req, reply, 'mid')) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const part = clip(req.query?.part, 40), picks = picksOf(c), i = picks.findIndex(p => p.id === req.params.mid && (!part || p.part === part)); if (i < 0) return bad(reply, 'That material is not on this concept', 404);
     const m = await one(req.params.mid), base = m ? shape(m) : { id: picks[i].id, kind: picks[i].kind, name: picks[i].name, unit: picks[i].unit, priceCents: picks[i].unitCents, colours: [], spec: picks[i].spec, code: picks[i].code, supplier: picks[i].supplier };
@@ -174,26 +180,26 @@ export function registerLabMaterialsRoutes(app, d) {
     const moved = picks[i]; // moved onto a part that had another material: that one comes off
     const spec = { ...(c.spec || {}), materials: picks.filter((p, j) => j === i || !moved.part || p.part !== moved.part) };
     return withFit({ ...c, spec }, await store(c, spec));
-  });
-  app.delete('/v1/lab/concepts/:id/materials/:mid', { preHandler: pre }, async (req, reply) => {
+  }));
+  app.delete('/v1/lab/concepts/:id/materials/:mid', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply) || !need(req, reply, 'mid')) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const part = clip(req.query?.part, 40), picks = picksOf(c).filter(p => !(p.id === req.params.mid && (!part || p.part === part))); if (picks.length === picksOf(c).length) return bad(reply, 'That material is not on this concept', 404);
     const spec = { ...(c.spec || {}), materials: picks };
     return withFit({ ...c, spec }, await store(c, spec));
-  });
-  app.put('/v1/lab/concepts/:id/costing', { preHandler: pre }, async (req, reply) => {
+  }));
+  app.put('/v1/lab/concepts/:id/costing', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply)) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const b = req.body || {}, cur = costing(c), k = { ...cur };
     if (b.making !== undefined) { const n = Number(String(b.making).replace(/[^0-9.]/g, '')); if (b.making === '' || b.making === null) k.makingCents = null; else if (!Number.isFinite(n) || n < 0 || n > 1e5) return bad(reply, 'That making cost does not look right'); else k.makingCents = Math.round(n * 100); }
     if (b.freightPct !== undefined) { const n = Number(b.freightPct); if (!Number.isFinite(n) || n < 0 || n > 200) return bad(reply, 'Freight and duty is a percentage of the factory cost'); k.freightPct = Math.round(n * 10) / 10; }
     return store(c, { ...(c.spec || {}), costing: k });
-  });
-  app.put('/v1/lab/concepts/:id/colourways', { preHandler: pre }, async (req, reply) => {
+  }));
+  app.put('/v1/lab/concepts/:id/colourways', { preHandler: pre }, inTurn(async (req, reply) => {
     if (!need(req, reply)) return; const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
     const cw = cleanColourways(req.body?.colourways).map(x => ({ ...x, pantone: x.pantone || (P ? P.code(x.hex, { hint: x.name }) : ''), threadPantone: x.thread ? (x.threadPantone || (P ? P.code(x.thread) : '')) : '' }));
     await pool.query('update lab_concepts set spec=$2, updated_at=now() where id=$1', [c.id, { ...(c.spec || {}), colourways: cw }]);
     return { colourways: cw };
-  });
+  }));
 
   return { picksOf: async id => { const c = await concept(id); return c ? summary(c) : null; } };
 }

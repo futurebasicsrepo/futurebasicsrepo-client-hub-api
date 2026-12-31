@@ -75,3 +75,17 @@ test('a tag whose face was designed in the studio says so in the tech pack, and 
   assert.match(tagFaceSvg(spec, { pxPerMm: 10 }), /width="600" height="150"/, 'the blank face is the tag at its size');
 });
 
+
+test('two saves to one concept take turns: a label removed while its note is still being saved stays removed', async () => {
+  const { registerLabMaterialsRoutes } = await import('../src/lab-materials-routes.js'), cid = '11111111-1111-4111-8111-111111111111', mid = '22222222-2222-4222-8222-222222222222', other = '33333333-3333-4333-8333-333333333333';
+  const rows = Object.fromEntries([cid, other].map(id => [id, { id, category: 'tops', price_cents: 4000, cost_cents: 1000, status: 'draft', spec: { materials: [{ id: mid, kind: 'tag', role: 'tag', name: 'Neck label', unit: 'pc', qty: 1, unitCents: 5 }] } }]));
+  const wait = ms => new Promise(r => setTimeout(r, ms)), routes = {}, app = Object.fromEntries(['get', 'post', 'put', 'delete'].map(m => [m, (path, o, h) => { routes[`${m} ${path}`] = h || o; }]));
+  const pool = { query: async (sql, args = []) => { if (/^select id, category, spec/.test(sql)) return { rows: rows[args[0]] ? [structuredClone(rows[args[0]])] : [] }; if (/^update lab_concepts/.test(sql)) { if (args[0] === cid && args[1].materials.length) await wait(40); /* the note is the slow one */ rows[args[0]].spec = structuredClone(args[1]); } return { rows: [], rowCount: 0 }; } };
+  registerLabMaterialsRoutes(app, { pool, authenticate: () => {}, adminOnly: () => {}, log: {} });
+  const reply = { code() { return this; }, send: v => v }, go = (m, id, body) => routes[`${m} /v1/lab/concepts/:id/materials/:mid`]({ params: { id, mid }, query: {}, body, auth: {} }, reply), done = [];
+  const [saved, removed] = await Promise.all([go('put', cid, { note: 'sewn into the neck seam' }).then(r => (done.push('note'), r)), go('delete', cid).then(r => (done.push('remove'), r)), go('put', other, { note: 'a hem' }).then(() => done.push('other'))]);
+  assert.equal(saved.picks[0].note, 'sewn into the neck seam'); assert.deepEqual([...removed.picks], []); assert.deepEqual(rows[cid].spec.materials, [], 'the note does not put it back');
+  assert.deepEqual(done, ['other', 'note', 'remove'], 'in the order they were asked for, and nobody waits for another concept');
+  // one that fails does not hold up the next
+  assert.match((await go('delete', cid)).error, /not on this concept/); rows[cid].spec.materials = [{ id: mid, kind: 'tag', role: 'tag', name: 'Neck label', unit: 'pc', qty: 1, unitCents: 5 }]; assert.deepEqual([...(await go('delete', cid)).picks], []);
+});
