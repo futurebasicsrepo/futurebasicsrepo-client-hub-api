@@ -517,6 +517,7 @@
 .fbr-end{flex-wrap:wrap;padding:16px 18px}.fbr-end b{display:block;font-size:26px;line-height:1.1;letter-spacing:-.025em}.fbr-end span{display:block;margin-top:5px;font-size:15px}.fbr-end>div{display:flex;gap:9px;flex:1 0 100%}.fbr .fbr-end .fbr-btn{flex:1;min-height:46px}
 .fbr-end.fail{top:auto;bottom:calc(max(18px,env(safe-area-inset-bottom)) + clamp(150px,42vw,190px) + 26px);animation:fbr-pop .4s var(--ease) both}.fbr-end.pass{top:calc(max(12px,env(safe-area-inset-top)) + 184px);right:auto;margin:0;max-width:min(62vw,320px);background:#f6c343;color:#141416;pointer-events:none}
 .fbr-call.mission b{letter-spacing:-.03em}
+@media (orientation:portrait) and (max-width:560px){.fbr-skate:not(.soccer) .fbr-call.mission b{font-size:clamp(20px,6.4vw,30px);line-height:1.02}}
 /* upright, what is asked is on the left, across from the map and the way there */
 @media (min-height:501px),(orientation:portrait){.fbr-skate:not(.soccer) .fbr-job.mission{left:max(12px,env(safe-area-inset-left));right:auto;top:calc(max(12px,env(safe-area-inset-top)) + 184px);width:min(50vw,250px)}}
 @media (orientation:portrait) and (max-width:560px){.fbr-skate:not(.soccer):has(.fbr-job.mission.on) .fbr-call{top:calc(max(12px,env(safe-area-inset-top)) + 286px)}.fbr-skate:has(.fbr-job.mission.on) .fbr-combo{top:calc(max(12px,env(safe-area-inset-top)) + 372px)}}

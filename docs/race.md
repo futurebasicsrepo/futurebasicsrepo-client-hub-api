@@ -819,6 +819,27 @@ in and shuts the door. **Get out** does it backwards; asked for on the move, the
   the ground follow the streets from wherever she is.
 - **Memory:** a car and its cabin add about 15 to 25 MB of pictures to a skate run, and are let go of when the next one is taken.
 
+### The traffic
+
+In a free skate the city's cars are going somewhere: saloons, hatchbacks, minis, taxis, our own delivery vans and a bus. A run for the prize has none.
+
+- **The rules** are `src/race/traffic.js`, with no browser in them. Cars keep right, follow at a sensible distance, stop at red, turn off down the side
+  streets and drive on through the whole city, on the net of streets from `streets.js`. Where two streets without lights meet, one goes at a time. The
+  middle of the run's own street is left to the board.
+- **Where they are:** up to 24 within 230 m of the player, 8 on the lowest graphics setting. Nearly half are kept on the street she is on, fewer during
+  a race or a chase. They come and go out of sight.
+- **The lights** work, on both faces and down the side streets: never green both ways, with a moment of red between. Green runs along the street at the
+  speed the traffic goes. People wait at the kerb while a side street has the green.
+- **Her, and what she drives:** they brake for her, sound the horn if kept waiting, and go round when there is room. A car she rolls in front of too
+  late knocks her down and carries her with it. One she drives into is knocked like any other car, stands with its hazard lights on, and drives on if
+  it still can. None of them can be got into.
+- **How it looks** is `src/race/flow.js`: one instanced body for each kind, whole near by and light further off, with its lamps, brake lights and
+  indicators, its glow at night, and the lights at the crossings.
+- **Every other street** is furnished from the same net (`furnish` in `streets.js`): cars at the kerb, trees and lamps, the same every time. Philadelphia
+  has about 3,700 more cars, 2,000 trees and 800 lamps; San Francisco 1,600, 900 and 360. Only what is near is drawn.
+- **What it costs** against the city without it: about a tenth more to draw at the start of each run, up to a third more on the side streets, and no
+  more memory to speak of. The rules take a third of a millisecond a frame on a desk computer.
+
 ### An everyday street
 
 A street with `kerbside` in its theme is dressed as one, in place of planters and hedges: a lane of parked cars and a raised kerb, trees in the
@@ -887,6 +908,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The ground, water, lawns and trees of those five | `src/race/real/<city>.json` and `<city>-ground.jpg`, made by `scripts/race/build-ground.mjs` |
 | Cars parked along an everyday street | `src/race/parked.js` |
 | Driving one of them: the rules; getting in and out, the views, the crashes | `src/race/drive.js`; `src/race/ride.js` |
+| The net of streets, and what stands along them; the traffic: the rules, and how it looks | `src/race/streets.js`; `src/race/traffic.js`, `src/race/flow.js` |
 | The missions: the rules; what stands in the street for them | `src/race/missions.js`; `src/race/errand.js` |
 | The film (a 43-second trailer, wide and upright) | `scripts/race/trailer/` (`README.md` says how it is made) |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |

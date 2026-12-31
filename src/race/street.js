@@ -61,8 +61,8 @@
   function lamps(T, scene, list, o) {
     const pole = new T.LatheGeometry([[0.24, 0], [0.24, 0.10], [0.17, 0.16], [0.155, 0.9], [0.13, 0.98], [0.085, 6.9]].map(([r, z]) => new T.Vector2(r, z)), 10).rotateX(Math.PI / 2);
     const bend = new T.CatmullRomCurve3([[0, 0, 6.85], [-0.10, 0, 7.55], [-0.55, 0, 8.02], [-1.25, 0, 8.20], [-2.15, 0, 8.25]].map(p => new T.Vector3(...p))), arm = new T.TubeGeometry(bend, 14, 0.052, 6), head = new T.SphereGeometry(1, 14, 7, 0, 6.2832, 0, 1.5708).rotateX(Math.PI / 2).scale(0.46, 0.17, 0.12).translate(-2.45, 0, 8.18), under = new T.CircleGeometry(1, 14).rotateX(Math.PI).scale(0.46, 0.17, 1).translate(-2.45, 0, 8.18);
-    const at = list.map(l => [l[0], l[1], 0, l[4]]); many(T, scene, join(T, [pole, arm, head, under]), new T.MeshStandardMaterial({ color: o.night ? 0x2c3136 : 0x4a4e52, roughness: 0.55, metalness: 0.6 }), at);
-    const lens = new T.CircleGeometry(1, 14).rotateX(Math.PI).scale(0.33, 0.12, 1).translate(-2.45, 0, 8.165); many(T, scene, lens, o.night ? new T.MeshBasicMaterial({ color: new T.Color(o.lit || 0xfff1c9).multiplyScalar(o.glow ? 7 : 1.2) }) : new T.MeshStandardMaterial({ color: 0xd8dcdf, roughness: 0.25 }), at, { cast: false });
+    const at = list.map(l => [l[0], l[1], 0, l[4]]); many(T, scene, join(T, [pole, arm, head, under]), new T.MeshStandardMaterial({ color: o.night ? 0x2c3136 : 0x4a4e52, roughness: 0.55, metalness: 0.6 }), at, { reach: o.reach });
+    const lens = new T.CircleGeometry(1, 14).rotateX(Math.PI).scale(0.33, 0.12, 1).translate(-2.45, 0, 8.165); many(T, scene, lens, o.night ? new T.MeshBasicMaterial({ color: new T.Color(o.lit || 0xfff1c9).multiplyScalar(o.glow ? 7 : 1.2) }) : new T.MeshStandardMaterial({ color: 0xd8dcdf, roughness: 0.25 }), at, { cast: false, reach: o.reach });
     // seen from along the street the lens is edge-on, so at night the head also has a lit rim
     if (o.night) many(T, scene, new T.CylinderGeometry(1, 1, 0.05, 14, 1, true).rotateX(Math.PI / 2).scale(0.36, 0.14, 1).translate(-2.45, 0, 8.14), new T.MeshBasicMaterial({ color: new T.Color(o.lit || 0xfff1c9).multiplyScalar(o.glow ? 6 : 1) }), at, { cast: false });
   }
