@@ -180,7 +180,7 @@
     // at night: pools of light thrown ahead on the road, and a red glow behind
     if (night && !wet && !o.lit) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(c);
       const pool = (len, wid, px, color, op) => { const m = new T.Mesh(new T.PlaneGeometry(len, wid), new T.MeshBasicMaterial({ map: t, color, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false })); m.position.set(px, 0, 0.09); m.renderOrder = 9; g.add(m); };
-      pool(26, 9, 14, 0xfff0c8, 0.2); pool(6, 4, -4, 0xff2222, 0.12); }
+      pool(26, 9, 14, 0xfff0c8, 0.2); pool(road ? 4.5 : 6, road ? 3 : 4, road ? -3.6 : -4, 0xff2222, road ? 0.05 : 0.12); }
     const soft = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.filter = 'blur(7px)'; x.fillStyle = '#000'; x.fillRect(16, 14, 96, 36); return new T.CanvasTexture(c); })();
     const shadow = new T.Mesh(new T.PlaneGeometry(...(race ? [6.4, 2.9] : road ? [road.long * 1.16, road.wide * 2.75] : bike ? [bike.long * 1.15, 1.15] : [2.9, 2.1])), new T.MeshBasicMaterial({ map: soft, color: 0x000000, transparent: true, opacity: wet ? 0.8 : night ? 0.7 : 0.72, depthWrite: false })); shadow.position.z = 0.08; shadow.renderOrder = o.doors ? 11 : 8; g.add(shadow);
 

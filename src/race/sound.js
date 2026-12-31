@@ -65,7 +65,7 @@
         stop() { try { src.stop(); } catch { /* not started */ } } }; };
 
     let mine = o.kind ? motor(o.kind, true, out) : null;
-    let theirs = null; const side = A.createStereoPanner ? A.createStereoPanner() : null, there = side || out; if (side) side.connect(out);
+    let theirs = null, wail = null; const side = A.createStereoPanner ? A.createStereoPanner() : null, there = side || out; if (side) side.connect(out);
     const rain = noise('highpass', 3200, 0.4), rush = noise('bandpass', 700, 0.5), slide = noise('bandpass', 1050, 6), squeal = noise('bandpass', 2150, 14), wheels = noise('bandpass', 820, 0.6), rumble = noise('lowpass', 170, 0.8), scrape = noise('bandpass', 3100, 2.2), ring = noise('bandpass', 5200, 18);
     return { out, context: A, kind: o.kind || '',
       engine(s) { if (mine) mine.set(s); },
@@ -108,7 +108,11 @@
         else if (what === 'whistle') { for (const [at, s] of [[0, 0.12], [0.17, 0.34]]) { const w = A.createOscillator(), w2 = A.createOscillator(), g = gain(0); w.frequency.value = 2650; w2.frequency.value = 2710; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.055, t + at + 0.015); g.gain.setTargetAtTime(0, t + at + s, 0.02); for (const o of [w, w2]) { o.connect(g); o.start(t + at); o.stop(t + at + s + 0.15); } } }
         else if (what === 'cheer') { puff('bandpass', 760, 0.9, 0.30, 1.5); puff('bandpass', 1250, 1.4, 0.20, 1.2); puff('bandpass', 2100, 1.2, 0.08, 0.9); } else if (what === 'groan') { puff('bandpass', 420, 1.1, 0.26, 0.9); } },
       beep(hz, s) { if (!on()) return; const w = A.createOscillator(), g = gain(0.07); w.frequency.value = hz; g.gain.setTargetAtTime(0, A.currentTime + s * 0.6, 0.05); w.connect(g); w.start(); w.stop(A.currentTime + s); },
-      quiet() { if (mine) mine.set({ rev: 0.2, run: false }); if (theirs) theirs.set({ rev: 0.2, run: false }); this.weather(0, 0, 0); this.skid(0, 0); this.roll(0, false); this.grind(false); },
+      // a siren somewhere about: it rises and falls slowly from a distance, and quickly once it is close behind. r: { far, side, close }, or nothing
+      siren(r) { if (!r || !on()) { if (wail) { const w = wail; wail = null; w.g.gain.setTargetAtTime(0, A.currentTime, 0.25); setTimeout(() => { try { w.o.stop(); w.l.stop(); } catch { /* not started */ } w.g.disconnect(); if (w.p) w.p.disconnect(); }, 1600); } return; }
+        if (!wail) { const osc = A.createOscillator(), lfo = A.createOscillator(), dep = gain(300), soft = A.createBiquadFilter(), g = gain(0, out), p = A.createStereoPanner ? A.createStereoPanner() : null; osc.type = 'sawtooth'; osc.frequency.value = 900; lfo.type = 'triangle'; lfo.frequency.value = 0.24; lfo.connect(dep); dep.connect(osc.frequency); soft.type = 'bandpass'; soft.Q.value = 0.8; osc.connect(soft); soft.connect(p || g); if (p) p.connect(g); osc.start(); lfo.start(); wail = { o: osc, l: lfo, f: soft, g, p }; }
+        const t = A.currentTime; wail.l.frequency.setTargetAtTime(r.close ? 2.9 : 0.24, t, 0.15); wail.f.frequency.setTargetAtTime(700 + 900 / (1 + r.far / 40), t, 0.2); wail.g.gain.setTargetAtTime(0.105 / (1 + (r.far / 24) ** 1.5), t, 0.12); if (wail.p) wail.p.pan.setTargetAtTime(clamp(r.side || 0, -1, 1) * 0.75, t, 0.1); },
+      quiet() { this.siren(null); if (mine) mine.set({ rev: 0.2, run: false }); if (theirs) theirs.set({ rev: 0.2, run: false }); this.weather(0, 0, 0); this.skid(0, 0); this.roll(0, false); this.grind(false); },
       close() { if (mine) mine.stop(); if (theirs) theirs.stop(); out.disconnect(); squeeze.disconnect(); } }; }
   window.FBSound = { create, ENGINES };
 })();

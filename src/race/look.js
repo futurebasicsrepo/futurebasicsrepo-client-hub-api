@@ -17,7 +17,7 @@
   // detail, from least to most: the screen's sharpness, the shadow map's size (0: none), and whether glow and blur are drawn
   // A photographed sky (src/race/real, from Poly Haven, CC0), for a city whose theme asks for one (photoSky). `sunU` is how far across the picture
   // its sun is, so the picture can be turned until its sun is where the city's sun is; `haze` is its colour at the horizon, for the distance.
-  const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.592, haze: 0x9da3b2 }, gold: { file: 'sky-gold.jpg', sunU: 0.598, haze: 0xc9cdd0 }, grey: { file: 'sky-grey.jpg', sunU: 0.47, haze: 0x9a9b9b }, dusk: { file: 'sky-dusk.jpg', sunU: 0.655, haze: 0x6b6784 } }; // gold: a low clear sun (21° up), for the skate run
+  const SKIES = { day: { file: 'sky-day.jpg', sunU: 0.594, haze: 0x9da3b2 }, gold: { file: 'sky-gold.jpg', sunU: 0.609, haze: 0xc9c8c6 }, grey: { file: 'sky-grey.jpg', sunU: 0.47, haze: 0x9a9b9b }, dusk: { file: 'sky-dusk.jpg', sunU: 0.655, haze: 0x6b6784 } }; // gold: a low sun among lit clouds, for the evening and the skate runs
   // mirror: how sharp the wet road's reflection is (a share of the screen; 0: none)
   const MOST = 2.6e6; // the most points a frame is drawn with: a laptop's whole screen at its full sharpness is five million, more than its graphics chip can keep up with
   const LEVELS = [{ dpr: 0.85, shadow: 0, post: false, mirror: 0 }, { dpr: 1.15, shadow: 1024, post: false, mirror: 0.3 }, { dpr: 1.5, shadow: 1024, post: true, mirror: 0.4 }, { dpr: 2, shadow: 2048, post: true, mirror: 0.5 }];
@@ -53,6 +53,20 @@
       if (uClouds > 0.0 && d.z > 0.02) { vec2 uv = d.xy / (d.z + 0.18) * 1.4 + uTime * 0.004; float c = smoothstep(0.52, 0.86, fbm(uv)) * smoothstep(0.02, 0.3, d.z) * uClouds; col = mix(col, uCloud + uSunCol * 0.12 * s, c); }
       if (uWet > 0.5) { float c = fbm(d.xy / (max(d.z, 0.0) + 0.25) * 1.3 + uTime * 0.01); col = mix(uLow, uTop, smoothstep(0.0, 0.5, d.z)) * (0.65 + c * 0.9); }   // low cloud, lit from under by the city
       else if (uNight > 0.5 && d.z > 0.05) { vec2 g = floor(d.xy / (d.z + 0.4) * 190.0); float st = step(0.9965, hash(g)); col += vec3(st) * (0.5 + 0.5 * hash(g + 3.1)) * smoothstep(0.05, 0.4, d.z); }
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
+  // A photographed sky: the upper half of the world, three thousand points round. Turned so its sun is where the city's is; down to the horizon it goes into
+  // the haze; and the sun itself, which a picture can only show as white, is given back its light, so it glows and shines on what is wet.
+  const PHOTO_FRAG = `
+    uniform sampler2D tSky; uniform vec3 uSun, uHaze; uniform vec2 uAt; uniform float uPower, uGlow, uMist; varying vec3 vDir;
+    void main(){ vec3 d = normalize(vDir); float up = asin(clamp(d.z, -1.0, 1.0)) / 1.5707963, u = uAt.x + (atan(d.x, d.y) - uAt.y) / 6.2831853;
+      vec3 col = texture2D(tSky, vec2(fract(u), clamp(up, 0.004, 0.996))).rgb * uPower; float s = max(dot(d, normalize(uSun)), 0.0), l = dot(col, vec3(0.3, 0.6, 0.1));
+      col *= 1.0 + uGlow * 1.6 * smoothstep(0.80, 1.25, l) * smoothstep(0.80, 1.0, s) + uGlow * 7.0 * smoothstep(0.9988, 0.9997, s);
+      // the haze over the far end of the street, the same as the far end of the street goes into; under a grey sky it stands higher, and in fog it is most of the sky
+      col = mix(col, uHaze, max(0.62 * (1.0 - smoothstep(-0.01, mix(0.09, 0.34, min(uMist * 2.0, 1.0)), up)), smoothstep(0.5, 1.0, uMist) * (1.0 - 0.30 * smoothstep(0.1, 0.8, up))));
+      col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;   // so a wide smooth sky has no steps in it
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -154,15 +168,23 @@
       for (let i = -7; i <= 7; i++) for (const s of [-1, 1]) { card(13, 5, i * 34 + 8, s * 34, 46, lit, 26); if (r() < 0.75) card(18 + r() * 14, 7 + r() * 8, i * 34, s * 78, 7 + r() * 5, r() < 0.7 ? 0xffd9a8 : neon[Math.floor(r() * neon.length)], 1.6 + r() * 2.6); }
       card(260, 5, 0, 0, 300, 0x9fb4dc, 1.2); const under = new T.Mesh(new T.CircleGeometry(880, 32), new T.MeshBasicMaterial({ color: 0x020203 })); under.position.z = -30; envScene.add(under); }
     else if (night) { const r = rng(21), cols = th.neon || [0xff2d95, 0x00e5ff, 0xffd23f]; for (let i = 0; i < 18; i++) { const a = r() * Math.PI * 2, m = new T.Mesh(new T.PlaneGeometry(40 + r() * 90, 14 + r() * 50), new T.MeshBasicMaterial({ color: new T.Color(cols[i % cols.length]).multiplyScalar(2.4), side: T.DoubleSide })); m.up.set(0, 0, 1); m.position.set(Math.cos(a) * 320, Math.sin(a) * 320, 16 + r() * 90); m.lookAt(0, 0, 20); envScene.add(m); } }
-    let relight = () => { const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromScene(envScene, 0.035).texture; pm.dispose(); };
+    // Under the sky, a street: what is below the horizon and just over it is most of what a car's side, a window or a trouser leg has to reflect. A ring of
+    // fronts, in the sun on the side that faces it, and the road, both as bright as they would be; at dusk with their windows lit.
+    function street() { const r = rng(41), W = 2048, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), stone = [[196, 178, 150], [150, 84, 62], [172, 160, 142], [128, 74, 58], [186, 182, 172], [110, 104, 100]], hot = new T.Color(sunCol), cold = new T.Color(th.haze ?? 0xb8c4d2);
+      for (let x = 0; x < W;) { const w = 46 + r() * 120, h = (0.34 + r() * 0.62) * H, b = stone[Math.floor(r() * stone.length)], a = (x + w / 2) / W * Math.PI * 2, face = Math.max(0, -(Math.sin(a) * sunDir.x - Math.cos(a) * sunDir.y)) * Math.cos(re), k = night ? 0.20 : th.dull ? 0.62 : 0.40, s = night || th.dull ? 0.06 : 0.95 * face, lit = b.map((v, i) => Math.min(255, v * (k * [cold.r, cold.g, cold.b][i] ** 0.45 + s * [hot.r, hot.g, hot.b][i] ** 0.45)));
+        g.fillStyle = `rgb(${lit.map(Math.round)})`; g.fillRect(x, H - h, w + 1, h); const cw = 11 + r() * 5, ch = 15 + r() * 6; for (let y = H - h + 9; y < H - 40; y += ch) for (let q = x + 7; q < x + w - 9; q += cw) { g.fillStyle = night ? (r() < 0.42 ? '#ffd9a0' : '#14161c') : r() < 0.25 ? 'rgba(205,222,238,.75)' : 'rgba(24,28,34,.72)'; g.fillRect(q, y, cw * 0.52, ch * 0.6); }
+        g.fillStyle = night ? (r() < 0.7 ? '#ffcf90' : '#20222a') : 'rgba(22,24,28,.8)'; g.fillRect(x + 4, H - 30, w - 8, 22); x += w; }
+      const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const wall = new T.Mesh(new T.CylinderGeometry(60, 60, 34, 64, 1, true), new T.MeshBasicMaterial({ map: t, side: T.BackSide, alphaTest: 0.5, transparent: false })); wall.rotation.x = Math.PI / 2; wall.position.z = 15; envScene.add(wall);
+      const road = new T.Color(0x57534d).multiplyScalar(night ? 0.22 : th.dull ? 0.7 : 0.55).add(hot.clone().multiplyScalar(night || th.dull ? 0.01 : 0.16 * Math.max(0.25, Math.sin(re) * 2))), under = new T.Mesh(new T.CircleGeometry(62, 32), new T.MeshBasicMaterial({ color: road })); under.position.z = -1.4; envScene.add(under); return t; }
+    const relight = () => { const pm = new T.PMREMGenerator(renderer), had = scene.environment; scene.environment = pm.fromScene(envScene, 0.02).texture; pm.dispose(); if (had) had.dispose(); };
     scene.environment = pmrem.fromScene(envScene, 0.035).texture; scene.environmentIntensity = th.reflect ?? (night ? 0.9 : 0.45); pmrem.dispose();
     // A real sky, where the city has one: it is what is seen, what the paint and glass reflect, and it tints the shade. It is turned so its sun
     // stands where the city's sun does (the scene is z-up, the picture y-up). If it does not arrive in a few seconds the drawn sky stays.
-    const ps = th.photoSky && SKIES[th.photoSky] && o.assets ? SKIES[th.photoSky] : null;
+    let skyPic = null; const ps = th.photoSky && SKIES[th.photoSky] && o.assets ? SKIES[th.photoSky] : null;
     if (ps) { const pic = await new Promise(done => { const t = setTimeout(() => done(null), 6000); new T.TextureLoader().load(o.assets + '/real/' + ps.file, x => { clearTimeout(t); done(x); }, undefined, () => { clearTimeout(t); done(null); }); });
-      if (pic) { pic.mapping = T.EquirectangularReflectionMapping; pic.colorSpace = T.SRGBColorSpace; const turn = -(az - 90 - (ps.sunU - 0.5) * 360) * Math.PI / 180;
-        scene.background = pic; scene.backgroundRotation.set(Math.PI / 2, turn, 0); scene.backgroundIntensity = th.skyPower ?? 1.25; sky.visible = false; /* measured: a quarter turn stands the picture up, then it spins about its own upright */
-        relight = () => { const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(pic).texture; pm.dispose(); }; relight(); scene.environmentRotation.set(Math.PI / 2, turn, 0); scene.environmentIntensity = th.reflect ?? 0.7;
+      if (pic) { pic.colorSpace = T.SRGBColorSpace; pic.wrapS = T.RepeatWrapping; pic.generateMipmaps = false; pic.minFilter = pic.magFilter = T.LinearFilter; pic.userData.own = true; // (it is kept at its own size: see below)
+        const real = k => new T.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: PHOTO_FRAG, side: T.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { tSky: { value: pic }, uSun: { value: sunDir }, uAt: { value: new T.Vector2(ps.sunU, ra) }, uPower: { value: k }, uHaze: { value: new T.Color(th.haze ?? ps.haze) }, uGlow: { value: th.dull || night ? 0 : 1 }, uMist: { value: th.mist ?? (th.dull ? 0.5 : 0) } } });
+        sky.material.dispose(); sky.material = real(th.skyPower ?? 1.25); sky.userData.mirror = true; envSky.material.dispose(); envSky.material = real(1); { const cap = renderer.capabilities, was = cap.maxTextureSize; cap.maxTextureSize = Math.max(was, 3072); renderer.initTexture(pic); cap.maxTextureSize = was; } const fronts = street(); relight(); fronts.dispose(); /* off the graphics chip: it has been drawn */ skyPic = pic; scene.environmentIntensity = th.reflect ?? 0.7;
         scene.fog.color.setHex(th.haze ?? ps.haze); } }
 
     // ---------- glow and speed blur, when the device can afford them ----------
@@ -203,7 +225,7 @@
       render(camera, f) { if (lost) return; const now = performance.now();
         if (hold) { held.push(now - lastFrame); lastFrame = now; if (--hold) return; const h = held.slice(2); capped = Math.min(...h) > 28; keep.slow = 0; } // (below) asked to wait: how fast do frames come with nothing drawn?
         if (down) { down = false; apply(); } // a change of size wipes the canvas, so it is made before a frame is drawn, never after
-        sky.position.copy(camera.position); sky.material.uniforms.uTime.value = now / 1000;
+        sky.position.copy(camera.position); if (sky.material.uniforms.uTime) sky.material.uniforms.uTime.value = now / 1000; /* the drawn sky's clouds drift; a photographed one stands */
         const q = LEVELS[level]; f = f || {}; if (storm && ((level > 1 && keep.trim < 2) || (odd = !odd))) storm.mirror(renderer, scene, camera, q.mirror); // on a slower device the road's reflection is redrawn every other frame
         mark.value = composer && q.post ? 0 : 1;
         if (composer && q.post) { composer.userData.rp.camera = camera; const u = shutter.uniforms; camera.updateMatrixWorld(); vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert());
@@ -213,7 +235,7 @@
         // frames that come too slowly for a few seconds running ease the sharpness a step (never while pinned). Before the first step the game holds the
         // picture for a tenth of a second or two and counts: if frames come no faster with nothing to draw, it is the browser that is holding them back
         if (pinned == null && lastFrame) { const ms = now - lastFrame; if (!asked && keep.slow > 3500 && ms > 28 && ms < 38) { asked = true; hold = 7; held = []; } else if (weigh(keep, ms, capped)) { level = keep.level; down = true; } } lastFrame = now; },
-      dispose() { if (storm) storm.dispose(); renderer.dispose(); if (composer) { composer.dispose(); nook.dispose(); } if (sun.shadow.map) sun.dispose(); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'emissiveMap', 'roughnessMap', 'alphaMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); if (scene.environment) scene.environment.dispose(); } };
+      dispose() { if (storm) storm.dispose(); if (skyPic) skyPic.dispose(); renderer.dispose(); if (composer) { composer.dispose(); nook.dispose(); } if (sun.shadow.map) sun.dispose(); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'emissiveMap', 'roughnessMap', 'alphaMap']) if (m[k]) m[k].dispose(); m.dispose(); }); }); if (scene.environment) scene.environment.dispose(); } };
     return stage;
   }
 
@@ -291,7 +313,7 @@
     const paving = tex(128, 128, (g, w, h) => { g.fillStyle = '#c9c7c0'; g.fillRect(0, 0, w, h); for (let i = 0; i < 1600; i++) { const v = 180 + Math.floor(r() * 40); g.fillStyle = `rgb(${v},${v},${v - 6})`; g.fillRect(r() * w, r() * h, 2, 2); } g.strokeStyle = 'rgba(90,90,90,.45)'; g.lineWidth = 1; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke(); g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, h); g.stroke(); } }, [2, 1]);
     const pave = worn(ground({ map: paving, color: night ? 0x6a6c78 : 0xffffff, roughness: night ? 0.55 : 0.9 }), 'pave');
     strip(HALF, HALF + WALL, 0.01, pave, { per: 5 }); strip(-HALF - WALL, -HALF, 0.01, pave, { per: 5 });
-    photo('road-pave', [2, 2], pave, night ? 0.75 : th.dull ? 0.98 : 1.32, 0.8); stage.wetOnes.push([pave, 0.55]);
+    photo('road-pave', [2, 2], pave, night ? 0.75 : th.dull ? 0.98 : 1.32, 0.8); stage.wetOnes.push([pave, 0.55]); stage.laid = { tar: tarMat, pave, tone: tar }; // the other streets of a free city are laid with the same (city.js)
     // lines: a solid one inside each kerb, and two broken ones marking three lanes
     const paint = worn(new T.MeshStandardMaterial({ color: stage.wet && night ? 0x8d9098 : 0xd9d8d0, roughness: 0.72, metalness: 0, envMapIntensity: 0.4, transparent: true, depthWrite: false, side: T.DoubleSide }), 'paint');
     for (const s of [-1, 1]) { strip(s * (HALF - 1.35), s * (HALF - 1.15), 0.04, paint); strip(s * 2.6, s * 2.78, 0.04, paint, { keep: i => i % 3 === 0 }); }

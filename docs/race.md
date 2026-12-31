@@ -91,8 +91,11 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
   which left a fine woven pattern on skin, cloth, paint and brick. Full sun mostly washes it out, as it does in the street.
 - **Effects**: glow round bright things, a blur toward the edges at speed, a darker corner to the picture, tyre smoke under hard
   braking, dust off the kerb's edge, sparks off the wall.
-- **A photographed sky** where a city's theme asks for one (`photoSky`, Philadelphia so far): a real sky with its clouds, turned so its sun
-  stands where the city's sun does. It is what is seen, what paint and glass reflect, and its haze colours the distance.
+- **A photographed sky** (`photoSky`; `PHOTO_FRAG` in `look.js`): a real sky with its clouds, turned so its sun stands where the city's sun does. The
+  picture is the upper half of the world only, 3,072 points round, and is kept that sharp on a phone. It goes into the haze at the horizon, under a grey
+  sky higher up, and in fog nearly all of it does (`mist`). The sun, which a picture can only show as white, is given back its light.
+- **What paint, glass and cloth reflect** is that sky over a street: a ring of building fronts, bright on the side the sun is on and lit at dusk, and
+  the road (`street` in `look.js`). It is drawn once, when a run is loaded.
 - **The road**: photographed race-track asphalt with the relief of its stones, concrete pavers each side, lane lines, kerbs in the
   city's colours, barriers with boards, a catch fence, a start gantry with the city's name and a stand of people. A thin broken line
   shows the way round and where to slow (green, amber, red).
@@ -201,6 +204,9 @@ that stops the car, throws it back and swings its tail. Two cars that touch shar
 - **The skateboard** (`board`) is a deck of seven plies: round at the nose and tail, bent up into a kick at each end, dished across, grip on top and the graphic under
   it, on trucks with bushings, bolts and round-edged wheels.
 - **Clothes** (`loosen`) are eased a few millimetres off the body, so an elbow does not show through a sleeve.
+- **Cloth** (`cloth`): creases are worked out on the clothes as they were cut, so they stay with them. They gather at the knees, hips, waist and
+  shoulders and stack over the shoes, and are deeper the further the knee is bent (`set({ left, right })`, from `skate.js`). The legs and the tail of the tee
+  hang looser than the body and flap with her speed (`wind`). It is done in the material and adds no pictures; past 22 m it is not drawn.
 
 ### What you feel
 
@@ -258,7 +264,7 @@ one: an old tune in a new recording is not free. Only the track being played is 
   page goes out of sight. A page that loads and finds a note opens on that run, says so, and asks less of the device for that kind of run for a
   week (`reopen` in `game.js`).
 - **A skate run holds more than a race** (its people, their skins, the street's furniture). On a phone (`hand` in `look.js`) no picture in it is
-  larger than 1,536 and the people she passes wear 512 skins (`smaller` in `player.js`). It is drawn as sharp as a race, with the same edges and
+  larger than 1,536 (but the sky) and the people she passes wear 512 skins (`smaller` in `player.js`). It is drawn as sharp as a race, with the same edges and
   shadows: that costs little now that only one of the two pictures the passes hand to and fro has smooth edges and depth. San Francisco holds
   about 410 MB on the graphics chip (560 before any of this) and a race about 390. Measure again before adding to a skate run.
 - **One bad point** (infinite, or not a number) would be spread over the whole screen by the glow, so the shutter pass leaves such points out.
@@ -269,7 +275,13 @@ Every race draws its own weather (`FBStorm.pick`): clear 30, golden hour 22, ove
 100. It is never the same twice running, and never rain after rain, so about one race in five is wet. The **Weather** setting on the home
 screen fixes it (`localStorage['fbrace.sky']`: `random`, or one of `clear`, `golden`, `overcast`, `dusk`, `rain`, `storm`). The start says
 which it is. `FBStorm.dress(kind, theme, way)` keeps the city's colours and changes the sun, the sky, the exposure and the haze (`air`).
-Four skies are photographs (Poly Haven, CC0): day, golden, grey and dusk. The skate run keeps its golden hour.
+Four skies are photographs (Poly Haven, CC0): day, golden, grey and dusk.
+
+A skate run for the prize is always in its golden hour. **The free city** has weather of its own each visit (`FBStorm.outing`, `roam`): golden hour 30,
+clear 26, dusk 20, overcast 14 and rain 8, never the same twice running; San Francisco has fog (18) instead of overcast. The **Weather** setting fixes
+that too. At dusk the windows and street lamps are lit all over the city, and the light follows the ground up its hills (`highMap` in `storm.js`). In
+the rain the road shows the light at the end of the street and each lamp as a streak, worked out in the road's own shader: a slope has no one
+reflection, so there is no second view of the city as there is in a race (`film`).
 
 ### Rain
 
@@ -557,7 +569,7 @@ screen, and the Skate tab goes to them.
   is lowest rests on it, so no part goes under the ground. Until the model arrives, or if it
   cannot be fetched, the jointed figure of plain shapes skates instead. The model is about 870 KB and 29,000 triangles.
 - **How it looks:** a skate run is an open street, not a race track: `FBLook.road(..., { open: true })` leaves out the barriers, the catch
-  fence and the start line and lays plain stone kerbs. It is skated in a golden hour: a low sun behind and to one side of the way she is
+  fence and the start line and lays plain stone kerbs. A run for the prize is skated in a golden hour: a low sun behind and to one side of the way she is
   going (`sky-gold.jpg`, a second photographed sky, fetched by `build-real.mjs --surfaces`), with the picture a little warmer and deeper
   (the theme's `grade`: saturation, contrast, tint, vignette). `skate.js` dresses the street: planters of flowers by the kerb, a hedge at the
   back of the pavement, café tables under umbrellas, and pigeons on the road that go up as the board comes. On a rail the camera drops and
@@ -726,6 +738,9 @@ pinch it, or pick from the "Where to?" list. What is picked, or a job that has a
 arrows on the ground, and its name with an arrow and how far. It is drawn from the same OpenStreetMap streets and buildings as the city
 (`src/race/chart.js`), so it needs no key. Somebody passed by, or a game that was left, is offered again after going 38 m away.
 
+What is said to the skater never covers the score, the clock or the map. On a phone held upright, a message or a call has the column to the left of the
+map, and the name of the street gives it the room.
+
 ### Pictures a phone can hold
 
 A JPEG takes four bytes for every dot once it is on the graphics chip, whatever it weighed on the way: 31 MB for one city's ground. So on a phone
@@ -872,10 +887,28 @@ In a free skate the city's cars are going somewhere: saloons, hatchbacks, minis,
   it still can. None of them can be got into.
 - **How it looks** is `src/race/flow.js`: one instanced body for each kind, whole near by and light further off, with its lamps, brake lights and
   indicators, its glow at night, and the lights at the crossings.
-- **Every other street** is furnished from the same net (`furnish` in `streets.js`): cars at the kerb, trees and lamps, the same every time. Philadelphia
+- **Every other street** is laid with the same asphalt and paving as the run's own, with its wear, and is as wet in the rain (`laid` in `look.js`, `city.js`).
+- **They are** furnished from the same net (`furnish` in `streets.js`): cars at the kerb, trees and lamps, the same every time. Philadelphia
   has about 3,700 more cars, 2,000 trees and 800 lamps; San Francisco 1,600, 900 and 360. Only what is near is drawn.
 - **What it costs** against the city without it: about a tenth more to draw at the start of each run, up to a third more on the side streets, and no
   more memory to speak of. The rules take a third of a millisecond a frame on a desk computer.
+
+### Trouble, and the patrol
+
+In the free city, running into things at the wheel is noticed. Every car hit, hydrant flattened and person shouldered aside adds to the trouble, more the
+harder it was; a brush adds little, a wall nothing, and it dies down after a few quiet seconds. Enough of it sends a patrol car.
+
+- **The rules** are `src/race/heat.js`, with no browser in them. A car is sent from 85 to 210 m off, by road, out of sight if it can be. It drives itself on
+  the same tyres as anybody's, along the net of streets, round what is in the way, and straight at her once nothing is between. A good deal more trouble
+  brings a second (not on the two lower graphics levels).
+- **Losing them:** out of sight of all of them for 7.5 seconds. They go to where they last saw her. It is worth 600 points or more, for how long it
+  lasted. On foot or on the board she is harder to see, and a park has no road through it.
+- **Pulled over:** stopped with one beside her for 2.2 seconds. A tenth of the score goes on the ticket, 2,500 at most.
+- **Not during a mission,** where bumping a car may be the point; ringing somebody or starting one lets it go. While it is on, nobody calls and nothing on
+  the pavement can be gone into. A run for the prize has none of it, and it earns only points.
+- **How it looks and sounds** is `src/race/patrol.js`: the game's own saloon in white, with a bar of lights, a dark panel and PATROL. It belongs to no real
+  force, and should stay that way. The siren is made in `sound.js` (`siren`). It shows red on the map, and over the map while it is on.
+- **The car** is borrowed from a parked one more than 260 m away, and put back when it is out of sight again.
 
 ### An everyday street
 
@@ -947,6 +980,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | Cars parked along an everyday street | `src/race/parked.js` |
 | Driving one of them: the rules; getting in and out, the views, the crashes | `src/race/drive.js`; `src/race/ride.js` |
 | The net of streets, and what stands along them; the traffic: the rules, and how it looks | `src/race/streets.js`; `src/race/traffic.js`, `src/race/flow.js` |
+| Trouble and the patrol: the rules; how it looks | `src/race/heat.js`; `src/race/patrol.js` |
 | The missions: the rules; what stands in the street for them | `src/race/missions.js`; `src/race/errand.js` |
 | The film (a 43-second trailer, wide and upright) | `scripts/race/trailer/` (`README.md` says how it is made) |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |

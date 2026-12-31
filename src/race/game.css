@@ -530,3 +530,25 @@
 .fbr-skate .fbr-nav{left:auto;right:max(12px,env(safe-area-inset-right));transform:none;flex-direction:row-reverse}.fbr-skate:not(.soccer) .fbr-job.mission{top:max(12px,env(safe-area-inset-top));right:auto;left:50%;transform:translateX(-50%);width:min(300px,38vw)}.fbr-skate:not(.soccer):has(.fbr-job.mission.on) .fbr-call{top:120px;right:390px}.fbr-skate .fbr-call.mission{display:none}.fbr-skate .fbr-nav>:not(.fbr-dial){transform:translateY(16px)}.fbr-skate:has(.fbr-msg.on) .fbr-job.mission{opacity:0}
 .fbr .fbr-skate[data-ride="drive"]:not(.soccer) .fbr-hop{left:calc(max(14px,env(safe-area-inset-left)) + clamp(88px,25vw,128px) + 14px);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 6px)}}
 @media (prefers-reduced-motion:reduce){.fbr-ring,.fbr-end,.fbr-ring img{animation:none}}
+/* What is said to her never covers the score, the clock or the map: on a phone held upright a message or a call has the column beside the map, and the name of the
+   street gives it the room; in a match it sits under the score */
+.fbr-hud.soccer .fbr-msg{top:calc(max(12px,env(safe-area-inset-top)) + 62px)}
+@media (orientation:portrait) and (max-width:819px){
+  .fbr-skate:not(.soccer) .fbr-msg{left:max(12px,env(safe-area-inset-left));right:136px;margin:0;top:calc(max(12px,env(safe-area-inset-top)) + 62px);max-width:340px;padding:10px 13px 11px;border-radius:16px;background:rgba(16,16,19,.86);color:#fff;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:none;transform:translateX(-18px)}
+  .fbr-skate:not(.soccer) .fbr-msg.on{transform:none}
+  .fbr-skate:not(.soccer) .fbr-msg span{font-size:14px;line-height:1.3}.fbr-skate:not(.soccer) .fbr-msg b{font-size:12px;color:#f6c343}
+  .fbr-skate:not(.soccer) .fbr-msg.join{background:#f6c343;color:#141416}.fbr-skate:not(.soccer) .fbr-msg.join b{color:#141416}.fbr-skate:not(.soccer) .fbr-msg.late{background:#ffe1dc;color:#141416}.fbr-skate:not(.soccer) .fbr-msg.late b{color:#8c1a10}
+  .fbr-skate:not(.soccer) .fbr-ring{left:max(12px,env(safe-area-inset-left));right:136px;margin:0;top:calc(max(12px,env(safe-area-inset-top)) + 62px);max-width:300px;flex-wrap:wrap;gap:10px;padding:11px;border-radius:18px;background:rgba(16,16,19,.9);box-shadow:none}
+  .fbr-skate:not(.soccer) .fbr-ring img{width:42px;height:42px}.fbr-skate:not(.soccer) .fbr-ring p{flex:1 0 calc(100% - 62px)}.fbr-skate:not(.soccer) .fbr-ring b{font-size:18px}.fbr-skate:not(.soccer) .fbr-ring .fbr-btn{flex:1}
+  .fbr-skate:not(.soccer):has(.fbr-goal:not([hidden])) :is(.fbr-msg,.fbr-ring){top:calc(max(12px,env(safe-area-inset-top)) + 108px)}
+  .fbr-skate:not(.soccer):is(:has(.fbr-msg.on),:has(.fbr-ring:not([hidden]))) .fbr-where{opacity:0}.fbr-skate .fbr-where{transition:opacity .25s}
+}
+@media (prefers-reduced-motion:reduce){.fbr-skate:not(.soccer) .fbr-msg{transform:none}}
+/* trouble, and the patrol (heat.js): over the map, two lamps that go by turns, and how near she is to being sent for, or to having lost them */
+.fbr-heat{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 64px);width:112px;margin:0;padding:8px 10px 9px;display:grid;grid-template-columns:auto auto 1fr;gap:6px 4px;align-items:center;border-radius:12px;background:rgba(16,16,19,.82);color:#fff;pointer-events:none}.fbr-heat[hidden]{display:none}
+.fbr-heat i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.28)}.fbr-heat b{font:600 12px/1 var(--sans);text-align:right;white-space:nowrap}.fbr-heat u{grid-column:1/-1;height:4px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden}.fbr-heat s{display:block;height:100%;background:#f6c343;transform-origin:left;transform:scaleX(0)}
+.fbr-heat.on i:first-child{background:#ff3038;animation:fbr-cop .62s steps(1) infinite}.fbr-heat.on i:nth-child(2){background:#3f7bff;animation:fbr-cop .62s steps(1) -.31s infinite}.fbr-heat.on u{display:none}.fbr-heat.hid s{background:#7fe0a2}@keyframes fbr-cop{0%{opacity:1}50%,to{opacity:.18}}
+.fbr-hud:is(.soccer,.talk,.mapped,.replay) .fbr-heat{display:none}
+@media (min-width:820px) and (min-height:501px){.fbr-heat{width:138px}}
+@media (max-height:500px) and (orientation:landscape){.fbr-heat{right:calc(max(12px,env(safe-area-inset-right)) + 200px);top:max(12px,env(safe-area-inset-top))}}
+@media (prefers-reduced-motion:reduce){.fbr-heat i{animation:none!important}}
