@@ -187,6 +187,7 @@
       if (air) { const k = clamp(at / 0.18, 0, 1), d = falling * 0.6; want.hF.set(lerp(0.34, 0.44, k), -0.10, hipZ + lift + lerp(0.18, 0.34, k) - d * 0.12); want.hB.set(lerp(-0.36, -0.47, k), 0.04, hipZ + lift + lerp(0.22, 0.46, k) - d * 0.2); }
       if (squash > 0.35 && !air) { want.hF.set(0.42, -0.12, hipZ + 0.12); want.hB.set(-0.44, 0.0, hipZ + 0.16); }
       if (grind || man || wall) { const b = me.bal || 0, w = man ? 0.42 : 0.52; want.hF.set(w, -0.10 - b * 0.18, hipZ + 0.26 - b * 0.16); want.hB.set(-w, 0.02 + b * 0.18, hipZ + 0.30 + b * 0.16); }
+      if (me.five) { me.five.t -= dt; const h = me.five.side > 0 ? want.hF : want.hB, k = clamp(me.five.t / 0.18, 0, 1); h.lerp(tmp.set(0.16, me.five.side * 0.66, hipZ + 0.52), k); if (me.five.t <= 0) me.five = null; } // a hand out to somebody's palm
       if (me.brake) { want.hF.set(0.42, -0.14, hipZ + 0.22); want.hB.set(-0.40, -0.02, hipZ + 0.30); }
       if (me.slide) { const q = me.slip || 0; want.hF.set(0.46, -0.12 - q * 0.22, hipZ + 0.34); want.hB.set(-0.50, 0.02 - q * 0.26, hipZ + 0.12 + Math.abs(q) * 0.06); } // thrown out behind the slide, one hand low
       if ((me.tuck || 0) > 0.05 && !air) { const q = me.tuck; want.hF.lerp(tmp.set(0.30, -0.10, hipZ + 0.02), q); want.hB.lerp(tmp.set(-0.12, 0.20, hipZ + 0.10), q); }

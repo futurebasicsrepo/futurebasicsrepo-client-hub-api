@@ -684,14 +684,22 @@ arrows on the ground, and its name with an arrow and how far. It is drawn from t
 The nearest 12 to 38 people (by how strong the device is) are real figures going about their day: walking, waiting, on the phone, talking.
 Further off, the city's small figures stand in their places. `src/race/crowd.js` has two halves:
 
-- **What they do** (`minds`, no browser in it, tested): they look at the board as it nears; they step out of its way when it is heading for
-  them, about a second before it arrives; brushed against, they put their hands up and say so, and the board is slowed and put aside; they
-  cheer a trick of 450 points or a combo of 1,500, ask after a fall, and pass a remark to somebody who stops beside them. Pauses are kept
-  between remarks, so a street is not a chorus. Walkers keep to the pavement and round what stands on it.
+- **What they do** (`minds`, no browser in it, tested). They walk, wait, make calls, carry a coffee, and every few stand in pairs and take turns
+  to talk. They look at the board as it nears and step, or jump, out of its way about a second before it arrives. Pauses are kept between
+  remarks, so a street is not a chorus. Walkers keep to the pavement and round what stands on it.
+  - **Ridden into**, it matters how hard and how squarely (`NUDGE` 2.4 m/s, `FLAT` 5.2): a nudge, hands up; a stagger; or knocked onto their
+    back, a moment there, a hand to the head, and up again to say what they think. They go one way and the board the other (`roam.js`), and
+    above 7.6 m/s she comes off it as well. A phone or a coffee is knocked out of the hand, bounces and stays there; the coffee spills. People
+    nearby turn round, hands on their heads. The same person hit twice is crosser.
+  - **They like good riding.** A trick of 450 points or a combo of 1,500 is clapped, cheered or filmed on a phone, and for a while after it
+    those people (and about one in five of the others at any time) hold a palm out as she comes by. Riding within reach slaps it: 250
+    points, one more on the combo, and the combo kept going (`run.gift`).
+  - **When she falls**, the nearest person within 6.5 m comes over with a hand out; others wince.
 - **How they look** (`create`): ten people (`src/race/real/walk-<who>.glb`, made by `scripts/race/skater/crowd.py` and `crowd-atlas.mjs`
   from MakeHuman's CC0 bodies and clothes, about 3,150 triangles and one picture each). The code that moves the players in the cage
   (`player.js`) is run once for each thing they do and kept as a strip of poses, which the graphics chip plays back, so a crowd costs about
-  half a millisecond a frame. Some of each person's clothes take a colour, so no two that pass look the same.
+  half a millisecond a frame. Where the right hand is in each pose is kept too, for the phone or the cup in it (`HELD`). A new move is a pose in
+  `update` in `player.js` (or key poses in `STRUCK`) and a line in `CLIPS`. Some of each person's clothes take a colour, so no two that pass look the same.
 
 ### What people say
 
