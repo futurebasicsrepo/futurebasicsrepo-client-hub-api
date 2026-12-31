@@ -85,7 +85,8 @@
         "lane1": {
           "type": "collection",
           "settings": {
-            "collection": "sneakers"
+            "collection": "sneakers",
+            "product": "air-jordan-1-retro-high-blood-line"
           }
         },
         "lane2": {
@@ -111,13 +112,15 @@
         "lane5": {
           "type": "collection",
           "settings": {
-            "collection": "jerseys"
+            "collection": "jerseys",
+            "product": "swingman-jersey-philadelphia-76ers-alternate-1996-97-allen-iverson"
           }
         },
         "lane6": {
           "type": "collection",
           "settings": {
-            "collection": "hats"
+            "collection": "hats",
+            "product": "phillies-1996-all-star-game-fitted-hat"
           }
         },
         "lane7": {
