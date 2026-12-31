@@ -8,6 +8,7 @@ from kokoro_onnx import Kokoro
 model, voices, story, out, *only = sys.argv[1:]; here = os.path.dirname(os.path.abspath(__file__)); os.makedirs(out, exist_ok=True)
 CREW = { 'nia': ('af_bella', 1.04), 'sal': ('am_onyx', 1.0), 'tasha': ('af_nova', 1.02), 'dre': ('am_fenrir', 1.04), 'mari': ('af_sarah', 1.02), 'june': ('af_sky', 1.0), 'wes': ('am_adam', 1.04), 'theo': ('am_michael', 1.04) }
 say = json.load(open(story)); crowd = json.load(open(os.path.join(here, 'crowd-lines.json'))); jobs = {f'crew-{w}': (v, s, [(k, t) for k, t in say[w].items()]) for w, (v, s) in CREW.items()}
+jobs |= {f'ring-{w}': (v, s, list(say[f'ring-{w}'].items())) for w, (v, s) in CREW.items() if f'ring-{w}' in say}   # and what they say when they ring up (missions.js), in a file of its own
 for w, p in crowd.items(): jobs[w if w.startswith('bar-') else f'walk-{w}'] = (p['voice'], p['speed'], [(f'{k}{i}', t) for k in p if k not in ('voice', 'speed') for i, t in enumerate(p[k])])   # the people on the street, and behind the two bars
 k = Kokoro(model, voices); RATE = 24000; index = {}
 for who, (voice, speed, lines) in jobs.items():
