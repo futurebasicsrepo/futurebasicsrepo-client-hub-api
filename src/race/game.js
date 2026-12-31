@@ -12,6 +12,7 @@
  */
 (function () {
   'use strict';
+  const BUILD = ''; // the fingerprint of this build of the game, filled in by the hub as it sends this file: every other file is asked for under it (src/race-routes.js)
   const THREE_PATH = '/vendor/three/build/three.module.js'; // three.js, served by the hub beside the game (src/race-routes.js)
   const ORDER = ['philadelphia', 'san-francisco', 'las-vegas', 'paris', 'tokyo', 'hong-kong', 'london'];
   // The car each city unlocks, and how it drives: top speed (m/s), pull (m/s²), cornering grip (m/s² sideways), brakes (m/s²).
@@ -308,7 +309,7 @@
 
   // ---------- the game ----------
   function mount(root, opts = {}) {
-    const api = (opts.api || '').replace(/\/$/, ''), assets = (opts.assets || '').replace(/\/$/, ''), shop = (opts.shopUrl || '').replace(/\/$/, '');
+    const api = (opts.api || '').replace(/\/$/, ''), assets = (opts.assets || '').replace(/\/$/, '') + (BUILD && '/b/' + BUILD), shop = (opts.shopUrl || '').replace(/\/$/, '');
     let T = null, circuits = [], runs = [], prog = store.get('fbrace.progress', { wins: {}, rewards: [], receipts: [], car: 'formula' }), signedIn = Boolean(opts.customer), sound = store.get('fbrace.sound', true), race = null, raf = 0, audio = null;
     prog.wins ||= {}; prog.rewards ||= []; prog.receipts ||= [];
     // wins made on another site of ours before signing in (the hub's own page of the game) come along in the address: see signInLink
