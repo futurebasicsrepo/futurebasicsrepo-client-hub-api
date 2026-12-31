@@ -2250,7 +2250,7 @@ screen, the drawing and the files agree. Routes: `src/lab-assembly-routes.js`; s
 - **The parts.** Each part is a real solid in millimetres: a box, a shell (a housing open on one side), a cylinder, a cup (a round shell), a
   ring, a ball or a circuit board, lying along x, y or z, with its material (resin, metal, foam, FR-4 or bought in), process, finish, colour,
   quantity, draft, undercuts, how it is fixed, what it sits in, the order it is built, and the direction and distance it explodes.
-- **Starting points** (`Start from…`), drawn to the size you give: a round device (speaker, hub), a handheld (remote, power bank), a desk
+- **The library** (`Start from…`), examples to begin from, drawn to the size you give: a round device (speaker, hub), a handheld (remote, power bank), a desk
   device with a display, a tumbler, a case, a figure, or one part; and audio with its full parts count:
   - **CD player** (hi-fi component): stamped steel chassis and cover, aluminium front panel and button caps, the CD loader (tray, laser
     pickup, spindle), a 100–240 V supply and IEC inlet, the main board with the DAC and RCA outputs, a VFD display behind a window, the IR
@@ -2454,17 +2454,37 @@ screen, the drawing and the files agree. Routes: `src/lab-assembly-routes.js`; s
   concept was started from scratch (`spec.arch`), or else guessed from its words (`guessArch`). Words can name more than one product (a
   turntable with a cassette deck): `namedArches` lists them with the one that houses the others first, and that one is the starting point
   (a turntable, where it used to be a portable cassette player, because cassette was looked for first). No starting point is two products,
-  and none is drawn from the concept's picture. So the view carries a notice on an unsaved starting assembly (`start` on
-  `GET /v1/lab/concepts/:id/assembly`: `from`, `arch`, `named`, `picture`): which product it is, that it was guessed from the words and
-  is not the product in the picture, that the words name more than one, and what to do, one press each: **Design it from the concept**
-  (below), **Read the picture** (the kind, size and features read from the picture, then started from) or **Choose a starting point**. It
-  goes once the assembly is saved or changed. Nothing is designed or read by itself: both use Claude, and are pressed.
-- **Design it from the concept** (Start from…, `src/lab-assembly-compose.js`): for a product none of the starting points fit (a bike light,
-  a drone, a kettle), Claude lays out every part from the concept's picture and words in the engine's own terms (its shapes, materials,
-  processes, finishes and electronic parts, with its rules for units, placement, walls and draft), so it is checked, wired, costed and
-  certified like any other. What the checks find wrong goes back to be fixed, twice at most; a repair that makes it worse is not taken.
-  The result is saved as a start; the review takes it on from there. `ENGINEERING_COMPOSE_DAILY` (30) caps a day's;
-  `ASSEMBLY_COMPOSE_FIXTURE` stands in for Claude in tests.
+  and none is drawn from the concept's picture. So a concept nobody has engineered
+  yet opens on **the three ways to start** (below), over that guess; shut, the view carries a notice (`start` on
+  `GET /v1/lab/concepts/:id/assembly`: `from`, `arch`, `named`, `picture`) saying which product it is showing, that it was guessed from the
+  words and is not the product in the picture, and that the words name more than one. It goes once the assembly is saved or changed.
+- **Three ways to start** (`Start from…`, and by itself on a concept nobody has engineered). *Your concept*: its picture, with **Engineer this**;
+  with no picture yet, words to engineer from, or **Draw the concept first** (the concept engine draws it, then it is engineered). *Your
+  drawing*: **Draw it here** opens the measured sheet in the Studio (front, side and top on 10 mm squares, `measuredSheet` in
+  `src/lab-studio-open.js`), or a sketch or photo is uploaded; what is on the sheet becomes the concept's picture when Engineering is asked to
+  work from it (`FBDesign.useDrawing`). *The library*: the finished examples as pictures (`src/assembly-pictures/`, drawn from the real 3D
+  parts by `node scripts/assembly-pictures.mjs`: run it when a library product or how a part is drawn changes; a test says when one is
+  missing). A picture brought in on Start generating is asked what kind of thing it is (`whatItIs` in `src/lab-words.js` reads it from the
+  name), so a microphone opens in Engineering and not as a garment.
+- **Engineered from their own concept or drawing** (`src/lab-assembly-compose.js`). Claude reads the picture (a render, a photo, or a drawing with
+  its views and written sizes) and lays out every part in the engine's own terms, curved shapes included (`form`: turned outlines with a
+  radius on each corner, and sections swept along a curve), so it is checked, wired, costed and certified like any other. The library product
+  nearest to it goes in as an example of how thoroughly a product is laid out, not to be copied. Then it is shown what it made from six sides
+  beside the picture, with what the checks find wrong, and answers with changes only, up to four rounds, until the checks are clear and it is
+  88% or more like the picture (`MATCH`); the best one seen is kept. It takes a few minutes, so it runs in the background and is saved when it
+  is done, whether or not the page is open: `POST …/assembly/compose` gives an id, `GET …/assembly/compose/:job?v=` says how far it is, with
+  the parts laid out so far, and the page builds the product in the view as they arrive. The answer is streamed (`askStreaming`,
+  `ENGINEERING_MODEL`, else the checking model): asked for in one piece it ran out of room and nothing came back.
+  `ENGINEERING_COMPOSE_DAILY` (30) caps a day's and `ENGINEERING_COMPOSE_MS` (9 minutes) stops new rounds; `ASSEMBLY_COMPOSE_FIXTURE` stands in
+  for Claude in tests.
+- **Change it…**: what should be different, in words ("a bigger knob, the USB-C on the back"). The same loop, from the assembly there is (`change`):
+  only the parts it reaches are changed, then checked.
+- **Make it photo-real**: the 3D view as it stands made into a studio photograph with the design kept exactly (`POST …/assembly/photo`, followed
+  like the above). ChatGPT's image model first, because side by side on our own products it kept the design most faithfully, then Google's
+  Nano Banana 3. It costs what an on-model view does and is given back if it fails. Nothing changes until **Use as the concept's picture**;
+  the picture there was is kept.
+- **Marks** also take a `grille` (a field of sound openings) and a `path` (a drawn line, a waveform on a display); surfaces take `mesh`,
+  `perforated` and `knurled`.
 - **Engineering review** (Checks tab, `src/lab-assembly-review.js`): product engineers (Claude, and an OpenAI model when
   `OPENAI_API_KEY` is set; `ENGINEERING_CHECKER=claude|openai|both`) look at the assembly against the concept's picture (or its words) and
   at what a product of its kind needs. They see it assembled and pulled apart (its real parts), its parts list and the engine's read, and

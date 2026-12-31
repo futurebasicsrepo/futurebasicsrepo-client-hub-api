@@ -3,7 +3,8 @@
 //   a sketch, a library bag, a library shoe   their own thumbnail, already drawn
 //   a style drawn from its measurements        the flats' own drawing of it (a beanie, a tote, a mug): nothing is kept in a file to go stale
 //   a plush from the library                   its own picture (src/plush-pictures/); its three views are drawn from its pattern when it is picked
-//   an engineered product                      its starting assembly from the top and the front, as lines (src/lab-assembly.js lineViews)
+//   an engineered product                      its own picture in 3D (src/assembly-pictures/, scripts/assembly-pictures.mjs); beside the picks, from the top
+//                                              and the front with its size, as lines (src/lab-assembly.js lineViews)
 // The last one, and a plush's views, load the pattern and assembly code the first time one is asked for, and not before: a page that never shows them never pays.
 import { renderSvg, defaultParams } from './lab-flats.js';
 
@@ -53,7 +54,8 @@ export function thumbNow(b, sketch = b?.sketch) {
   if (b.kind === 'bag') return `/lab/bag-templates/thumbs/${b.library}.webp`;
   if (b.kind === 'shoe') return `/lab/footwear-templates/thumbs/${b.library}.webp`;
   if (b.kind === 'plush' && b.preset) return `/lab/plush-pictures/plush-${b.preset}.webp`;
-  if (b.kind === 'plush' || b.kind === 'object') return '';
+  if (b.kind === 'object') return `/lab/assembly-pictures/${b.arch}.webp`;
+  if (b.kind === 'plush') return '';
   return sketch ? `/lab/flat-templates/thumbs/${sketch}.webp` : styleThumb(b.style);
 }
 export async function thumbLater(b) {

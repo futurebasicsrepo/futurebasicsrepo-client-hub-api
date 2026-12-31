@@ -52,6 +52,20 @@ export function matchBases(head, limit = 4) {
     const k = (r.base.style && (r.base.sketch || baseSketch(r.base))) || r.base.id; if (seen.has(k) || seen.has(r.base.label)) continue; seen.add(k); seen.add(r.base.label); out.push(r); if (out.length >= limit) break; }
   return out.length && out[0].score > 0 ? out : [];
 }
+// a product that is engineered as parts, not cut from a pattern, by the thing it is called: 'electronics', 'home' or 'toys'; '' for clothes, bags,
+// shoes and soft toys, and for words that name nothing here. The last thing named is what it is: a speaker tee is a tee, a phone pouch a pouch.
+const MADE = {
+  electronics: 'microphone mic speaker soundbar headphone headset earphone earbud synth synthesizer synthesiser sampler sequencer groovebox pedal keyboard controller gamepad joystick remote charger dock powerbank lamp torch flashlight lantern clock radio camera webcam projector turntable player amplifier amp console handheld gadget device tracker sensor robot drone phone smartphone tablet monitor router thermostat doorbell vacuum fan heater humidifier purifier diffuser kettle blender toaster hairdryer dryer shaver trimmer toothbrush smartwatch wearable printer scanner scooter ebike instrument metronome tuner walkman boombox intercom alarm hub light'.split(' '),
+  home: 'candle holder candlestick vase planter tray organiser organizer stand hanger hook lunchbox grinder jar canister dispenser pitcher carafe teapot corkscrew opener cutlery stapler ruler razor comb hairbrush tool knife scissors wrench hammer toolbox crate stool chair shelf mirror doorstop bookend coaster ashtray lighter flask thermos cooler case box'.split(' '),
+  toys: 'toy figure figurine collectible statue puzzle car truck train blocks yoyo dice chess game kite boardgame'.split(' ')
+};
+const MADE_OF = new Map(Object.entries(MADE).flatMap(([k, l]) => l.map(w => [w, k])));
+export function whatItIs(text) {
+  const t = String(text || '').toLowerCase().replace(/power bank/g, 'powerbank').replace(/hair dryer/g, 'hairdryer'); if (/\b(vinyl|action|collectible) (figure|figurine|toy)/.test(t)) return 'toys';
+  const { bases } = index(), stops = w => NOUNS[w] || KINDS[w] || /^(strap|sleeve|cover|patch|pin|lanyard|sticker|print|graphic|logo|fabric|cloth)$/.test(w) || bases.some(x => x.b.kind !== 'object' && [...x.own].pop() === w), one = w => MADE_OF.get(w) || MADE_OF.get(w.replace(/s$/, ''));
+  for (const part of [t.split(/\b(?:with|in|that|which|for|made|on|of|from|to)\b|[,.;:(]/)[0], t]) for (const w of part.split(/[^a-z0-9]+/).filter(Boolean).reverse()) { const k = one(w); if (k) return k; if (stops(w) || stops(w.replace(/s$/, ''))) return ''; }
+  return '';
+}
 // one thing asked for ("a cargo pocket", "two-way zip") → the add-on or the part that is it, for this base
 const ZIPPED = /zip/i;
 function detailFor(phrase, base) {

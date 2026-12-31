@@ -222,6 +222,9 @@ Labels chosen on a garment are drawn on its flats where they are sewn, with thei
   - The side panel for a product reads **Product**, not Garment, and has no cloth, wash, labels or fit unless the product is sewn (a towel, a
     pillow, an apron keep their cloth and labels).
 - **Patterns:** the product shown exploded into the pieces it is cut from, with an AAMA/ASTM DXF export.
+- **Your own product, engineered:** bring a concept picture, a photo or a pencil sketch of a gadget, an object or a toy, and every part of it is laid
+  out in 3D while you watch: housings, buttons, board, battery and screws. Or draw it on a measured sheet with front, side and top views. Say what
+  to change in words, and turn the 3D view into a studio photograph. Good to film: a pencil sketch becoming a product that comes apart.
 - **Engineering:** hard goods, toys, home objects and electronics as 3D parts in an exploded view, with tooling and cost, a bill of materials,
   and STL and STEP files. Starting points include a CD player, turntable, headphones, a smart speaker, a power bank and a lamp.
 
