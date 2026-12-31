@@ -6,7 +6,7 @@
       "type": "footer",
       "blocks": {
         "shop": { "type": "menu", "settings": { "heading": "Shop", "menu": "main-menu" } },
-        "visit": { "type": "text", "settings": { "heading": "Visit", "text": "<p>134 S 11th St<br/>Philadelphia, PA 19107</p>" } },
+        "visit": { "type": "text", "settings": { "heading": "Visit", "text": "<p>134 S 11th St<br/>Philadelphia, PA 19107</p><p>Mon–Thu 12–7pm<br/>Fri–Sat 12–8pm<br/>Sun 12–5pm</p>" } },
         "news": { "type": "newsletter", "settings": { "heading": "Drops, restocks, in-store events." } }
       },
       "block_order": ["shop", "visit", "news"],
