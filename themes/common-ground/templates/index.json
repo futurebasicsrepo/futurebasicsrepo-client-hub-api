@@ -11,8 +11,8 @@
         "button_link_2": "shopify://collections/all?sort_by=created-descending",
         "sticker_text": "EST.",
         "seal_year": "2012",
-        "seal_foot": "SEAL OF QUALITY",
-        "seal_ring": "COMMON GROUND · AUTHENTICATED CONSIGNMENT ·"
+        "seal_foot": "PHILLY",
+        "seal_ring": "COMMON GROUND · SEAL OF QUALITY"
       }
     },
     "marquee": {
@@ -80,7 +80,71 @@
       "settings": {
         "heading": "Pick a lane",
         "show_all": true
-      }
+      },
+      "blocks": {
+        "lane1": {
+          "type": "collection",
+          "settings": {
+            "collection": "sneakers"
+          }
+        },
+        "lane2": {
+          "type": "collection",
+          "settings": {
+            "collection": "tees",
+            "product": "guess-farmers-market-t-shirt"
+          }
+        },
+        "lane3": {
+          "type": "collection",
+          "settings": {
+            "collection": "hoodies-sweats",
+            "product": "spider-heres-the-slime-hoodie"
+          }
+        },
+        "lane4": {
+          "type": "collection",
+          "settings": {
+            "collection": "outerwear"
+          }
+        },
+        "lane5": {
+          "type": "collection",
+          "settings": {
+            "collection": "jerseys"
+          }
+        },
+        "lane6": {
+          "type": "collection",
+          "settings": {
+            "collection": "hats"
+          }
+        },
+        "lane7": {
+          "type": "collection",
+          "settings": {
+            "collection": "collectibles",
+            "product": "kaws-chum-open-edition-vinyl-sculpture-1"
+          }
+        },
+        "lane8": {
+          "type": "collection",
+          "settings": {
+            "collection": "vintage",
+            "product": "backstock-co-stone-cold-steve-austin-t-shirt"
+          }
+        }
+      },
+      "block_order": [
+        "lane1",
+        "lane2",
+        "lane3",
+        "lane4",
+        "lane5",
+        "lane6",
+        "lane7",
+        "lane8"
+      ]
     },
     "featured_new": {
       "type": "featured-collection",

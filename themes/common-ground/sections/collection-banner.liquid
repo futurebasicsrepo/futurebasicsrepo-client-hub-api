@@ -19,8 +19,8 @@
     {%- if section.settings.show_siblings -%}
       <ul class="cbanner__siblings" aria-label="Collections">
         <li><a class="chip{% if collection.handle == 'all' %} chip--active{% endif %}" href="{{ routes.all_products_collection_url }}">All</a></li>
-        {%- for c in collections limit: 20 -%}
-          {%- unless c.handle == 'all' or c.handle == 'frontpage' or c.all_products_count == 0 -%}
+        {%- for c in collections limit: 40 -%}
+          {%- unless c.handle == 'all' or c.handle == 'frontpage' or c.handle contains '-in-stock' or c.all_products_count == 0 -%}
             <li><a class="chip{% if c.handle == collection.handle %} chip--active{% endif %}" href="{{ c.url }}">{{ c.title }}</a></li>
           {%- endunless -%}
         {%- endfor -%}

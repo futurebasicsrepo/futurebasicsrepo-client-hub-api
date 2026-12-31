@@ -1,0 +1,37 @@
+{%- comment -%}
+  One "lane": the collection's photo behind a chain-link gate, with a coloured name plate.
+  A collection image fills the tile; without one the first product photo is shown whole.
+  Photo order: `image`, then `product`'s photo, then the collection image, then the first product with a photo.
+  Usage: {% render 'collection-tile', collection: c, color: 'hot', index: 0, title: 'Override', image: img, product: p, attributes: block.shopify_attributes %}
+{%- endcomment -%}
+{%- liquid
+  assign photo = image
+  assign is_product = false
+  if photo == blank and product.featured_image != blank
+    assign photo = product.featured_image
+    assign is_product = true
+  endif
+  if photo == blank
+    assign photo = collection.image
+  endif
+  if photo == blank
+    assign is_product = true
+    for p in collection.products limit: 12
+      if p.featured_image != blank
+        assign photo = p.featured_image
+        break
+      endif
+    endfor
+  endif
+  assign name = title | default: collection.title
+-%}
+<a class="ctile ctile--{{ color }} reveal" href="{{ collection.url }}" data-tilt style="--i:{{ index }}" {{ attributes }}>
+  <div class="ctile__media{% if is_product %} ctile__media--product{% endif %}">
+    {%- if photo != blank -%}<img src="{{ photo | image_url: width: 800 }}" srcset="{{ photo | image_url: width: 400 }} 400w, {{ photo | image_url: width: 800 }} 800w" sizes="(min-width: 1200px) 25vw, (min-width: 641px) 33vw, 50vw" width="{{ photo.width }}" height="{{ photo.height }}" alt="" loading="lazy">{%- endif -%}
+    <span class="ctile__fence" aria-hidden="true"></span>
+  </div>
+  <div class="ctile__body">
+    <span class="ctile__title">{{ name }}</span>
+    <span class="ctile__cta"><span>{{ 'sections.header.shop_all' | t }} {% render 'icon', name: 'arrow' %}</span><span class="ctile__num">{{ collection.all_products_count }}</span></span>
+  </div>
+</a>

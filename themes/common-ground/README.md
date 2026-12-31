@@ -14,7 +14,7 @@ filters that actually work.
 | **Search** | Full search page with the same facets, plus idle-state collection chips. |
 | **Product** | Sticky gallery with thumbs, click-to-zoom and arrow-key navigation, sold-out swatches struck through, variant-aware price/SKU/media, AJAX add-to-bag, "Only one — it's consignment" nudge for single-unit stock, accordions, related products. |
 | **Cart** | Slide-out drawer with quantity steppers and remove, re-rendered from the server after every change. Full cart page as a fallback. |
-| **Home** | Hero on the storefront photo with word-by-word rise-in, glitch-on-hover heading, REC timecode, rotating sticker and parallax; brand marquee; milk-crate collection tiles (auto-populates from every non-empty collection); "Just walked in" and "Grails" product rails; image-with-text; newsletter. |
+| **Home** | Hero on the storefront photo with word-by-word rise-in, glitch-on-hover heading, REC timecode, gold foil seal and parallax; brand marquee; collection tiles behind a chain-link gate that rolls up on hover (pick the eight lanes and their lead photos in the theme editor, or leave empty to auto-populate); "Just walked in" and "Grails" product rails; image-with-text; newsletter. |
 | **Motion** | Reveal-on-scroll, 3D card tilt, sticker cursor trail, glitch text, marquees, film-grain + CRT scanline overlay, VCR on-screen display (blinking REC timecode on the hero, "▶ PLAY" on product hover, "NO SIGNAL" static on sold-out), cross-document View Transitions, cart-count bump. Theme setting `Motion level` (Full / Medium / Off) and every effect obeys `prefers-reduced-motion`. |
 | **Everything else** | Blog, article, pages, contact form, 404, password page, gift card, and all customer account templates. |
 
@@ -31,7 +31,7 @@ Tokens are CSS custom properties in `layout/theme.liquid`, editable in **Theme s
 | `--c-hot` | `#E0322B` | REC red: primary CTA, sale stickers, hover shadow |
 | `--c-volt` | `#1E7A3C` | Astroturf green: kickers, newsletter band, footer, hover states |
 | `--c-acid` | `#F5C518` | Simpsons-sleeve yellow: hover fills, NEW stickers, brand marquee |
-| `--c-tang` | `#2457C5` | Track-jacket blue: crate tiles, second text shadow |
+| `--c-tang` | `#2457C5` | Track-jacket blue: collection tiles, second text shadow |
 | chrome greys | `#C0C0C0` etc. | Win98-style bevel buttons |
 
 Type: **Archivo Black** (display, all caps), **Space Grotesk** (body), **VT323** (pixel accents: kickers, counts, breadcrumbs). Loaded from Google Fonts; swap to Shopify-hosted fonts via `font_face` if you want to silence the theme-check `RemoteAsset` warnings.
@@ -41,7 +41,8 @@ Type: **Archivo Black** (display, all caps), **Space Grotesk** (body), **VT323**
 - **Sell page** — create a page with template `page.sell`, add it to the main menu as "Sell". Submissions (with photos) post to the hub API set in Theme settings → Consignment; sellers get a ticket link to accept / counter offers. Staff work them at work.thefuturebasics.com/consign.
 - **Channel 12 (Whatnot)** — install the Whatnot sales channel from the Shopify App Store to sync products and orders. Theme settings → Whatnot live holds the channel URL, the live toggle (site-wide ON AIR badge) and next-show date (countdown). Tag products `whatnot` for a LIVE sticker.
 - **Logo** — `snippets/logo.liquid` / `assets/logo.svg` is an outlined SVG recreation of the striped-chrome wordmark. Upload the original artwork via Header → Logo to use the exact file.
-- **Seal** — the hero's gold "seal of quality" is `snippets/seal.liquid`; ring, top, big and bottom text are Hero settings.
+- **Seal** — the hero's gold "seal of quality" is `snippets/seal.liquid`; ring, top, year and the line under it are Hero settings. Ring text is split on a `·`: the first part runs along the top, the second along the bottom, and long wording shrinks to fit.
+- **Chain-link tiles** — `snippets/collection-tile.liquid`, used on the home page and the collections page. The mesh is one seamless woven SVG cell (`--fence` in `base.css`) plus a cast shadow. Each home tile can show the photo of a chosen product. Empty collections and the register-only `*-in-stock` ones are hidden from tiles, menus and chips.
 - **Shoebox cart** — the cart icon is a shoebox; the lid pops and the count jumps out on add-to-cart, and stays ajar while the bag has items.
 
 ## Setup checklist (in Shopify admin)

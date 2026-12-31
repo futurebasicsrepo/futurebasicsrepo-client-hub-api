@@ -33,10 +33,11 @@ Supreme deck, astroturf, film grain, and the black "Come in We're OPEN" sign wit
 - **Every product on a TV.** Product images sit inside a dark CRT bezel with a curved screen; hover shows a
   green VCR "▶ PLAY" on-screen display; sold-out shows "NO SIGNAL" static. The hero carries a blinking REC
   timecode.
-- **Milk crates.** Collection tiles are black / red / green / blue / yellow crates with a lattice overlay and a
-  stamped title.
-- **Stickers** — VHS labels (rounded rectangles) for NEW / SALE / SOLD OUT; the starburst survives only on the
-  hero call-out.
+- **Chain-link gate.** Collection tiles sit behind a woven galvanised fence hung from a steel rail, over a red /
+  green / yellow / blue name plate. The gate rolls up on hover; with reduced motion it simply disappears.
+- **Stickers** — VHS labels (rounded rectangles) for NEW / SALE / SOLD OUT; the starburst (inked edge, stitched ring) is
+  only for call-outs like IRL on the storefront drawing.
+- **The seal.** A serrated gold foil sticker, EST. 2012 PHILLY, on the hero and the password page.
 - **The sign.** Announcement ticker is the OPEN sign: black, white caps, rainbow-flower separators, "Come in,
   we're open" first.
 - **Chrome** — Win98 bevel buttons for utility actions (filter toggle, secondary CTAs).
@@ -51,8 +52,8 @@ Search (with facets) · Collections index · Pages (Sell / About / Contact) · B
 
 ## Hero
 The storefront photo, full-bleed (portrait crop centred on the TVs), darkened 30% toward the bottom, with the
-wordmark rising word-by-word in VHS cream with a red + blue double shadow, REC timecode top-left, a rotating
-"EST. 2012" sticker and two CTAs: **Shop all** (primary) and **New arrivals**.
+wordmark rising word-by-word in VHS cream with a red + blue double shadow, REC timecode top-left, the
+gold "EST. 2012" foil seal top-right and two CTAs: **Shop all** (primary) and **New arrivals**.
 
 ## Open items for the client
 - Supply a logo file (or keep the wordmark).

@@ -31,7 +31,7 @@
               </div>
             {%- else -%}
               <div class="tv__content">
-                <p class="tv__label">{{ section.settings.next_label }}</p>
+                <p class="tv__label">{% if next_at != blank %}{{ section.settings.next_label }}{% else %}UP NEXT{% endif %}</p>
                 <p class="tv__title">{{ next_title }}</p>
                 {%- if next_at != blank -%}
                   <div class="tv__countdown" data-countdown="{{ next_at | escape }}" data-fallback="{{ section.settings.offair_text | escape }}">
@@ -58,6 +58,7 @@
       </div>
 
       {%- comment -%} ---------- TV guide ---------- {%- endcomment -%}
+      <div class="ch12__side">
       <div class="guide reveal" style="--i:1" aria-label="Upcoming shows">
         <div class="guide__head" data-marquee data-speed="24">
           <div class="marquee__track">
@@ -77,7 +78,6 @@
         </div>
         <p class="guide__foot">{{ section.settings.guide_note }}</p>
       </div>
-    </div>
 
     {%- comment -%} ---------- Reruns shelf ---------- {%- endcomment -%}
     {%- if reruns.size > 0 -%}
@@ -94,6 +94,8 @@
         </div>
       </div>
     {%- endif -%}
+      </div>
+    </div>
   </div>
 </section>
 {% schema %}

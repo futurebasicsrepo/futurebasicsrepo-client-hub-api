@@ -13,7 +13,7 @@
       {%- if section.settings.logo != blank -%}
         <img src="{{ section.settings.logo | image_url: width: 400 }}" width="{{ section.settings.logo.width }}" height="{{ section.settings.logo.height }}" alt="{{ shop.name | escape }}" style="max-width: {{ section.settings.logo_width }}px" loading="eager">
       {%- else -%}
-        {% render 'logo', class: 'header__logo-svg', uid: 'hdr' %}
+        {% render 'logo', class: 'header__logo-svg', uid: 'hdr', small: true %}
       {%- endif -%}
     </a>
 
@@ -39,8 +39,8 @@
                       <li><a class="mega__link" href="{{ link.url }}">{{ link.title }}</a></li>
                     {%- endfor -%}
                   {%- else -%}
-                    {%- for c in collections limit: 24 -%}
-                      {%- unless c.handle == 'all' or c.handle == 'frontpage' -%}
+                    {%- for c in collections limit: 40 -%}
+                      {%- unless c.handle == 'all' or c.handle == 'frontpage' or c.handle contains '-in-stock' or c.all_products_count == 0 -%}
                         <li><a class="mega__link" href="{{ c.url }}">{{ c.title }}<span class="mega__num">{{ c.all_products_count }}</span></a></li>
                       {%- endunless -%}
                     {%- endfor -%}
@@ -112,7 +112,7 @@
             {%- if shop_menu != blank and linklists[shop_menu].links.size > 0 -%}
               {%- for link in linklists[shop_menu].links -%}<li><a class="mobile-menu__sub" href="{{ link.url }}">{{ link.title }}</a></li>{%- endfor -%}
             {%- else -%}
-              {%- for c in collections limit: 24 -%}{%- unless c.handle == 'all' or c.handle == 'frontpage' -%}<li><a class="mobile-menu__sub" href="{{ c.url }}">{{ c.title }} <span class="mega__num">{{ c.all_products_count }}</span></a></li>{%- endunless -%}{%- endfor -%}
+              {%- for c in collections limit: 40 -%}{%- unless c.handle == 'all' or c.handle == 'frontpage' or c.handle contains '-in-stock' or c.all_products_count == 0 -%}<li><a class="mobile-menu__sub" href="{{ c.url }}">{{ c.title }} <span class="mega__num">{{ c.all_products_count }}</span></a></li>{%- endunless -%}{%- endfor -%}
             {%- endif -%}
           </ul>
         </details>
