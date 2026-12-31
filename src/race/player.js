@@ -37,7 +37,7 @@
   }
   const known = {}; function person(T, base, who, skater) {
     return known[who] ||= import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => (window.FBPictures ? window.FBPictures.model(new m.GLTFLoader(), `${base}/real/crew-${who}.glb`) : null)).then(g => { if (!g) throw new Error('nobody came');
-      smaller(g);
+      smaller(g); g.userData.who = who;
       const lent = {}; skater.scene.traverse(n => { if (n.isMesh) lent[n.material.name] = n.material; }); const plain = skater.userData.plain;
       g.scene.traverse(n => { if (!n.isMesh) return; const m = n.material, from = lent[m.name]; if (m.name === 'outfit' && window.FBGear) window.FBGear.loosen(T, n); if (m.name === 'hair') { m.side = T.DoubleSide; m.alphaTest = 0.4; return; } if (from && !m.map && m.name !== 'beanie') { m.color.setRGB(1, 1, 1); m.map = m.name === 'outfit' && plain ? plain.map : from.map; m.normalMap = from.normalMap; m.normalScale = from.normalScale; m.roughness = from.roughness; } });
       return g; }).catch(() => { known[who] = null; return null; });
@@ -69,9 +69,9 @@
   function make(T, SK, gltf, wear, size = 1) {
     const V = (x, y, z) => new T.Vector3(x, y, z), root = new T.Group(), turned = new T.Group(), wrap = new T.Group(), sc = SK.clone(gltf.scene), B = {}; root.userData.hill = 'own'; root.rotation.order = 'ZYX'; root.scale.setScalar(size); root.add(turned); turned.rotation.z = Math.PI / 2; turned.add(wrap); wrap.rotation.x = Math.PI / 2; wrap.add(sc);
     sc.traverse(n => { if (n.isBone) B[n.name] = n; if (!n.isMesh) return; n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; const m = n.material = n.material.clone(); if (m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }
-      if (m.name === 'skin') m.color.setRGB(...(wear.skin || [0.8, 0.66, 0.57])); else if (m.name === 'outfit' && wear.map) m.map = wear.map; else if (m.name === 'beanie') { if (wear.cap != null) { m.map = wear.knit || null; m.color.setHex(wear.cap); m.roughness = 1; } } else if (m.name === 'brows' && wear.hair != null) m.color.setHex(wear.hair); });
+      if (m.name === 'skin' || m.name === 'face') m.color.setRGB(...(wear.skin || [0.8, 0.66, 0.57])); else if (m.name === 'outfit' && wear.map) m.map = wear.map; else if (m.name === 'beanie') { if (wear.cap != null) { m.map = wear.knit || null; m.color.setHex(wear.cap); m.roughness = 1; } } else if (m.name === 'brows' && wear.hair != null) m.color.setHex(wear.hair); });
     const made = gltf.userData.made; if (made) for (const n of Object.keys(B)) if (made[n]) { B[n].position.copy(made[n][0]); B[n].quaternion.copy(made[n][1]); }
-    const mouths = []; sc.traverse(n => { if (n.isMesh && n.morphTargetInfluences && n.morphTargetInfluences.length) mouths.push(n); }); // a face that can talk (crew.py)
+    const face = window.FBFace ? window.FBFace.give(T, sc, B, { who: gltf.userData.who || 'skater' }) : null; // eyes that see and a mouth that talks (face.js)
     root.updateMatrixWorld(true); let arm = B.pelvis; while (arm.parent && arm.parent.isBone) arm = arm.parent; arm = arm.parent;
     const Q = () => new T.Quaternion(), R = {}, W = {}, off = {}, ONE = Q(), NONE = { q: Q(), p: V(0, 0, 0) }, inv = new T.Matrix4().copy(arm.matrixWorld).invert(), m4 = new T.Matrix4(), unit = V(1, 1, 1);
     for (const n of Object.keys(B)) { R[n] = { q: Q(), p: V(0, 0, 0) }; m4.multiplyMatrices(inv, B[n].matrixWorld).decompose(R[n].p, R[n].q, unit); W[n] = { q: R[n].q.clone(), p: R[n].p.clone() }; }
@@ -118,7 +118,7 @@
       else if (act === 'wave') { const w = clamp(t / 0.25, 0, 1); want.hR.lerp(goal.set(0.16, -0.36 + 0.10 * Math.sin(clock * 9), hipZ + 0.80), w); twist = -0.05 * w; }
       else if (act === 'phone') { want.hR.set(0.075, -0.145, hipZ + 0.615); nod = 0.06; }
       // a glass drunk from (s.cup, below), and both hands busy at something at chest height
-      else if (act === 'sip') { nod = -0.26 * (s.tip || 0); want.neck.x += 0.05 * t - 0.05 * (s.lift || 0); }
+      else if (act === 'sip') { nod = s.nod ?? -0.26 * (s.tip || 0); want.neck.x += 0.05 * t - 0.05 * (s.lift || 0); if (s.pose) for (const key of ['hip', 'neck', 'hL', 'fL', 'fR']) if (s.pose[key]) want[key].set(...s.pose[key]); } // (s.pose: what the rest of them is doing)
       else if (act === 'shelf') { want.hR.set(0.40, -0.12, hipZ + 0.36 + 0.02 * Math.sin(clock * 2)); want.hL.set(0.38, 0.13, hipZ + 0.20); want.neck.x += 0.05; nod = 0.12; }
       else if (act === 'back') { const w = clamp(t / 0.12, 0, 1), off = clamp((t - 0.7) / 0.4, 0, 1), k = w * (1 - off); want.hL.lerp(goal.set(0.34, 0.26, hipZ + 0.42), k); want.hR.lerp(goal.set(0.34, -0.26, hipZ + 0.40), k); want.neck.x -= 0.13 * k; want.hip.x -= 0.05 * k; want.hip.z -= 0.05 * k; want.fR.x -= 0.22 * k; }
       // on the street (crowd.js): thrown by a board; what was that for?; clapping; filming on a phone; a palm held out to be slapped; a hand down to somebody on
@@ -147,7 +147,7 @@
       // the skeleton: hips, spine and head, then the arms and legs reaching for where they are wanted
       hipA.copy(now.hip).applyMatrix4(toA); neckA.copy(now.neck).applyMatrix4(toA); sd.subVectors(neckA, hipA).normalize(); Rs.setFromUnitVectors(sd0, sd); look = s.look ? clamp(s.look, -1.1, 1.1) : 0;
       { const b = B.pelvis, pa = par(b); turn(act === 'slide' || act === 'down' || act === 'knock' ? 0.9 : 0.4, -twist * 0.8); goal.copy(seat).applyQuaternion(part).negate().add(hipA); qq.copy(part).multiply(R.pelvis.q); W.pelvis.q.copy(qq); W.pelvis.p.copy(goal); b.quaternion.copy(pa.q).invert().multiply(qq); b.position.copy(goal).sub(pa.p).applyQuaternion(yawQ.copy(pa.q).invert()); }
-      set('spine_01', turn(0.6, twist * 0.1).multiply(R.spine_01.q)); set('spine_02', turn(0.8, twist * 0.6).multiply(R.spine_02.q)); set('spine_03', turn(1, twist).multiply(R.spine_03.q)); set('neck_01', turn(0.6, look * 0.4).multiply(R.neck_01.q)); set('head', turn(0.15, look).multiply(tip.setFromAxisAngle(leftA, nod)).multiply(R.head.q)); if (s.mouth != null) for (const m of mouths) m.morphTargetInfluences[0] = s.mouth; carry('clavicle_l'); carry('clavicle_r');
+      set('spine_01', turn(0.6, twist * 0.1).multiply(R.spine_01.q)); set('spine_02', turn(0.8, twist * 0.6).multiply(R.spine_02.q)); set('spine_03', turn(1, twist).multiply(R.spine_03.q)); set('neck_01', turn(0.6, look * 0.4).multiply(R.neck_01.q)); set('head', turn(0.15, look).multiply(tip.setFromAxisAngle(leftA, nod)).multiply(R.head.q)); if (face) face.update(dt, { at: s.eyes, loud: s.mouth ?? s.loud, shape: s.shape, mood: s.mood, face: s.face }); carry('clavicle_l'); carry('clavicle_r');
       goal.copy(now.hL).applyMatrix4(toA); limb('upperarm_l', 'lowerarm_l', 'hand_l', UA, FA, elL, null); goal.copy(now.hR).applyMatrix4(toA); if (act === 'sip' && grip0) {
         // the glass comes to the lips, wherever the head has them, and the hand is round the glass: s.cup, where it stands (forward, left, up); s.t, the
         // hand on its way to it; s.lift, the glass on its way up; s.tip, how far it is tipped
@@ -163,7 +163,7 @@
     const G = window.FBGear, bx = V(0, 0, 0), by = V(0, 0, 0), bz = V(0, 1, 0);
     function tuck(pos, quat) { root.updateMatrixWorld(true); const c = Math.cos(nose), n = Math.sin(nose); pos.copy(W.hand_r.p).applyMatrix4(toMe); bx.set(-c, 0, -n); by.set(-n, 0, c); // along the board to its tail, and up across it: the name on it the right way up
       pos.addScaledVector(by, G.WIDE - REACH).addScaledVector(bz, PALM - G.UNDER).applyMatrix4(root.matrixWorld); quat.setFromRotationMatrix(fm.makeBasis(bx, by, bz)).premultiply(root.quaternion); }
-    return { root, update, tuck, hand: (side, into) => B['hand_' + side].getWorldPosition(into), cup: into => into.copy(cupP).applyMatrix4(toMe).applyMatrix4(root.matrixWorld) };
+    return { root, update, face, tuck, hand: (side, into) => B['hand_' + side].getWorldPosition(into), cup: into => into.copy(cupP).applyMatrix4(toMe).applyMatrix4(root.matrixWorld) };
   }
   window.FBPlayer = { smaller, kit, make, dress, person, curl };
 })();

@@ -1,6 +1,7 @@
 // City Circuit, the racing game on the shop: the rules the hub holds (src/race.js), the circuits (src/race/circuits.json) and the game's
 // own driving (src/race/game.js, run here with no browser).
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
@@ -480,11 +481,11 @@ test('the hub checks a skate run by its own rules, keeps it beside the race wins
 
 test("the skate run's skater is a real figure: a model with the skeleton the game turns", () => {
   const glb = readFileSync(new URL('../src/race/real/skater.glb', import.meta.url));
-  assert.equal(glb.subarray(0, 4).toString(), 'glTF'); assert.ok(glb.length < 1_200_000, `the model is ${glb.length} bytes`);
+  assert.equal(glb.subarray(0, 4).toString(), 'glTF'); { const sent = gzipSync(glb, { level: 6 }).length; /* as the hub sends it (race-routes.js) */ assert.ok(sent < 1_200_000, `the model is ${sent} bytes`); }
   const len = glb.readUInt32LE(12), doc = JSON.parse(glb.subarray(20, 20 + len).toString('utf8')), names = doc.nodes.map(n => n.name);
   assert.equal(doc.skins.length >= 1, true); const joints = new Set(doc.skins[0].joints.map(j => doc.nodes[j].name));
   for (const b of S.BONES) assert.ok(joints.has(b), `the model has no ${b} bone`);
-  assert.deepEqual(doc.materials.map(m => m.name).sort(), ['beanie', 'brows', 'eyes', 'outfit', 'shoes', 'skin']);
+  assert.deepEqual(doc.materials.map(m => m.name).sort(), ['beanie', 'eyes', 'face', 'outfit', 'shoes', 'skin', 'teeth']); // (the brows are painted into the face)
   assert.ok(doc.meshes.every(m => m.primitives.every(p => p.attributes.JOINTS_0 != null && p.attributes.WEIGHTS_0 != null)), 'every part moves with the skeleton');
   assert.deepEqual(doc.extensionsRequired || [], ['KHR_mesh_quantization'], 'nothing three.js needs a decoder for');
   assert.ok(names.includes('Root') && names.includes('pelvis'));
@@ -730,10 +731,17 @@ test('falling: what was hit decides which fall it is, every one of them ends on 
 test('the taproom: a beer makes the board wander and a root beer makes it quicker, both wear off, and nobody is served a fourth', () => {
   const away = o => { const run = lot(); Object.assign(run, o); let far = 0; skate(run, 20, r => { far = Math.max(far, Math.abs(Math.sin(r.me.dir))); return {}; }); return far; }; assert.ok(away({}) < 1e-6, 'sober, she goes straight'); assert.ok(away({ loose: 45, drinks: 1 }) > 0.02); assert.ok(away({ loose: 45, drinks: 3 }) > away({ loose: 45, drinks: 1 }));
   const top = o => { const run = lot(); Object.assign(run, o); skate(run, 8, () => ({ y: 1 })); return run.me.v; }; assert.ok(Math.abs(top({ rush: 45 }) / top({}) - 1.15) < 0.02); { const run = lot(undefined, 1, 90); run.loose = run.rush = 45; skate(run, 46, () => ({})); assert.equal(run.loose, 0); assert.equal(run.rush, 0); }
-  const g = src('race/game.js'); assert.match(g, /if \(\(run\.drinks \|\| 0\) >= 3\) return serve\('water'\)/); assert.match(g, /if \(!prog\.bar\) \{[^}]*say\('id'\)/); assert.match(src('race/bar.js'), /21 and over/);
+  const g = src('race/game.js'); assert.match(g, /if \(\(run\.drinks \|\| 0\) >= 3\) return serve\('water'\)/); assert.match(g, /if \(!play\.carded\) \{ play\.carded = true;[^\n]*say\('id'\)[^\n]*play\.card\(\(\) => serve\('beer'\)\)/, 'a beer is not poured before the card is shown'); assert.match(src('race/bar.js'), /'IDENTIFICATION'/); assert.ok(existsSync(new URL('../src/race/real/bar-id.jpg', import.meta.url))); assert.match(src('race/bar.js'), /21 and over/);
   // everything said over the counter is recorded, in the words that are shown
   const book = JSON.parse(src('race/voices/voices.json')), said = JSON.parse(readFileSync(new URL('../scripts/race/voices/crowd-lines.json', import.meta.url), 'utf8'));
-  for (const c of [phl, runs[0]]) { const bar = c.skate.spots.find(q => q.kind === 'bar'), who = 'bar-' + bar.voice; for (const k of ['hello', 'id', 'beer', 'soda', 'cut', 'news', 'bye']) said[who][k].forEach((t, i) => { const l = book[who][k + i]; assert.ok(l && l[1] > 0.25, `${who} has no ${k}${i}`); assert.equal(l[2].replace(/[’‘]/g, "'"), t.replace(/[’‘]/g, "'")); }); assert.ok(existsSync(new URL(`../src/race/voices/${who}.mp3`, import.meta.url))); }
+  for (const c of [phl, runs[0]]) { const bar = c.skate.spots.find(q => q.kind === 'bar'), who = 'bar-' + bar.voice; for (const k of ['hello', 'id', 'ok', 'beer', 'soda', 'cut', 'news', 'bye']) said[who][k].forEach((t, i) => { const l = book[who][k + i]; assert.ok(l && l[1] > 0.25, `${who} has no ${k}${i}`); assert.equal(l[2].replace(/[’‘]/g, "'"), t.replace(/[’‘]/g, "'")); }); assert.ok(existsSync(new URL(`../src/race/voices/${who}.mp3`, import.meta.url))); }
+});
+test('everybody has a face that can blink, talk and smile, and the skater, the crew and both bar keepers have the same shapes', () => {
+  const inside = f => { const b = readFileSync(new URL(`../src/race/real/${f}.glb`, import.meta.url)); return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')); }, NEED = ['open', 'blink', 'smile', 'wide', 'round', 'up', 'down'];
+  for (const f of ['skater', ...['nia', 'sal', 'tasha', 'dre', 'mari', 'june', 'wes', 'theo', 'lou', 'rosa'].map(w => 'crew-' + w)]) { const g = inside(f), names = new Set(g.meshes.flatMap(m => (m.extras && m.extras.targetNames) || [])); for (const k of NEED) assert.ok(names.has(k), `${f} cannot ${k}`); assert.ok(g.meshes.some(m => m.primitives.some(p => p.targets && p.targets.length === NEED.length)), f); }
+  const w = {}; vm.runInNewContext(src('race/face.js'), { window: w, document: {} }); const { MOOD } = w.FBFace; for (const m of ['warm', 'wary', 'laugh', 'rest']) assert.ok(MOOD[m], m); for (const m of Object.values(MOOD)) for (const k of Object.keys(m)) assert.ok(NEED.includes(k) || k === 'squint', `a mood asks for ${k}`);
+  assert.match(src('race/game.js'), /'\/face\.js'[^\]]*'\/player\.js'/, 'faces are there before the people'); assert.match(src('race-routes.js'), /face\.js/);
+  for (const c of [phl, runs[0]]) { const bar = c.skate.spots.find(q => q.kind === 'bar'); assert.ok(existsSync(new URL(`../src/race/real/crew-${bar.keeper}.glb`, import.meta.url))); }
 });
 test('the crew: eight people, three jobs each, every job can be done and is counted once, and what is done is kept', () => {
   const w = {}; vm.runInNewContext(src('race/story.js'), { window: w }); const { CAST, create } = w.FBStory;
@@ -783,9 +791,12 @@ test('what the skate run is skated on: every piece is the size the rules give it
 
 test('signing in from the hub takes the wins along: the shop\'s page of the game reads them from the address, and nothing else', () => {
   const secret = 'x'.repeat(40), r = [1, 2].map(i => ({ city: 'tokyo', receipt: seal(secret, 'receipt', { id: `id-${i}`, city: 'tokyo', timeMs: 90000 + i, position: 1, at: Date.now() }) })), at = 'https://shop.example/account/login?return_url=/pages/race';
-  const link = G.signInLink(at, r, 'https://hub.example'), back = new URL(link).searchParams.get('return_url'); assert.ok(back.startsWith('/pages/race?win=')); const got = G.carried(new URL(back, 'https://shop.example').search); assert.deepEqual([...got], r.map(x => x.receipt)); assert.equal(unseal(secret, 'receipt', got[0]).city, 'tokyo');
-  assert.equal(G.signInLink(at, r, 'https://shop.example'), at, 'on the shop itself they are already there'); assert.equal(G.signInLink(at, [], 'https://hub.example'), at); assert.equal(G.signInLink('', r, 'https://hub.example'), '#');
-  assert.equal(G.carried('?win=<script>~receipt.a').length, 0); assert.equal(G.carried('').length, 0); assert.ok(link.length < 1200);
+  const link = new URL(G.signInLink(at, r, 'https://hub.example', '/race')), back = link.searchParams.get('return_to'); assert.equal(link.origin + link.pathname, 'https://shop.example/customer_authentication/login'); assert.ok(back.startsWith('/pages/race?win=')); const got = G.carried(new URL(back, 'https://shop.example').search); assert.deepEqual([...got], r.map(x => x.receipt)); assert.equal(unseal(secret, 'receipt', got[0]).city, 'tokyo');
+  // the address the live theme really gives: Shopify's own, which has a question mark in it already and leads to the customer's profile
+  const given = 'https://shop.example/customer_authentication/redirect?locale=en&region_country=US?return_url=/pages/race', to = (url, rs, page) => new URL(G.signInLink(url, rs, 'https://shop.example', page)).searchParams.get('return_to');
+  assert.equal(G.signInLink(given, r, 'https://shop.example', '/pages/race'), 'https://shop.example/customer_authentication/login?return_to=%2Fpages%2Frace', 'on the shop itself the wins are already there');
+  assert.equal(to(given, [], '/fr-fr/pages/arcade'), '/fr-fr/pages/arcade', 'back to the page they were on'); assert.equal(to(given, [], '//evil.example/pages/race'), '/pages/race'); assert.equal(G.signInLink('', r, 'https://hub.example'), '#');
+  assert.equal(G.carried('?win=<script>~receipt.a').length, 0); assert.equal(G.carried('').length, 0); assert.ok(link.href.length < 1200);
 });
 
 test('the radio: every recording is accounted for, in the public domain, and served; and every car has an engine of its own', () => {
@@ -901,13 +912,13 @@ test('the people on the pavement see the board coming, step out of its way, and 
   // gone from round her, they are given back to the city
   { const F = minds(lay(), [[3, 11, 0, 3]], {}), me = board(0, 11, 0, 0); run(F, me, 1); assert.equal(F.live.length, 1); me.x = -75; run(F, me, 1); assert.equal(F.live.length, 0); assert.equal(F.all[0].live, false); }
   // each of them has a body and a voice, light enough for a phone
-  let all = 0; for (const [id, size] of WHO) { const f = new URL(`../src/race/real/walk-${id}.glb`, import.meta.url); assert.ok(size > 0.8 && size < 1.1 && existsSync(f)); all += statSync(f).size; assert.ok(existsSync(new URL(`../src/race/voices/walk-${id}.mp3`, import.meta.url))); } assert.ok(all < 2.2e6);
+  let all = 0; for (const [id, size] of WHO) { const f = new URL(`../src/race/real/walk-${id}.glb`, import.meta.url); assert.ok(size > 0.8 && size < 1.1 && existsSync(f)); all += gzipSync(readFileSync(f), { level: 6 }).length; assert.ok(existsSync(new URL(`../src/race/voices/walk-${id}.mp3`, import.meta.url))); } assert.ok(all < 2.2e6);
 });
 
 test('everything the crew and the people on the street say has been recorded, in the words that are shown', () => {
   const w = {}; vm.runInNewContext(src('race/story.js'), { window: w }); vm.runInNewContext(src('race/crowd.js'), { window: win, document: {}, console });
   const book = JSON.parse(readFileSync(new URL('../src/race/voices/voices.json', import.meta.url), 'utf8')), plain = t => t.replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase(), has = (who, key, text) => { const l = book[who] && book[who][key]; assert.ok(l && l[1] > 0.25 && l[1] < 14, `${who} has no ${key}`); if (text) assert.equal(plain(l[2]), plain(text), `${who} ${key}: run scripts/race/voices again`); };
-  vm.runInNewContext(src('race/missions.js'), { window: w }); for (const m of w.FBMissions.LIST) { const who = 'ring-' + m.from; m.call.forEach((x, k) => has(who, `m-${m.id}-c${k}`, x)); m.stages.forEach((s, i) => { if (s.say) has(who, `m-${m.id}-s${i}`, s.say); }); for (const k of ['done', 'late', 'broke', 'lost', 'beaten']) if (m[k]) has(who, `m-${m.id}-${k}`, m[k]); }
+  vm.runInNewContext(src('race/missions.js'), { window: w }); for (const m of w.FBMissions.ALL) { const who = 'ring-' + m.from; m.call.forEach((x, k) => has(who, `m-${m.id}-c${k}`, x)); m.stages.forEach((s, i) => { if (s.say) has(who, `m-${m.id}-s${i}`, s.say); }); for (const k of ['done', 'late', 'broke', 'lost', 'beaten']) if (m[k]) has(who, `m-${m.id}-${k}`, m[k]); }
   for (const p of w.FBStory.CAST) { p.steps.forEach((s, i) => { s.ask.forEach((t, j) => has('crew-' + p.id, `a${i}-${j}`, t)); has('crew-' + p.id, 'd' + i, s.done); }); has('crew-' + p.id, 'join', p.joins); }
   for (const [id] of win.FBCrowd.WHO) for (const k of ['miss0', 'miss1', 'bump0', 'nice0', 'nice1', 'fall0', 'chat0', 'down0', 'down1', 'cross0', 'five0', 'five1', 'help0']) has('walk-' + id, k);
   let all = 0, calls = 0; for (const who of Object.keys(book)) { const n = statSync(new URL(`../src/race/voices/${who}.mp3`, import.meta.url)).size; if (who.startsWith('ring-')) calls += n; else all += n; let end = 0; for (const [at, secs] of Object.values(book[who])) { assert.ok(at >= end - 0.01, `${who}: one line runs into the next`); end = at + secs; } } assert.ok(all < 2.5e6); assert.ok(calls < 1e6 && /o\.free && window\.FBMissions \? /.test(src('race/game.js')), 'the calls are only fetched for a free skate');
@@ -932,7 +943,7 @@ test('a page the browser closed under the player opens where they were, and asks
 test('a skate run on a phone holds less than it might, and looks as good as a race', () => {
   const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const light = Boolean\(o\.crowded\) && hand\(\); if \(light\) renderer\.capabilities\.maxTextureSize/);
   assert.doesNotMatch(look, /LIGHT\.(dpr|samples|shadow)/, 'its sharpness, edges and shadows are not cut'); assert.match(look, /composer\.renderTarget1\.samples = 0/); assert.match(look, /composer\.readBuffer = composer\.renderTarget2/, 'the street is always drawn into the picture that has edges and depth');
-  for (const f of ['player', 'crowd', 'bar']) assert.match(src(`race/${f}.js`), /smaller\(g\)/, f);
+  for (const f of ['player', 'crowd']) assert.match(src(`race/${f}.js`), /smaller\(g\)/, f); assert.match(src('race/player.js'), /smaller\(g\); g\.userData\.who = who/); assert.match(src('race/bar.js'), /F\.person\(T, o\.assets, o\.keeper/, 'the keeper comes the same way as the crew');
 });
 
 test('graphics: Low Power Mode is not taken for a slow phone, and a slow phone loses sharpness a little at a time, not its light', () => {
@@ -1080,7 +1091,7 @@ test('every figure whose pictures are packed is fetched by what can unpack them,
   // a model that needs KHR_texture_basisu cannot be read by a bare GLTFLoader: it fails, and whatever waits for it never happens
   const real = new URL('../src/race/real/', import.meta.url), packed = readdirSync(real).filter(f => f.endsWith('.glb')).filter(f => { const b = readFileSync(new URL(f, real)), j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12))); return (j.extensionsRequired || []).includes('KHR_texture_basisu'); }); assert.ok(packed.length > 15 && packed.includes('walk-gus.glb'));
   for (const f of readdirSync(new URL('../src/race/', import.meta.url)).filter(f => f.endsWith('.js'))) for (const line of src('race/' + f).split('\n')) if (/(walk-|crew-|street\.glb)[^\n]*loadAsync|loadAsync\([^)]*(walk-|crew-|street\.glb)/.test(line)) assert.fail(`${f} loads a packed model without FBPictures.model`);
-  const bar = src('race/bar.js'); assert.match(bar, /FBPictures\.model\(new m\.GLTFLoader\(\), `\$\{o\.assets\}\/real\/walk-/); assert.match(bar, /g \? F\.make\(T, SK, g, \{\}, 0\.96\) : F\.make\(T, SK, gltf,/, 'somebody is always behind the bar'); for (const c of [phl, runs[0]]) for (const q of c.skate.spots.filter(q => q.kind === 'bar')) assert.ok(packed.includes(`walk-${q.keeper}.glb`), q.keeper);
+  const bar = src('race/bar.js'); assert.match(bar, /F\.person\(T, o\.assets, o\.keeper/); assert.match(bar, /inside\(g \? F\.make\(T, SK, g, .*: F\.make\(T, SK, gltf,/, 'somebody is always behind the bar'); for (const c of [phl, runs[0]]) for (const q of c.skate.spots.filter(q => q.kind === 'bar')) assert.ok(packed.includes(`crew-${q.keeper}.glb`), q.keeper);
 });
 
 // ---------- the missions ----------
@@ -1099,6 +1110,19 @@ for (const [i, m] of Q.LIST.entries()) test(`mission: ${m.name} can be played to
   const c = m.city === 'philadelphia' ? phl : runs[0], kept = {}, g = errandIn(c)(kept), heard = play(g, m.id), end = heard.at(-1); assert.equal(end.kind, 'pass', `${end.kind} ${end.why || ''} after ${g.t.toFixed(0)} s, at ${JSON.stringify(g.T.view(g.X))}`); assert.equal(kept[m.id], 1); assert.ok(g.left > 0.08, `only ${(g.left * 100).toFixed(0)}% of the time was left`); assert.equal(g.T.rival, null, 'the other car is let go of'); assert.ok(end.first && end.pay === m.pay); assert.equal(heard.filter(e => e.kind === 'stage').length, m.stages.length); void i;
   // everything said is by somebody in the story, and what can go wrong has something said about it
   const w = {}; vm.runInNewContext(src('race/story.js'), { window: w }); const p = w.FBStory.CAST.find(q => q.id === m.from); assert.ok(p && p.city === m.city); for (const s of m.stages) { if (s.secs) assert.ok(m.late); if (s.fragile) assert.ok(m.broke); if (s.do === 'chase') assert.ok(m.lost); if (s.do === 'race') assert.ok(m.beaten); if (s.who) assert.ok(w.FBStory.CAST.some(q => q.id === s.who && q.city === m.city)); if (s.game) assert.ok(c.skate.spots.some(q => q.kind === s.game)); }
+});
+
+for (const [c, run] of [[phl, 0], [runs[0], 1]]) test(`the drop run in ${c.city || c.id}: every box and door can be got to by the streets, it can be kept up for a while on the board or by car, and it always ends`, () => {
+  if (!win.FBStreets) vm.runInNewContext(src('race/streets.js'), { window: win }); const g = errandIn(c)({}), k = town(c), net = win.FBStreets.net(k.real.roads, k.track.P, true); g.W = g.X.world = k.world({ real: k.real, open: true }); g.X.course = k.course; let seed = 9; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, go = Q.roamer(g.W, net, Q.placer(g.W, k.course, S.at), k.course, rnd), m = Q.RUNS[run]; assert.equal(m.city, c.city || c.id);
+  // a hundred doors, one from the next, all over the city
+  { let me = { ...g.X.me }, right = 0, far = 0; for (let i = 0; i < 100; i++) { const q = go(me, 170, 330); assert.ok(Number.isFinite(q.x + q.y + q.d) && q.d > 20); assert.ok(!win.FBRoam.solid(g.W, q.x, q.y, 0.3, 0.2), 'inside something'); if (q.d >= 170 && q.d <= 330) right++; far = Math.max(far, Math.abs(g.W.near(q.x, q.y).off)); me = q; } assert.ok(right > 80, `${right} of 100 as far as asked`); assert.ok(far > 60, 'never off the run’s own street'); }
+  // somebody who goes there by the streets, at a skater's pace and then a careful driver's
+  const best = {}; for (const [v, car] of [[7.2, false], [13, true]]) { const kept = {}, T = Q.create(kept), X = { ...g.X, me: { ...g.X.me, v }, anywhere: go, driven: car ? { v: 6, car: {} } : null, away: car, events: [] }, heard = [...T.start(m.id, X)]; assert.equal(heard.filter(e => e.kind === 'line').length, 2); let t = 0, way = null, aim = null; while (T.on && t < 1500) { t += 0.1; const w = T.view(X); if (!way || aim !== w.stage) { aim = w.stage; way = net.way(X.me, w.at).pts.slice(1); } let step = v * 0.1; while (step > 0 && way.length) { const [x, y] = way[0], L = Math.hypot(x - X.me.x, y - X.me.y); if (L <= step) { X.me.x = x; X.me.y = y; way.shift(); step -= L; } else { X.me.x += (x - X.me.x) / L * step; X.me.y += (y - X.me.y) / L * step; step = 0; } } heard.push(...T.step(0.1, X)); }
+    const end = heard.at(-1), paid = heard.filter(e => e.kind === 'paid'); assert.equal(end.kind, 'pass'); assert.ok(end.rounds >= 4 && end.rounds < 60, `${end.rounds} delivered at ${v} m/s in ${t.toFixed(0)} s`); assert.equal(end.worth, paid.reduce((a, e) => a + e.pts, 0)); assert.ok(end.record && kept['best:' + m.id] === end.worth); assert.ok(paid.at(-1).pts > 0 && !end.gear && !end.pay); best[car] = end.worth;
+    // a worse one after it does not take the best away, and none at all is only out of time
+    T.quit(X); X.me.x = -9e3; const poor = [...T.start(m.id, X)]; for (let i = 0; i < 700 && T.on; i++) poor.push(...T.step(0.1, X)); assert.equal(poor.at(-1).why, 'late'); assert.ok(poor.at(-1).text === m.late); assert.equal(kept['best:' + m.id], best[car]); assert.equal(T.state(m.id), 'open'); assert.equal(T.next(m.city).id, T.of(m.city)[0].id, 'the missions are where they were'); }
+  // looked after: a box that has been knocked about is worth less
+  const T = Q.create({}), X = { ...g.X, me: { ...g.X.me, v: 3 }, anywhere: go, driven: null, events: [] }, one = hurt => { T.start(m.id, X); const at = T.view(X).at; X.me.x = at.x; X.me.y = at.y; T.step(0.1, X); X.events = hurt ? [{ kind: 'bail' }, { kind: 'bail' }] : []; T.step(0.1, X); X.events = []; const v = T.view(X), d = Math.hypot(v.at.x - X.me.x, v.at.y - X.me.y); if (hurt) assert.ok(v.whole < 60); X.me.x = v.at.x; X.me.y = v.at.y; const e = T.step(0.1, X).find(e => e.kind === 'paid'); T.quit(X); return e.pts / d; }; let fine = 0, bad = 0; for (let i = 0; i < 12; i++) { fine += one(false); bad += one(true); } assert.ok(bad < fine * 0.85, `${bad} ${fine}`);
 });
 
 test('missions open one after another, and each way to fail is said and can be tried again from where it makes sense', () => {

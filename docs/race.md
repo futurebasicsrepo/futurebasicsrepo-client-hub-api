@@ -24,7 +24,9 @@ look are original, and the car names are made up (no car maker's model names, no
    that customer.
 
 A shopper who is not signed in can still race. Their win is kept in their browser as a signed receipt, the finish screen asks them to
-sign in, and the receipt is handed in when they come back signed in. Signing in always ends on the shop's page of the game. A browser keeps each
+sign in, and the receipt is handed in when they come back signed in. Signing in always ends on the shop's page of the game: the link is
+built as `/customer_authentication/login?return_to=…`, the only one of Shopify's sign-in addresses that comes back (the theme's
+`routes.account_login_url` ends on the customer's profile). A browser keeps each
 site's wins apart, so from the hub's page the receipts go along in the address (`signInLink`, `carried` in `game.js`).
 
 ## The home screen
@@ -78,9 +80,15 @@ On a Google map none of this scenery is drawn, because the map has the real city
 
 The race is drawn with three.js (the copy the Lab uses, served by the hub at `/race/vendor/three/`), in `src/race/look.js`:
 
-- **Light**: a sky per city (sun height and colour, clouds, stars at night), sun shadows that follow the car, and reflections of that
+- **Light**: a sky per city (sun height and colour, clouds, stars at night), sun shadows (below), and reflections of that
   sky on paint, glass and water. At night the road is wet, so it mirrors lamps and signs; lamps throw pools of light and cars carry
   headlights and tail lights.
+- **Shadows** come from three.js's `SunLight`: two pictures side by side, a sharp one of the ground nearest the camera (about 2 cm to a point on
+  the board) and a wider one out to 90 m on the board, 140 m in a race. Each reaches 260 m further back towards the sun, so a tower out of
+  sight still throws its shadow. If that light does not load, one plain picture round the car does. It costs about a sixth more draws.
+- **Contact shade** (`NOOK`, `SOFT` in `look.js`): the shade things give each other where they are close, worked out from the depth of the picture at
+  half its size and then averaged over exactly the tile its looks are turned in. It used to be done at full size with nothing to smooth it,
+  which left a fine woven pattern on skin, cloth, paint and brick. Full sun mostly washes it out, as it does in the street.
 - **Effects**: glow round bright things, a blur toward the edges at speed, a darker corner to the picture, tyre smoke under hard
   braking, dust off the kerb's edge, sparks off the wall.
 - **A photographed sky** where a city's theme asks for one (`photoSky`, Philadelphia so far): a real sky with its clouds, turned so its sun
@@ -638,8 +646,15 @@ An open-fronted brick bar on each run (`src/race/bar.js`; `kind: 'bar'` in `skat
 
 - **A beer** is poured, slid along the counter and drunk. For 45 s the board wanders a little and balance is harder, more so after the second and third.
 - **A root beer** is all sugar: 15% faster for 45 s. **Water** steadies her again.
-- **Who is served:** the first time, the bartender asks to see ID, and the board on the wall says beer is 21 and over. After three beers in a run it is water.
-  Neither is a real age check: the game does not know how old a player is.
+- **ID:** the first beer of each visit is asked for some ID. The skater takes a card out and holds it up, the bartender reads it and nods, and then pours
+  (`match().card`). The card is made up: a plain card that says Identification and no state or office, with a picture from the game (`real/bar-id.jpg`).
+  The board on the wall says beer is 21 and over. After three beers in a run it is water. None of this is a real age check: the game does not know how
+  old a player is.
+- **The room:** scanned brick, oak and mahogany from Poly Haven (CC0; `bar-brick`, `bar-wood`, `bar-floor`), bottles with labels on lit shelves, a mirror,
+  a brass tower with four taps, stools, candles and four pendant lamps. The room is lit for itself in its own materials (`lit` in `bar.js`), so the
+  street pays nothing for those lamps.
+- **The pour:** the glass is held tilted under the tap and stood up as it fills; the beer in it has a level, a head and bubbles. The bartender's hand is
+  put on the handle by how far it misses by, and the other is round the glass. The camera cuts from the tap to the glass, along the counter, to her drinking.
 - **Lou** (Philadelphia) and **Rosa** (San Francisco) speak every line; the words are in `scripts/race/voices/crowd-lines.json` under `bar-lou` and
   `bar-rosa`. "Anything going on?" gets a tip about the street.
 - What is left of either drink is counted down under the speed.
@@ -667,7 +682,7 @@ something of theirs to wear (a beanie or a tee, chosen on the Crew screen and wo
 - **The rules** (`FBStory`) have no browser in them and a test plays them through. A test also checks that each bag can be delivered by
   pushing, with time to spare, and not by coasting.
 - **The people** have bodies, faces, skin and hair of their own: `src/race/real/crew-<who>.glb`, made by `scripts/race/skater/crew.py`, about
-  0.8 MB each; only the four of the city being skated are fetched. If one does not come, the skater's figure stands in. Their pictures on the
+  2.4 MB each and about 0.9 MB as sent (the hub packs them with gzip); only the four of the city being skated are fetched. If one does not come, the skater's figure stands in. Their pictures on the
   Crew screen are taken in the game (`film.mjs --only crew-`).
 - **Adding somebody:** a line in `CAST`, their body in `crew.py` and `crew-textures.mjs`, and their picture.
 
@@ -682,6 +697,7 @@ one after another; each is a few stages, by car, on the board or on a court.
 | Shotgun (Tasha) | pick Tasha up, get to the court in time, win a game of hoops | Over the edge (June) | put a car 14 metres through the air, then go and see the picture |
 | The grey sedan (Sal) | catch a car and bump it until it stops, get the box back | Uphill (Mari) | pick Mari up at the bottom, get to the park in time, win a match |
 | Last light (Nia) | beat Dre up the Parkway, then a combo for the camera | First to the bay (Theo) | beat Theo down the hill, then a combo |
+| The drop run (Sal) | boxes to doors all over the city, until the time is up | The drop run (Wes) | the same |
 
 - **The call:** about nine seconds into a free skate whoever is next rings. **Answer** starts it; left alone, they ring again later. The phone button under
   the map (T on a keyboard) lists all four: start, leave, or play one again for a quarter of the points.
@@ -690,6 +706,10 @@ one after another; each is a few stages, by car, on the board or on a court.
 - **It goes wrong:** out of time, broken, got away or beaten. **Try again** starts from the last place that makes sense, not from the beginning.
 - **What it earns:** points on the free skate, and something to wear from the last mission in each city (on the Crew screen). It earns no code. Only a
   timed run does, and there are no missions or cars in one.
+- **The drop run** (`RUNS`) is there from the start, one in each city, and is never finished: pick a box up, take it to a door somewhere else in the city, pick
+  up the next. Every box adds time, a little less of it than the last, and pays for the distance, the speed and how whole it arrives; on the board there is more
+  time and it pays half as much again. When the time is up the points are kept, and the best run is on the phone's list. The doors are on any street of the
+  city (`roamer`, from the net in `streets.js`), never inside anything and always with a way there.
 - **The other cars** drive themselves (`auto` in `drive.js`), on the same tyres as the player's: they look along a few lines up the street and take the one
   with the most room. A raced car lifts when it is well ahead and pushes when it is behind; a chased one slows with every knock.
 - **The rules** (`FBMissions`) have no browser in them. A test plays all eight to the end with a careful driver and checks that there is time to spare, and
@@ -747,10 +767,27 @@ Further off, the city's small figures stand in their places. `src/race/crowd.js`
 
 Everybody speaks out loud: the crew say every line of theirs, with lips and hands that go with it, and the people on the street shout, laugh
 and chat from where they are standing, with the words over their heads. With the sound off the words are shown alone. The voices are made ahead
-of time by an open voice model (Kokoro 82M, Apache 2.0) from the words in `src/race/story.js` and `scripts/race/voices/crowd-lines.json`:
+of time by an open voice model (Qwen3-TTS 1.7B, Apache 2.0), run on the machine that makes them, from the words in `src/race/story.js` and `scripts/race/voices/crowd-lines.json`:
 `src/race/voices/<speaker>.mp3`, and `voices.json` with where each line starts, how long it is, and its words. `src/race/voice.js` plays them.
-**After changing a line, make the voices again** (`scripts/race/voices/lines.mjs`, then `voices.py`; a test compares the words).
-The crew's mouths open by a shape packed in their models (`open`, from MakeHuman's own "mouth open").
+**After changing a line, make the voices again** (`scripts/race/voices/lines.mjs`, then the four steps at the top of `voices.py`; a test compares the words).
+
+- **Who they are** is in `scripts/race/voices/cast.json`: a description of each person and how they talk, a line to try it on, and how high a voice they
+  should have. Each is designed from that once (nobody real is copied), and says every line after that clip, so they sound like one person throughout.
+- **Checked by ear and by number:** a voice pitched wrong for the person is designed again, and `voices.py check` listens to every line and has the ones
+  that do not say their words said again. `pack` makes everybody equally loud.
+
+### Faces
+
+`src/race/face.js` gives a face its life: the skater, the crew, the bar keepers and, more simply, everybody on the street.
+
+- **Eyes** are drawn in the shader: white with a wet edge, an iris with rays and a dark rim, a pupil, the lid's shadow and a glint. They look at somebody
+  (`eyes`, a place in the world), dart a little as eyes do, and blink every few seconds.
+- **The mouth** follows the voice: how far open from how loud it is, and wide or round from its sound (`shape()` in `voice.js`).
+- **Moods** (`MOOD`): warm, wary, laugh, worry and more are mixes of the same few shapes: open, blink, smile, wide, round, up and down (the brows).
+  The shapes are made on each head by `scripts/race/skater/head.py` and packed in the model.
+- **Skin** lets some light through, reddest where it is thin, and has the pores and oil of skin instead of the shine of plastic.
+- **Hair** is cut from MakeHuman's strand pictures with its edges cleaned (`hair.mjs`), and brows, lashes and stubble are painted into the face.
+- **On the street** the same is done by one shader for the whole crowd (`passer`), so a face costs a passer-by nothing extra to draw.
 
 ### What grows by the kerb
 
@@ -900,6 +937,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | What everybody says | `src/race/voice.js`; `src/race/voices/`, made by `scripts/race/voices/` |
 | Hedges, flowers and café tables | `src/race/green.js` |
 | The ways to fall | `src/race/falls.js` |
+| Faces: eyes, blinking, moods, skin | `src/race/face.js`; the shapes are made by `scripts/race/skater/head.py` |
 | The taproom | `src/race/bar.js` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
