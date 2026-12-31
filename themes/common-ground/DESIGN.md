@@ -37,7 +37,7 @@ Supreme deck, astroturf, film grain, and the black "Come in We're OPEN" sign wit
   green / yellow / blue name plate. The gate rolls up on hover; with reduced motion it simply disappears.
 - **Stickers** — VHS labels (rounded rectangles) for NEW / SALE / SOLD OUT; the starburst (inked edge, stitched ring) is
   only for call-outs like IRL on the storefront drawing.
-- **The seal.** A serrated gold foil sticker, EST. 2012 PHILLY, on the hero and the password page.
+- **The seal.** A serrated gold foil sticker, EST. 2015 PHILLY, on the hero and the password page.
 - **The sign.** Announcement ticker is the OPEN sign: black, white caps, rainbow-flower separators, "Come in,
   we're open" first.
 - **Chrome** — Win98 bevel buttons for utility actions (filter toggle, secondary CTAs).
@@ -53,7 +53,7 @@ Search (with facets) · Collections index · Pages (Sell / About / Contact) · B
 ## Hero
 The storefront photo, full-bleed (portrait crop centred on the TVs), darkened 30% toward the bottom, with the
 wordmark rising word-by-word in VHS cream with a red + blue double shadow, REC timecode top-left, the
-gold "EST. 2012" foil seal top-right and two CTAs: **Shop all** (primary) and **New arrivals**.
+gold "EST. 2015" foil seal top-right and two CTAs: **Shop all** (primary) and **New arrivals**.
 
 ## Open items for the client
 - Supply a logo file (or keep the wordmark).
