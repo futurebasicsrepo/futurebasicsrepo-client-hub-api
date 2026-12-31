@@ -6,7 +6,7 @@
  *
  *   const W = FBCrash.wrap(T, materials)          before a car is first drawn: teaches its paint to show scrapes
  *   W.fit(body, loose) → hit(at, way, force)      at: [ahead, left, up] on the car; way: the push, the same axes; force 0..1 → { fell: [parts] }
- *   FBCrash.debris(T, scene) → { burst, toss, update, clear }
+ *   FBCrash.debris(T, scene, ground(x, y)) → { burst, toss, update, clear }
  */
 (function () {
   'use strict';
@@ -55,16 +55,16 @@
   }
 
   // What flies off: small bent plates and slivers of glass, sixty at most, each used again once it has lain in the road a while; and the parts themselves
-  function debris(T, scene) {
+  function debris(T, scene, ground = null) { const base = (x, y) => (ground ? ground(x, y) : 0);
     const N = 60, geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute([-0.5, -0.32, 0, 0.42, -0.46, 0.10, 0.52, 0.22, -0.06, -0.18, 0.5, 0.08], 3)); geo.setIndex([0, 1, 2, 0, 2, 3]); geo.computeVertexNormals();
     const mesh = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ color: 0xffffff, metalness: 0.35, roughness: 0.42, side: T.DoubleSide }), N); mesh.frustumCulled = false; mesh.castShadow = true; mesh.count = N; const dummy = new T.Object3D(), tint = new T.Color(), bits = [], big = []; dummy.scale.setScalar(0); dummy.updateMatrix(); for (let i = 0; i < N; i++) { bits.push({ on: false }); mesh.setMatrixAt(i, dummy.matrix); mesh.setColorAt(i, tint.set(0xffffff)); } scene.add(mesh); let next = 0, live = 0;
     const fall = (b, dt, low) => { b.vz -= 13 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.z < low) { b.z = low; if (b.vz < -1.2) { b.vz *= -0.34; b.vx *= 0.66; b.vy *= 0.66; b.wx *= 0.6; b.wy *= 0.6; } else { b.vz = 0; const k = Math.exp(-3.2 * dt); b.vx *= k; b.vy *= k; b.wx *= Math.exp(-7 * dt); b.wy *= Math.exp(-7 * dt); b.wz *= k; } } b.rx += b.wx * dt; b.ry += b.wy * dt; b.rz += b.wz * dt; };
     return {
-      burst(x, y, z, vx, vy, n, colour) { for (let j = 0; j < n; j++) { const i = next = (next + 1) % N, r = () => Math.random() - 0.5, kind = Math.random(); bits[i] = { on: true, x: x + r() * 0.5, y: y + r() * 0.5, z: Math.max(0.1, z + r() * 0.4), vx: vx * (0.45 + Math.random() * 0.6) + r() * 7, vy: vy * (0.45 + Math.random() * 0.6) + r() * 7, vz: 1.5 + Math.random() * 4.5, rx: r() * 6, ry: r() * 6, rz: r() * 6, wx: r() * 26, wy: r() * 26, wz: r() * 18, s: kind < 0.4 ? 0.05 + Math.random() * 0.05 : 0.09 + Math.random() * 0.17, life: 9 + Math.random() * 4 }; mesh.setColorAt(i, tint.set(kind < 0.4 ? 0xcfdbe0 : kind < 0.62 ? 0x141518 : colour)); live = 14; } mesh.instanceColor.needsUpdate = true; },
+      burst(x, y, z, vx, vy, n, colour) { for (let j = 0; j < n; j++) { const i = next = (next + 1) % N, r = () => Math.random() - 0.5, kind = Math.random(); bits[i] = { on: true, x: x + r() * 0.5, y: y + r() * 0.5, z: Math.max(base(x, y) + 0.1, z + r() * 0.4), vx: vx * (0.45 + Math.random() * 0.6) + r() * 7, vy: vy * (0.45 + Math.random() * 0.6) + r() * 7, vz: 1.5 + Math.random() * 4.5, rx: r() * 6, ry: r() * 6, rz: r() * 6, wx: r() * 26, wy: r() * 26, wz: r() * 18, s: kind < 0.4 ? 0.05 + Math.random() * 0.05 : 0.09 + Math.random() * 0.17, life: 9 + Math.random() * 4 }; mesh.setColorAt(i, tint.set(kind < 0.4 ? 0xcfdbe0 : kind < 0.62 ? 0x141518 : colour)); live = 14; } mesh.instanceColor.needsUpdate = true; },
       // a whole part: it keeps the car's speed, turns over, and slides to a stop
       toss(part, vx, vy) { scene.attach(part); big.push({ part, x: part.position.x, y: part.position.y, z: part.position.z, vx: vx * 0.82, vy: vy * 0.82, vz: 2.2 + Math.random() * 2, rx: part.rotation.x, ry: part.rotation.y, rz: part.rotation.z, wx: (Math.random() - 0.5) * 9, wy: (Math.random() - 0.5) * 9, wz: (Math.random() - 0.5) * 7, life: 14 }); },
-      update(dt) { if (live > 0) { live -= dt; for (let i = 0; i < N; i++) { const b = bits[i]; if (!b.on) continue; b.life -= dt; fall(b, dt, 0.03); dummy.position.set(b.x, b.y, b.z); dummy.rotation.set(b.rx, b.ry, b.rz); dummy.scale.setScalar(b.life > 0 ? b.s * Math.min(1, b.life) : 0); if (b.life <= 0) b.on = false; dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix); } mesh.instanceMatrix.needsUpdate = true; }
-        for (let i = big.length - 1; i >= 0; i--) { const b = big[i]; b.life -= dt; fall(b, dt, 0.12); b.part.position.set(b.x, b.y, b.z); b.part.rotation.set(b.rx, b.ry, b.rz); if (b.life <= 0) { scene.remove(b.part); big.splice(i, 1); } } },
+      update(dt) { if (live > 0) { live -= dt; for (let i = 0; i < N; i++) { const b = bits[i]; if (!b.on) continue; b.life -= dt; fall(b, dt, base(b.x, b.y) + 0.03); dummy.position.set(b.x, b.y, b.z); dummy.rotation.set(b.rx, b.ry, b.rz); dummy.scale.setScalar(b.life > 0 ? b.s * Math.min(1, b.life) : 0); if (b.life <= 0) b.on = false; dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix); } mesh.instanceMatrix.needsUpdate = true; }
+        for (let i = big.length - 1; i >= 0; i--) { const b = big[i]; b.life -= dt; fall(b, dt, base(b.x, b.y) + 0.12); b.part.position.set(b.x, b.y, b.z); b.part.rotation.set(b.rx, b.ry, b.rz); if (b.life <= 0) { scene.remove(b.part); big.splice(i, 1); } } },
       get lying() { return bits.filter(b => b.on).length + big.length; } };
   }
 

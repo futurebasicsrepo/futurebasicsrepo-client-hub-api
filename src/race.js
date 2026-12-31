@@ -37,6 +37,18 @@ export function customerOf(token, secret, now = Date.now()) {
 }
 export const customerToken = (id, secret, now = Date.now()) => { const ts = Math.floor(now / 1000); return `${id}.${ts}.${mac(secret, `${id}.${ts}`)}`; };
 
+// The unpacker of the game's pictures (Basis Universal, as three.js ships it) writes some of its own functions out as text and has the browser compile
+// them, which the hub's page does not allow and should not. The two places are given the same functions written out here. Throws when three.js has
+// changed them, so a test says so before a player does.
+export function withoutEval(js) {
+  const swap = (from, to, body) => { const i = js.indexOf(from), j = js.indexOf(to, i); if (i < 0 || j < 0) throw new Error(`the unpacker has changed: ${from}`); js = js.slice(0, i) + body + js.slice(j + to.length); };
+  swap('let[args,invokerFnBody]=createJsInvoker(', 'return createNamedFunction(humanName,invokerFn)', `var invokerFn=function(...given){if(given.length!==argCount-2)throwBindingError('function '+humanName+' called with '+given.length+' arguments, expected '+(argCount-2));var destructors=needsDestructorStack?[]:null,self,wired=[],all=[cppTargetFunc];if(isClassMethodFunc){self=argTypes[1]['toWireType'](destructors,this);all.push(self)}for(var i=0;i<argCount-2;++i){wired[i]=argTypes[i+2]['toWireType'](destructors,given[i]);all.push(wired[i])}var rv=cppInvokerFunc(...all);if(needsDestructorStack)runDestructors(destructors);else for(var i=isClassMethodFunc?1:2;i<argTypes.length;++i)if(argTypes[i].destructorFunction!==null)argTypes[i].destructorFunction(i===1?self:wired[i-2]);if(returns)return argTypes[0]['fromWireType'](rv)};return createNamedFunction(humanName,invokerFn)`);
+  swap('var functionBody=`return function (obj, func, destructorsRef, args) {', 'var invokerFunction=newFunc(Function,params)(...args);', `var invokerFunction=(obj,func,destructorsRef,args)=>{var at=0,given=[];for(var i=0;i<argCount;++i){given.push(types[i].readValueFromPointer(args+at));at+=types[i]['argPackAdvance']}var rv=kind===1?reflectConstruct(func,given):kind===0?func.call(obj,...given):func.call(...given);if(!retType.isVoid)return emval_returnValue(retType,destructorsRef,rv)};`);
+  if (/newFunc\(Function/.test(js)) throw new Error('the unpacker has changed: it compiles text somewhere else too');
+  return js;
+}
+
+
 // a race is at least 3 km: one lap of most circuits, two of the shortest (the game's buildTrack counts laps the same way)
 // "bytes=0-1", "bytes=500-", "bytes=-200" against a file of `size` bytes: { from, to }, { bad: true } when it asks past the end, or null when
 // there is no range (or one this does not read), which is answered with the whole file

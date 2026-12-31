@@ -14,6 +14,7 @@
   const KINDS = [{ file: 'tree-street', fill: 0.9505 }, { file: 'tree-broad', fill: 0.9146 }];
   const CELL = [512, 410], COLS = 4, ROWS = 2, ASPECT = CELL[0] / CELL[1];
   const kept = {};
+  const packed = (T, base, name) => (window.FBPictures ? kept[name] ||= window.FBPictures.colour(base + name + '.ktx2').then(t => { if (t) t.anisotropy = 4; else delete kept[name]; return t || picture(T, base + name + '.webp', true); }) : picture(T, base + name + '.webp', true));
   const picture = (T, url, colour) => kept[url] || (kept[url] = new Promise(done => new T.TextureLoader().load(url, t => { if (colour) t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; done(t); }, undefined, () => { delete kept[url]; done(null); })));
 
   // The card, turned about its trunk to face `at` (the eye; for the shadow, the sun)
@@ -27,7 +28,7 @@
 
   function trees(T, scene, o) {
     const sets = KINDS.map((k, i) => o.list.filter(t => t[3] === i));
-    return Promise.all(KINDS.map((k, i) => sets[i].length ? Promise.all([picture(T, o.base + k.file + '.webp', true), picture(T, o.base + k.file + '-n.webp')]) : [1, 1])).then(pics => {
+    return Promise.all(KINDS.map((k, i) => sets[i].length ? Promise.all([packed(T, o.base, k.file), picture(T, o.base + k.file + '-n.webp')]) : [1, 1])).then(pics => {
       if (pics.some(p => !p[0])) return false;
       sets.forEach((set, k) => { if (!set.length) return; const [tree, leaf] = pics[k], g = new T.InstancedBufferGeometry(), at = [], turn = [];
         g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); g.setAttribute('normal', new T.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -70,7 +71,7 @@
   // list: { bench: [[x, y, z, angle, size]], ... }. They arrive a moment later; the street is whole without them.
   let models = null;
   function props(T, scene, o) {
-    models = models || import(o.assets + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => new m.GLTFLoader().loadAsync(o.base + 'street.glb')).catch(() => { models = null; return null; });
+    models = models || import(o.assets + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => (window.FBPictures ? window.FBPictures.model(new m.GLTFLoader(), o.base + 'street.glb') : null)).then(g => g || Promise.reject()).catch(() => { models = null; return null; });
     return models.then(g => { if (!g) return false; g.scene.updateMatrixWorld(true); const put = (name, at) => { const node = g.scene.getObjectByName(name); if (!node || !at || !at.length) return; node.traverse(x => { if (!x.isMesh) return; const geo = new T.BufferGeometry(); for (const n of ['position', 'normal', 'uv']) { const from = x.geometry.attributes[n]; if (!from) continue; const to = new Float32Array(from.count * from.itemSize); for (let i = 0; i < from.count; i++) for (let c = 0; c < from.itemSize; c++) to[i * from.itemSize + c] = from.getComponent(i, c); geo.setAttribute(n, new T.BufferAttribute(to, from.itemSize)); } /* packed as small integers in the file: opened out before they are moved */ geo.setIndex(x.geometry.index); geo.applyMatrix4(x.matrixWorld); let mat = x.material;
           if (/glass/.test(mat.name)) mat = new T.MeshStandardMaterial({ color: o.night ? 0xffffff : 0xcfd6da, roughness: 0.1, transparent: true, opacity: o.night ? 0.55 : 0.28, depthWrite: false, emissive: o.night ? o.lit || 0xffd9a0 : 0x000000, emissiveIntensity: o.glow ? 1.1 : 0.5 }); else if (/^street_lamp/.test(mat.name) && !/bulb/.test(mat.name)) mat = new T.MeshStandardMaterial({ color: 0x17191b, roughness: 0.62, metalness: 0.15, flatShading: false }); else if (/bulb/.test(mat.name)) mat = new T.MeshBasicMaterial({ color: o.night ? new T.Color(o.lit || 0xffd9a0).multiplyScalar(o.glow ? 7 : 1.4) : 0xe8e6de });
           many(T, scene, geo, mat, at, { cast: !/glass|bulb|shrub|hydrant/.test(x.material.name), reach: /lantern|lamp/.test(x.material.name) ? 190 : 110 }); }); };

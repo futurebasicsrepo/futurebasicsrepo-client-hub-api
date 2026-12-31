@@ -679,19 +679,42 @@ pinch it, or pick from the "Where to?" list. What is picked, or a job that has a
 arrows on the ground, and its name with an arrow and how far. It is drawn from the same OpenStreetMap streets and buildings as the city
 (`src/race/chart.js`), so it needs no key. Somebody passed by, or a game that was left, is offered again after going 38 m away.
 
+### Pictures a phone can hold
+
+A JPEG takes four bytes for every dot once it is on the graphics chip, whatever it weighed on the way: 31 MB for one city's ground. So on a phone
+the ground was cut to 1,536 across and the people to 512. The ground, the trees, the people and the street's furniture now come as KTX2 (Basis
+ETC1S), which the chip reads as it is, at an eighth of that (a quarter where there is transparency): 3.9 MB for the same ground at its full 2,560.
+A skate run holds about 20 MB less than it did, with sharper pictures. `src/race/pictures.js` loads them with three.js's own loader and lets its
+workers go when nothing has been asked for in 12 seconds.
+
+- **Made by** `scripts/race/ktx/encode.mjs` (the commands are at its top). After making a ground, a tree sheet, a `walk-`, a `crew-` or
+  `street.glb` again, run it for that one; the test compares sizes. It also mends the people's clothes: scraps of a badge that were not marked
+  as cloth to be dyed.
+- **Colours only.** Relief and shine lose too much this way and stay as they were. So do the skater's own pictures, which are drawn on.
+- **If it does not come**, the JPEG or WebP beside it is used; a passer-by is left as the city's small figure. The hub's `/race` page allows
+  `wasm-unsafe-eval` and workers from `blob:` for it.
+
 ### The people on the street of a skate run
 
 The nearest 12 to 38 people (by how strong the device is) are real figures going about their day: walking, waiting, on the phone, talking.
 Further off, the city's small figures stand in their places. `src/race/crowd.js` has two halves:
 
-- **What they do** (`minds`, no browser in it, tested): they look at the board as it nears; they step out of its way when it is heading for
-  them, about a second before it arrives; brushed against, they put their hands up and say so, and the board is slowed and put aside; they
-  cheer a trick of 450 points or a combo of 1,500, ask after a fall, and pass a remark to somebody who stops beside them. Pauses are kept
-  between remarks, so a street is not a chorus. Walkers keep to the pavement and round what stands on it.
+- **What they do** (`minds`, no browser in it, tested). They walk, wait, make calls, carry a coffee, and every few stand in pairs and take turns
+  to talk. They look at the board as it nears and step, or jump, out of its way about a second before it arrives. Pauses are kept between
+  remarks, so a street is not a chorus. Walkers keep to the pavement and round what stands on it.
+  - **Ridden into**, it matters how hard and how squarely (`NUDGE` 2.4 m/s, `FLAT` 5.2): a nudge, hands up; a stagger; or knocked onto their
+    back, a moment there, a hand to the head, and up again to say what they think. They go one way and the board the other (`roam.js`), and
+    above 7.6 m/s she comes off it as well. A phone or a coffee is knocked out of the hand, bounces and stays there; the coffee spills. People
+    nearby turn round, hands on their heads. The same person hit twice is crosser.
+  - **They like good riding.** A trick of 450 points or a combo of 1,500 is clapped, cheered or filmed on a phone, and for a while after it
+    those people (and about one in five of the others at any time) hold a palm out as she comes by. Riding within reach slaps it: 250
+    points, one more on the combo, and the combo kept going (`run.gift`).
+  - **When she falls**, the nearest person within 6.5 m comes over with a hand out; others wince.
 - **How they look** (`create`): ten people (`src/race/real/walk-<who>.glb`, made by `scripts/race/skater/crowd.py` and `crowd-atlas.mjs`
   from MakeHuman's CC0 bodies and clothes, about 3,150 triangles and one picture each). The code that moves the players in the cage
   (`player.js`) is run once for each thing they do and kept as a strip of poses, which the graphics chip plays back, so a crowd costs about
-  half a millisecond a frame. Some of each person's clothes take a colour, so no two that pass look the same.
+  half a millisecond a frame. Where the right hand is in each pose is kept too, for the phone or the cup in it (`HELD`). A new move is a pose in
+  `update` in `player.js` (or key poses in `STRUCK`) and a line in `CLIPS`. Some of each person's clothes take a colour, so no two that pass look the same.
 
 ### What people say
 
@@ -734,6 +757,33 @@ Nothing to skate is put on their track. The car is our own drawing: it carries n
 
 Every car at a kerb, on either run, is one of the game's own road cars with wheels and glass (`src/race/parked.js`). `city.js` decides where they stand,
 and takes out any that would be through a tree or a lamp, in a place kept clear, or in another car.
+
+In a free skate any of them can be got into.
+
+### Getting in and out of cars
+
+In a free skate (never in a run for the prize) every car at a kerb can be taken. Beside one, **Get in** is offered like Hop off (E on a keyboard, up on
+a controller's cross). She walks round to the driver's door with the board on its side under her arm, opens it, puts the board on the other seat, gets
+in and shuts the door. **Get out** does it backwards; asked for on the move, the car is braked to a stop first. The car stays where it is left.
+
+| | Touch | Keyboard | Controller |
+|---|---|---|---|
+| Steer | the stick | A and D, or the arrows | left stick |
+| Gas, brake | the buttons; slide down to ease off | W and S | the triggers |
+| Reverse | Brake again, once stopped | S | left trigger |
+| Hand brake | its button | Space | cross |
+| View: behind, the driver's seat, further back | Cam | C | view button |
+
+- **The rules** are in `src/race/drive.js`, with no browser in them. A car has a speed, a heading and a rate of turn; its tyres have only so much grip,
+  shared between turning, braking and the gas, and the hand brake takes most of it from the back. Each axle has its own height, so a car goes up and
+  down kerbs and steps, off a ramp, and over the crest of a hill into the air.
+- **Hits:** a wall stops it and bends it, a parked car is shoved and turned, crates, cones, rails and hydrants go flying (a hydrant leaves a spout),
+  and trees and lamps hold. The damage is the race's own (`crash.js`), and never leaves a car that will not move.
+- **People** look out for a car further off than for a board. They jump clear or are shouldered aside; nobody is run over.
+- **A real door:** a parked car is a light one until she reaches for it, when a whole one takes its place (`ride.js`). Its door is cut out of the body
+  in the paint's own shader, with the seats, the dash and the lining behind it.
+- **The board in her hand** is placed from the hand (`player.js`, `tuck`): on its side at her hip, wheels outwards, her fingers round its lower edge.
+- **Memory:** a car and its cabin add about 15 to 25 MB of pictures to a skate run, and are let go of when the next one is taken.
 
 ### An everyday street
 
@@ -802,6 +852,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | Paris and London; Las Vegas, Tokyo and Hong Kong; the pieces they share | `src/race/europe.js`; `src/race/nights.js`; `src/race/bits.js` |
 | The ground, water, lawns and trees of those five | `src/race/real/<city>.json` and `<city>-ground.jpg`, made by `scripts/race/build-ground.mjs` |
 | Cars parked along an everyday street | `src/race/parked.js` |
+| Driving one of them: the rules; getting in and out, the views, the crashes | `src/race/drive.js`; `src/race/ride.js` |
 | The film (a 43-second trailer, wide and upright) | `scripts/race/trailer/` (`README.md` says how it is made) |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |

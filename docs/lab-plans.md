@@ -19,13 +19,13 @@ Extra credits: 600 for $10, 1,700 for $25, 3,800 for $50, 8,000 for $100, 22,000
 | Graphic, motif | 40 | 22¢ |
 | Studio change, redraw, sample, a view on a model, a flat drawn from a picture | 30 | 15 to 18¢ |
 | 3D try-on, a footwear last | 100 | 60¢ |
-| A concept or drawing engineered in 3D, every part | 200 | $1.10 at most |
-| A change to an engineered product, asked for in words | 100 | 60¢ at most |
+| A concept or drawing engineered in 3D, every part | 200 | 90¢ to $1.15 |
+| A change to an engineered product, asked for in words | 100 | 40¢ |
 | Walk, on video | 500 | $3.20 |
 
 `test/lab-plans.test.js` fails if a credit price falls under our cost at the cheapest credit we sell. When a picture model or its price changes, change `COST_CENTS` in `src/lab-plans.js` first.
 
-The picture costs allow for the dearest model that can draw one. Google's Nano Banana 3, which draws first since 31 December 2026, is 3 to 5¢ a picture ([Google's prices](https://aistudio.google.com/docs/pricing)); when Google does not answer, OpenAI draws it at up to 21¢. The engineering costs are worked out from the size of what is sent and answered; each run logs what it really cost (`assembly composed`, `cents`), so check them against a week of runs.
+The picture costs allow for the dearest model that can draw one. Google's Nano Banana 3, which draws first since 31 December 2026, is 3 to 5¢ a picture ([Google's prices](https://aistudio.google.com/docs/pricing)); when Google does not answer, OpenAI draws it at up to 21¢. The engineering costs were measured on the live hub on 31 December 2026 (a synthesiser 88¢, a microphone $1.14, a change 38¢); each run logs what it really cost (`assembly composed`, `cents`). 200 credits bring $1.29 on Studio by the year, the cheapest we sell, so look at the log after a week of clients' runs.
 
 ## The rules
 

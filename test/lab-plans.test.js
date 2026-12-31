@@ -175,7 +175,7 @@ test('engineering a concept: 200 credits, a change 100, taken once, and given ba
   say = () => ({ product: false, why: 'A poem' }); let r = await post({}); assert.equal(r.statusCode, 202); assert.equal((await done(r.json().id)).status, 'failed'); assert.equal(await left(), 250, 'not a product: given back');
   say = () => { throw new Error('busy'); }; r = await post({}); assert.equal((await done(r.json().id)).status, 'failed'); assert.equal(await left(), 250, 'failed: given back');
   i = 0; say = n => answers[Math.min(n, answers.length - 1)]; let go; hold = new Promise(x => { go = x; });
-  const two = await Promise.all([post({}), post({})]); assert.deepEqual(two.map(x => x.statusCode).sort(), [202, 409], 'pressed twice, started once'); assert.equal(await left(), 50); assert.equal((await post({})).json().already, true); assert.equal(await left(), 50, 'and charged once');
+  const two = await Promise.all([post({}), post({})]); assert.ok(two.every(x => [202, 409].includes(x.statusCode))); assert.equal(new Set(two.filter(x => x.statusCode === 202).map(x => x.json().id)).size, 1, 'pressed twice, one run: the second is refused, or handed the first'); assert.equal(await left(), 50); assert.equal((await post({})).json().already, true); assert.equal(await left(), 50, 'and charged once');
   go(); hold = null; const id = two.find(x => x.statusCode === 202).json().id; assert.equal((await done(id)).status, 'done'); assert.equal(await left(), 50); assert.ok(lines.some(([m, o]) => m === 'assembly composed' && 'cents' in o), 'what it cost is logged');
   r = await post({ change: 'a bigger lens' }); assert.equal(r.statusCode, 402); assert.match(r.json().error, /takes 100 credits and your room has 50/);
 

@@ -305,7 +305,8 @@
     const seen = []; let shot = null, worn = null; // what else waits for the photograph; and how the ground wears it, for a hill
     if (photo) { const slow = (window.devicePixelRatio || 1) < 2 || (navigator.deviceMemory || 8) < 4 || Math.min(window.innerWidth, window.innerHeight) < 360;
       const m = flatMesh(new T.PlaneGeometry(photo.x1 - photo.x0, photo.y1 - photo.y0), night ? 0x55585f : 0xa9a9a9, -25, -0.055, { roughness: 1, envMapIntensity: 0.25 }); m.position.x = (photo.x0 + photo.x1) / 2; m.position.y = (photo.y0 + photo.y1) / 2; m.visible = false; if (hill) { m.geometry = hill.ground(photo); m.position.set(0, 0, -0.055); m.frustumCulled = false; m.userData.hill = 'set'; }
-      new T.TextureLoader().load(opts.base + (slow ? photo.small : photo.file), t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; m.material.map = t; m.material.needsUpdate = true; m.visible = true; for (const f of seen) f(t); seen.length = 0; shot = t; }, undefined, () => { /* the plain ground stays */ });
+      const lay = t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; m.material.map = t; m.material.needsUpdate = true; m.visible = true; for (const f of seen) f(t); seen.length = 0; shot = t; }, plain = () => new T.TextureLoader().load(opts.base + (slow ? photo.small : photo.file), lay, undefined, () => { /* the plain ground stays */ });
+      if (window.FBPictures) window.FBPictures.colour(opts.base + photo.file.replace(/\.jpg$/, '.ktx2')).then(t => (t ? lay(t) : plain())); else plain();
       // The photograph is a metre or two to the dot, so close to it is a blur. A fine grain is laid over it, stronger where it is green: grass
       // reads as grass and paving as paving at the height of a car, and the blur stops being seen.
       const gc = document.createElement('canvas'); gc.width = gc.height = 256; const gg = gc.getContext('2d'), gq = rng(57); gg.fillStyle = '#808080'; gg.fillRect(0, 0, 256, 256);
@@ -629,7 +630,7 @@
     // the people, so that a figure can be put away while somebody better drawn stands in its place (crowd.js), and set down where they left off
     const people = () => { const parts = folk.map(() => []); scene.traverse(m => { if (m.isInstancedMesh && m.userData.who) m.userData.who.forEach((i, j) => parts[i].push([m, j])); }); const a = new T.Matrix4(), o = new T.Object3D(), was = folk.map(() => null);
       return { seeds: folk, set(i, shown, x, y, turn, z) { for (const [m, j] of parts[i]) { if (!shown) { m.getMatrixAt(j, a); was[i] ||= a.getMaxScaleOnAxis(); o.scale.setScalar(0); o.position.setFromMatrixPosition(a); } else { o.position.set(x, y, z); o.scale.setScalar(was[i] || 1); } o.rotation.set(0, 0, turn || 0); o.updateMatrix(); m.setMatrixAt(j, o.matrix); m.instanceMatrix.needsUpdate = true; } } }; };
-    return { solids, shapes, marks, stats, people, lamps: lamps.map(l => [l[2], l[3]]), heads: lamps.map(l => [l[0] - Math.cos(l[4]) * 2.5, l[1] - Math.sin(l[4]) * 2.5, 8.0]), unnamed() { for (const b of labels) b.tag.visible = false; }, tick(t, px, py) { for (const f of ticks) f(t); if (px != null) { if (row) row.tick(px, py); showNames(px, py); if (window.FBStreet) window.FBStreet.near(scene, px, py); } } };
+    return { solids, shapes, marks, stats, people, parked: row, lamps: lamps.map(l => [l[2], l[3]]), heads: lamps.map(l => [l[0] - Math.cos(l[4]) * 2.5, l[1] - Math.sin(l[4]) * 2.5, 8.0]), unnamed() { for (const b of labels) b.tag.visible = false; }, tick(t, px, py) { for (const f of ticks) f(t); if (px != null) { if (row) row.tick(px, py); showNames(px, py); if (window.FBStreet) window.FBStreet.near(scene, px, py); } } };
   }
 
   window.FBCity = { build };

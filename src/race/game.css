@@ -492,3 +492,15 @@
 .fbr-shop .fbr-nudge svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.fbr-shop .fbr-nudge{width:44px;height:44px;bottom:auto;background:rgba(255,255,255,.08)}.fbr-shop .fbr-nudge.l{left:14px;right:auto}.fbr-shop .fbr-nudge.r{right:14px}
 @media (min-height:501px),(orientation:portrait){.fbr-shop:not(.inside) .fbr-floor canvas{-webkit-mask:linear-gradient(#000 78%,transparent);mask:linear-gradient(#000 78%,transparent)}}
 @media (prefers-reduced-motion:reduce){.fbr-shop .fbr-w>span{animation:none}.fbr-how i::after{transition:none}}
+
+/* at the wheel in a free skate (ride.js): the race's pedals and a hand brake in place of the tricks */
+.fbr-skate[data-ride="drive"]:not(.soccer) .fbr-btns.fbr-btns{display:block}
+.fbr-skate[data-ride]:not([data-ride=""]) :is(.fbr-face,.fbr-man,.fbr-combo,.fbr-bal){display:none}
+.fbr-skate[data-ride="in"] .fbr-stick,.fbr-skate[data-ride="out"] .fbr-stick{opacity:0}
+.fbr-skate[data-ride="drive"] .fbr-btns i{font-family:var(--sans);text-transform:none;letter-spacing:0;font-weight:600;font-size:16px;background:rgba(20,20,22,.66);border-color:rgba(255,255,255,.55)!important;text-align:center;line-height:1.05}
+.fbr-skate[data-ride="drive"] .fbr-btns .fbr-extra span{font-size:13px;letter-spacing:0;max-width:5em}
+.fbr-skate[data-ride="drive"] .fbr-btns .fbr-brake{font-size:15px}
+/* once driving, getting out is a small button over the stick, clear of the car */
+.fbr .fbr-skate[data-ride="drive"]:not(.soccer) .fbr-hop{left:max(14px,env(safe-area-inset-left));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 6px + clamp(88px,25vw,128px) + 12px);transform:none;animation:none;padding:12px 16px;min-height:44px;background:rgba(20,20,22,.66)!important;color:#fff!important;border:1.5px solid rgba(255,255,255,.55)!important;box-shadow:none}
+.fbr-skate[data-ride="drive"] .fbr-hop b{font-size:15px;font-weight:600;letter-spacing:0}.fbr-skate[data-ride="drive"] .fbr-hop span{display:none}
+.fbr-cam[hidden]{display:none!important}

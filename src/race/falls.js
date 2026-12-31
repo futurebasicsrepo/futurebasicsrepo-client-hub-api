@@ -43,7 +43,7 @@
   };
   const TALL = { pole: 1, tree: 1, lamp: 1, lantern: 1 };
   function pick({ why, v = 6, low = 9, over = false, r = 0.5 }) {
-    if (why === 'water') return 'splash'; if (why === 'manual') return v < 5 ? 'run' : 'slip'; if (why === 'grind') return r < 0.4 ? 'rail' : r < 0.75 ? 'slip' : 'roll';
+    if (why === 'person') return r < 0.4 ? 'roll' : r < 0.75 ? 'slip' : 'tumble'; if (why === 'water') return 'splash'; if (why === 'manual') return v < 5 ? 'run' : 'slip'; if (why === 'grind') return r < 0.4 ? 'rail' : r < 0.75 ? 'slip' : 'roll';
     if (why === 'landing') return v < 4.6 ? 'run' : v > 11 ? (r < 0.75 ? 'tumble' : 'roll') : r < 0.45 ? 'roll' : r < 0.8 ? 'slip' : 'tumble';
     if (TALL[why]) return 'pole'; if (over && low < 1.5) return 'over'; return 'wall';
   }
