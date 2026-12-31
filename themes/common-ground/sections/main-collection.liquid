@@ -39,7 +39,7 @@
             endif
             assign shelf_n = 0
             assign show_shelf = false
-            if section.settings.show_shelf != false and shelf_col != blank and shelf_col.handle != collection.handle and paginate.current_page == 1 and filtering == false and instock_count > 0 and instock_count < collection.products_count
+            if section.settings.show_shelf != false and collection.sort_by != blank and collection.sort_by != 'manual' and shelf_col != blank and shelf_col.handle != collection.handle and paginate.current_page == 1 and filtering == false and instock_count > 0 and instock_count < collection.products_count
               assign show_shelf = true
             endif
           -%}
@@ -94,7 +94,7 @@
     { "type": "select", "id": "filter_layout", "label": "Filters", "options": [
       { "value": "sidebar", "label": "Sidebar on desktop, drawer on mobile" }, { "value": "drawer", "label": "Drawer everywhere" }
     ], "default": "sidebar" },
-    { "type": "checkbox", "id": "show_shelf", "label": "Show \"On the shelf now\" rail", "info": "Pulls in-stock pieces to the top of page one, above the sold-out archive.", "default": true },
+    { "type": "checkbox", "id": "show_shelf", "label": "Show \"On the shelf now\" rail", "info": "Collections already list in-stock pieces first. This rail shows them on top when a shopper picks another sort, such as price.", "default": true },
     { "type": "collection", "id": "shelf_collection", "label": "Shelf source", "info": "An automated collection with the condition Inventory stock is greater than 0. Leave empty to use \"in-stock\"." },
     { "type": "paragraph", "content": "Which filters appear (Brand, Type, Size, Price, In stock, Color) is set in Shopify admin → Apps → Search & Discovery → Filters." }
   ]
