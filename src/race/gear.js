@@ -84,5 +84,5 @@
     for (let i = 0; i < p.count; i++) { out[i * 3] = p.getX(i) + n.getX(i) * k; out[i * 3 + 1] = p.getY(i) + n.getY(i) * k; out[i * 3 + 2] = p.getZ(i) + n.getZ(i) * k; } g.setAttribute('position', new T.BufferAttribute(out, 3));
   }
 
-  window.FBGear = { lid, board, loosen, half, lift, LONG, WIDE };
+  window.FBGear = { lid, board, loosen, half, lift, LONG, WIDE, UNDER: HIGH - PLY };
 })();

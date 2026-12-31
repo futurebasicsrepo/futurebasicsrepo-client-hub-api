@@ -758,6 +758,33 @@ Nothing to skate is put on their track. The car is our own drawing: it carries n
 Every car at a kerb, on either run, is one of the game's own road cars with wheels and glass (`src/race/parked.js`). `city.js` decides where they stand,
 and takes out any that would be through a tree or a lamp, in a place kept clear, or in another car.
 
+In a free skate any of them can be got into.
+
+### Getting in and out of cars
+
+In a free skate (never in a run for the prize) every car at a kerb can be taken. Beside one, **Get in** is offered like Hop off (E on a keyboard, up on
+a controller's cross). She walks round to the driver's door with the board on its side under her arm, opens it, puts the board on the other seat, gets
+in and shuts the door. **Get out** does it backwards; asked for on the move, the car is braked to a stop first. The car stays where it is left.
+
+| | Touch | Keyboard | Controller |
+|---|---|---|---|
+| Steer | the stick | A and D, or the arrows | left stick |
+| Gas, brake | the buttons; slide down to ease off | W and S | the triggers |
+| Reverse | Brake again, once stopped | S | left trigger |
+| Hand brake | its button | Space | cross |
+| View: behind, the driver's seat, further back | Cam | C | view button |
+
+- **The rules** are in `src/race/drive.js`, with no browser in them. A car has a speed, a heading and a rate of turn; its tyres have only so much grip,
+  shared between turning, braking and the gas, and the hand brake takes most of it from the back. Each axle has its own height, so a car goes up and
+  down kerbs and steps, off a ramp, and over the crest of a hill into the air.
+- **Hits:** a wall stops it and bends it, a parked car is shoved and turned, crates, cones, rails and hydrants go flying (a hydrant leaves a spout),
+  and trees and lamps hold. The damage is the race's own (`crash.js`), and never leaves a car that will not move.
+- **People** look out for a car further off than for a board. They jump clear or are shouldered aside; nobody is run over.
+- **A real door:** a parked car is a light one until she reaches for it, when a whole one takes its place (`ride.js`). Its door is cut out of the body
+  in the paint's own shader, with the seats, the dash and the lining behind it.
+- **The board in her hand** is placed from the hand (`player.js`, `tuck`): on its side at her hip, wheels outwards, her fingers round its lower edge.
+- **Memory:** a car and its cabin add about 15 to 25 MB of pictures to a skate run, and are let go of when the next one is taken.
+
 ### An everyday street
 
 A street with `kerbside` in its theme is dressed as one, in place of planters and hedges: a lane of parked cars and a raised kerb, trees in the
@@ -825,6 +852,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | Paris and London; Las Vegas, Tokyo and Hong Kong; the pieces they share | `src/race/europe.js`; `src/race/nights.js`; `src/race/bits.js` |
 | The ground, water, lawns and trees of those five | `src/race/real/<city>.json` and `<city>-ground.jpg`, made by `scripts/race/build-ground.mjs` |
 | Cars parked along an everyday street | `src/race/parked.js` |
+| Driving one of them: the rules; getting in and out, the views, the crashes | `src/race/drive.js`; `src/race/ride.js` |
 | The film (a 43-second trailer, wide and upright) | `scripts/race/trailer/` (`README.md` says how it is made) |
 | The skater's model, and how it is built | `src/race/real/skater.glb`, `scripts/race/skater/` |
 | The city round the road: sky, water, parks, buildings, landmarks | `src/race/city.js` (loaded by the game) |

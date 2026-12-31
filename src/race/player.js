@@ -52,9 +52,11 @@
 
   // Hands at rest: the model's are held out flat. Each finger is bent towards the palm, about the line across it, by `k` radians a joint. B: the bones by
   // name; R: how each was made to lie ({ q, p }, in one space).
-  function curl(T, B, R, k) {
-    const v = () => new T.Vector3(), q = new T.Quaternion(); for (const s of ['l', 'r']) { const at = n => R[n + '_' + s] && R[n + '_' + s].p; if (!at('middle_01') || !at('middle_02') || !at('index_01') || !at('pinky_01') || !at('thumb_03')) continue; const along = v().subVectors(at('middle_02'), at('middle_01')).normalize(), across = v().subVectors(at('index_01'), at('pinky_01')), palm = v().crossVectors(along, across).normalize(); if (palm.dot(v().subVectors(at('thumb_03'), at('middle_01'))) < 0) palm.negate();
-      for (const f of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (const j of ['01', '02', '03']) { const n = `${f}_${j}_${s}`, b = B[n]; if (!b || !R[n] || !b.parent || !R[b.parent.name]) continue; const next = R[`${f}_0${+j + 1}_${s}`], d = next ? v().subVectors(next.p, R[n].p).normalize() : along.clone(), axis = v().crossVectors(d, palm).normalize().applyQuaternion(q.copy(R[b.parent.name].q).invert()); b.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis, f === 'thumb' ? k * 0.4 : k * (f === 'index' ? 0.8 : f === 'pinky' ? 1.15 : 1))); } }
+  const curl = (T, B, R, k) => { for (const s of ['l', 'r']) for (const [b, q] of fold(T, B, R, s, (f, j) => (f === 'thumb' ? k * 0.4 : k * (f === 'index' ? 0.8 : f === 'pinky' ? 1.15 : 1)))) b.quaternion.copy(q); };
+  // one hand's fingers bent, each joint by what `by(finger, joint)` says: [[bone, how it would lie], …]
+  function fold(T, B, R, s, by) {
+    const v = () => new T.Vector3(), q = new T.Quaternion(), out = []; { const at = n => R[n + '_' + s] && R[n + '_' + s].p; if (!at('middle_01') || !at('middle_02') || !at('index_01') || !at('pinky_01') || !at('thumb_03')) return out; const along = v().subVectors(at('middle_02'), at('middle_01')).normalize(), across = v().subVectors(at('index_01'), at('pinky_01')), palm = v().crossVectors(along, across).normalize(); if (palm.dot(v().subVectors(at('thumb_03'), at('middle_01'))) < 0) palm.negate();
+      for (const f of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (const j of ['01', '02', '03']) { const n = `${f}_${j}_${s}`, b = B[n]; if (!b || !R[n] || !b.parent || !R[b.parent.name]) continue; const next = R[`${f}_0${+j + 1}_${s}`], d = next ? v().subVectors(next.p, R[n].p).normalize() : along.clone(), axis = v().crossVectors(d, palm).normalize().applyQuaternion(q.copy(R[b.parent.name].q).invert()); out.push([b, new T.Quaternion().setFromAxisAngle(axis, by(f, +j)).multiply(b.quaternion)]); } } return out;
   }
 
   // Knocked by a board: [when, hips, neck, left hand, right hand, left foot, right foot, how far each foot is tipped (toes up is less than nothing)].
@@ -73,7 +75,8 @@
     root.updateMatrixWorld(true); let arm = B.pelvis; while (arm.parent && arm.parent.isBone) arm = arm.parent; arm = arm.parent;
     const Q = () => new T.Quaternion(), R = {}, W = {}, off = {}, ONE = Q(), NONE = { q: Q(), p: V(0, 0, 0) }, inv = new T.Matrix4().copy(arm.matrixWorld).invert(), m4 = new T.Matrix4(), unit = V(1, 1, 1);
     for (const n of Object.keys(B)) { R[n] = { q: Q(), p: V(0, 0, 0) }; m4.multiplyMatrices(inv, B[n].matrixWorld).decompose(R[n].p, R[n].q, unit); W[n] = { q: R[n].q.clone(), p: R[n].p.clone() }; }
-    curl(T, B, R, 0.42);
+    // the right hand round the edge of a board on its side: straight down the face of it, then under and up behind; and the same fingers at rest
+    const round = fold(T, B, R, 'r', (f, j) => (f === 'thumb' ? [-0.34, -0.10, 0][j - 1] : [f === 'index' ? 0.10 : 0.16, 1.50, 0.85][j - 1])); curl(T, B, R, 0.42); const eased = round.map(([b]) => b.quaternion.clone()); let held = 0;
     // from the figure's own space (x the way they face, y their left, z up) to the skeleton's
     const toA = new T.Matrix4().multiplyMatrices(inv, root.matrixWorld), dirA = v => v.clone().transformDirection(toA), upA = dirA(V(0, 0, 1)), fwdA = dirA(V(1, 0, 0)), leftA = dirA(V(0, 1, 0));
     const fx = V(0, 0, 0), fy = V(0, 0, 0), fz = V(0, 0, 0), fm = new T.Matrix4(), frame = (d, n, out) => { fx.copy(d).normalize(); fy.copy(n).addScaledVector(fx, -n.dot(fx)); if (fy.lengthSq() < 1e-9) fy.set(fx.y, fx.z, fx.x).addScaledVector(fx, -(fx.x * fx.y + fx.y * fx.z + fx.z * fx.x)); fy.normalize(); fz.crossVectors(fx, fy); fm.makeBasis(fx, fy, fz); return out.setFromRotationMatrix(fm); };
@@ -90,6 +93,7 @@
     // how the right hand is held to be round a glass: its fingers along one line, its palm along another
     const grip0 = R.hand_r && R.middle_02_r && R.index_01_r && R.pinky_01_r && R.thumb_03_r ? (() => { const al = V(0, 0, 0).subVectors(R.middle_02_r.p, R.hand_r.p).normalize(), pm = V(0, 0, 0).subVectors(R.index_01_r.p, R.pinky_01_r.p).cross(al).normalize(); if (pm.dot(V(0, 0, 0).subVectors(R.thumb_03_r.p, R.middle_01_r.p)) < 0) pm.negate(); return frame(al, pm, Q()).invert().multiply(R.hand_r.q); })() : null, cupU = V(0, 0, 0), cupN = V(0, 0, 0), cupP = V(0, 0, 0), lips = V(0, 0, 0), wrist = V(0, 0, 0), elC = dirA(V(0.1, -0.7, -0.75)), toMe = new T.Matrix4().copy(toA).invert();
     const now = { hip: V(0, 0, 0.93), neck: V(0.03, 0, 1.4), fL: V(0, 0.1, 0.075), fR: V(0, -0.1, 0.075), hL: V(0.1, 0.26, 0.95), hR: V(0.1, -0.26, 0.95) }, want = Object.fromEntries(Object.keys(now).map(k => [k, V(0, 0, 0)]));
+    const TILT = 0.10, REACH = 0.134, PALM = 0.030; let nose = TILT; // how far the board's nose is up; from the wrist to the crook of the fingers; and to the face of the palm
     let phase = Math.random(), clock = Math.random() * 9, tL = 0, tR = 0, sp = 0, first = true;
     // where a foot is, so far (0 to 1) through its stride: on the ground it goes back as fast as the body goes forward; then it is picked up and swung through
     const step = (f, st, L, lift, out) => { if (f < st) { const k = f / st; out.x = lerp(L / 2, -L / 2, k); out.z = 0.075 + Math.max(0, k - 0.72) / 0.28 * 0.07 * (L > 0.6 ? 1 : 0.4); return Math.max(0, k - 0.6) * 1.3 - Math.max(0, 0.16 - k) * 1.6; } const k = (f - st) / (1 - st), e = ease(k); out.x = lerp(-L / 2, L / 2, e) + Math.sin(k * Math.PI) * 0.06; out.z = 0.09 + Math.sin(Math.pow(k, 0.8) * Math.PI) * lift; return lerp(0.95, -0.22, Math.min(1, k * 1.25)) * clamp(lift * 3.2, 0.25, 1); };
@@ -128,6 +132,9 @@
       else if (act === 'gasp') { const w = clamp(t / 0.22, 0, 1); want.hL.lerp(goal.set(0.05, 0.155, hipZ + 0.75), w); want.hR.lerp(goal.set(0.05, -0.155, hipZ + 0.75), w); want.neck.x -= 0.03 * w; nod = 0.02; }
       else if (act === 'leap') { const k = clamp(t / 0.46, 0, 1), up = Math.sin(k * Math.PI) * 0.24, o = Math.sin(clamp(t / 0.6, 0, 1) * Math.PI); want.hL.lerp(goal.set(0.16, 0.58, hipZ + 0.42), o); want.hR.lerp(goal.set(0.12, -0.58, hipZ + 0.46), o); want.hip.z += up - 0.09 * (1 - o); want.neck.z += up - 0.09 * (1 - o); want.fL.z += up * 1.35; want.fR.z += up * 1.2; want.fL.x += 0.10 * o; want.fR.x -= 0.10 * o; tL = -0.3 * o; tR = 0.5 * o; }
       else if (act === 'cup') { want.hR.set(0.29, -0.17, hipZ + 0.19); }
+      // a board carried at her side as she walks; and put just so by somebody else, point by point (s.pose: ride.js, getting into a car)
+      else if (act === 'carry') { want.hR.set(0.015 + 0.022 * Math.cos(phase * TAU) * moving, -0.262, hipZ + 0.045 + 0.008 * bob * moving); }
+      else if (act === 'posed') { const P = s.pose; for (const key of ['hip', 'neck', 'hL', 'hR', 'fL', 'fR']) want[key].set(P[key][0], P[key][1], P[key][2]); tL = P.tL || 0; tR = P.tR || 0; twist = 0; }
       else if (act === 'set') { want.hip.z -= 0.13; want.hip.x -= 0.06; want.neck.z -= 0.15; want.neck.x += 0.16; want.fL.y += 0.08; want.fR.y -= 0.08; want.hL.set(0.3, 0.42, hipZ + 0.02); want.hR.set(0.3, -0.42, hipZ + 0.02); } // someone in goal, waiting for it
       // hoops: a hand down on a bouncing ball, both hands under a shot and up after it, one arm at the rim, both arms up to stop somebody
       const up2 = s.up || 0; if (act === 'shoot') { const g = clamp(t / 0.18, 0, 1), o = clamp((t - 0.30) / 0.16, 0, 1), dip = Math.sin(clamp(t / 0.34, 0, 1) * Math.PI) * 0.15; want.hip.z -= dip; want.hip.x -= dip * 0.3; want.neck.z -= dip * 1.05; want.neck.x -= 0.02; want.fL.set(0.03, 0.11, 0.075); want.fR.set(-0.03, -0.11, 0.075); tL = tR = up2 > 0.03 ? 0.75 : dip * 1.5; if (s.ball) { want.hR.set(lerp(want.hR.x, s.ball[0] - 0.05, g), lerp(want.hR.y, s.ball[1] - 0.07, g), lerp(want.hR.z, s.ball[2] - 0.13, g)); want.hL.set(lerp(want.hL.x, s.ball[0] - 0.02, g), lerp(want.hL.y, s.ball[1] + 0.13, g), lerp(want.hL.z, s.ball[2] - 0.04, g)); } else { want.hR.set(0.42, -0.10, 1.92 - 0.1 * o); want.hL.set(0.20, 0.16, 1.80); } twist = 0.12; }
@@ -148,9 +155,15 @@
         lips.copy(fwdA).multiplyScalar(0.118).addScaledVector(upA, 0.002).applyQuaternion(qq.copy(R.head.q).invert().premultiply(W.head.q)).add(W.head.p).addScaledVector(cupN, -0.041).addScaledVector(cupU, -0.148); cupP.set(...s.cup).applyMatrix4(toA).lerp(lips, up).addScaledVector(upA, 0.05 * Math.sin(up * Math.PI));
         wrist.copy(cupP).addScaledVector(cupU, 0.054).addScaledVector(leftA, -0.082).addScaledVector(cupN, -0.052); goal.lerp(wrist, t); limb('upperarm_r', 'lowerarm_r', 'hand_r', UA, FA, elC, null); set('hand_r', qq.copy(W.hand_r.q).slerp(frame(leftA, cupN, foot).multiply(grip0), t));
       } else { limb('upperarm_r', 'lowerarm_r', 'hand_r', UA, FA, act === 'phone' || act === 'film' || act === 'cup' ? elC : elR, null); if (act === 'five' && grip0) set('hand_r', qq.copy(W.hand_r.q).slerp(frame(upA, fwdA, foot).multiply(grip0), clamp(t / 0.22, 0, 1))); } // a palm held up, flat
+      // a board on its side: the palm on its face, the fingers pointing down and round its lower edge
+      { const deck = act === 'carry' ? 1 : s.deck || 0; if (deck && grip0) { nose = TILT + 0.035 * Math.sin(phase * TAU) * moving; set('hand_r', qq.copy(W.hand_r.q).slerp(frame(cupU.copy(upA).multiplyScalar(-Math.cos(nose)).addScaledVector(fwdA, Math.sin(nose)), leftA, foot).multiply(grip0), deck)); } if (deck !== held) { held = deck; round.forEach(([b, q], i) => b.quaternion.copy(eased[i]).slerp(q, deck)); } }
       goal.copy(now.fL); goal.z += rise; goal.applyMatrix4(toA); limb('thigh_l', 'calf_l', 'foot_l', TH, SH, knee, foot.setFromAxisAngle(leftA, tL).multiply(R.foot_l.q)); goal.copy(now.fR); goal.z += rise; goal.applyMatrix4(toA); limb('thigh_r', 'calf_r', 'foot_r', TH, SH, knee, foot.setFromAxisAngle(leftA, tR).multiply(R.foot_r.q));
     }
-    return { root, update, hand: (side, into) => B['hand_' + side].getWorldPosition(into), cup: into => into.copy(cupP).applyMatrix4(toMe).applyMatrix4(root.matrixWorld) };
+    // where the board in her hand is: on its side, nose forward and a little up, its wheels away from her and its lower edge in her fingers
+    const G = window.FBGear, bx = V(0, 0, 0), by = V(0, 0, 0), bz = V(0, 1, 0);
+    function tuck(pos, quat) { root.updateMatrixWorld(true); const c = Math.cos(nose), n = Math.sin(nose); pos.copy(W.hand_r.p).applyMatrix4(toMe); bx.set(-c, 0, -n); by.set(-n, 0, c); // along the board to its tail, and up across it: the name on it the right way up
+      pos.addScaledVector(by, G.WIDE - REACH).addScaledVector(bz, PALM - G.UNDER).applyMatrix4(root.matrixWorld); quat.setFromRotationMatrix(fm.makeBasis(bx, by, bz)).premultiply(root.quaternion); }
+    return { root, update, tuck, hand: (side, into) => B['hand_' + side].getWorldPosition(into), cup: into => into.copy(cupP).applyMatrix4(toMe).applyMatrix4(root.matrixWorld) };
   }
   window.FBPlayer = { smaller, kit, make, dress, person, curl };
 })();
