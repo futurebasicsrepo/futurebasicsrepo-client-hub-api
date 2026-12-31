@@ -14,7 +14,7 @@
 (function () {
   'use strict';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, hyp = Math.hypot, ease = (k, dt) => 1 - Math.exp(-k * dt), wrap = a => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
-  const G = 9.8, LOW = 0.32, REVERSE = 8, AIR = 8.6; // what a car rolls over (kerbs and steps), the most it does going backwards, m/s, and how fast it comes down when it is off the ground
+  const G = 9.8, LOW = 0.32, REVERSE = 11, AIR = 8.6; // what a car rolls over (kerbs and steps), the most it does going backwards, m/s, and how fast it comes down when it is off the ground
   const LIGHT = { rail: 0.94, crate: 0.93, cones: 0.99, bench: 0.88, hydrant: 0.86, table: 0.96 }; // what is sent flying, and the share of its speed the car keeps
   // What people drive every day. top, pull, grip, brake: as in game.js, and a good deal less than a race car's. L, W: length and width; base: from axle to
   // axle; door: the driver's, from its hinge to its lock, measured along the car from its middle (roadcars.js draws it there)
@@ -66,7 +66,7 @@
     if (!d.back && b > 0.1 && g < 0.1 && d.u < 0.5) d.back = true; else if (d.back && (d.u > -0.4 && g > 0.05 || (b < 0.05 && Math.abs(d.u) < 0.3))) d.back = false;
     let C = Math.cos(d.h), S = Math.sin(d.h); d.u = d.vx * C + d.vy * S; d.s = -d.vx * S + d.vy * C;
     const slope = W.slope ? W.slope(d.x, d.y) : [0, 0], down = -(slope[0] * C + slope[1] * S), across = -(-slope[0] * S + slope[1] * C), fwd = Math.max(0, d.u); let along;
-    if (d.back) { along = R.pedals(d, dt, { g: 0, b: g }, s, 0, s.top, false); d.thr = lerp(d.thr, b, ease(8, dt)); d.rev = clamp(-d.u / REVERSE, 0, 1); d.gr = 1; along = 5.4 * b * (1 - clamp(-d.u / REVERSE, 0, 1)); along = -along + (d.u < 0 ? s.brake * g + (b < 0.05 ? 2.2 : 0) : 0); d.load = lerp(d.load, clamp(along / s.brake, -1, 1), ease(7, dt)); }
+    if (d.back) { along = R.pedals(d, dt, { g: 0, b: g }, s, 0, s.top, false); d.thr = lerp(d.thr, b, ease(8, dt)); d.rev = clamp(-d.u / REVERSE, 0, 1); d.gr = 1; along = 7 * b * (1 - clamp(-d.u / REVERSE, 0, 1) ** 2); along = -along + (d.u < 0 ? s.brake * g + (b < 0.05 ? 2.2 : 0) : 0); d.load = lerp(d.load, clamp(along / s.brake, -1, 1), ease(7, dt)); }
     else { along = R.pedals(d, dt, { g, b }, s, fwd, s.top, false); if (d.u < 0) along = g > 0.05 ? s.pull * g : 6; }
     if (hand) along -= Math.sign(d.u) * 6.5 * Math.min(1, Math.abs(d.u));
 
@@ -103,9 +103,9 @@
 
     // ---------- what it meets ----------
     meet(d, dt, say, ox, oy);
-    if (W.near && W.reach) { const q = W.near(d.x, d.y), lim = W.reach - 3; d.out = q.d; d.near = q; if (q.d > lim) { const bx = (q.x - d.x) / q.d, by = (q.y - d.y) / q.d; d.x += bx * (q.d - lim); d.y += by * (q.d - lim); const o = -(d.vx * bx + d.vy * by); if (o > 0) { d.vx += bx * o * 1.1; d.vy += by * o * 1.1; if (o > 1 && !(d.told > d.clock)) { d.told = d.clock + 4; say('edge'); } } } }
+    if (W.near && W.reach) { const q = W.near(d.x, d.y), lim = W.reach - 3; d.out = q.d; d.near = q; const e = W.bound ? W.bound(d.x, d.y) : null; if (e) { /* the end of the city: it is brought to a stop there, and can always be backed or turned away from it */ const bx = (e.x - d.x) / e.d, by = (e.y - d.y) / e.d, o = -(d.vx * bx + d.vy * by); if (o > 0) { const k = clamp(e.d / 3, 0.15, 1); d.vx += bx * o * k; d.vy += by * o * k; } if (e.d > 3) { d.x += bx * (e.d - 3); d.y += by * (e.d - 3); } if (!(d.told > d.clock)) { d.told = d.clock + 6; say('edge'); } } if (!W.bound && q.d > lim) { const bx = (q.x - d.x) / q.d, by = (q.y - d.y) / q.d; d.x += bx * (q.d - lim); d.y += by * (q.d - lim); const o = -(d.vx * bx + d.vy * by); if (o > 0) { d.vx += bx * o * 1.1; d.vy += by * o * 1.1; if (o > 1 && !(d.told > d.clock)) { d.told = d.clock + 4; say('edge'); } } } }
     // wedged: on the gas and getting nowhere. After a couple of seconds it is put back where it last had room
-    d.stuck = (g > 0.4 || b > 0.4) && d.v < 0.6 && !d.air ? d.stuck + dt : 0; if (d.stuck > 2.2) { const again = d.clock - (d.freed ?? -99) < 9, clear = again && clearing(d); d.freed = d.clock; [d.x, d.y, d.h] = clear || d.safe; d.vx = d.vy = d.w = 0; d.stuck = 0; d.hf = d.hr = 0; d.air = 0; d.z = base(W, d.x, d.y); say('freed'); }
+    d.stuck = (g > 0.4 || b > 0.4 && d.back) && d.v < 0.6 && !d.air ? d.stuck + dt : 0; if (d.stuck > 2.2) { const again = d.clock - (d.freed ?? -99) < 9, clear = again && clearing(d); d.freed = d.clock; [d.x, d.y, d.h] = clear || d.safe; d.vx = d.vy = d.w = 0; d.stuck = 0; d.hf = d.hr = 0; d.air = 0; d.z = base(W, d.x, d.y); say('freed'); }
     if (d.v > 3 && !d.touching && d.clock - (d.kept || 0) > 0.5) { d.kept = d.clock; if (!closeTo(W, d.x, d.y, d.car.box)) d.safe = [d.x, d.y, d.h]; }
   }
   // the nearest stretch of street with nothing standing in it, facing the way the car was

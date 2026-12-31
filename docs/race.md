@@ -797,7 +797,7 @@ in and shuts the door. **Get out** does it backwards; asked for on the move, the
 |---|---|---|---|
 | Steer | the stick | A and D, or the arrows | left stick |
 | Gas, brake | the buttons; slide down to ease off | W and S | the triggers |
-| Reverse | Brake again, once stopped | S | left trigger |
+| Reverse | the same button: it says Reverse once the car has stopped, and lights up if the car is nose-on to something | S | left trigger |
 | Hand brake | its button | Space | cross |
 | View: behind, the driver's seat, further back | Cam | C | view button |
 
@@ -810,6 +810,13 @@ in and shuts the door. **Get out** does it backwards; asked for on the move, the
 - **A real door:** a parked car is a light one until she reaches for it, when a whole one takes its place (`ride.js`). Its door is cut out of the body
   in the paint's own shader, with the seats, the dash and the lining behind it.
 - **The board in her hand** is placed from the hand (`player.js`, `tuck`): on its side at her hip, wheels outwards, her fingers round its lower edge.
+- **Never wedged:** whatever a car is driven into, holding Reverse brings it away again; a test drives into things all over both cities and backs out.
+  If it still goes nowhere for two seconds it is put back where it last had room.
+- **How far the city goes:** in a free skate, to the end of every real street in `src/race/real` and 44 m beside it (`roam.js`, `W.bound`): about 44 km of
+  street in Philadelphia and 19 km in San Francisco. Where the streets that are built stop, red and white trestles close the road (`FBRoam.ends`,
+  `FBStreet.closed`). A run for the prize keeps to its own street.
+- **Finding the way there:** `streets.js` joins every street into one net, cut where they meet. The map shows the whole city, and its line and the arrows on
+  the ground follow the streets from wherever she is.
 - **Memory:** a car and its cabin add about 15 to 25 MB of pictures to a skate run, and are let go of when the next one is taken.
 
 ### An everyday street
