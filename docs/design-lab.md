@@ -2471,7 +2471,7 @@ screen, the drawing and the files agree. Routes: `src/lab-assembly-routes.js`; s
   radius on each corner, and sections swept along a curve), so it is checked, wired, costed and certified like any other. The library product
   nearest to it goes in as an example of how thoroughly a product is laid out, not to be copied. Then it is shown what it made from six sides
   beside the picture, with what the checks find wrong, and answers with changes only, up to four rounds, until the checks are clear and it is
-  88% or more like the picture (`MATCH`); the best one seen is kept. It takes a few minutes, so it runs in the background and is saved when it
+  88% or more like the picture (`MATCH`), or until it is clear and has stopped getting closer; the best one seen is kept. It takes a few minutes, so it runs in the background and is saved when it
   is done, whether or not the page is open: `POST …/assembly/compose` gives an id, `GET …/assembly/compose/:job?v=` says how far it is, with
   the parts laid out so far, and the page builds the product in the view as they arrive. The answer is streamed (`askStreaming`,
   `ENGINEERING_MODEL`, else the checking model): asked for in one piece it ran out of room and nothing came back.

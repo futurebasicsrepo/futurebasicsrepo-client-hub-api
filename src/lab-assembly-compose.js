@@ -117,7 +117,17 @@ export function partOf(q) {
   return p;
 }
 // a lip needs what it goes into, an opening needs the part: cleanAssembly drops what points at nothing
-const specOf = (res, name) => cleanAssembly({ arch: 'custom', v: 2, kind: res.kind === 'electronics' ? 'electronics' : 'goods', age: res.age, name, parts: (res.parts || []).map(partOf).filter(Boolean) });
+const specOf = (res, name) => pullOrder(cleanAssembly({ arch: 'custom', v: 2, kind: res.kind === 'electronics' ? 'electronics' : 'goods', age: res.age, name, parts: (res.parts || []).map(partOf).filter(Boolean) }));
+// pulled apart, what sits above stays above: a part drawn downward past one that is under it (the lower grille of a microphone, through its
+// base) is lifted clear of it, with what is on it. Only how far it comes away changes, never which way it faces.
+export function pullOrder(s) {
+  const up = p => Math.abs(p.dir[2]) > .9, off = p => p.dir[2] * p.lvl, skip = p => /screw|bolt|insert/i.test(p.name) || p.spots?.length, lo = p => p.at[2] - p.size[2] / 2, hi = p => p.at[2] + p.size[2] / 2;
+  const over = (a, b) => [0, 1].every(k => Math.abs(a.at[k] - b.at[k]) < (a.size[k] + b.size[k]) / 2 - .5), boards = new Set(s.parts.filter(p => p.shape === 'pcb').map(p => p.id));
+  const own = s.parts.filter(p => up(p) && !skip(p) && !boards.has(p.parent)).sort((a, b) => lo(a) - lo(b) || hi(a) - hi(b)), lift = (p, d) => { p.lvl = Math.round((p.lvl + d * Math.sign(p.dir[2])) * 10) / 10; };
+  own.forEach((p, i) => { let least = -Infinity; for (const q of own.slice(0, i)) if (over(p, q)) { if (hi(q) <= lo(p) + 1) least = Math.max(least, off(q) + .3); else if (q.shape === 'cup' && q.open === '+' && q.axis === 'z' && hi(p) <= hi(q) + p.size[2]) least = Math.max(least, off(q) + .3); }
+    const d = least - off(p); if (d < .05) return; lift(p, d); for (const c of s.parts) if (c !== p && c.parent === p.id && up(c) && (skip(c) || p.shape === 'pcb')) lift(c, d); });
+  return s;
+}
 // changes laid over what there is: a known id takes the fields given, a new one is a new part, `drop` goes
 export function applyChanges(raw, ch) {
   const drop = new Set((Array.isArray(ch.drop) ? ch.drop : []).map(String)), by = new Map(raw.filter(p => !drop.has(p.id)).map(p => [p.id, p]));
@@ -174,7 +184,7 @@ export async function composeAssembly({ concept = {}, photo = null, ask, rounds 
   const res = going ? { product: true, kind: from.kind, age: from.age, parts: from.parts.map(plainPart) } : await ask(COMPOSE_SYSTEM, [...intro, { type: 'text', text: 'Engineer this product. Lay out its parts.' }], follow(1, null));
   if (!res || res.product === false || !res.parts?.length) return { status: 'not-a-product', why: String(res?.why || 'The concept is not a product made of parts').slice(0, 300) };
   let raw = res.parts.map((p, i) => ({ ...p, id: String(p?.id || `p${i + 1}`) })), spec = specOf({ ...res, parts: raw }, concept.name), E = engineer(spec), best = null; const log = [];
-  const rank = x => (x.match ?? 60) - Math.min(60, x.bad.length * 6), keep = x => { if (!best || rank(x) > rank(best)) best = x; };
+  const rank = x => (x.match ?? 60) - Math.min(60, x.bad.length * 6), keep = x => { if (!best || rank(x) >= rank(best)) best = x; }; let was = null;
   let cur = { n: 1, raw, spec, E, bad: bads(E).map(c => c.text), match: null }; log.push({ n: 1, parts: spec.parts.length, bad: cur.bad });
   for (let n = 2; n <= rounds + 1 && Date.now() < until; n++) {
     onStep({ step: 'checking', n, parts: cur.spec.parts, bad: cur.bad.length });
@@ -186,6 +196,7 @@ export async function composeAssembly({ concept = {}, photo = null, ask, rounds 
     catch (e) { if (n === 2 && going) throw e; if (n === 2 && !best) { keep(cur); } log.push({ n, failed: String(e.message).slice(0, 160) }); break; }
     const match = Number.isFinite(Number(ch?.match)) && ch?.match != null ? Math.max(0, Math.min(100, Math.round(Number(ch.match)))) : null; cur.match = match; log.at(-1).match = match; log.at(-1).look = String(ch?.look || '').slice(0, 400); if (!(going && n === 2)) keep(cur);
     const changed = (ch?.parts?.length || 0) + (ch?.drop?.length || 0); if (!(going && n === 2) && !cur.bad.length && (match ?? 100) >= MATCH) break; if (!changed) { if (!best) throw new Error('no change came back'); break; }
+    if (!going && n > 3 && !cur.bad.length && match != null && was != null && match <= was) break; was = match ?? was; // clear, and no longer getting closer: another look would cost time and change little
     const nraw = applyChanges(cur.raw, ch), ns = specOf({ ...res, parts: nraw }, concept.name), nE = engineer(ns), bad = bads(nE).map(c => c.text);
     if (bad.length > cur.bad.length + 4 && best) { log.push({ n, parts: ns.parts.length, bad, refused: true }); break; } // a repair that makes it much worse is not taken
     cur = { n, raw: nraw, spec: ns, E: nE, bad, match: null }; log.push({ n, parts: ns.parts.length, bad }); onStep({ step: 'refining', n, parts: ns.parts, bad: bad.length, match });

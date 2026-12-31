@@ -21,7 +21,7 @@ export const TOPUPS = [[600, 1000], [1700, 2500], [3800, 5000], [8000, 10000], [
 // engineer is a product worked out part by part from a concept or a drawing: up to five looks by the assistant, with pictures; adjust is a change
 // to one, asked for in words, up to three. Their real cost is in the log line "assembly composed" (cents)
 export const CREDITS = { concept: 50, graphic: 40, redraw: 30, studio: 30, sample: 30, view: 30, flat: 30, motif: 40, walk: 500, tryon: 100, last: 100, engineer: 200, adjust: 100 };
-export const COST_CENTS = { concept: 28, graphic: 22, redraw: 18, studio: 15, sample: 15, view: 15, flat: 15, motif: 22, walk: 320, tryon: 60, last: 60, engineer: 110, adjust: 60 };
+export const COST_CENTS = { concept: 28, graphic: 22, redraw: 18, studio: 15, sample: 15, view: 15, flat: 15, motif: 22, walk: 320, tryon: 60, last: 60, engineer: 120, adjust: 60 };
 // What every Free room together may take of its month's credits in a day (LAB_DAILY_FREE_CREDITS; about $30 of pictures; a negative number: no
 // limit). A crowd of new rooms cannot run up a bill overnight; paid plans and bought credits are never held back by it.
 export const freeDay = (env = process.env) => { const raw = env.LAB_DAILY_FREE_CREDITS, v = raw == null || raw === '' ? NaN : Number(raw); return Number.isFinite(v) ? v : 5000; };

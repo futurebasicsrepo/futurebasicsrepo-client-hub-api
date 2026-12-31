@@ -126,3 +126,14 @@ test('what a client calls it says whether it is engineered or cut from a pattern
   const { whatItIs } = await import('../src/lab-words.js');
   for (const [t, k] of [['desk microphone', 'electronics'], ['Pocket synth', 'electronics'], ['a small radio in orange', 'electronics'], ['power bank for hiking', 'electronics'], ['coffee grinder', 'home'], ['vinyl figure of a cat', 'toys'], ['robot toy', 'toys'], ['speaker tee', ''], ['phone pouch', ''], ['camera strap', ''], ['light wash denim jacket', ''], ['watch cap', ''], ['a boxy hoodie with a speaker print', ''], ['teddy bear', ''], ['', '']]) assert.equal(whatItIs(t), k, t);
 });
+
+test('pulled apart, a part stays above what it sits on, facing the way it did; and a product that is clear and no closer is finished', async () => {
+  const { pullOrder, composeAssembly } = await import('../src/lab-assembly-compose.js'), { cleanAssembly, explodeOffsets } = await import('../src/lab-assembly.js'), { readFileSync } = await import('node:fs');
+  const cyl = (id, z, h, dir, lvl, o = {}) => ({ id, name: id, shape: 'cyl', size: [50, 50, h], at: [0, 0, z], dir: [0, 0, dir], lvl, ...o });
+  const s = pullOrder(cleanAssembly({ arch: 'custom', v: 2, name: 'Mic', parts: [cyl('plate', 2, 4, -1, 2), cyl('base', 17, 26, 1, 1), cyl('stem', 50, 40, 1, 2), cyl('grille-lo', 100, 50, -1, 1, { shape: 'cup', open: '+', wall: 1 }), cyl('ring', 131, 10, 1, 3.6), cyl('grille-up', 160, 48, 1, 5.5)] })), t = explodeOffsets(s, 1), z = id => s.parts.find(p => p.id === id).at[2] + t[id][2], order = ['plate', 'base', 'stem', 'grille-lo', 'ring', 'grille-up'];
+  assert.deepEqual([...order].sort((a, b) => z(a) - z(b)), order); assert.deepEqual(s.parts.find(p => p.id === 'grille-lo').dir, [0, 0, -1]); assert.equal(s.parts.find(p => p.id === 'plate').lvl, 2, 'what was right is left alone');
+  const good = JSON.parse(readFileSync(new URL('../scripts/journeys/fixtures/assembly-compose.json', import.meta.url), 'utf8')), last = [good[0], ...good.slice(1)]; let k = 0;
+  const full = await composeAssembly({ concept: { name: 'x' }, views: async () => null, ask: async () => last[Math.min(k++, last.length - 1)] }); assert.equal(full.eng.checks.filter(c => c.level === 'bad').length, 0);
+  let n = 0; const flat = await composeAssembly({ concept: { name: 'x' }, views: async () => null, ask: async () => (n++ ? { match: 80, parts: [{ id: full.spec.parts[0].id, colour: n % 2 ? '#111111' : '#222222' }] } : { product: true, kind: full.spec.kind, parts: full.spec.parts }) });
+  assert.equal(n, 4, 'laid out, then looked at three times: it had stopped getting closer'); assert.equal(flat.match, 80); assert.equal(flat.status, 'clear');
+});
