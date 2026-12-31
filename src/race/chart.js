@@ -6,6 +6,8 @@
  *
  * The map is drawn from the same real streets and buildings the city is built from (src/race/real), so it needs nothing from anybody else.
  *
+ *   net: the streets as a net (streets.js), where the whole city can be gone to
+ *
  *   FBChart.create({ $, hud, T, scene, c, track, course, real, at, ground, marks, flights, places, buzz, hold(on), title }) →
  *     { tick(me, now), open(), close(), pick(id), get dest() }
  *   places() → [{ id, face: 'talk' | 'soccer' | 'hoops' | 'bar' | 'bag' | 'star' | 'car', name, sub, x, y, s, open }], s: metres along the course; open: it can be gone to now
@@ -30,8 +32,8 @@
   function create(o) {
     const { T, track, course, c, real } = o, P = course.pts, cx = c.center[1], cy = c.center[0], kx = 111320 * Math.cos(cy * Math.PI / 180), XY = q => [(q[1] - cx) * kx, (q[0] - cy) * 110540];
     // ---------- the ground of the map, drawn once: north up ----------
-    const PAD = 150; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); } x0 -= PAD; y0 -= PAD; x1 += PAD; y1 += PAD;
-    const W = x1 - x0, H = y1 - y0, sc = Math.min(1.6, 1700 / Math.max(W, H)), base = document.createElement('canvas'); base.width = Math.ceil(W * sc); base.height = Math.ceil(H * sc); const X = x => (x - x0) * sc, Y = y => (y1 - y) * sc;
+    const PAD = 150; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); } if (o.net) for (const p of o.net.nodes) { x0 = Math.min(x0, p.x + 90); y0 = Math.min(y0, p.y + 90); x1 = Math.max(x1, p.x - 90); y1 = Math.max(y1, p.y - 90); } /* all of the city there is to go to */ x0 -= PAD; y0 -= PAD; x1 += PAD; y1 += PAD;
+    const W = x1 - x0, H = y1 - y0, sc = Math.min(1.6, (o.net ? 2000 : 1700) / Math.max(W, H)), base = document.createElement('canvas'); base.width = Math.ceil(W * sc); base.height = Math.ceil(H * sc); const X = x => (x - x0) * sc, Y = y => (y1 - y) * sc;
     { const g = base.getContext('2d'), line = (pts, w, color) => { g.strokeStyle = color; g.lineWidth = w * sc; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.stroke(); }, poly = (pts, color) => { g.fillStyle = color; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.closePath(); g.fill(); };
       g.fillStyle = C.ground; g.fillRect(0, 0, base.width, base.height); g.lineJoin = g.lineCap = 'round'; for (const p of c.parks || []) poly(p.map(XY), C.park); for (const w of c.water || []) (w.poly ? poly(w.poly.map(XY), C.water) : line(w.line.map(XY), w.w, C.water));
       for (const r of (real && real.roads) || []) { const pts = []; for (let i = 1; i + 1 < r.length; i += 2) pts.push([r[i] / 10, r[i + 1] / 10]); line(pts, Math.max(5, r[0] / 10), C.road); }
@@ -41,7 +43,7 @@
 
     // ---------- the way there: along the street, then across to it ----------
     const along = (x, y) => { let b = P[0], bd = Infinity; for (const p of P) { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < bd) { bd = d; b = p; } } return { s: b.s, d: Math.sqrt(bd) }; };
-    function way(me, to) { const d = Math.hypot(to.x - me.x, to.y - me.y), out = [[me.x, me.y]]; if (d < 45) return { pts: [...out, [to.x, to.y]], d }; const a = along(me.x, me.y).s, b = along(to.x, to.y).s, dir = Math.sign(b - a) || 1; for (let s = a + dir * 6; (b - s) * dir > 0; s += dir * 6) { const p = o.at(course, s); out.push([p.x, p.y]); } out.push([to.x, to.y]); let L = 0; for (let i = 1; i < out.length; i++) L += Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]); return { pts: out, d: L }; }
+    function way(me, to) { const d = Math.hypot(to.x - me.x, to.y - me.y), out = [[me.x, me.y]]; if (d < 45) return { pts: [...out, [to.x, to.y]], d }; if (o.net) return o.net.way(me, to); /* by the streets, wherever she is */ const a = along(me.x, me.y).s, b = along(to.x, to.y).s, dir = Math.sign(b - a) || 1; for (let s = a + dir * 6; (b - s) * dir > 0; s += dir * 6) { const p = o.at(course, s); out.push([p.x, p.y]); } out.push([to.x, to.y]); let L = 0; for (let i = 1; i < out.length; i++) L += Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]); return { pts: out, d: L }; }
 
     // ---------- on the screen ----------
     const el = o.$(`<div class="fbr-nav"><button class="fbr-dial" data-map aria-label="Open the map"><canvas width="224" height="224"></canvas></button><p class="fbr-way" hidden><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 17-7-4-7 4z"/></svg></i><span><b></b><small></small></span></p></div>`), big = o.$(`<div class="fbr-chart" data-chart hidden role="dialog" aria-label="Map"><canvas></canvas><header><div><small>${c.name}</small><b>${o.title.charAt(0).toUpperCase() + o.title.slice(1)}</b></div><button data-shut aria-label="Close the map">✕</button></header><div class="fbr-places"></div></div>`);
@@ -73,7 +75,7 @@
       screen(g, x, y, w, h, car) { const z = 1.5, turn = car.h - Math.PI / 2, co = Math.cos(turn), si = Math.sin(turn), low = h * 0.2; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); g.fillStyle = C.ground; g.fillRect(0, 0, w, h); g.save(); g.translate(0, low); mapped(g, car.x, car.y, z, turn, w, h); g.restore(); trail(g, route && route.pts, (a, b) => { const vx = (a - car.x) * z, vy = -(b - car.y) * z; return [w / 2 + vx * co - vy * si, h / 2 + low + vx * si + vy * co]; }, 9); arrow(g, w / 2, h / 2 + low, 17, 0); g.restore(); },
       get dest() { return shown; }, get opened() { return opened; },
       pick(id) { chosen = id; o.buzz(14); refresh(); },
-      open() { if (opened) return; opened = true; o.hold(true); o.buzz(10); big.hidden = false; refresh(); const w = big.clientWidth, h = big.clientHeight, room = Math.max(160, h - 330), spanX = W - PAD * 1.2, spanY = H - PAD * 1.2, z = Math.max(0.24, Math.min(w / spanX, room / spanY)) * 1.55; view = w > h || w >= 820 ? { x: me.x + 165 / z, y: me.y, z } : { x: me.x, y: me.y - 90 / z, z }; /* clear of the list */ fill(); drawPlate(); },
+      open() { if (opened) return; opened = true; o.hold(true); o.buzz(10); big.hidden = false; refresh(); const w = big.clientWidth, h = big.clientHeight, room = Math.max(160, h - 330), spanX = W - PAD * 1.2, spanY = H - PAD * 1.2, z = Math.max(0.24, Math.min(w / spanX, room / spanY)) * (o.net ? 2.1 : 1.55); view = w > h || w >= 820 ? { x: me.x + 165 / z, y: me.y, z } : { x: me.x, y: me.y - 90 / z, z }; /* clear of the list */ fill(); drawPlate(); },
       close() { if (!opened) return; opened = false; big.hidden = true; o.hold(false); n = 0; },
       tick(at, now) { me = at; if (opened) return; if (now - routed > 260) { routed = now; refresh(); wayEl.hidden = !shown; if (shown) { wayEl.querySelector('b').textContent = shown.name; wayEl.querySelector('small').textContent = feet(route.d); } } else if (route) route.pts[0] = [me.x, me.y];
         lay(now); if (shown && route) { let i = 1, L = 0; while (i < route.pts.length - 1 && L < 16) { L += Math.hypot(route.pts[i][0] - route.pts[i - 1][0], route.pts[i][1] - route.pts[i - 1][1]); i++; } const q = route.pts[Math.min(i, route.pts.length - 1)], turn = me.dir - Math.atan2(q[1] - me.y, q[0] - me.x); wayEl.querySelector('i').style.transform = `rotate(${(turn * 180 / Math.PI).toFixed(0)}deg)`; }
