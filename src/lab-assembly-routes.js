@@ -4,6 +4,10 @@
 //   PUT  /v1/lab/concepts/:id/assembly              save {spec} → the read
 //   POST /v1/lab/concepts/:id/assembly/start        {arch, w, d, h, mah, radio, display, buttons} start again from an archetype (saved)
 //   POST /v1/lab/concepts/:id/assembly/read         the concept's picture read for its archetype, size and features (Claude), not saved
+//   POST /v1/lab/concepts/:id/assembly/compose      {w, d, h, notes, change} the client's own concept or drawing engineered (src/lab-assembly-compose.js), in the background → {id}
+//   GET  /v1/lab/concepts/:id/assembly/compose/:job  ?v= how far it is, with the parts laid out so far when they changed since v; the result is saved
+//   POST /v1/lab/concepts/:id/assembly/photo        {image} the 3D view as it stands made into a photograph of the finished product → {id}
+//   GET  /v1/lab/concepts/:id/assembly/photo/:job   the photograph, once it is made; the page puts it on the concept if it is wanted
 //   GET  /v1/lab/concepts/:id/assembly.stl          ?t=0..1 pulled apart, ?part=id one part: binary STL in mm
 //   GET  /v1/lab/concepts/:id/assembly.svg          the exploded isometric drawing with balloons and the parts list (?t=)
 //   GET  /v1/lab/concepts/:id/block.svg             an electronic product's block diagram
@@ -18,7 +22,10 @@ import { realMeshes, isoPicture } from './lab-parts-mesh.js';
 import { packFromAssembly } from './lab-assembly.js';
 import { stepOf } from './lab-step.js';
 import { reviewAssembly, BAR as REVIEW_BAR } from './lab-assembly-review.js';
-import { composeAssembly } from './lab-assembly-compose.js';
+import { composeAssembly, askStreaming, usageCents } from './lab-assembly-compose.js';
+import { CREDITS } from './lab-plans.js';
+import { imageConfig, pictureBy } from './check.js';
+import { NANO_BANANA_3 } from './google-ai.js';
 import { sampleOf, factorsOf, calibrated } from './lab-cost-calibration.js';
 import { REFERENCE, runBenchmark } from './lab-benchmark.js';
 import { openaiAsk } from './lab-shoe-review.js';
@@ -48,7 +55,7 @@ const READ_SCHEMA = { type: 'object', properties: {
 
 export function registerLabAssemblyRoutes(app, d) {
   const { pool, authenticate, adminOnly, env = process.env, askImpl = callJsonSchema, log = console } = d;
-  const pre = [authenticate, adminOnly], bad = (reply, error, code = 422) => reply.code(code).send({ error });
+  const pre = [authenticate, adminOnly], bad = (reply, error, code = 422, more = {}) => reply.code(code).send({ error, ...more });
   const actorOf = req => (UUID.test(String(req.auth?.sub || '')) ? req.auth.sub : null);
   const concept = async id => (UUID.test(String(id)) ? (await pool.query('select id, name, category, spec, product_id, twist, (image is not null) has_image from lab_concepts where id=$1', [id])).rows[0] : null);
   const proposal = c => { const s = archetype(guessArch(c), dimsOf(c), { radio: radioOf(c), display: /\boled\b/i.test(c.spec?.description || '') ? 'oled' : 'lcd' }); s.name = c.name; if (c.category === 'toys') s.age = '3+'; return s; };
@@ -67,7 +74,7 @@ export function registerLabAssemblyRoutes(app, d) {
   app.get('/v1/lab/concepts/:id/assembly', { preHandler: pre }, async (req, reply) => {
     const L = await load(req.params.id); if (!L) return bad(reply, 'Not found', 404);
     const E = engineer(L.spec);
-    return { concept: { id: L.c.id, name: L.c.name, category: L.c.category, productId: L.c.product_id || null }, engineered: ENGINEERED.includes(L.c.category), spec: L.spec, saved: L.saved, start: L.start, updatedAt: L.updatedAt, options, eng: { ...read(E), calibrated: calibrated(E, (await calibration())[E.spec.kind === 'electronics' ? 'electronics' : 'goods']) }, calibration: await calibration() };
+    return { concept: { id: L.c.id, name: L.c.name, category: L.c.category, productId: L.c.product_id || null }, engineered: ENGINEERED.includes(L.c.category), spec: L.spec, saved: L.saved, start: L.start, hasPicture: Boolean(L.c.has_image), composing: [...composing.values()].find(j => j.conceptId === L.c.id && j.status === 'running')?.id || null, credits: req.lab?.access?.credits ? { engineer: CREDITS.engineer, adjust: CREDITS.adjust, view: CREDITS.view, redraw: CREDITS.redraw } : null, updatedAt: L.updatedAt, options, eng: { ...read(E), calibrated: calibrated(E, (await calibration())[E.spec.kind === 'electronics' ? 'electronics' : 'goods']) }, calibration: await calibration() };
   });
   app.put('/v1/lab/concepts/:id/assembly', { preHandler: pre, bodyLimit: 2_000_000 }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
@@ -82,27 +89,84 @@ export function registerLabAssemblyRoutes(app, d) {
     s.name = c.name; if (AGES[b.age]) s.age = b.age; else if (c.category === 'toys') s.age = '3+';
     const spec = await save(c, s, actorOf(req)); return { ok: true, spec, eng: read(engineer(spec)) };
   });
-  // ---- designed from the concept (src/lab-assembly-compose.js), for a product no starting point fits: Claude lays out the parts in the
-  // engine's terms, the checks' problems go back to be fixed, and the result is saved like a start. ASSEMBLY_COMPOSE_FIXTURE (a list of
+  // ---- designed from the client's own concept or drawing (src/lab-assembly-compose.js): Claude lays out the parts in the engine's terms, sees
+  // what it made beside the picture, and puts right what differs and what the checks find. It takes minutes, so it runs in the background, the
+  // page draws the product as its parts arrive, and the result is saved like a start, whether or not the page is still open. ASSEMBLY_COMPOSE_FIXTURE (a list of
   // answers, one per call) stands in for Claude in tests; ENGINEERING_COMPOSE_DAILY (30) caps a day's.
-  const composed = { day: '', n: 0 };
-  const composeAsk = () => {
-    if (env.AI_FIXTURE || !env.ANTHROPIC_API_KEY) { let list = null; try { const f = String(env.ASSEMBLY_COMPOSE_FIXTURE || '').trim(); list = f ? JSON.parse(f.startsWith('[') ? f : readFileSync(f, 'utf8')) : null; } catch { list = null; } if (!Array.isArray(list) || !list.length) return null; let i = 0; return async () => list[Math.min(i++, list.length - 1)]; }
-    return (system, content, schema) => timed('anthropic', () => askImpl(system, content, schema, { maxTokens: 12000 }));
+  const composed = { day: '', n: 0 }, composing = new Map();
+  const composeAsk = onUsage => {
+    if (env.AI_FIXTURE || !env.ANTHROPIC_API_KEY) { let list = null; try { const f = String(env.ASSEMBLY_COMPOSE_FIXTURE || '').trim(); list = f ? JSON.parse(f.startsWith('[') ? f : readFileSync(f, 'utf8')) : null; } catch { list = null; } if (!Array.isArray(list) || !list.length) return null; let i = 0;
+      return async (system, content, { onText } = {}) => { const a = list[Math.min(i++, list.length - 1)], text = JSON.stringify(a), wait = Number(env.AI_FIXTURE_DELAY_MS) || 0; if (wait && onText) for (const k of [.3, .6, .9]) { await new Promise(res => setTimeout(res, wait)); onText(text.slice(0, Math.round(text.length * k))); } return a; }; }
+    const stream = d.composeImpl || askStreaming({ onUsage }); return (...a) => timed('anthropic', () => stream(...a));
   };
-  app.post('/v1/lab/concepts/:id/assembly/compose', { preHandler: pre }, async (req, reply) => {
+  // what each run going was charged: given back when it fails, when the picture is not a product, and when the service restarts under it
+  const starting = new Set(), owed = new Map(), giveBack = async id => { const labCharges = owed.get(id); owed.delete(id); if (labCharges?.length && d.lab?.refund) await d.lab.refund({ labCharges }).catch(e => log.warn?.({ err: e.message }, 'assembly compose: the charge could not be given back')); };
+  app.addHook?.('onClose', async () => { await Promise.all([...owed.keys()].map(giveBack)); });
+  const COMPOSE_MS = Number(env.ENGINEERING_COMPOSE_MS) || 9 * 60e3; // no new round starts after this
+  app.post('/v1/lab/concepts/:id/assembly/compose', { preHandler: pre, bodyLimit: 2_000_000 }, async (req, reply) => {
     const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
-    const ask = composeAsk();
+    const going = [...composing.values()].find(j => j.conceptId === c.id && j.status === 'running'); if (going) return reply.code(202).send({ id: going.id, already: true });
+    let cents = 0, looks = 0; const ask = composeAsk(u => { cents += usageCents(u); looks++; });
     if (!ask) return bad(reply, 'Designing from the concept needs Claude connected', 503);
-    const today = new Date().toISOString().slice(0, 10); if (composed.day !== today) Object.assign(composed, { day: today, n: 0 });
-    if (composed.n >= (Number(env.ENGINEERING_COMPOSE_DAILY) || 30)) return bad(reply, 'Today\'s designs from concepts are used: start from a kind of product instead, or try tomorrow', 429); composed.n++;
-    const photo = (await pool.query('select image from lab_concepts where id=$1', [c.id])).rows[0]?.image || null, b = req.body || {};
-    let out; try { out = await composeAssembly({ concept: { name: c.name, category: c.category, description: c.spec?.description, twist: c.twist, size: [b.w, b.d, b.h].some(Number) ? `about ${[b.w, b.d, b.h].map(v => Number(v) || '?').join(' × ')} mm` : '' }, photo, ask }); }
-    catch (e) { log.warn?.({ err: e.message }, 'assembly compose failed'); return bad(reply, 'The design could not be made: try again', 502); }
-    if (out.status === 'not-a-product') return bad(reply, out.why);
-    const s = out.spec; s.name = c.name; if (c.category === 'toys' && !s.age) s.age = '3+';
-    const spec = await save(c, s, actorOf(req));
-    return { ok: true, spec, eng: read(engineer(spec)), compose: { status: out.status, rounds: out.rounds, why: out.why } };
+    // a room on a plan is limited by its credits; our own work and the rooms with no credits share a number a day
+    const byCredits = Boolean(req.lab?.access?.credits), today = new Date().toISOString().slice(0, 10); if (composed.day !== today) Object.assign(composed, { day: today, n: 0 });
+    if (!byCredits && composed.n >= (Number(env.ENGINEERING_COMPOSE_DAILY) || 30)) return bad(reply, 'Today\'s designs from concepts are used: start from the library instead, or try tomorrow', 429);
+    const change = String(req.body?.change || '').trim().slice(0, 1200);
+    if (starting.has(c.id)) return bad(reply, 'This is being started already', 409); starting.add(c.id); try { // one press, one charge
+    if (d.lab?.charge) try { await d.lab.charge(req, { kind: change ? 'adjust' : 'engineer', conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
+    if (!byCredits) composed.n++;
+    const photo = (await pool.query('select image from lab_concepts where id=$1', [c.id])).rows[0]?.image || null, b = req.body || {}, who = actorOf(req);
+    const id = createHash('sha1').update(`${c.id}${Date.now()}${Math.random()}`).digest('hex').slice(0, 16), job = { id, conceptId: c.id, status: 'running', step: 'reading', n: 1, names: [], parts: null, v: 0, bad: null, match: null, picture: Boolean(photo), started: Date.now() };
+    owed.set(id, [...(req.labCharges || [])]);
+    for (const [k, j] of composing) if (j.status !== 'running' && Date.now() - j.started > 1800e3) composing.delete(k);
+    composing.set(id, job);
+    // a change asked for in words starts from the assembly there is
+    const from = change ? (b.spec && Array.isArray(b.spec.parts) && b.spec.parts.length ? cleanAssembly({ ...b.spec, name: c.name }) : (await load(c.id)).spec) : null; if (change) Object.assign(job, { change: true, step: 'refining' });
+    composeAssembly({ from, change, ...(change ? { rounds: 3 } : {}), concept: { name: c.name, category: c.category, description: c.spec?.scratch || /^From an uploaded sketch/.test(c.spec?.description || '') ? '' : c.spec?.description, twist: c.twist, notes: String(b.notes || '').slice(0, 600), size: [b.w, b.d, b.h].some(Number) ? `about ${[b.w, b.d, b.h].map(v => Number(v) || '?').join(' × ')} mm` : '' }, photo, ask, until: Date.now() + COMPOSE_MS,
+      onStep: st => { Object.assign(job, { step: st.step, n: st.n }); if (st.names) job.names = st.names.slice(-60); if (st.bad != null) job.bad = st.bad; if (st.match != null) job.match = st.match; if (st.parts) { job.parts = st.parts; job.v++; } } })
+      .then(async out => {
+        if (out.status === 'not-a-product') { await giveBack(id); return Object.assign(job, { status: 'failed', error: out.why || 'The picture does not show a product made of parts' }); }
+        const s = out.spec; if (c.category === 'toys' && !s.age) s.age = '3+';
+        const spec = await save(c, s, who); owed.delete(id); Object.assign(job, { status: 'done', spec, parts: null, match: out.match, compose: { status: out.status, rounds: out.rounds, why: out.why, read: out.read, match: out.match } });
+        log.info?.({ concept: c.id, parts: spec.parts.length, rounds: out.rounds.length, match: out.match, open: out.eng.checks.filter(x => x.level === 'bad').length, ms: Date.now() - job.started, looks, cents: Math.round(cents), change: Boolean(change) }, 'assembly composed');
+      })
+      .catch(async e => { await giveBack(id); log.warn?.({ err: e.message, ms: Date.now() - job.started, looks, cents: Math.round(cents) }, `assembly compose failed: ${String(e.message).slice(0, 200)}`); Object.assign(job, { status: 'failed', error: 'It could not be finished this time. Try again; nothing you had was changed.' }); });
+    return reply.code(202).send({ id });
+    } finally { starting.delete(c.id); }
+  });
+  app.get('/v1/lab/concepts/:id/assembly/compose/:job', { preHandler: pre }, async (req, reply) => {
+    const j = composing.get(String(req.params.job)); if (!j || j.conceptId !== req.params.id) return bad(reply, 'That run was interrupted: start it again', 404);
+    const { spec, parts, conceptId: _, ...rest } = j; return { ...rest, ms: Date.now() - j.started, ...(parts && Number(req.query?.v) !== j.v ? { parts } : {}), ...(spec ? { spec, eng: read(engineer(spec)) } : {}) };
+  });
+  // ---- the engineered product as a photograph: the 3D view, exactly as designed, given real materials and light. ChatGPT's image model keeps a
+  // design most faithfully (tried on ours, side by side), Google's Nano Banana 3 next; whichever is connected and answers. It costs what an
+  // on-model view does. Nothing changes until the page puts it on the concept (the Studio's apply, which keeps the picture there was).
+  const photos = new Map(), imageCfg = d.imageCfg || (() => imageConfig(env)), draw = d.photoDraw || pictureBy;
+  app.post('/v1/lab/concepts/:id/assembly/photo', { preHandler: pre, bodyLimit: 24_000_000 }, async (req, reply) => {
+    const c = await concept(req.params.id); if (!c) return bad(reply, 'Not found', 404);
+    const m = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(String(req.body?.image || '')); if (!m) return bad(reply, 'Send the 3D view as a picture');
+    let pic; try { pic = await sharp(Buffer.from(m[1], 'base64')).flatten({ background: '#ffffff' }).resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).png().toBuffer(); } catch { return bad(reply, 'The picture could not be read'); }
+    const cfg = imageCfg(); if (!cfg.configured) return bad(reply, 'No image model is connected', 503);
+    if ([...photos.values()].some(j => j.conceptId === c.id && j.status === 'running')) return bad(reply, 'A photograph of this is already being made', 409);
+    if (d.lab?.charge) try { await d.lab.charge(req, { kind: 'view', units: 1, conceptId: c.id }); } catch (e) { return bad(reply, e.message, e.status || 500, e.meter ? { code: e.code, meter: e.meter } : {}); }
+    const charges = [...(req.labCharges || [])], spec = (await load(c.id))?.spec, made = (spec?.parts || []).filter(p => !p.elec && p.shape !== 'pcb' && !/screw/i.test(p.name)).slice(0, 14).map(p => `${p.name.toLowerCase()} (${p.resin === 'bought in' ? 'bought in' : p.resin}${p.finish && p.finish !== 'none' ? `, ${p.finish}` : ''}, ${p.colour})`).join('; ');
+    const prompt = `The attached picture is our 3D design of a product${c.name ? `, "${String(c.name).slice(0, 60)}"` : ''}. Turn it into a photorealistic studio photograph of the real, finished product. Keep the design exactly: the same shape, proportions, parts, buttons, colours, seams, markings and angle. Add nothing and leave nothing out; only give it real materials, light and fine texture. ${made ? `What it is made of: ${made}. ` : ''}Premium product photography, soft key light, plain light-grey seamless background, a soft shadow under it, the whole product in frame. No added text, no logos that are not in the picture, no hands.`.slice(0, 3000);
+    const id = createHash('sha1').update(`${c.id}photo${Date.now()}${Math.random()}`).digest('hex').slice(0, 16), job = { id, conceptId: c.id, status: 'running', started: Date.now() };
+    while (photos.size > 40) photos.delete(photos.keys().next().value); photos.set(id, job);
+    const engines = cfg.provider === 'fixture' ? [async () => sharp(pic).modulate({ brightness: 1.04 }).jpeg({ quality: 88 }).toBuffer()] : [...(cfg.provider === 'openai' || cfg.openai ? [() => draw({ by: 'openai', model: cfg.model, prompt, images: [pic] }, cfg)] : []), ...(cfg.google?.configured ? [() => draw({ by: 'google', model: NANO_BANANA_3, prompt, images: [pic] }, cfg)] : [])];
+    (async () => { let err = null; for (const go of engines) try { return await go(); } catch (e) { err = e; log.warn?.({ err: e.message }, 'engineering photograph: one image model could not draw it'); } throw err || new Error('No image model is connected'); })()
+      .then(async out => Object.assign(job, { status: 'done', image: `data:image/jpeg;base64,${(await sharp(out).flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer()).toString('base64')}` }))
+      .catch(async () => { if (d.lab?.refund) await d.lab.refund({ labCharges: charges }).catch(() => {}); Object.assign(job, { status: 'failed', error: 'The photograph could not be made this time: try again' }); });
+    return reply.code(202).send({ id });
+  });
+  app.get('/v1/lab/concepts/:id/assembly/photo/:job', { preHandler: pre }, async (req, reply) => {
+    const j = photos.get(String(req.params.job)); if (!j || j.conceptId !== req.params.id) return bad(reply, 'That picture is no longer kept: make it again', 404);
+    const { conceptId: _, ...rest } = j; return { ...rest, ms: Date.now() - j.started };
+  });
+  // the library's pictures (scripts/assembly-pictures.mjs), for the cards a product is picked from here, in the recipe and in the sketch pack
+  app.get('/lab/assembly-pictures/:file', async (req, reply) => {
+    const m = /^([a-z]{2,24})\.webp$/.exec(String(req.params.file)); if (!m || !ARCHES[m[1]]) return bad(reply, 'Not found', 404);
+    try { return reply.header('cache-control', 'public, max-age=86400').type('image/webp').send(readFileSync(new URL(`./assembly-pictures/${m[1]}.webp`, import.meta.url))); } catch { return bad(reply, 'Not found', 404); }
   });
   // the picture read once per picture (it does not change), then kept; ASSEMBLY_READ_FIXTURE stands in for the model in tests
   const reads = new Map();

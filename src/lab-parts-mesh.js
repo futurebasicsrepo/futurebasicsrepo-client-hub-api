@@ -3,12 +3,12 @@
 //   realMeshes(spec, { t }) → (a part that opens as the view pulls apart, a CD tray, is opened by t) { [part id]: [{ tri: Float32Array (x,y,z × 3 per triangle, mm, about the part's centre), colour: '#rrggbb' }] }
 //   isoPicture(spec, { t, real }) → { href: a PNG data URL, box } for drawingSvg: the parts pulled apart by t, seen as the drawing sees
 //     them, rendered with a depth buffer (so detail that pokes through another part is hidden properly), lit, with ink lines where one
-//     part meets another or the surface steps away, on a clear ground; the cables (harnessOf) run between their parts as in the page
+//     part meets another or the surface steps away (view: [x, y, z], the way from the product to the eye, for another view than the isometric), on a clear ground; the cables (harnessOf) run between their parts as in the page
 // Decals (printed labels and key symbols: transparent planes laid on a surface) carry no shape and are left out.
 import * as THREE from 'three';
 import { makeKit } from './lab-parts3d.js';
 import sharp from 'sharp';
-import { faceOfPart, compsOnBoard, frontOf, explodeOffsets, isoOf, isoDepth, harnessOf, cablePath, CABLE_INK } from './lab-assembly.js';
+import { faceOfPart, compsOnBoard, frontOf, explodeOffsets, isoOf as ISO, isoDepth as ISO_DEPTH, harnessOf, cablePath, CABLE_INK } from './lab-assembly.js';
 
 // a part's colour: its material's, tinted by the ground of its texture where it has one (the board's green, a chip's black)
 const hex = m => { const c = new THREE.Color(m?.color ?? '#8a8d90'), ink = m?.map?.userData?.ink; if (ink) c.multiply(new THREE.Color(ink)); return '#' + c.getHexString(THREE.SRGBColorSpace); };
@@ -38,11 +38,13 @@ export function realMeshes(s, { name = '', t = 0 } = {}) {
 // ---- the drawing's picture ------------------------------------------------------------------------------------------------------------------------
 const L1 = [-.45, -.35, .82], L2 = [.6, .7, .25], rgbOf = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const unit = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); }, A = unit(L1), B = unit(L2);
+const eyeOf = v => { const e = unit(v), r = Math.abs(e[2]) > .99 ? [1, 0, 0] : unit([-e[1], e[0], 0]), up = [e[1] * r[2] - e[2] * r[1], e[2] * r[0] - e[0] * r[2], e[0] * r[1] - e[1] * r[0]], on = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; return [w => [on(w, r), -on(w, up)], w => on(w, e)]; };
 // fit: the picture's size on the drawing in px (drawingSvg's area is about 520 × 530); it renders at 4× that and keeps 2× for print
-export async function isoPicture(s, { t = 1, real = null, fit = [520, 530] } = {}) {
+export async function isoPicture(s, { t = 1, real = null, fit = [520, 530], view = null, cables = true } = {}) {
+  const [isoOf, isoDepth] = view ? eyeOf(view) : [ISO, ISO_DEPTH];
   real ||= realMeshes(s, { t }); const off = explodeOffsets(s, t), tris = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const zero = [0, 0, 0], runs = harnessOf(s).map(c => { const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cablePath(s, c, off).map(q => new THREE.Vector3(...q))), 48, c.kind === 'mains' ? 2.2 : c.kind === 'ribbon' ? 1.1 : 1.3, c.kind === 'ribbon' ? 2 : 8, false); return { id: c.id, list: [{ tri: trianglesOf(new THREE.Mesh(g), new THREE.Matrix4()), colour: CABLE_INK[c.kind] || '#888888' }] }; });
+  const zero = [0, 0, 0], runs = (cables ? harnessOf(s) : []).map(c => { const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cablePath(s, c, off).map(q => new THREE.Vector3(...q))), 48, c.kind === 'mains' ? 2.2 : c.kind === 'ribbon' ? 1.1 : 1.3, c.kind === 'ribbon' ? 2 : 8, false); return { id: c.id, list: [{ tri: trianglesOf(new THREE.Mesh(g), new THREE.Matrix4()), colour: CABLE_INK[c.kind] || '#888888' }] }; });
   [...s.parts, ...runs].forEach((p, pi) => { const at = p.at ? p.at.map((v, k) => v + off[p.id][k]) : zero; for (const m of (p.list || real[p.id] || [])) { const c = rgbOf(m.colour), q = m.tri;
     for (let i = 0; i < q.length; i += 9) { const a = [q[i] + at[0], q[i + 1] + at[1], q[i + 2] + at[2]], b = [q[i + 3] + at[0], q[i + 4] + at[1], q[i + 5] + at[2]], d = [q[i + 6] + at[0], q[i + 7] + at[1], q[i + 8] + at[2]];
       const u = b.map((v, k) => v - a[k]), v = d.map((x, k) => x - a[k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n); if (l < 1e-12) continue;

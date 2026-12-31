@@ -363,14 +363,18 @@ const ID = /^[a-z0-9-]{1,32}$/, WAYS = ['+x', '-x', '+y', '-y', '+z', '-z'];
 // what is put on a part's surface once it is made: the symbols on its buttons, a logo, a port's label, a scale, a light that shows through.
 //   face: the side it is on; at: [right, up] in mm from the middle of that side, as someone facing it sees it; h: its height in mm (a dot's or a
 //   ring's diameter; for a line or a bar how thick it is, w how long); spot: which piece, for a part with more than one (0 is the first)
+//   a grille is a field of small round sound openings, w wide and h high (round: within a circle)
+//   a path is a line through points (a waveform on a display, a drawn emblem): pts [[right, up], …] in mm from its own `at`, w how thick
 //   how: printed on, marked by laser, cut or moulded in, or lit from behind. A logo is the product's own name: nothing is drawn until it has one
-export const MARKS = ['logo', 'text', 'icon', 'dot', 'ring', 'line', 'bar', 'ticks'], MARK_HOWS = { print: 'pad print', laser: 'laser marked', engraved: 'engraved', moulded: 'moulded in', lit: 'lit from behind' };
+export const MARKS = ['logo', 'text', 'icon', 'dot', 'ring', 'line', 'bar', 'ticks', 'grille', 'path'], MARK_HOWS = { print: 'pad print', laser: 'laser marked', engraved: 'engraved', moulded: 'moulded in', lit: 'lit from behind' };
 export const MARK_ICONS = ['power', 'play', 'pause', 'stop', 'next', 'prev', 'eject', 'record', 'plus', 'minus', 'micoff', 'link', 'charge', 'sun', 'headphones', 'speaker', 'dot', 'up', 'down', 'left', 'right', 'menu', 'source', 'home', 'snooze'];
 function cleanMark(m) {
   if (!m || !MARKS.includes(m.kind) || !WAYS.includes(m.face)) return null;
   const o = { kind: m.kind, face: m.face, at: [0, 1].map(k => r2(num(m.at?.[k], -2000, 2000, 0))), h: r2(num(m.h, .2, 400, 3)), how: MARK_HOWS[m.how] ? m.how : 'print', colour: /^#[0-9a-f]{6}$/i.test(m.colour || '') ? m.colour.toLowerCase() : '#f2f1ed' };
   if (m.kind === 'icon') { if (!MARK_ICONS.includes(m.icon)) return null; o.icon = m.icon; }
   if (m.kind === 'text') { o.text = clip(m.text, 60); if (!o.text) return null; }
+  if (m.kind === 'grille') { o.how = 'moulded'; o.colour = /^#[0-9a-f]{6}$/i.test(m.colour || '') ? o.colour : '#141517'; if (m.round) o.round = true; o.w = r2(num(m.w, 2, 2000, o.h)); }
+  if (m.kind === 'path') { o.pts = (Array.isArray(m.pts) ? m.pts : []).slice(0, 80).map(q => [0, 1].map(k => r2(num(q?.[k], -1000, 1000, 0)))); if (o.pts.length < 2) return null; o.w = r2(num(m.w, .1, 50, .5)); if (m.closed) o.closed = true; if (m.fill) o.fill = true; delete o.h; }
   if (['line', 'bar', 'ring'].includes(m.kind)) o.w = r2(num(m.w, .1, 2000, m.kind === 'ring' ? .5 : 10));
   if (m.kind === 'logo' && Number(m.w) > 0) o.w = r2(num(m.w, 1, 2000, 40)); // the most room it may take
   if (m.kind === 'ticks') { o.n = Math.round(num(m.n, 2, 120, 11)); o.from = r1(num(m.from, -360, 360, -135)); o.to = r1(num(m.to, -360, 360, 135)); o.w = r2(num(m.w, .2, 60, 1.5)); if (m.flat) o.flat = true; if (m.even) o.even = true; }
@@ -380,7 +384,7 @@ function cleanMark(m) {
   return o;
 }
 // what a part's marks are, for the parts list, and what they add to its price: a pad-print pass for each colour on each side, a laser pass for each side
-export function marksText(p) { const by = new Map(); for (const m of p.marks || []) { const k = MARK_HOWS[m.how]; (by.get(k) || by.set(k, new Set()).get(k)).add(m.kind === 'text' ? `"${m.text}"` : m.kind === 'logo' ? 'logo' : m.kind === 'icon' ? `${m.icon} symbol` : m.kind === 'ticks' ? 'scale' : m.kind === 'dot' ? (m.how === 'lit' ? 'indicator' : 'dot') : 'lines'); } return [...by].map(([k, v]) => `${k}: ${[...v].join(', ')}`).join('; '); }
+export function marksText(p) { const by = new Map(); for (const m of p.marks || []) { const k = MARK_HOWS[m.how]; (by.get(k) || by.set(k, new Set()).get(k)).add(m.kind === 'text' ? `"${m.text}"` : m.kind === 'logo' ? 'logo' : m.kind === 'icon' ? `${m.icon} symbol` : m.kind === 'ticks' ? 'scale' : m.kind === 'dot' ? (m.how === 'lit' ? 'indicator' : 'dot') : m.kind === 'grille' ? 'sound openings' : 'lines'); } return [...by].map(([k, v]) => `${k}: ${[...v].join(', ')}`).join('; '); }
 const marksCost = p => { const seen = new Set((p.marks || []).filter(m => m.how === 'print' || m.how === 'laser').map(m => `${m.how}${m.face}${m.how === 'print' ? m.colour : ''}`)); return [...seen].reduce((t, k) => t + (k[0] === 'p' ? .03 : .04), 0); };
 export function cleanPart(q = {}, i = 0) {
   const shape = SHAPES[q.shape] ? q.shape : 'box', resin = RESINS[q.resin] ? q.resin : 'ABS', process = PROCESSES[q.process] ? q.process : resin === 'bought in' ? 'bought in' : 'injection moulding';

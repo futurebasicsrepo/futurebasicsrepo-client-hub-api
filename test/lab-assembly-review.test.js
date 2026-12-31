@@ -49,9 +49,9 @@ test('what the judges read: the parts with materials and the engine\'s open chec
 });
 
 test('designed from the concept: laid out in the engine\'s terms, the checks\' problems sent back and fixed', async () => {
-  const { composeAssembly, COMPOSE_SCHEMA } = await import('../src/lab-assembly-compose.js'), { readFileSync } = await import('node:fs');
+  const { composeAssembly, COMPOSE_SYSTEM } = await import('../src/lab-assembly-compose.js'), { readFileSync } = await import('node:fs');
   const answers = JSON.parse(readFileSync(new URL('../scripts/journeys/fixtures/assembly-compose.json', import.meta.url), 'utf8')), seen = [];
-  let i = 0; const ask = async (system, content, schema) => { seen.push(content.at(-1).text); assert.equal(schema, COMPOSE_SCHEMA); return answers[i++]; };
+  let i = 0; const ask = async (system, content) => { seen.push(content.at(-1).text); assert.equal(system, COMPOSE_SYSTEM); return answers[i++]; };
   const r = await composeAssembly({ concept: { name: 'Bike front light', category: 'electronics', description: 'A USB-C rechargeable front light' }, ask });
   assert.equal(r.status, 'clear'); assert.equal(r.rounds.length, 2); assert.match(r.rounds[0].bad[0], /too thin/); assert.deepEqual(r.rounds[1].bad, []);
   assert.match(seen[1], /The engine found these problems:\n- Body: a 0\.6 mm wall/); assert.equal(r.spec.arch, 'custom'); assert.equal(r.spec.kind, 'electronics');
@@ -59,7 +59,7 @@ test('designed from the concept: laid out in the engine\'s terms, the checks\' p
   assert.equal((await composeAssembly({ concept: { name: 'A poem' }, ask: async () => ({ product: false, kind: 'goods', parts: [], why: 'Not a physical product' }) })).status, 'not-a-product');
   // a repair that makes it worse is not taken
   let k = 0; const worse = await composeAssembly({ concept: { name: 'x' }, ask: async () => (k++ === 0 ? answers[0] : { ...answers[0], parts: answers[0].parts.map(p => (p.id === 'top' ? { ...p, wall: .4 } : p)) }) });
-  assert.equal(worse.status, 'needs-work'); assert.equal(worse.rounds.length, 1);
+  assert.equal(worse.status, 'needs-work'); assert.notEqual(worse.spec.parts.find(p => p.id === 'top').wall, .4, 'the better one is kept');
 });
 
 test('a designed product\'s cell is priced from its capacity, not left free', async () => {
@@ -83,4 +83,46 @@ test('the engine flags an electronic product with nothing to power it', () => {
   const s = archetype('handheld'), cut = { ...s, parts: s.parts.filter(p => !(p.elec && (['battery', 'aa', 'li18650', 'psu', 'usbc', 'dcjack'].includes(p.elec.kind)))) };
   const E = engineer(cleanAssembly(cut)); assert.ok(E.checks.some(c => c.level === 'bad' && /No power source/.test(c.text)), E.checks.filter(c => c.level === 'bad').map(c => c.text));
   assert.ok(!engineer(s).checks.some(c => /No power source/.test(c.text)), 'the starting point has its power');
+});
+
+test('a client\'s own product: changes are laid over the parts there are, what they ask for in words is made, and the best one seen is kept', async () => {
+  const { composeAssembly, applyChanges, partOf } = await import('../src/lab-assembly-compose.js');
+  const raw = [{ id: 'a', name: 'Body', shape: 'cup', size: [60, 60, 40], at: [0, 0, 20], wall: 2, open: '+' }, { id: 'b', name: 'Lid', shape: 'cyl', size: [60, 60, 4], at: [0, 0, 42] }];
+  const next = applyChanges(raw, { parts: [{ id: 'b', colour: '#ff0000', wall: null }, { id: 'c', name: 'Foot', shape: 'ring', size: [50, 50, 2], at: [0, 0, -1], wall: 3 }, { id: 'ghost', colour: '#000000' }], drop: ['a'] });
+  assert.deepEqual(next.map(p => p.id), ['b', 'c'], 'one dropped, one added, and a change to a part that is not there is nothing'); assert.equal(next[0].colour, '#ff0000'); assert.deepEqual(next[0].size, [60, 60, 4], 'what was not mentioned stays');
+  // a turned outline is written with its corners' radii; a curve is made on a solid whatever shape was said
+  const dome = partOf({ id: 'd', shape: 'cup', form: { kind: 'turn', axis: 'z', pts: [[0, 0], [20, 0, 4], [20, 10, 6], [0, 10]] } }); assert.equal(dome.shape, 'cyl'); assert.ok(dome.form.pts.length > 12 && dome.form.pts.every(q => q.length === 2), 'corners rounded into points');
+  const s = archetype('tumbler', {}), seen = []; let k = 0;
+  const out = await composeAssembly({ concept: { name: 'Tumbler' }, from: s, change: 'make the lid orange', views: async () => null, ask: async (_, c) => { seen.push(c.map(x => x.text || '').join('\n')); return k++ ? { match: 95, parts: [], drop: [] } : { match: 10, parts: [{ id: 'lid', colour: '#ff7a1a' }], drop: [] }; } });
+  assert.equal(out.spec.parts.find(p => p.id === 'lid').colour, '#ff7a1a'); assert.equal(out.spec.parts.length, s.parts.length, 'the rest is as it was'); assert.equal(out.status, 'clear'); assert.match(seen[0], /The client has this product and asks for a change: "make the lid orange"/); assert.match(seen[1], /It should show now/); assert.equal(out.match, 95);
+  await assert.rejects(composeAssembly({ concept: {}, from: s, change: 'x', views: async () => null, ask: async () => { throw new Error('busy'); } }), /busy/, 'a change that could not be made is said, not passed off as done');
+});
+
+test('the answer is read as it arrives, and one part written badly does not lose the rest', async () => {
+  const { partsSoFar, readAnswer } = await import('../src/lab-assembly-compose.js');
+  const t = '{"product":true,"kind":"electronics","read":"a {curly} \\"thing\\"","parts":[\n{"id":"a","name":"Body","marks":[{"kind":"dot"}]},\n{"id":"b","name":"Lid"},\n{"id":"c","na';
+  assert.deepEqual(partsSoFar(t).map(p => p.id), ['a', 'b'], 'only whole parts'); assert.deepEqual(partsSoFar('{"product":true'), []);
+  const bad = readAnswer('Here it is:\n{"product":true,"kind":"goods","why":"Two halves.","parts":[{"id":"a"},{"id":"b"},{"id":"c" "name":1},{"id":"d"}]}'); assert.deepEqual(bad.parts.map(p => p.id), ['a', 'b', 'd']); assert.equal(bad.kind, 'goods'); assert.equal(bad.why, 'Two halves.');
+  assert.throws(() => readAnswer('I cannot do that'), /no layout/);
+});
+
+test('the library is the example it learns detail from: written out short, it comes back the same product with nothing to fix', async () => {
+  const { exampleFor, plainPart, partOf } = await import('../src/lab-assembly-compose.js'), { cleanAssembly, ARCHES } = await import('../src/lab-assembly.js'), { existsSync } = await import('node:fs');
+  for (const id of ['headphones', 'desk', 'figure', 'lamp']) { const s = archetype(id, {}), back = cleanAssembly({ v: 2, kind: s.kind, parts: JSON.parse(JSON.stringify(s.parts.map(plainPart))).map(partOf) }); assert.equal(back.parts.length, s.parts.length); assert.deepEqual(engineer(back).checks.filter(c => c.level === 'bad'), [], id); }
+  const x = exampleFor({ name: 'Bedside clock', category: 'electronics' }); assert.equal(x.arch, 'desk'); assert.match(x.text, /Do not copy its design/); assert.ok(x.text.length < 24000);
+  for (const id of Object.keys(ARCHES)) if (id !== 'custom') assert.ok(existsSync(new URL(`../src/assembly-pictures/${id}.webp`, import.meta.url)), `${id} has no picture: node scripts/assembly-pictures.mjs ${id}`);
+});
+
+test('what it is shown has every side; a taper runs smoothly through its stops; sound openings and drawn lines are marks', async () => {
+  const { composeViews } = await import('../src/lab-assembly-compose.js'), { framesOf, cleanForm } = await import('../src/lab-forms.js'), { cleanPart } = await import('../src/lab-assembly.js'), sharp = (await import('sharp')).default;
+  const v = await composeViews(archetype('tumbler', {})), m = await sharp(v.buf).metadata(); assert.ok(m.width > m.height && /from behind/.test(v.words) && /underneath/.test(v.words));
+  const F = framesOf(cleanForm({ kind: 'sweep', path: [[0, 0, 0], [0, 0, 100]], sec: [20, 20], up: [1, 0, 0], taper: [[0, 1, 1], [.25, .8, .8], [.5, .6, .6], [.75, .4, .4], [1, .2, .2]] }), 101), d = F.slice(1).map((f, i) => F[i].kw - f.kw);
+  assert.ok(Math.min(...d.slice(20, 80)) > .5 * Math.max(...d.slice(20, 80)), 'no level step at a stop'); assert.ok(F.every(f => f.kw <= 1.001 && f.kw >= .199), 'and never past them');
+  const p = cleanPart({ id: 'a', shape: 'box', size: [50, 20, 30], at: [0, 0, 0], marks: [{ kind: 'grille', face: '-y', at: [0, 0], w: 20, h: 12 }, { kind: 'path', face: '-y', at: [0, 5], pts: [[0, 0], [3, 2], [6, -1]], w: .4 }, { kind: 'path', face: '-y', at: [0, 0], pts: [[0, 0]] }] });
+  assert.deepEqual(p.marks.map(k => k.kind), ['grille', 'path']); assert.equal(p.marks[0].how, 'moulded');
+});
+
+test('what a client calls it says whether it is engineered or cut from a pattern', async () => {
+  const { whatItIs } = await import('../src/lab-words.js');
+  for (const [t, k] of [['desk microphone', 'electronics'], ['Pocket synth', 'electronics'], ['a small radio in orange', 'electronics'], ['power bank for hiking', 'electronics'], ['coffee grinder', 'home'], ['vinyl figure of a cat', 'toys'], ['robot toy', 'toys'], ['speaker tee', ''], ['phone pouch', ''], ['camera strap', ''], ['light wash denim jacket', ''], ['watch cap', ''], ['a boxy hoodie with a speaker print', ''], ['teddy bear', ''], ['', '']]) assert.equal(whatItIs(t), k, t);
 });

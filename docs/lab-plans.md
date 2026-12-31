@@ -19,14 +19,19 @@ Extra credits: 600 for $10, 1,700 for $25, 3,800 for $50, 8,000 for $100, 22,000
 | Graphic, motif | 40 | 22¢ |
 | Studio change, redraw, sample, a view on a model, a flat drawn from a picture | 30 | 15 to 18¢ |
 | 3D try-on, a footwear last | 100 | 60¢ |
+| A concept or drawing engineered in 3D, every part | 200 | $1.10 at most |
+| A change to an engineered product, asked for in words | 100 | 60¢ at most |
 | Walk, on video | 500 | $3.20 |
 
 `test/lab-plans.test.js` fails if a credit price falls under our cost at the cheapest credit we sell. When a picture model or its price changes, change `COST_CENTS` in `src/lab-plans.js` first.
+
+The picture costs allow for the dearest model that can draw one. Google's Nano Banana 3, which draws first since 31 December 2026, is 3 to 5¢ a picture ([Google's prices](https://aistudio.google.com/docs/pricing)); when Google does not answer, OpenAI draws it at up to 21¢. The engineering costs are worked out from the size of what is sent and answered; each run logs what it really cost (`assembly composed`, `cents`), so check them against a week of runs.
 
 ## The rules
 
 - **Free** opens the Lab to every client room where someone has confirmed their email. No card. Until then the Lab asks them to confirm it.
 - **Credits start again each month** and do not roll over. A yearly plan is paid once and still brings its credits month by month.
+- **Engineering gives its credits back** when it fails, when the picture is not a product, and when the hub restarts in the middle of it. It has no number a day in a room on a plan; our own work shares `ENGINEERING_COMPOSE_DAILY` (30).
 - **A picture that fails gives its credits back.** Two pictures asked for at once cannot both spend the last credits.
 - **A bigger plan starts at once** and Stripe charges the difference. **A smaller plan, or cancelling,** starts when the paid time ends, and can be undone until then. A yearly plan is not turned into a monthly one part way.
 - **A renewal the card refuses** puts the room on Free, with a link to pay; paid, the plan comes back. Bought credits stay. If Stripe does not answer, nobody is locked out.
