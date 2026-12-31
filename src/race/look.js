@@ -126,6 +126,7 @@
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const light = Boolean(o.crowded) && hand(); if (light) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, LIGHT.picture); // three.js scales down whatever is larger as it is sent to the graphics chip
     if (window.FBPictures) window.FBPictures.ready(renderer, o.assets || '');
+    canvas.style.background = '#14110f'; // the edge of a head of hair is let half through (face.js), and where nothing is drawn after it the page shows there: better dark than white
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = th.exposure ?? (night ? 1.25 : 0.78);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
     const scene = new T.Scene();

@@ -2,6 +2,7 @@
 // and one visit never mixes two versions (src/race-routes.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gunzipSync } from 'node:zlib';
 import Fastify from 'fastify';
 import { registerRaceRoutes } from '../src/race-routes.js';
 import { IMMUTABLE_CC } from '../src/page-cache.js';
@@ -27,6 +28,11 @@ test('one copy of three.js to a visit: the add-ons name the one the game loaded'
 test('a film is still handed over in pieces under the build\'s address, and what has not changed is not sent again', async () => {
   const build = /const BUILD = '([0-9a-f]{12})';/.exec((await get('/race/game.js')).body)[1], u = `/race/b/${build}/film/philadelphia-up.mp4`, part = await get(u, { range: 'bytes=0-99' }); assert.equal(part.statusCode, 206); assert.equal(part.rawPayload.length, 100); assert.match(part.headers['content-range'], /^bytes 0-99\//);
   const tag = (await get(`/race/b/${build}/look.js`)).headers.etag; assert.equal((await get(`/race/b/${build}/look.js`, { 'if-none-match': tag })).statusCode, 304);
+});
+
+test('a person is sent packed to a browser that can unpack it, and arrives the same', async () => {
+  const u = '/race/real/crew-lou.glb', whole = await get(u), small = await get(u, { 'accept-encoding': 'gzip, br' }); assert.equal(whole.statusCode, 200); assert.equal(whole.headers['content-encoding'], undefined); assert.match(whole.headers.vary, /accept-encoding/i);
+  assert.equal(small.headers['content-encoding'], 'gzip'); assert.ok(small.rawPayload.length < whole.rawPayload.length * 0.6, `${small.rawPayload.length} of ${whole.rawPayload.length}`); assert.ok(gunzipSync(small.rawPayload).equals(whole.rawPayload));
 });
 
 test("the game's link shows a picture and a title where it is posted", async () => {
