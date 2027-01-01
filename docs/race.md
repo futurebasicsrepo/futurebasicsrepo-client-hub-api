@@ -97,8 +97,8 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
 - **What paint, glass and cloth reflect** is that sky over a street: a ring of building fronts, bright on the side the sun is on and lit at dusk, and
   the road (`street` in `look.js`). It is drawn once, when a run is loaded.
 - **The road**: photographed race-track asphalt with the relief of its stones, concrete pavers each side, lane lines, kerbs in the
-  city's colours, barriers with boards, a catch fence, a start gantry with the city's name and a stand of people. A thin broken line
-  shows the way round and where to slow (green, amber, red).
+  city's colours, barriers with boards and a catch fence. A line of arrows shows the way round and where to slow (green, amber, red). What stands
+  beside the road is in "Beside the track", below.
   The sky, asphalt and pavers are from Poly Haven (CC0), fetched once by `node scripts/race/build-real.mjs <city> --surfaces` into
   `src/race/real/`. Until they arrive, and if they do not, the drawn sky and road are used.
 - **Cars** (`src/race/cars.js`): smooth bodies with glossy paint, dark glass, tyres on rims that turn and steer, brake lights, and a
@@ -110,6 +110,29 @@ The race is drawn with three.js (the copy the Lab uses, served by the hub at `/r
   concrete), shopfronts along the pavement, flat or mansard roofs, windows lit at night.
 - **Camera**: four views from the Cam button: chase, the driver's seat ("From the driver's seat", below), far and hood. The HUD shows a
   rev bar and the gear, and the engine note climbs through seven gears.
+
+### Beside the track
+
+`src/race/trackside.js` puts up what a race has round it. It is all beside a race only; a skate run has none of it but the people.
+
+- **The people** (`fans`): the ten of the street, photographed from every side standing, clapping, cheering, waving and filming (`real/fans.ktx2`, or
+  `fans.webp`; made by `scripts/race/skater/fans.mjs` from the `walk-` models, so make it again after changing one). Each is two triangles turned to
+  the camera, showing the side of them it would see, and their clothes are dyed in the city's colours. They change what they are doing every few
+  seconds, and those the player is passing jump. The same picture draws the people further off in a skate run, as the person `crowd.js` puts there
+  close by. Over four thousand cost about what the 2,600 plain figures before them did.
+- **The grandstand**: eleven rows with stairs, rails, seats in the city's colours and a roof on trusses, nine places in ten taken. `standSpot` in
+  `look.js` finds where it goes.
+- **The gantry** over the start carries five pairs of lights that come on and go out with the race's own (`lights`). A second one stands halfway round.
+- **Screens** (up to three) show the course, the cars on it and the order, drawn again two or three times a second while the player is near.
+- **Marshals**, one about every 380 m, each with a flag and a light panel (`flag`): green for the start, yellow for six seconds after the player hits
+  something hard, the chequer when the first car is home. That is also when paper goes up at the line (`party`).
+- **Boards at 150, 100 and 50 m** before each corner a car must brake hard for (`brakes`, read from the same speeds the guide arrows use).
+- **Tyres** stacked against the wall on the outside of the nine slowest corners (`tyres`). They are 72 cm deep and a car meets them before the wall.
+  Hitting them costs 60% of what the wall does.
+- **Cameras** on towers at the slowest corners, which turn to follow the player; **banners** and **flags** where the crowd is; and **rubber** where the
+  cars brake and where they leave the grid.
+
+Nothing is put where another part of the course or a building is (`room`), and `keep` tells `city.js` to grow no tree and stand no lamp there.
 
 **The look stays; only sharpness gives.** A run is built at a level (`LEVELS` in `look.js`) and keeps it: its light, shadows, glow and
 blur never go part-way through. If frames come too slowly for a few seconds the picture eases a step in sharpness (`STEPS`, about a seventh
@@ -749,7 +772,7 @@ ETC1S), which the chip reads as it is, at an eighth of that (a quarter where the
 A skate run holds about 20 MB less than it did, with sharper pictures. `src/race/pictures.js` loads them with three.js's own loader and lets its
 workers go when nothing has been asked for in 12 seconds.
 
-- **Made by** `scripts/race/ktx/encode.mjs` (the commands are at its top). After making a ground, a tree sheet, a `walk-`, a `crew-` or
+- **Made by** `scripts/race/ktx/encode.mjs` (the commands are at its top). After making a ground, a tree sheet, a `walk-`, a `crew-`, the `fans` or
   `street.glb` again, run it for that one; the test compares sizes. It also mends the people's clothes: scraps of a badge that were not marked
   as cloth to be dyed.
 - **Colours only.** Relief and shine lose too much this way and stay as they were. So do the skater's own pictures, which are drawn on.

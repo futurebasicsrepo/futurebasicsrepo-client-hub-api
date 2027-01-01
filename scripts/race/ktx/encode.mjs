@@ -7,7 +7,7 @@
 // It takes a minute or two for each million dots.
 import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; import sharp from 'sharp';
 const { encodeToKTX2 } = await import(process.env.KTX_FROM ? pathToFileURL(process.env.KTX_FROM + '/node_modules/ktx2-encoder/dist/node/index.js').href : 'ktx2-encoder'); // KTX_FROM: a folder it was installed in instead
-const REAL = new URL('../../../src/race/real/', import.meta.url), PICTURES = [...['philadelphia', 'san-francisco', 'las-vegas', 'paris', 'tokyo', 'hong-kong', 'london', 'california-street'].map(c => c + '-ground'), 'tree-street', 'tree-broad', 'bar-brick', 'bar-wood', 'bar-floor'];
+const REAL = new URL('../../../src/race/real/', import.meta.url), PICTURES = [...['philadelphia', 'san-francisco', 'las-vegas', 'paris', 'tokyo', 'hong-kong', 'london', 'california-street'].map(c => c + '-ground'), 'tree-street', 'tree-broad', 'bar-brick', 'bar-wood', 'bar-floor', 'fans'];
 const imageDecoder = async b => { const { data, info } = await sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: new Uint8Array(data), width: info.width, height: info.height }; };
 export async function encode(bytes, { flip = false, quality = 128 } = {}) {
   const m = await sharp(bytes).metadata(); let s = sharp(bytes).resize(m.width & ~3, m.height & ~3, { fit: 'fill' }); if (flip) s = s.flip(); // whole blocks of 4 by 4
@@ -39,6 +39,6 @@ async function glb(url, tidy = '') {
 }
 const src = (j, t) => { const x = typeof t === 'number' ? j.textures[t] : t; return x.extensions?.EXT_texture_webp?.source ?? x.extensions?.KHR_texture_basisu?.source ?? x.source; };
 const [what, ...only] = process.argv.slice(2), kb = f => Math.round(readFileSync(f).length / 1024) + ' KB', t0 = Date.now(), quiet = console.log; console.log = (...a) => { if (!/^basis_/.test(String(a[0]))) quiet(...a); };
-if (what === 'pictures') for (const name of only.length ? only : PICTURES) { const from = ['jpg', 'webp'].map(x => new URL(`${name}.${x}`, REAL)).find(existsSync), to = new URL(`${name}.ktx2`, REAL); writeFileSync(to, await encode(readFileSync(from), { flip: true, quality: /^(tree|bar)-/.test(name) ? 200 : 128 })); quiet(name, kb(from), '→', kb(to), Math.round((Date.now() - t0) / 1000) + ' s'); }
+if (what === 'pictures') for (const name of only.length ? only : PICTURES) { const from = ['jpg', 'webp'].map(x => new URL(`${name}.${x}`, REAL)).find(existsSync), to = new URL(`${name}.ktx2`, REAL); writeFileSync(to, await encode(readFileSync(from), { flip: true, quality: /^((tree|bar)-|fans)/.test(name) ? 200 : 128 })); quiet(name, kb(from), '→', kb(to), Math.round((Date.now() - t0) / 1000) + ' s'); }
 else if (what === 'people') for (const f of readdirSync(REAL).filter(f => /^((walk|crew)-[a-z]+|street)\.glb$/.test(f) && (!only.length || only.some(w => f === `${w}.glb` || f.endsWith(`-${w}.glb`))))) { const u = new URL(f, REAL), was = kb(u), n = await glb(u, f.startsWith('walk-') ? f.slice(5, -4) : ''); quiet(f, n + ' pictures', was, '→', kb(u), Math.round((Date.now() - t0) / 1000) + ' s'); }
 else quiet('pictures | people');

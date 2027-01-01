@@ -328,8 +328,9 @@
     // an everyday street has a lane of parked cars outside the road the game uses, and its kerb beyond that, standing up from the gutter
     if (o.kerbside) { const PK = HALF + 2.3; for (const s of [-1, 1]) { strip(s * (HALF - 0.05), s * PK, 0.021, tarMat, { color: tarAt, per: 12, order: 3 }); strip(s * PK, s * (PK + 0.16), 0.16, kerbMat, { color: () => kA, order: 5 }); strip(s * PK, s * PK, 0.0, new T.MeshStandardMaterial({ color: 0x8f8c85, roughness: 0.95, side: T.DoubleSide }), { z2: 0.16, order: 5 }); strip(s * (PK - 0.34), s * PK, 0.024, ground({ color: 0x97948c }), { order: 4 }); } }
     else for (const s of [-1, 1]) strip(s * (HALF - 0.9), s * HALF, 0.05, kerbMat, { color: i => (Math.floor(i / 2) % 2 ? kA : kB) });
-    // the racing line: green where it is flat out, through amber to red where a car must brake
-    if (guide) { const G = new T.Color(0x29c46a), Am = new T.Color(0xf4b63f), R = new T.Color(0xe5383b); strip(-0.13, 0.13, 0.06, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: stage.wet ? 0.34 : 0.5, depthWrite: false, side: T.DoubleSide }), { keep: i => i % 2 === 0, color: i => { const t = clamp((guide[i] - 18) / 45, 0, 1); return t > 0.5 ? Am.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(Am, t * 2); }, receive: false }); }
+    // the racing line, in arrows: green where it is flat out, through amber to red where a car must brake
+    if (guide) { const G = new T.Color(0x29c46a), Am = new T.Color(0xf4b63f), R = new T.Color(0xe5383b); const arrow = tex(64, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(w / 2, 20); g.lineTo(w - 5, 36); g.lineTo(w - 5, 45); g.lineTo(w / 2, 29); g.lineTo(5, 45); g.lineTo(5, 36); g.fill(); });
+      strip(-0.34, 0.34, 0.06, new T.MeshBasicMaterial({ map: arrow, vertexColors: true, transparent: true, opacity: stage.wet ? 0.42 : 0.62, depthWrite: false, side: T.DoubleSide }), { per: 2.6, color: i => { const t = clamp((guide[i] - 18) / 45, 0, 1); return t > 0.5 ? Am.clone().lerp(G, (t - 0.5) * 2) : R.clone().lerp(Am, t * 2); }, receive: false }); }
 
     if (o.open) return {};
     // Barriers down both sides: concrete, with an 8 m board every 8 m in the city's colours, by turns the Future Basics wordmark and the race's
@@ -348,18 +349,10 @@
     const fence = new T.MeshBasicMaterial({ map: mesh, transparent: true, opacity: night ? 0.16 : 0.17, depthWrite: false, side: T.DoubleSide });
     for (const s of [-1, 1]) strip(s * (HALF + WALL + 0.1), s * (HALF + WALL + 0.1), 1.15, fence, { z2: 3.4, per: 0.62, order: 12, receive: false });
 
-    // the start: a chequered line, a gantry over it with the city's name, and a stand of people beside it
-    const s0 = P[0], ang = Math.atan2(s0.ty, s0.tx), start = new T.Group(); start.position.set(s0.x, s0.y, 0); start.rotation.z = ang; scene.add(start);
-    const chk = new T.Mesh(new T.PlaneGeometry(2.4, HALF * 2 - 1.8), new T.MeshBasicMaterial({ map: tex(32, 128, (g, w, h) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#f4f4f0' : '#17171a'; g.fillRect(x * 8, y * 8, 8, 8); } }), depthWrite: false })); chk.position.z = 0.07; chk.renderOrder = 7; start.add(chk);
-    const steel = new T.MeshStandardMaterial({ color: 0x2b2e35, roughness: 0.45, metalness: 0.7 }); for (const s of [-1, 1]) { const leg = new T.Mesh(new T.BoxGeometry(0.7, 0.7, 8.4), steel); leg.position.set(0, s * (HALF + WALL - 0.6), 4.2); leg.castShadow = true; start.add(leg); }
-    const beam = new T.Mesh(new T.BoxGeometry(1.1, (HALF + WALL) * 2, 1.9), steel); beam.position.set(0, 0, 8.2); beam.castShadow = true; start.add(beam);
-    const title = tex(1024, 96, (g, w, h) => { g.fillStyle = '#141416'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.font = '700 54px "Space Grotesk",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`CITY CIRCUIT  ·  ${(city && city.name || '').toUpperCase()}`, w / 2, h / 2 + 2, w - 60); g.fillStyle = hex((th.kerb || [0xc1121f])[0]); g.fillRect(0, h - 8, w, 8); });
-    for (const face of [-1, 1]) { const b = new T.Mesh(new T.PlaneGeometry((HALF + WALL) * 2 - 1.4, 1.6), new T.MeshBasicMaterial({ map: title, toneMapped: false })), turn = new T.Group(); b.rotation.x = Math.PI / 2; turn.rotation.z = face * Math.PI / 2; turn.position.set(face * 0.57, 0, 8.2); turn.add(b); start.add(turn); } // stood up, then turned to face along the road, one each way
-    const crowd = tex(256, 64, (g, w, h) => { g.fillStyle = '#3a3d45'; g.fillRect(0, 0, w, h); const cols = ['#e63946', '#f1faee', '#a8dadc', '#457b9d', '#ffd166', '#f4a261', '#2a9d8f', '#ffffff', '#141416', '#c1121f']; for (let y = 0; y < 8; y++) for (let x = 0; x < 64; x++) { g.fillStyle = cols[Math.floor(r() * cols.length)]; g.fillRect(x * 4 + 0.5, y * 8 + 1, 3, 4); g.fillStyle = '#e0b89a'; g.fillRect(x * 4 + 1, y * 8, 2, 2); } });
-    const stand = new T.Group(); for (let i = 0; i < 7; i++) { const st = new T.Mesh(new T.BoxGeometry(46, 1.5, 1.1), new T.MeshStandardMaterial({ color: 0x8d9198, roughness: 0.8 })); st.position.set(0, i * 1.5, 0.55 + i * 1.1); st.castShadow = true; stand.add(st); const pe = new T.Mesh(new T.PlaneGeometry(46, 1.2), new T.MeshBasicMaterial({ map: crowd })); pe.rotation.x = Math.PI / 2; pe.position.set(0, i * 1.5 - 0.72, 1.7 + i * 1.1); stand.add(pe); }
-    const roof = new T.Mesh(new T.BoxGeometry(48, 12.5, 0.3), new T.MeshStandardMaterial({ color: (th.kerb || [0xc1121f])[0], roughness: 0.5 })); roof.position.set(0, 5, 11.4); roof.castShadow = true; stand.add(roof); for (const x of [-23, 23]) { const c = new T.Mesh(new T.BoxGeometry(0.4, 0.4, 11.4), steel); c.position.set(x, 10.6, 5.7); stand.add(c); }
-    const at = standSpot(track, real); if (at) { stand.position.set(at.x, at.y, 0); stand.rotation.z = at.a; stand.scale.x = at.len / 46; scene.add(stand); }
-    return { start };
+    // the start: a chequered line. The gantry over it, the stand of people beside it and the rest of what a race has round it are in trackside.js
+    const s0 = P[0], chk = new T.Mesh(new T.PlaneGeometry(2.4, HALF * 2 - 1.8), new T.MeshBasicMaterial({ map: tex(32, 128, (g, w, h) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#d9d8d2' : '#17171a'; g.fillRect(x * 8, y * 8, 8, 8); } }), depthWrite: false })); chk.position.set(s0.x, s0.y, 0.07); chk.rotation.z = Math.atan2(s0.ty, s0.tx); chk.renderOrder = 7; scene.add(chk);
+    const side = window.FBTrackside && guide ? window.FBTrackside.create(T, stage, track, city, { real, profile: guide, soft: o.soft, at: standSpot(track, real) }) : null;
+    return { side };
   }
 
   window.FBLook = { create, hand, road, LEVELS, STEPS, weigh, standSpot };
