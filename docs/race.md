@@ -729,8 +729,11 @@ In both games:
 - **Where they are set:** `skate.spots` in `scripts/race/cities.mjs`: what is played, metres along the run, which side, how far from the
   middle of the street, who is there and what they say. The city keeps its trees, people, lamps and flags out of them (`FBPitch.holds`). On a
   hill they are level, on a concrete base.
-- **The people** are the skater's own figure in other clothes (`src/race/player.js`): the outfit's one picture dyed for each side's kit,
-  other skin tones, beanies and heights. Every move is worked out as it happens, like the skating.
+- **The people** are the city's own (`story.js`), playing as themselves: the one whose place it is plays beside the player, and the others
+  (with their own faces, hair, builds and heights) fill the other places, the other side first. Two against two that is everybody; in the cage
+  the last place, the other side's goal, is the skater's own figure in other clothes (`cast6` in `pitch.js`, `who` in `court.js`; `game.js`
+  hands each place everybody the city has). They are already loaded for the run, so it costs no more memory. Each side's kit is the outfit's
+  one picture dyed. Every move is worked out as it happens, like the skating (`src/race/player.js`).
 - **Adding a game:** a rules file with no browser in it (`newMatch`, `step`, `worth`), a picture with the same face as `pitch.js` and
   `court.js` (`build` → `people`, `idle`, `match`; `size`, `name`, `tell`), and a line in `KINDS` in `startSkate` in `game.js`.
 
@@ -742,6 +745,10 @@ In both games:
   **Pass** to whoever the stick points at. Without it, **Tackle** slides in, and **Call** asks a teammate for the ball. The stick follows the
   screen: on an upright phone the player attacks up the screen, on a wide one from left to right. A ring shows who a pass would go to.
 - **More to do:** **Turn** takes the ball past a man; Shoot held as a pass arrives strikes it first time.
+- **In goal:** whoever is minding a goal goes for a shot a moment before it reaches them: out to one side it is a dive, their whole length
+  with both hands to the ball, down on their side and up again; for a high one they go up as well as across; straight at them they set
+  themselves and take it. It is only how they look (`going` in `soccer.js` notes where the ball will pass and how high, `FBPitch.dive` poses
+  them): what is saved is decided exactly as before, so the match is no different for it.
 - **What it is worth:** 1,000 points a goal and 5,000 for winning.
 - **How hard it is:** the side that is behind tries a little harder. A test plays whole matches: two automatic sides win about half each,
   a player who stands still nearly always loses, and one who runs at goal and shoots for the corners nearly always wins.
