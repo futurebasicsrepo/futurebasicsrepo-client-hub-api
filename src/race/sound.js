@@ -15,6 +15,7 @@
   // deep: the lowpass with the throttle shut and open; grit: how far it is pushed into a growl; whine, turbo, pops: how much of each
   const ENGINES = {
     formula: { cyl: 6, idle: 4300, red: 12400, beat: [1, 0.93, 1.04, 0.95, 1.02, 0.92], swing: 0.05, pipes: [[210, 5, 1.2], [760, 7, 1.6], [2300, 6, 1.8]], deep: [900, 7200], grit: 2.6, whine: 0.050, turbo: 0.5, pops: 0.7, level: 0.88 },
+    scooter: { cyl: 1, idle: 1700, red: 8200, beat: [1], swing: 0.05, pipes: [[190, 6, 1.3], [640, 6, 1.5], [1900, 3, 1.4]], deep: [900, 4200], grit: 2.0, whine: 0.006, turbo: 0, pops: 0.2, level: 0.55 }, // the scooter at the kerb (twos.js): small, and busy
     quad: { cyl: 1, idle: 1500, red: 8600, beat: [1], swing: 0.03, pipes: [[120, 7, 1.4], [420, 6, 1.6], [1300, 3, 1.4]], deep: [700, 3600], grit: 2.2, whine: 0.010, turbo: 0, pops: 0.5, level: 1 },
     coupe: { cyl: 8, idle: 780, red: 6700, beat: [1, 0.62, 1.08, 0.7, 0.92, 0.58, 1.05, 0.74], swing: 0.22, pipes: [[92, 8, 1.3], [260, 6, 1.4], [980, 4, 1.4]], deep: [620, 3900], grit: 2.9, whine: 0.006, turbo: 0, pops: 0.8, level: 1 },
     super: { cyl: 12, idle: 1050, red: 8700, beat: [1, 0.95, 1.03, 0.97, 1, 0.94, 1.02, 0.96, 1.01, 0.95, 1.03, 0.97], swing: 0.04, pipes: [[150, 5, 1.2], [680, 7, 1.5], [1900, 6, 1.6]], deep: [900, 6600], grit: 2.4, whine: 0.016, turbo: 0, pops: 0.6, level: 0.92 },

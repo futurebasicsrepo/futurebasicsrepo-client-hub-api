@@ -22,6 +22,12 @@
     sedan: { name: 'sedan', shape: 'sedan', top: 46, pull: 9.6, grip: 12.4, brake: 15, L: 4.72, W: 1.90, base: 2.80, door: [0.68, -0.16], lock: 0.60 },
     hatch: { name: 'hatchback', shape: 'hatch', top: 42, pull: 9.2, grip: 13.4, brake: 15, L: 4.06, W: 1.92, base: 2.54, door: [0.72, -0.52], lock: 0.62 },
     mini: { name: 'little hatchback', shape: 'mini', top: 38, pull: 8.6, grip: 14.2, brake: 15.5, L: 3.60, W: 1.77, base: 2.35, door: [0.78, -0.42], lock: 0.66 },
+    // Two wheels (twos.js). two: she sits on it and not in it. back: the most it does backwards, paddled with her feet. mass: against a car's, when one meets the
+    // other. spill: a knock harder than this, in m/s, and she is off it. sound: its engine, if it has one
+    bicycle: { name: 'bicycle', shape: 'bicycle', two: true, top: 11.5, pull: 3.6, grip: 9.5, brake: 8, L: 1.76, W: 0.56, base: 1.08, door: [0.05, -0.45], lock: 0.78, back: 1.1, mass: 0.06, spill: 5.5, sound: null },
+    scooter: { name: 'scooter', shape: 'scooter', two: true, top: 22, pull: 5.4, grip: 10.5, brake: 10, L: 1.84, W: 0.70, base: 1.28, door: [0.0, -0.55], lock: 0.72, back: 1.1, mass: 0.12, spill: 7, sound: 'scooter' },
+    twin: { name: 'motorcycle', shape: 'blacktop', two: true, top: 50, pull: 11.5, grip: 12.6, brake: 14, L: 2.38, W: 0.86, base: 1.66, door: [-0.1, -0.7], lock: 0.58, back: 1.1, mass: 0.24, spill: 9, sound: 'blacktop' },
+    sport: { name: 'sport bike', shape: 'hairpin', two: true, top: 62, pull: 14.5, grip: 14.2, brake: 16, L: 2.06, W: 0.78, base: 1.42, door: [-0.05, -0.65], lock: 0.54, back: 1.1, mass: 0.20, spill: 9, sound: 'hairpin' },
   };
   const COLOURS = [[0xe9e9e6, 'white'], [0xb9bcc0, 'silver'], [0x6d7176, 'grey'], [0x17181b, 'black'], [0x23365c, 'navy'], [0x8a1c20, 'red'], [0x2f4a3c, 'green'], [0xc9bfa9, 'sand'], [0x3f6f9a, 'blue']], called = c => `${(COLOURS.find(q => q[0] === c.coat) || [0, 'parked'])[1]} ${KINDS[c.kind].name}`;
 
@@ -31,6 +37,8 @@
   function fleet(W, list) {
     const by = new Map(), spot = (x, y) => Math.round(x) * 65536 + Math.round(y); for (const b of W.boxes) if (b.kind === 'car') by.set(spot(b.x, b.y), b); // (there are thousands, so each is looked up by where it stands)
     const cars = list.map((c, i) => { let box = null, best = 0.5; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) { const b = by.get(spot(c.x + u, c.y + v)); if (!b) continue; const d = Math.abs(b.x - c.x) + Math.abs(b.y - c.y); if (d < best) { best = d; box = b; } } return { i, x: c.x, y: c.y, a: c.a, kind: c.kind, coat: c.coat, home: [c.x, c.y, c.a], box, src: c }; }).filter(c => c.box && KINDS[c.kind]), rolling = new Set();
+    // some of them are two-wheelers instead (twos.js): the same place at the kerb, and a good deal less of it
+    if (window.FBTwos) for (const [c, kind] of window.FBTwos.choose(cars)) { const K = KINDS[kind]; c.kind = kind; c.two = true; c.mass = K.mass; W.set(c.box, c.x, c.y, c.a, K.L, K.W); }
     const stand = (c, x, y, a) => { const K = KINDS[c.kind]; c.x = x; c.y = y; c.a = a; c.moved = true; W.set(c.box, x, y, a, K.L, K.W); };
     // a car that has been run into goes with it, turning, and scrubs to a stop within a few metres; a wall stops it
     const shove = (c, vx, vy, w) => { if (c.driver) { const q = c.driver; q.vx += vx; q.vy += vy; q.w = clamp(q.w + w, -3, 3); return; } /* somebody is driving it (missions.js) */ const m = c.roll ||= { vx: 0, vy: 0, w: 0 }; m.vx += vx; m.vy += vy; m.w = clamp(m.w + w, -2.4, 2.4); rolling.add(c); };
@@ -51,7 +59,7 @@
   const base = (W, x, y) => (W.height ? W.height(x, y) : 0), heightAt = (W, x, y, up = 0) => base(W, x, y) + window.FBRoam.floorAt(W, x, y, up + LOW);
   function start(W, F, car, o = {}) {
     const spec = { ...KINDS[car.kind], color: car.coat }; W.lift(car.box); car.gone = true; car.roll = null;
-    return { world: W, fleet: F, car, spec, x: car.x, y: car.y, h: car.a, vx: 0, vy: 0, w: 0, u: 0, s: 0, v: 0, z: heightAt(W, car.x, car.y), vz: 0, air: 0, wheel: 0, slip: 0, lat: 0, load: 0, thr: 0, brk: 0, gr: 1, rev: 0, back: false, gone: 0, stuck: 0, aid: { damage: o.damage || 'full' }, dmg: car.dmg || null, pitch: 0, roll: 0, clock: 0, events: [], safe: [car.x, car.y, car.a] };
+    return { world: W, fleet: F, car, spec, x: car.x, y: car.y, h: car.a, vx: 0, vy: 0, w: 0, u: 0, s: 0, v: 0, z: heightAt(W, car.x, car.y), vz: 0, air: 0, wheel: 0, slip: 0, lat: 0, load: 0, thr: 0, brk: 0, gr: 1, rev: 0, back: false, gone: 0, stuck: 0, aid: { damage: spec.two ? 'off' : o.damage || 'full' }, dmg: car.dmg || null, pitch: 0, roll: 0, clock: 0, events: [], safe: [car.x, car.y, car.a] };
   }
   // where it stands when it is left
   function leave(d) { const c = d.car; d.fleet.stand(c, d.x, d.y, d.h); c.gone = false; c.dmg = d.dmg; }
@@ -67,7 +75,7 @@
     if (!d.back && b > 0.1 && g < 0.1 && d.u < 0.5) d.back = true; else if (d.back && (d.u > -0.4 && g > 0.05 || (b < 0.05 && Math.abs(d.u) < 0.3))) d.back = false;
     let C = Math.cos(d.h), S = Math.sin(d.h); d.u = d.vx * C + d.vy * S; d.s = -d.vx * S + d.vy * C;
     const slope = W.slope ? W.slope(d.x, d.y) : [0, 0], down = -(slope[0] * C + slope[1] * S), across = -(-slope[0] * S + slope[1] * C), fwd = Math.max(0, d.u); let along;
-    if (d.back) { along = R.pedals(d, dt, { g: 0, b: g }, s, 0, s.top, false); d.thr = lerp(d.thr, b, ease(8, dt)); d.rev = clamp(-d.u / REVERSE, 0, 1); d.gr = 1; along = 7 * b * (1 - clamp(-d.u / REVERSE, 0, 1) ** 2); along = -along + (d.u < 0 ? s.brake * g + (b < 0.05 ? 2.2 : 0) : 0); d.load = lerp(d.load, clamp(along / s.brake, -1, 1), ease(7, dt)); }
+    if (d.back) { along = R.pedals(d, dt, { g: 0, b: g }, s, 0, s.top, false); const most = d.spec.back || REVERSE; d.thr = lerp(d.thr, b, ease(8, dt)); d.rev = clamp(-d.u / most, 0, 1); d.gr = 1; along = (d.spec.two ? 2.2 : 7) * b * (1 - clamp(-d.u / most, 0, 1) ** 2); along = -along + (d.u < 0 ? s.brake * g + (b < 0.05 ? 2.2 : 0) : 0); d.load = lerp(d.load, clamp(along / s.brake, -1, 1), ease(7, dt)); }
     else { along = R.pedals(d, dt, { g, b }, s, fwd, s.top, false); if (d.u < 0) along = g > 0.05 ? s.pull * g : 6; }
     if (hand) along -= Math.sign(d.u) * 6.5 * Math.min(1, Math.abs(d.u));
 
@@ -140,11 +148,11 @@
     found.sort((a, b) => b.depth - a.depth); const I = (K.L * K.L + K.W * K.W) / 11, done = [];
     for (const e of found.slice(0, 5)) { if (done.some(o => o.nx * e.nx + o.ny * e.ny > 0.9 && o.depth >= e.depth && hyp(o.px - e.px, o.py - e.py) < 0.4)) continue; const same = done.reduce((m, o) => Math.max(m, o.nx * e.nx + o.ny * e.ny > 0.7 ? o.depth : 0), 0), out = Math.max(0, e.depth - same); d.x += e.nx * out; d.y += e.ny * out; done.push(e);
       const going = e.box && e.box.vx !== undefined, rx = e.px - d.x, ry = e.py - d.y, vx = d.vx - d.w * ry - (going ? e.box.vx : 0), vy = d.vy + d.w * rx - (going ? e.box.vy : 0), /* the traffic is on the move itself */ into = -(vx * e.nx + vy * e.ny); if (into <= 0) continue;
-      const other = e.box && e.box.kind === 'car' ? d.fleet.cars.find(c => c.box === e.box) : null, rn = rx * e.ny - ry * e.nx, give = other ? 0.95 / (other.mass || 1) : 0, j = (1 + 0.16) * into / (1 + rn * rn / I + give), tx = -e.ny, ty = e.nx, vt = vx * tx + vy * ty, jt = clamp(-vt * 0.7, -0.30 * j, 0.30 * j), rt = rx * ty - ry * tx;
+      const other = e.box && e.box.kind === 'car' ? d.fleet.cars.find(c => c.box === e.box) : null, rn = rx * e.ny - ry * e.nx, mine = K.mass || 1, give = other ? 0.95 * mine / (other.mass || 1) : 0, j = (1 + 0.16) * into / (1 + rn * rn / I + give), tx = -e.ny, ty = e.nx, vt = vx * tx + vy * ty, jt = clamp(-vt * 0.7, -0.30 * j, 0.30 * j), rt = rx * ty - ry * tx;
       d.vx += e.nx * j + tx * jt; d.vy += e.ny * j + ty * jt; d.w = clamp(d.w + (rn * j + rt * jt) / I, -3.4, 3.4);
-      if (other) { const ax = e.px - other.x, ay = e.py - other.y; const g = 0.9 / (other.mass || 1); d.fleet.shove(other, -e.nx * j * g, -e.ny * j * g, -(ax * e.ny - ay * e.nx) * j * g / I); other.hit = (other.hit || 0) + into; }
+      if (other) { const ax = e.px - other.x, ay = e.py - other.y; const g = 0.9 * mine / (other.mass || 1); d.fleet.shove(other, -e.nx * j * g, -e.ny * j * g, -(ax * e.ny - ay * e.nx) * j * g / I); other.hit = (other.hit || 0) + into; }
       const a = rx * C + ry * S, b = -rx * S + ry * C, part = Math.abs(e.nx * C + e.ny * S) > 0.7 ? (a > 0 ? 'front' : 'rear') : b > 0 ? 'left' : 'right', dv = j;
-      if (dv > 1.4) say(other ? 'car' : e.kind === 'wall' || e.kind === 'stone' ? 'wall' : 'thing', { what: e.kind, other, ...hurtBy(d, part, dv, [clamp(a, -f, f), clamp(b, -q, q)]) }); else if (Math.abs(vt) > 3 && !(d.rub > d.clock)) { d.rub = d.clock + 0.12; say('scrape', { dv: Math.abs(vt) * 0.2, part, at: [clamp(a, -f, f), clamp(b, -q, q)] }); } }
+      if (dv > 1.4) say(other ? 'car' : e.kind === 'wall' || e.kind === 'stone' ? 'wall' : 'thing', { what: e.kind, other, ...hurtBy(d, part, dv, [clamp(a, -f, f), clamp(b, -q, q)]) }); if (K.two && dv > K.spill) say('spill', { dv }); else if (Math.abs(vt) > 3 && !(d.rub > d.clock)) { d.rub = d.clock + 0.12; say('scrape', { dv: Math.abs(vt) * 0.2, part, at: [clamp(a, -f, f), clamp(b, -q, q)] }); } }
     C = Math.cos(d.h); S = Math.sin(d.h); d.u = d.vx * C + d.vy * S; d.s = -d.vx * S + d.vy * C; d.v = hyp(d.vx, d.vy);
   }
 
