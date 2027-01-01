@@ -15,10 +15,12 @@ const kyle = await forge({ sub: await staff('kyle@thefuturebasics.com'), clientI
 const C = (path, o = {}) => call('/v1/contracts' + path, { token: colby, ...o }), K = (path, o = {}) => call('/v1/contracts' + path, { token: kyle, ...o });
 const tokenOf = link => String(link).split('/sign/')[1], P = (token, path = '', o = {}) => call(`/v1/public/contracts/${token}${path}`, o);
 const outbox = async to => (await call(`/v1/dev/outbox?to=${encodeURIComponent(to)}`)).json.emails || [];
+// The payment dates here are in 2029, and the clock is moved to each of them (AUTOPAY_TEST_CLOCK). They have to be in the future on the day this is run:
+// a payment whose day has come is invoiced or taken at once. 2029 is no leap year, and the test cards are good until 2031.
 // the receipt email carries the branded receipt PDF
 const receiptPdfOn = e => !!e && e.attachments.some(a => / - Receipt R-.+\.pdf$/.test(a.filename) && a.head === '%PDF-') && /receipt, R-.+ is attached as a PDF/.test(e.text);
 const SIGNER = `pay-${stamp}@salon.test`, SIGNER2 = `pay2-${stamp}@salon.test`, SIGNER3 = `pay3-${stamp}@salon.test`, SIGNER4 = `pay4-${stamp}@salon.test`, SIGNER5 = `pay5-${stamp}@salon.test`, SIGNER6 = `pay6-${stamp}@salon.test`;
-const body = (n, email, plan, over = {}) => ({ title: `Autopay site ${n} ${stamp}`, kind: 'website', client: { company: `Pay Salon ${n} ${stamp}`, address: '1 Main St, Norristown PA 19401', signerName: 'Pat Payer', signerTitle: 'Owner', signerEmail: email }, project: { name: 'Salon website' }, scope: ['A five-page website', 'Booking link'], fee: { totalCents: 300000 }, timeline: { effectiveOn: '2026-11-01', startOn: '2026-11-03', completionOn: '2027-02-15' }, plan, ...over });
+const body = (n, email, plan, over = {}) => ({ title: `Autopay site ${n} ${stamp}`, kind: 'website', client: { company: `Pay Salon ${n} ${stamp}`, address: '1 Main St, Norristown PA 19401', signerName: 'Pat Payer', signerTitle: 'Owner', signerEmail: email }, project: { name: 'Salon website' }, scope: ['A five-page website', 'Booking link'], fee: { totalCents: 300000 }, timeline: { effectiveOn: '2026-11-01', startOn: '2026-11-03', completionOn: '2029-02-15' }, plan, ...over });
 const sign = (o = {}) => ({ name: 'Pat Payer', title: 'Owner', agree: true, esign: true, autopay: true, ...o });
 const CARD = { card: { number: '4111111111111111', expMonth: '08', expYear: '2031', cvc: '123', name: 'Pat Payer', address: { postalCode: '19401', country: 'US' } } };
 const BANK = { bankAccount: { name: 'Pat Payer', routingNumber: '322079353', accountNumber: '11000000333456781', accountType: 'BUSINESS_CHECKING', phone: '2155550123' } };
@@ -132,7 +134,7 @@ const today = new Date().toISOString().slice(0, 10);
 const tokenFor = async b => (await (await fetch(`${MOCK}/quickbooks/v4/payments/tokens`, { method: 'POST', headers: { 'content-type': 'application/json', 'request-id': `t-${Math.random()}` }, body: JSON.stringify(b) })).json()).value;
 const connect = async () => { const con = (await call('/v1/money/quickbooks/connect', { token: kyle, body: {} })).json; const st = new URL(con.url).searchParams.get('state'); const r = await fetch(`${BASE}/v1/money/quickbooks/callback?code=GOOD-CODE&realmId=123&state=${encodeURIComponent(st)}`, { redirect: 'manual' }); return { scope: new URL(con.url).searchParams.get('scope'), loc: r.headers.get('location') || '' }; };
 const run = async (day, who = kyle) => (await call('/v1/contracts/autopay/run', { token: who, body: { today: day } })).json;
-const planCard = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-05', depositPct: 20, method: 'card', autopay: true }).plan;
+const planCard = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2029-01-05', depositPct: 20, method: 'card', autopay: true }).plan;
 const planBank = buildPlan({ type: 'split', totalCents: 300000, depositPct: 50, method: 'ach', autopay: true }).plan;
 const make = async (n, email, plan, over = {}) => { const c = (await C('', { body: { content: body(n, email, plan, over) } })).json.contract; const l = (await C(`/${c.id}/send`, { body: {} })).json.link; return { id: c.id, number: c.number, token: tokenOf(l), link: l }; };
 const owed = id => sql(`select coalesce(sum(greatest(0,total_cents-coalesce((select sum((c->>'amountCents')::bigint) from jsonb_array_elements(credits) c),0))),0) - coalesce((select sum(amount_cents) from money_payments where invoice_id in (select id from money_invoices where contract_id='${id}')),0) from money_invoices where contract_id='${id}'`);
@@ -177,46 +179,46 @@ try {
     ok(sql(`select status from money_invoices where contract_id='${A.id}' and contract_seq=1`) === 'paid', 'the invoice is paid');
     const mail = await outbox(SIGNER); ok(mail.some(e => /Receipt: \$600\.00/.test(e.subject)) && mail.some(e => /Payment details saved/.test(e.subject)), 'the client got a receipt, and a note that the card was saved');
     ok(receiptPdfOn(mail.find(e => /Receipt: \$600\.00/.test(e.subject))) && sql(`select receipt_sent_to from money_invoices where contract_id='${A.id}' and contract_seq=1`) === SIGNER, 'the receipt PDF is attached, and Money shows the receipt as sent', mail.map(e => [e.subject, e.attachments]));
-    const told = (await outbox('')).filter(e => /^\$600\.00 paid by /.test(e.subject) && e.subject.includes(A.number)); ok(told.length === 1 && /payment 1 of 4/.test(told[0].text) && /Next: \$800\.00 on January 5, 2027/.test(told[0].text) && /nothing to send/.test(told[0].text), 'staff are told once too: which payment it was, and that the next one takes itself', told.map(e => [e.subject, e.text]));
+    const told = (await outbox('')).filter(e => /^\$600\.00 paid by /.test(e.subject) && e.subject.includes(A.number)); ok(told.length === 1 && /payment 1 of 4/.test(told[0].text) && /Next: \$800\.00 on January 5, 2029/.test(told[0].text) && /nothing to send/.test(told[0].text), 'staff are told once too: which payment it was, and that the next one takes itself', told.map(e => [e.subject, e.text]));
     const again = await run(today); ok(again.charged === 0 && qbm.charges.length === 1 && qbm.payments.length === 1, 'running the job again the same day takes nothing more');
     ok(sql(`select count(*) from contract_charges where contract_id='${A.id}'`) === '1', 'one attempt on record');
     // the later payments' invoices are not due: Money says so, and one sent anyway tells the client there is nothing to do
     const later = sql(`select id from money_invoices where contract_id='${A.id}' and contract_seq=2`), M2 = (p, o = {}) => call(`/v1/money/invoices/${later}${p}`, { token: kyle, ...o }), g = (await M2('')).json.invoice;
-    ok(g.agreement?.seq === 2 && g.agreement.of === 4 && g.agreement.early === true && g.agreement.auto === true && /1111/.test(g.agreement.from) && g.agreement.falls === '2027-01-05' && /Taken automatically from the card on file/.test(g.notes) && !/^Paid by/.test(g.notes), 'the next invoice says it is payment 2 of 4, not due yet, and what it will be taken from', [g.agreement, g.notes]);
+    ok(g.agreement?.seq === 2 && g.agreement.of === 4 && g.agreement.early === true && g.agreement.auto === true && /1111/.test(g.agreement.from) && g.agreement.falls === '2029-01-05' && /Taken automatically from the card on file/.test(g.notes) && !/^Paid by/.test(g.notes), 'the next invoice says it is payment 2 of 4, not due yet, and what it will be taken from', [g.agreement, g.notes]);
     ok((await M2('/send-to-client', { body: { to: SIGNER } })).status === 200, 'it can still be sent'); const ahead = (await outbox(SIGNER)).find(e => /^Invoice /.test(e.subject));
-    ok(ahead && /You do not need to do anything/.test(ahead.text) && /on January 5, 2027/.test(ahead.text), 'and the client reads that it will be taken on January 5, with nothing to do', ahead && ahead.text);
+    ok(ahead && /You do not need to do anything/.test(ahead.text) && /on January 5, 2029/.test(ahead.text), 'and the client reads that it will be taken on January 5, with nothing to do', ahead && ahead.text);
 
     // the advance notice, three days before the first monthly payment
-    const n0 = await run('2027-01-01'); ok(n0.notices === 0 && (await outbox(SIGNER)).filter(e => /Upcoming payment/.test(e.subject)).length === 0, 'no notice yet more than three days before');
-    const n1 = await run('2027-01-02'); ok(n1.notices === 1 && (await outbox(SIGNER)).filter(e => /Upcoming payment: \$800\.00 on January 5, 2027/.test(e.subject)).length === 1, 'three days before, the client is told what will be taken, when and from which card');
-    await run('2027-01-03'); ok((await outbox(SIGNER)).filter(e => /Upcoming payment/.test(e.subject)).length === 1, 'the notice is sent once');
+    const n0 = await run('2029-01-01'); ok(n0.notices === 0 && (await outbox(SIGNER)).filter(e => /Upcoming payment/.test(e.subject)).length === 0, 'no notice yet more than three days before');
+    const n1 = await run('2029-01-02'); ok(n1.notices === 1 && (await outbox(SIGNER)).filter(e => /Upcoming payment: \$800\.00 on January 5, 2029/.test(e.subject)).length === 1, 'three days before, the client is told what will be taken, when and from which card');
+    await run('2029-01-03'); ok((await outbox(SIGNER)).filter(e => /Upcoming payment/.test(e.subject)).length === 1, 'the notice is sent once');
     ok(qbm.charges.length === 1, 'and nothing is taken before the due date');
 
     // due date: a decline, then the one retry, then a person
-    qbm.declines = 2; const d1 = await run('2027-01-05'); ok(d1.charged === 1 && qbm.charges.length === 2 && qbm.charges[1].answer.status === 'DECLINED', 'on the due date the card is tried, and declined');
+    qbm.declines = 2; const d1 = await run('2029-01-05'); ok(d1.charged === 1 && qbm.charges.length === 2 && qbm.charges[1].answer.status === 'DECLINED', 'on the due date the card is tried, and declined');
     let ov = (await K(`/${A.id}`)).json.autopay.installments[1]; ok(ov.state === 'retry' && ov.attempts[0].status === 'failed', 'the payment shows as retrying', ov);
-    const fm = await outbox(SIGNER); ok(fm.some(e => /\$800\.00 did not go through/.test(e.subject)) && fm.some(e => /\$800\.00 did not go through/.test(e.subject) && /try once more on January 8, 2027/.test(e.text)), 'the client is told, and told when the second try is', fm.map(e => e.subject));
+    const fm = await outbox(SIGNER); ok(fm.some(e => /\$800\.00 did not go through/.test(e.subject)) && fm.some(e => /\$800\.00 did not go through/.test(e.subject) && /try once more on January 8, 2029/.test(e.text)), 'the client is told, and told when the second try is', fm.map(e => e.subject));
     ok((await outbox('')).some(e => /Autopay declined: \$800\.00/.test(e.subject)), 'staff are told');
-    await run('2027-01-06'); await run('2027-01-07'); ok(qbm.charges.length === 2, 'no second try before the retry date');
-    const d2 = await run('2027-01-08'); ok(d2.charged === 1 && qbm.charges.length === 3, 'three days later there is exactly one retry');
+    await run('2029-01-06'); await run('2029-01-07'); ok(qbm.charges.length === 2, 'no second try before the retry date');
+    const d2 = await run('2029-01-08'); ok(d2.charged === 1 && qbm.charges.length === 3, 'three days later there is exactly one retry');
     ov = (await K(`/${A.id}`)).json.autopay.installments[1]; ok(ov.state === 'failed' && ov.attempts.length === 2, 'after the second decline it stops: a person has to follow up', ov);
     ok((await outbox(SIGNER)).some(e => /We could not take \$800\.00/.test(e.subject)) && (await outbox('')).some(e => /Autopay failed twice: \$800\.00/.test(e.subject)), 'the client and staff are told it needs a person');
-    await run('2027-01-20'); await run('2027-02-02'); ok(qbm.charges.length === 3 && sql(`select status from money_invoices where contract_id='${A.id}' and contract_seq=2`) === 'sent', 'nothing more is charged by itself, and the invoice stays open');
+    await run('2029-01-20'); await run('2029-02-02'); ok(qbm.charges.length === 3 && sql(`select status from money_invoices where contract_id='${A.id}' and contract_seq=2`) === 'sent', 'nothing more is charged by itself, and the invoice stays open');
 
     // the client puts in a new card; a signer takes the payment
     const t2 = { card: { ...CARD.card, number: '4242424242424242' } };
     const rep = await P(A.token, '/payment-method', { body: { kind: 'card', token: await tokenFor(t2) } }); ok(rep.status === 200 && rep.json.method.label === 'Visa ending 4242' && qbm.deleted.includes('CARD1') && sql(`select count(*) from contract_payment_methods where contract_id='${A.id}' and status='active'`) === '1', 'a new card replaces the old one, and the old one is removed from the provider');
-    ok((await C(`/${A.id}/autopay/charge`, { body: { seq: 2, today: '2027-02-02' } })).status === 403, 'only the people who sign for Future Basics can take a payment by hand');
-    ok((await K(`/${A.id}/autopay/charge`, { body: { seq: 3, today: '2027-02-02' } })).status === 409, 'a payment that is not due yet cannot be taken early: the agreement says on its due date');
-    ok((await K(`/${A.id}/autopay/charge`, { body: { seq: 1, today: '2027-02-02' } })).status === 409, 'a payment already taken cannot be taken again');
-    const cn2 = await K(`/${A.id}/autopay/charge`, { body: { seq: 2, today: '2027-02-02' } }); ok(cn2.status === 200 && cn2.json.result === 'succeeded' && qbm.charges.length === 4 && qbm.charges[3].body.cardOnFile === 'CARD2', 'a signer takes the failed payment from the new card', cn2.json.error || cn2.json.result);
+    ok((await C(`/${A.id}/autopay/charge`, { body: { seq: 2, today: '2029-02-02' } })).status === 403, 'only the people who sign for Future Basics can take a payment by hand');
+    ok((await K(`/${A.id}/autopay/charge`, { body: { seq: 3, today: '2029-02-02' } })).status === 409, 'a payment that is not due yet cannot be taken early: the agreement says on its due date');
+    ok((await K(`/${A.id}/autopay/charge`, { body: { seq: 1, today: '2029-02-02' } })).status === 409, 'a payment already taken cannot be taken again');
+    const cn2 = await K(`/${A.id}/autopay/charge`, { body: { seq: 2, today: '2029-02-02' } }); ok(cn2.status === 200 && cn2.json.result === 'succeeded' && qbm.charges.length === 4 && qbm.charges[3].body.cardOnFile === 'CARD2', 'a signer takes the failed payment from the new card', cn2.json.error || cn2.json.result);
 
     // pause: nothing is taken while paused; resume: it is
     ok((await C(`/${A.id}/autopay/pause`, { body: {} })).status === 403 && (await K(`/${A.id}/autopay/pause`, { body: { reason: 'Client asked' } })).status === 200, 'a signer can pause automatic payments');
-    const p1 = await run('2027-03-05'); ok(p1.charged === 0 && qbm.charges.length === 4, 'while paused nothing is taken on the due date');
+    const p1 = await run('2029-03-05'); ok(p1.charged === 0 && qbm.charges.length === 4, 'while paused nothing is taken on the due date');
     ok((await K(`/${A.id}/autopay/resume`, { body: {} })).status === 200, 'and resume them');
-    const p2 = await run('2027-03-05'); ok(p2.charged === 2 && qbm.charges.length === 6 && qbm.payments.length === 4, 'after resuming, the two payments that fell due while paused (February\'s and March\'s) are taken, once each');
-    await run('2027-03-06'); ok(qbm.charges.length === 6 && owed(A.id) === '0', 'nothing is left to take, and every invoice is paid');
+    const p2 = await run('2029-03-05'); ok(p2.charged === 2 && qbm.charges.length === 6 && qbm.payments.length === 4, 'after resuming, the two payments that fell due while paused (February\'s and March\'s) are taken, once each');
+    await run('2029-03-06'); ok(qbm.charges.length === 6 && owed(A.id) === '0', 'nothing is left to take, and every invoice is paid');
     ok(sql(`select count(*) from money_invoices where contract_id='${A.id}' and status='paid'`) === '4', 'all four invoices are paid');
     ok((await outbox(SIGNER)).filter(e => /Receipt:/.test(e.subject)).length === 4 && (await outbox(SIGNER)).some(e => /last payment/.test(e.text)), 'four receipts, the last one saying the schedule is complete');
     const tr = (await K(`/${A.id}`)).json.events.map(e => e.kind); ok(['payment_method_saved', 'autopay_paid', 'autopay_failed', 'autopay_paused', 'autopay_resumed', 'autopay_charge_now', 'autopay_upcoming'].every(k => tr.includes(k)), 'the trail records every step', [...new Set(tr)]);
@@ -249,11 +251,11 @@ try {
     const w2 = await run(today); ok(w2.booked === 1 && qbm.payments.length === before + 1 && qbm.payments.at(-1).body.PaymentRefNum === 'EC1', 'when QuickBooks is back the next run books it, once');
     await run(today); ok(qbm.payments.length === before + 1 && sql(`select count(*) from money_payments where invoice_id in (select id from money_invoices where contract_id='${B.id}')`) === '1', 'and never again');
     // the balance is due on delivery
-    const w3 = await run('2027-02-20'); ok(w3.charged === 0, 'nothing is taken for the balance until delivery is recorded, whatever the date');
-    ok((await C(`/${B.id}/delivered`, { body: { on: '2027-02-15' } })).status === 403, 'only a signer records delivery');
-    const dl = await K(`/${B.id}/delivered`, { body: { on: '2027-02-15' } }); ok(dl.status === 200 && dl.json.autopay.installments[1].falls === '2027-02-15', 'delivery recorded: the balance now has a due date', dl.json.autopay && dl.json.autopay.installments[1]);
-    const w4 = await run('2027-02-15'); ok(w4.charged === 1 && Object.keys(qbm.echecks).length === 2 && qbm.echecks.EC2.body.amount === '1500.00', 'the balance is debited on that day');
-    await run('2027-02-16'); ok((await K(`/${B.id}`)).json.autopay.installments[1].state === 'paid' && owed(B.id) === '0' && qbm.payments.length === before + 2, 'it settles, is booked, and the contract is paid in full');
+    const w3 = await run('2029-02-20'); ok(w3.charged === 0, 'nothing is taken for the balance until delivery is recorded, whatever the date');
+    ok((await C(`/${B.id}/delivered`, { body: { on: '2029-02-15' } })).status === 403, 'only a signer records delivery');
+    const dl = await K(`/${B.id}/delivered`, { body: { on: '2029-02-15' } }); ok(dl.status === 200 && dl.json.autopay.installments[1].falls === '2029-02-15', 'delivery recorded: the balance now has a due date', dl.json.autopay && dl.json.autopay.installments[1]);
+    const w4 = await run('2029-02-15'); ok(w4.charged === 1 && Object.keys(qbm.echecks).length === 2 && qbm.echecks.EC2.body.amount === '1500.00', 'the balance is debited on that day');
+    await run('2029-02-16'); ok((await K(`/${B.id}`)).json.autopay.installments[1].state === 'paid' && owed(B.id) === '0' && qbm.payments.length === before + 2, 'it settles, is booked, and the contract is paid in full');
     ok((await K(`/${B.id}/autopay/request-details`, { body: {} })).status === 409, 'asking for details that are already on file is refused');
   });
 
@@ -440,8 +442,8 @@ try {
     const sid4 = (await P(F.token, '/payment-session', { body: { agree: true, kind: 'card' } })).json.url.split('/pay/')[1]; stripeFinish(sid4, 'pm_card_declined');
     ok((await P(F.token, '/payment-session/complete', { body: { sessionId: sid4 } })).status === 200 && stm.detached.includes('pm_card_ok') && sql(`select count(*) from contract_payment_methods where contract_id='${F.id}' and status='active'`) === '1', 'a new card replaces the old one, which is removed at Stripe');
     // a card the bank refuses: tried again once, then left to a person
-    await run('2027-01-05'); const fm = await outbox(SIGNER4); ok(fm.some(e => /\$800\.00 did not go through/.test(e.subject) && /declined/i.test(e.text)), 'a declined card is told plainly, with the reason from the bank');
-    await run('2027-01-08'); ok((await outbox(SIGNER4)).some(e => /We could not take \$800\.00/.test(e.subject)) && (await outbox('')).some(e => /Autopay failed twice: \$800\.00/.test(e.subject)), 'after one retry the client and staff are told it needs a person');
+    await run('2029-01-05'); const fm = await outbox(SIGNER4); ok(fm.some(e => /\$800\.00 did not go through/.test(e.subject) && /declined/i.test(e.text)), 'a declined card is told plainly, with the reason from the bank');
+    await run('2029-01-08'); ok((await outbox(SIGNER4)).some(e => /We could not take \$800\.00/.test(e.subject)) && (await outbox('')).some(e => /Autopay failed twice: \$800\.00/.test(e.subject)), 'after one retry the client and staff are told it needs a person');
     // bank debits: a bank account on Stripe, pending until the bank settles it
     const B2 = await make('B2', SIGNER2.replace('pay2', 'pay2s'), planBank, { timeline: { effectiveOn: '2026-11-01', startOn: '2026-11-03', completionOn: '' } });
     await P(B2.token, '/sign', { body: sign({ name: 'Pat Payer' }) }); await K(`/${B2.id}/countersign`, { body: {} });
@@ -471,7 +473,7 @@ try {
     ok((await P(H.token, '/payment-session/complete', { body: { sessionId: sid } })).status === 200, '   the card is put on file');
     const intents = () => Object.values(stm.intents).filter(x => x.meta?.contract === H.number);
     ok(intents().length === 1 && intents()[0].amount === 150000 && intents()[0].meta.seq === '1', '2. the $1,500.00 deposit is taken at once', intents().map(x => [x.amount, x.meta.seq]));
-    await run(today); await run('2027-03-01');
+    await run(today); await run('2029-03-01');
     const ov = (await K(`/${H.id}`)).json.autopay;
     ok(intents().length === 1 && ov.installments[1].state === 'waiting', '3. the balance is not taken by the hourly run, even months past the estimated ship date: it waits for staff to record it', ov.installments.map(i => i.state));
     const before = (await outbox(SIGNER7)).length, del = await K(`/${H.id}/delivered`, { body: {} });
@@ -491,7 +493,7 @@ try {
     const PU = (token, path = '', o = {}) => P(token, path, { ...o, headers: { ...(o.headers || {}), 'x-forwarded-for': '203.0.113.47' } });
     const SIGNER9 = `units-${stamp}@salon.test`, plan = buildPlan({ type: 'split', totalCents: 300000, depositPct: 50, method: 'card', autopay: true, balanceOn: 'ship' }).plan;
     const fee = { charge: 'unit', units: [{ item: 'Knit beanie', qty: 500, unitCents: 560 }, { item: 'Setup · Knit beanie', qty: 1, unitCents: 20000, taxable: false }], delivery: { address: '12 Comet Lane, Brooklyn NY 11201', state: 'NY' } };
-    const U = await make('U', SIGNER9, plan, { kind: 'product', scope: ['500 × Knit beanie'], fee, timeline: { effectiveOn: '2026-11-01', startOn: '2026-11-03', completionOn: '2027-02-15' } });
+    const U = await make('U', SIGNER9, plan, { kind: 'product', scope: ['500 × Knit beanie'], fee, timeline: { effectiveOn: '2026-11-01', startOn: '2026-11-03', completionOn: '2029-02-15' } });
     ok(U.token && sql(`select (content->'fee'->>'charge')||'|'||(content->'fee'->>'totalCents')||'|'||total_cents from contracts where id='${U.id}'`) === 'unit|300000|300000', '0. a product agreement priced per unit: 500 at $5.60 and $200.00 setup, $3,000.00, half on signing and half before it ships', U);
     ok((await PU(U.token, '/sign', { body: sign() })).status === 200 && (await K(`/${U.id}/countersign`, { body: {} })).status === 200, '1. signed by both, the client authorizing automatic payments');
     const sid = (await PU(U.token, '/payment-session', { body: { agree: true, kind: 'card' } })).json.url.split('/pay/')[1]; stripeFinish(sid, 'pm_card_ok');
@@ -506,11 +508,11 @@ try {
     ok(d1.money.invoicedCents === 300000 && d1.money.paidCents === 150000 && d1.invoices.every(i => i.totalCents === 150000), '   the agreement counts the order once: $3,000.00 across its two invoices, $1,500.00 paid', [d1.money, d1.invoices.map(i => i.totalCents)]);
     const pdf = await call(`/v1/money/invoices/${sql(`select id from money_invoices where contract_id='${U.id}' and contract_seq=2`)}/pdf`, { token: kyle });
     ok(pdf.status === 200 && pdf.text.startsWith('%PDF'), '   the balance invoice draws as a PDF', pdf.status);
-    await run(today); await run('2027-03-01'); ok(intents().length === 1, '4. the balance is not taken until production is ready to ship');
+    await run(today); await run('2029-03-01'); ok(intents().length === 1, '4. the balance is not taken until production is ready to ship');
     const del = await K(`/${U.id}/delivered`, { body: {} }), bal = intents().find(x => x.meta.seq === '2'), r1 = rows();
     ok(del.status === 200 && bal && bal.amount === 150000 && bal.status === 'succeeded' && del.json.autopay?.taken?.[0]?.amountCents === 150000, '5. recording it takes the $1,500.00 balance from the card', [del.json.autopay, bal && bal.amount]);
     ok(r1.every(x => x.status === 'paid') && intents().reduce((a, x) => a + x.amount, 0) === 300000 && Number(sql(`select coalesce(sum(p.amount_cents),0) from money_payments p join money_invoices i on i.id=p.invoice_id where i.contract_id='${U.id}'`)) === 300000, '   both invoices are paid, and the two payments come to the order\'s $3,000.00', r1.map(x => x.status));
-    await K(`/${U.id}/delivered`, { body: {} }); await run(today); await run('2027-06-01');
+    await K(`/${U.id}/delivered`, { body: {} }); await run(today); await run('2029-06-01');
     ok(intents().length === 2, '6. nothing more is ever taken');
     const d2 = (await K(`/${U.id}`)).json; ok(d2.money.invoicedCents === 300000 && d2.money.paidCents === 300000, '   and the agreement reads $3,000.00 invoiced and paid', d2.money);
     const inQb = qbm.invoices.filter(x => r1.some(v => v.number === x.body.DocNumber));
@@ -519,11 +521,11 @@ try {
   });
   await journey('J338', 'Payment terms with automatic payments: each monthly invoice is emailed on its own date showing that date and its due date 30 days later, and the card on file is charged on the due date, not before', async () => {
     await K('/autopay/processor', { method: 'PUT', body: { processor: 'stripe' } });
-    const SIGNER8 = `net30-${stamp}@salon.test`, plan = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2027-01-01', method: 'card', autopay: true, netDays: 30 }).plan;
+    const SIGNER8 = `net30-${stamp}@salon.test`, plan = buildPlan({ type: 'monthly', totalCents: 300000, months: 3, firstDueOn: '2029-01-01', method: 'card', autopay: true, netDays: 30 }).plan;
     const J = await make('J', SIGNER8, plan, { fee: { totalCents: 300000, charge: 'rates', rates: [{ label: 'Store operation', price: '$1,000 a month', terms: 'Invoiced on the 1st, net 30' }, { label: 'Pick, pack and ship', price: '$13.00 per order, plus shipping', terms: 'Billed at month end' }] } }), P = (token, path = '', o = {}) => call(`/v1/public/contracts/${token}${path}`, { ...o, headers: { 'x-forwarded-for': '203.0.113.88', ...(o.headers || {}) } }); // its own address: the public pages are rate limited per address
     ok(J.token && sql(`select content->'plan'->>'netDays' from contracts where id='${J.id}'`) === '30', '0. a store retainer billed monthly by card on file, net 30', J);
     const page = (await P(J.token)).json, rows = page.rendered?.sections?.find(s => s.kind === 'schedule')?.rows || [];
-    ok(rows[0]?.when === 'Invoiced January 1, 2027, due January 31, 2027' && rows[1]?.when === 'Invoiced February 1, 2027, due March 3, 2027', '1. the client reads when each is invoiced and when it is due', rows.map(r => r.when));
+    ok(rows[0]?.when === 'Invoiced January 1, 2029, due January 31, 2029' && rows[1]?.when === 'Invoiced February 1, 2029, due March 3, 2029', '1. the client reads when each is invoiced and when it is due', rows.map(r => r.when));
     // billed by rates: the agreement leads with them, and the scheduled total is never shown as a fee
     const feeSec = page.rendered?.sections?.find(s => s.kind === 'fee'), invite = (await outbox(SIGNER8)).find(e => /^Please review and sign/.test(e.subject));
     ok(feeSec?.title === 'Fees' && feeSec.rates?.length === 2 && feeSec.totalText === undefined && invite && /\$1,000 a month/.test(invite.html) && /\$13\.00 per order, plus shipping/.test(invite.html) && !/Fixed fee/.test(invite.html) && !/\$3,000/.test(invite.html), '   the agreement and the email lead with the rates, and never show the $3,000 scheduled total as a fee', [feeSec && { title: feeSec.title, rates: feeSec.rates }, invite && invite.text?.slice(0, 300)]);
@@ -533,17 +535,17 @@ try {
     const sid = (await P(J.token, '/payment-session', { body: { agree: true, kind: 'card' } })).json.url.split('/pay/')[1]; stripeFinish(sid, 'pm_card_ok');
     ok((await P(J.token, '/payment-session/complete', { body: { sessionId: sid } })).status === 200, '   the card is put on file');
     const intents = () => Object.values(stm.intents).filter(x => x.meta?.contract === J.number), invs = () => sql(`select contract_seq||'|'||status||'|'||issued_on||'|'||due_on||'|'||terms from money_invoices where contract_id='${J.id}' order by contract_seq`).split('\n');
-    await run('2026-12-31');
-    ok(intents().length === 0 && invs()[0] === `1|draft|2027-01-01|2027-01-31|Net 30 · agreement ${J.number}` && !(await outbox(SIGNER8)).some(e => /^Invoice /.test(e.subject)), '3. the invoices wait as drafts dated for the 1st, due the 31st; nothing is sent or taken early', invs());
-    await run('2027-01-01');
+    await run('2028-12-31');
+    ok(intents().length === 0 && invs()[0] === `1|draft|2029-01-01|2029-01-31|Net 30 · agreement ${J.number}` && !(await outbox(SIGNER8)).some(e => /^Invoice /.test(e.subject)), '3. the invoices wait as drafts dated for the 1st, due the 31st; nothing is sent or taken early', invs());
+    await run('2029-01-01');
     const sent = (await outbox(SIGNER8)).filter(e => /^Invoice /.test(e.subject));
-    ok(sent.length === 1 && /\$1,000\.00 due/.test(sent[0].subject) && /due 2027-01-31/.test(sent[0].text) && /due January 31, 2027/.test(sent[0].text) && /take it from your .* on file on its due date/.test(sent[0].text) && sent[0].attachments.some(a => /Invoice .+\.pdf$/.test(a.filename) && a.head === '%PDF-'), '4. on January 1 the first invoice is emailed with its PDF, due January 31, and says the card on file pays it then', sent.map(e => [e.subject, e.text.slice(0, 300)]));
-    ok(invs()[0].startsWith('1|sent|2027-01-01|2027-01-31') && invs()[1].startsWith('2|draft|2027-02-01|2027-03-03') && intents().length === 0, '   it is marked sent; the next waits for February 1; nothing is charged yet', invs());
-    await run('2027-01-02'); await run('2027-01-30');
+    ok(sent.length === 1 && /\$1,000\.00 due/.test(sent[0].subject) && /due 2029-01-31/.test(sent[0].text) && /due January 31, 2029/.test(sent[0].text) && /take it from your .* on file on its due date/.test(sent[0].text) && sent[0].attachments.some(a => /Invoice .+\.pdf$/.test(a.filename) && a.head === '%PDF-'), '4. on January 1 the first invoice is emailed with its PDF, due January 31, and says the card on file pays it then', sent.map(e => [e.subject, e.text.slice(0, 300)]));
+    ok(invs()[0].startsWith('1|sent|2029-01-01|2029-01-31') && invs()[1].startsWith('2|draft|2029-02-01|2029-03-03') && intents().length === 0, '   it is marked sent; the next waits for February 1; nothing is charged yet', invs());
+    await run('2029-01-02'); await run('2029-01-30');
     ok((await outbox(SIGNER8)).filter(e => /^Invoice /.test(e.subject)).length === 1 && intents().length === 0, '5. running again sends nothing more, and the card is not charged before the due date');
-    await run('2027-01-31');
+    await run('2029-01-31');
     ok(intents().length === 1 && intents()[0].amount === 100000 && intents()[0].meta.seq === '1' && invs()[0].startsWith('1|paid'), '6. on January 31, the due date, the card on file pays the $1,000.00', [intents().map(x => [x.amount, x.meta.seq]), invs()[0]]);
-    await run('2027-02-01');
+    await run('2029-02-01');
     ok((await outbox(SIGNER8)).filter(e => /^Invoice /.test(e.subject)).length === 2 && intents().length === 1, '7. on February 1 the second invoice goes out, to be taken on March 3');
     await K('/autopay/processor', { method: 'PUT', body: { processor: 'quickbooks' } });
   });
