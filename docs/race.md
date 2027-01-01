@@ -309,6 +309,14 @@ one: an old tune in a new recording is not free. Only the track being played is 
   What worked is kept on that device for a week (`fbrace.lighter`: level, bare, skip). After the fourth loss the player is told to close the tab, and under the buttons is
   what the run was doing each time the picture went and the name of the graphics chip. The same words go to the hub's failure log (source `arcade`), so a shader a phone
   cannot take is found from one player's bad evening.
+- **A browser can close the whole page** when the phone is short of memory. The game reopens where the player was (`closed`, `reopen` in `game.js`). The first time
+  nothing is lowered: a softer picture frees very little memory, so it would cost the look and not fix the cause. If the page is closed again within a day, that kind
+  of run loads a step lighter, then one more (`fbrace.lighter-race`, `fbrace.lighter-skate`, kept for a day).
+- **A phone holds one copy of a drawn picture, not two.** A phone counts the copy on its graphics chip and the copy in the page it was sent from. Once the chip has a
+  picture the game drew itself and it has stood unchanged for 12 seconds, the page's copy is let go (`lean` in `look.js`): about 70 MB in a free skate and 35 MB in
+  a race, with nothing changed on screen. Pictures shared between runs (`userData.kept`) and ones redrawn in play (`userData.live`: cabin gauges, the cracked
+  windscreen, the gantry screens) are left alone. **A new canvas picture that is redrawn after it is first shown must be marked `userData.live`.** If one is missed,
+  it loses one redraw and `FBLook.leaned.missed` counts it. Pictures loaded from files keep both copies for now, because the next run uses them again.
 - **It is counted.** The game tells the hub when a run begins, reaches the lights, loses the picture, gets it back, is refused or comes back after the page was closed
   (`tally` in `game.js`, `POST /v1/public/race/health`). The hub keeps a count for the day by city, race or skate, and kind of device (`race_health`), and nothing about who. Staff
   see the share under Sites & health → Insights, "The Arcade on people's devices". A player who blocks the call, or a browser that dies for good, is not counted.

@@ -308,7 +308,8 @@
 
   // The page was closed under the player if the note of what they were playing is still there when it loads (see begun, below): where to open it, and
   // how much detail to ask for next time (was: what was asked for last time, null if nothing had gone wrong yet). A note over two hours old is let go.
-  const reopen = (note, was, now = Date.now()) => (!note || !note.page || !note.kind || now - note.at > 72e5 ? null : { page: note.page, kind: note.kind, level: was == null || was > 2 ? 2 : 1 });
+  /* The first time, nothing is lowered: a browser closes a page for want of memory, and a softer picture frees very little of that. Only if it closes again within the day does the run load a step lighter, then one more. */
+  const reopen = (note, was, now = Date.now()) => (!note || !note.page || !note.kind || now - note.at > 72e5 ? null : { page: note.page, kind: note.kind, level: was == null ? 3 : was > 2 ? 2 : 1 });
 
   // ---------- the game ----------
   function mount(root, opts = {}) {
@@ -808,7 +809,7 @@
     // Counted on the menu and while a run loads, never during one.
     const beats = []; let beat = 0; const count = now => { if (!race) { const d = now - beat; if (beat && d > 4 && d < 120) { beats.push(d); if (beats.length > 80) beats.shift(); } beat = now; } else beat = 0; requestAnimationFrame(count); }; requestAnimationFrame(count);
     const pulse = () => (beats.length < 24 ? 0 : [...beats].sort((a, b) => a - b)[Math.floor(beats.length * 0.2)]);
-    const easier = kind => { const lv = [store.get('fbrace.lighter', null), kind ? store.get('fbrace.lighter-' + kind, null) : null].filter(e => e && Date.now() - e.at < 7 * 864e5).map(e => e.level); return lv.length ? Math.min(...lv) : null; };
+    const easier = kind => { const lv = [[store.get('fbrace.lighter', null), 7], [kind ? store.get('fbrace.lighter-' + kind, null) : null, 1]].filter(([e, days]) => e && Date.now() - e.at < days * 864e5).map(([e]) => e.level); /* a closed page counts for a day, lost graphics for a week */ return lv.length ? Math.min(...lv) : null; };
     // A phone short of memory does more than take the picture away: it closes the whole page and loads it afresh, with nothing said, and the player who
     // chose a city is back on the home screen at another one. So what is being played is written down while it is, and crossed out when it is left
     // or the page goes out of sight. A page that begins with a note still there was closed under the player: it opens where they were, says so,
@@ -816,7 +817,7 @@
     let noted = null; const NOTE = 'fbrace.playing', begun = (page, kind) => { noted = page ? { page, kind, at: Date.now() } : null; store.set(NOTE, noted); };
     window.addEventListener('pagehide', () => store.set(NOTE, null)); window.addEventListener('pageshow', () => { if (noted) store.set(NOTE, noted); });
     document.addEventListener('visibilitychange', () => { if (noted) store.set(NOTE, document.hidden ? null : noted); });
-    const closed = () => { const n = store.get(NOTE, null); store.set(NOTE, null); const go = reopen(n, n && easier(n.kind)); if (go) store.set('fbrace.lighter-' + go.kind, { level: go.level, at: Date.now() }); return go; };
+    const closed = () => { const n = store.get(NOTE, null); store.set(NOTE, null); const k = n && store.get('fbrace.lighter-' + n.kind, null), go = reopen(n, k && Date.now() - k.at < 864e5 ? k.level : null); if (go) store.set('fbrace.lighter-' + go.kind, { level: go.level, at: Date.now() }); return go; };
     // The picture taken away while a run is on. A computer usually gives it back in a moment and the run goes on. A phone does not, or gives back an
     // empty one: the run is built again there and then, on a fresh canvas and drawn a step more simply (`trouble`), without being asked
     function noPicture(look, again) {
@@ -939,7 +940,7 @@
       try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {}), load(assets + '/story.js').catch(() => {}), load(assets + '/missions.js').catch(() => {}), load(assets + '/feel.js').catch(() => {}), load(assets + '/garage.js').catch(() => {}), load(assets + '/cup.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; if (window.FBCup) prog.cup = window.FBCup.load(prog.cup); H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
-      const n = closed(); if (n) tally('closed', n.kind, n.page === 'skate' ? 'philadelphia' : n.page.replace('skate-', '')); home(n ? n.page : undefined, n ? 'Your browser closed the game while it was busy. It will load lighter this time.' : undefined);
+      const n = closed(); if (n) tally('closed', n.kind, n.page === 'skate' ? 'philadelphia' : n.page.replace('skate-', '')); home(n ? n.page : undefined, !n ? undefined : n.level > 2 ? 'Your browser closed the game to free memory. Closing other tabs and apps helps.' : 'Your browser closed the game again to free memory. It will load lighter this time.');
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }

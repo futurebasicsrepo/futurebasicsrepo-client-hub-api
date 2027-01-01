@@ -976,7 +976,7 @@ test('the map of a skate run: everybody and everything to go to is on it, and th
 
 test('a page the browser closed under the player opens where they were, and asks for less', () => {
   const now = 1e12, note = { page: 'skate-san-francisco', kind: 'skate', at: now - 6e4 }, go = (...a) => ({ ...G.reopen(...a) });
-  assert.deepEqual(go(note, null, now), { page: 'skate-san-francisco', kind: 'skate', level: 2 }); assert.equal(G.reopen(note, 3, now).level, 2); assert.equal(G.reopen(note, 2, now).level, 1, 'closed again: a step less'); assert.equal(G.reopen(note, 1, now).level, 1, 'and never the emergency level, which looks like another game');
+  assert.deepEqual(go(note, null, now), { page: 'skate-san-francisco', kind: 'skate', level: 3 }, 'the first time nothing is lowered: a softer picture frees very little memory'); assert.equal(G.reopen(note, 3, now).level, 2, 'closed again within the day: a step lighter'); assert.equal(G.reopen(note, 2, now).level, 1, 'and again: a step less'); assert.equal(G.reopen(note, 1, now).level, 1, 'and never the emergency level, which looks like another game');
   assert.equal(G.reopen(null, null, now), null); assert.equal(G.reopen({ ...note, at: now - 73e5 }, null, now), null, 'an old note is let go'); assert.equal(G.reopen({ at: now }, null, now), null);
   const g = src('race/game.js'); assert.match(g, /begun\(round\.id, 'race'\)/); assert.match(g, /begun\(page, 'skate'\)/); assert.match(g, /function stopRace\(\) \{ begun\(null\)/); assert.match(g, /'pagehide', \(\) => store\.set\(NOTE, null\)/);
   assert.match(g, /onclick = \(\) => home\(page\)/, 'a skate run that cannot load goes back to its own page');
@@ -1288,4 +1288,16 @@ test('how runs go on people\'s devices is counted by the day, with nothing about
   assert.equal(h.began, 100); assert.equal(h.lost, 5); assert.equal(h.rate, 0.05); assert.equal(h.back, 3); assert.deepEqual(h.cities.map(c => [c.city, c.rate]), [['tokyo', 0.25], ['paris', 0]]); assert.equal(h.devices[0].device, 'iPhone'); assert.equal(healthOf([]).rate, null);
   const g = src('race/game.js'), sent = /const tally = .*?;\s*\}?;/s.exec(g)[0]; assert.match(sent, /JSON\.stringify\(\{ event, kind, city, note \}\)/); assert.doesNotMatch(sent, /customer/); for (const e of HEALTH) assert.match(g, new RegExp(`tally\\('${e}'`), e);
   assert.match(src('db.js'), /create table if not exists race_health \([^;]*primary key \(day, kind, city, device, event\)/); assert.match(src('admin.html'), /pfArcade\(d\.arcade,d\.days\)/);
+});
+
+test('a phone keeps one copy of a picture the game drew: the page\'s copy is let go once the graphics chip has it', () => {
+  const l = src('race/look.js'), g = src('race/game.js');
+  assert.match(l, /if \(thin && now - leanAt > 5000\)/, 'only on a phone, and not every frame');
+  assert.match(l, /t\.userData\.kept \|\| t\.userData\.live/, 'never one shared between runs, or redrawn in play');
+  assert.match(l, /now - was\.at < 12000/, 'and only after it has stood unchanged');
+  assert.match(l, /c\.width = c\.height = 1;/, 'a dot, not nothing: drawing from it still works');
+  assert.match(l, /leaned\.missed\+\+/, 'a late redraw is counted, and the picture is live from then on');
+  for (const f of ['race/cabin.js', 'race/trackside.js']) assert.match(src(f), /userData\.live = true/, f);
+  assert.match(g, /closed the game to free memory\. Closing other tabs and apps helps\./, 'a first closed page lowers nothing');
+  assert.match(g, /\[kind \? store\.get\('fbrace\.lighter-' \+ kind, null\) : null, 1\]/, 'and a closed page counts for a day, not a week');
 });
