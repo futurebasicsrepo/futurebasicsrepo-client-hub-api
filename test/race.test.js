@@ -1301,3 +1301,55 @@ test('a phone keeps one copy of a picture the game drew: the page\'s copy is let
   assert.match(g, /closed the game to free memory\. Closing other tabs and apps helps\./, 'a first closed page lowers nothing');
   assert.match(g, /\[kind \? store\.get\('fbrace\.lighter-' \+ kind, null\) : null, 1\]/, 'and a closed page counts for a day, not a week');
 });
+
+// ---- streaming (race/stream.js): fakes of what three.js gives it ----
+const streamKit = () => {
+  const w = {}; new Function('window', src('race/stream.js'))(w);
+  const pic = (o = {}) => ({ isTexture: true, image: { width: 512, height: 512, data: new Uint8Array(4) }, userData: {}, gone: 0, dispose() { this.gone++; }, ...o });
+  const geo = r => ({ attributes: { position: { array: new Float32Array(300) } }, index: null, boundingSphere: { center: { x: 0, y: 0, z: 0 }, radius: r }, gone: 0, dispose() { this.gone++; } });
+  const mesh = (x, y, r, o = {}) => ({ isMesh: true, isObject3D: true, userData: {}, visible: true, frustumCulled: true, geometry: o.geometry || geo(r), material: o.material || { map: o.map || pic(), dispose() {} }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 0, 1] }, layers: { mask: 1 }, parent: null, traverse(f) { f(this); }, ...o.more });
+  const scene = list => ({ list, traverse(f) { for (const m of this.list) m.traverse(f); }, add(m) { m.parent = this; this.list.push(m); }, remove(m) { m.parent = null; this.list.splice(this.list.indexOf(m), 1); } });
+  return { S: w.FBStream, pic, geo, mesh, scene };
+};
+
+test('streaming: a thing is drawn while it is large enough on the screen to be seen, and never flickers at the edge', () => {
+  const { S, mesh, scene } = streamKit();
+  assert.equal(S.reach(1, 1150, 4), 287.5, 'a thing a metre in radius is 4 pixels in radius at 287 m'); assert.equal(S.reach(0.1, 1150, 4), 90, 'nothing within 90 m is left out');
+  assert.equal(S.step(true, 300, 287.5), true, 'already drawn: kept a little past where it came in'); assert.equal(S.step(false, 300, 287.5), false); assert.equal(S.step(true, 287.5 * S.SLACK + 1, 287.5), false);
+  const near = mesh(50, 0, 0.5), far = mesh(900, 0, 0.5), tower = mesh(3000, 0, 60), sc = scene([near, far, tower]), st = S.create({ scene: sc, f: 1150 });
+  assert.equal(st.take(sc), 2, 'something 60 m in radius is seen from anywhere: it is not streamed'); st.settle({ x: 0, y: 0, z: 0 });
+  assert.equal(near.layers.mask, 1); assert.equal(far.layers.mask, 0, 'far and small: on no layer, so nothing draws it'); assert.equal(far.visible, true, "the game's own say over it is not touched"); assert.equal(st.stats.cold, 1);
+  far.layers.mask |= 4; /* the game puts it in the wet road's reflection while it is away */ st.settle({ x: 860, y: 0, z: 0 }); assert.equal(far.layers.mask, 5, 'back on the layers it had, and the one it was given'); assert.equal(near.layers.mask, 0);
+  st.on = false; assert.equal(near.layers.mask, 1, 'turned off: everything is drawn'); st.settle({ x: 5000, y: 0, z: 0 }); assert.equal(near.layers.mask, 1);
+});
+
+test('streaming: a shape or a file picture leaves the graphics chip when nothing near uses it, and only if the page can send it again', () => {
+  const { S, pic, geo, mesh, scene } = streamKit();
+  const shared = geo(0.5), map = pic(), dot = pic({ image: { width: 1, height: 1, getContext() {} } }), a = mesh(900, 0, 0.5, { map }), b = mesh(905, 0, 0.5, { geometry: shared, map: dot }), c = mesh(3000, 0, 60, { geometry: shared, more: { userData: { always: true } } }); // the game says this one is always drawn
+  const sc = scene([a, b, c]), st = S.create({ scene: sc, f: 1150, wait: 10000 }); st.take(sc); st.settle({ x: 0, y: 0, z: 0 }); assert.equal(st.stats.cold, 2);
+  st.tick({ x: 0, y: 0, z: 0 }, 2000); assert.equal(a.geometry.gone, 0, 'not at once: it may be turned back to');
+  st.tick({ x: 0, y: 0, z: 0 }, 2e6); assert.equal(a.geometry.gone, 1); assert.equal(map.gone, 1); assert.ok(st.stats.away > 0);
+  assert.equal(shared.gone, 0, 'a shape the tower also uses stays'); assert.equal(dot.gone, 0, 'a drawn picture whose page copy was let go (look.js) stays: there is nothing to send it from');
+  const held = st.stats.held; st.settle({ x: 900, y: 0, z: 0 }); assert.equal(a.layers.mask, 1); assert.equal(st.stats.away, 0, 'come back to: counted as on the chip again'); assert.ok(st.stats.held > held); assert.ok(st.stats.sent > 0);
+  assert.equal(S.back(pic({ isCompressedTexture: true, mipmaps: [{ data: null }] })), false); assert.equal(S.back(pic({ isCompressedTexture: true, mipmaps: [{ data: new Uint8Array(8) }] })), true);
+});
+
+test('streaming: what the game moves about looks after itself, a phone has a budget, and a place can be built on arriving and taken apart on leaving', async () => {
+  const { S, mesh, scene } = streamKit();
+  const pool = mesh(900, 0, 0.5, { more: { isInstancedMesh: true, count: 4, instanceMatrix: { version: 1 }, boundingSphere: null, computeBoundingSphere() { this.boundingSphere = { center: { x: 0, y: 0, z: 0 }, radius: 0.5 }; } } }), sc = scene([pool]), st = S.create({ scene: sc, f: 1150 });
+  st.take(sc); st.settle({ x: 0, y: 0, z: 0 }); assert.equal(pool.layers.mask, 0); pool.instanceMatrix.version = 2; st.tick({ x: 0, y: 0, z: 0 }, 100); assert.equal(pool.layers.mask, 1, 'its instances were moved: it is no longer streamed'); st.settle({ x: 0, y: 0, z: 0 }); assert.equal(pool.layers.mask, 1);
+  const many = Array.from({ length: 40 }, (_, i) => mesh(20 + i, 0, 0.5)), sc2 = scene(many), tight = S.create({ scene: sc2, f: 1150, budget: 1000 }); tight.take(sc2); tight.settle({ x: 0, y: 0, z: 0 }); for (let t = 1; t < 30; t++) tight.tick({ x: 0, y: 0, z: 0 }, t * 1100);
+  assert.equal(tight.stats.scale, 2, 'over the budget: the draw distance is drawn in, and no farther than by half'); assert.equal(S.create({ scene: sc2, f: 1150 }).stats.scale, 1, 'no budget: never');
+  const sc3 = scene([]), z = S.create({ scene: sc3, f: 1150 }); let made = 0, dropped = 0; const thing = mesh(500, 0, 2); z.zone({ name: 'bar', at: [500, 0], reach: 150, make: async () => { made++; return { add: [thing], drop() { dropped++; } }; } });
+  z.tick({ x: 0, y: 0, z: 0 }, 2000); await new Promise(r => setTimeout(r, 5)); assert.equal(made, 0, 'not built while the player is far');
+  z.tick({ x: 400, y: 0, z: 0 }, 4000); await new Promise(r => setTimeout(r, 5)); assert.equal(made, 1); assert.equal(sc3.list.length, 1); assert.equal(z.stats.zonesIn, 1); assert.equal(z.stats.things, 1, 'and what it is made of is streamed like everything else');
+  z.tick({ x: 380, y: 0, z: 0 }, 6000); assert.equal(made, 1, 'once');
+  z.tick({ x: 0, y: 0, z: 0 }, 8000); assert.equal(dropped, 1); assert.equal(sc3.list.length, 0); assert.equal(thing.geometry.gone, 1, 'taken apart: off the chip and out of the scene'); assert.equal(z.stats.zonesIn, 0); assert.equal(z.stats.things, 0);
+});
+
+test('streaming is wired in: the engine is served and loaded, told where the run begins, and far things are not sent to the chip before the lights', () => {
+  const l = src('race/look.js'), g = src('race/game.js'); assert.match(src('race-routes.js'), /'\/race\/stream\.js'/); assert.match(g, /'\/stream\.js', '\/look\.js'/);
+  assert.match(l, /window\.FBStream && !o\.bare \? window\.FBStream\.create\(/); assert.match(l, /stream\.tick\(camera\.position, now, lens\(camera\)\)/); assert.match(l, /stream\.take\(scene\); if \(focus\) stream\.settle\(focus/);
+  assert.match(l, /if \(x\.layers\.mask === 0\) return;/, 'send: far things wait'); assert.match(l, /getItem\('fbrace\.stream'\) === 'false'/, 'and it can be turned off to compare');
+  assert.match(g, /look\.follow\(player\.x, player\.y\);[^\n]*\n\s*await shown\(look\)/); assert.match(g, /look\.follow\(run\.me\.x, run\.me\.y, run\.me\.z \|\| 0\);[^\n]*\n\s*await shown\(look\)/);
+});
