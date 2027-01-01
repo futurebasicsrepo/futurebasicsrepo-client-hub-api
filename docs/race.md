@@ -1018,6 +1018,30 @@ in and shuts the door. **Get out** does it backwards; asked for on the move, the
   the ground follow the streets from wherever she is.
 - **Memory:** a car and its cabin add about 15 to 25 MB of pictures to a skate run, and are let go of when the next one is taken.
 
+### Two wheels
+
+One car in seven along the run's own street, and one in twenty-three in the streets off it, is not a car (`FBTwos.choose` in `src/race/twos.js`): a
+bicycle, a scooter, a big twin motorcycle or a sport bike, standing in the same place at the kerb. They are borrowed the way cars are, with **Get on**
+in place of Get in, and everything a car takes part in (the traffic, the missions, the patrol, the map) treats them as one.
+
+| | Top speed | What it is |
+|---|---|---|
+| Bicycle | 11.5 m/s (26 mph) | Ours: a city bicycle with swept bars, mudguards and a rack. **Pedal** in place of Gas, and no engine to hear |
+| Scooter | 22 m/s (49 mph) | Ours: a step-through with a leg shield and a round lamp |
+| Motorcycle | 50 m/s | The garage's Blacktop Twin (`bikes.js`), stood at the kerb with nobody on it |
+| Sport bike | 62 m/s | The garage's Hairpin 1000, the same way. There are fewest of these |
+
+- **She is on it, not in it.** She walks round to its left, takes the bars, swings a leg over and sits (`FBTwos.moments`, eased by `ride.js`), with
+  the board slung across her back. While she rides, her figure is part of what leans (`seat` in `ride.js`): hands on the bars, feet on the pegs or
+  boards, and on the bicycle going round with the pedals (`FBTwos.riding`).
+- **How it goes** is `drive.js`, with its own numbers (`two: true` in `KINDS`): it leans into a corner and turns inside a car, is paddled backwards at a
+  walk and no faster, and hardly moves a car it runs into (`mass`). It takes no damage.
+- **A hard knock has her off** (`spill`, in m/s: 5.5 on the bicycle, 9 on the motorcycles): the bike goes down where it is and she is on her feet beside
+  it. Getting on again stands it up.
+- **The views** are the two from outside; there is no driver's seat.
+- **At the kerb** each kind is made once and fused into two pieces, a painted one and the rest (`FBTwos.stand`), so a street of them costs very little.
+  The one she gets on is swapped for a whole one with wheels that turn, as a car is.
+
 ### The traffic
 
 In a free skate the city's cars are going somewhere: saloons, hatchbacks, minis, taxis, our own delivery vans and a bus. A run for the prize has none.
@@ -1119,6 +1143,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The ways to fall | `src/race/falls.js` |
 | Faces: eyes, blinking, moods, skin | `src/race/face.js`; the shapes are made by `scripts/race/skater/head.py` |
 | The taproom | `src/race/bar.js` |
+| Two wheels at the kerb: the bicycle and scooter, who gets which, and her on them | `src/race/twos.js`; how they go is in `drive.js`, getting on and off in `ride.js` |
 | The Future Basics store: the shop's live products, the bag, the link to the real checkout | `src/race/store.js` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
