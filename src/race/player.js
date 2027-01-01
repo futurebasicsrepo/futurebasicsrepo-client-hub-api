@@ -66,11 +66,41 @@
     knock: [[0, ...UP], [0.09, [-0.12, 0, 0.84], [0.05, 0, 1.28], [0.44, 0.32, 1.12], [0.42, -0.36, 1.20], [0.16, 0.12, 0.18], [-0.08, -0.13, 0.08], -0.3, 0.3], [0.32, [-0.36, 0, 0.46], [-0.68, 0.03, 0.82], [-0.20, 0.62, 0.98], [-0.12, -0.60, 1.06], [0.34, 0.17, 0.42], [0.24, -0.16, 0.28], -0.9, -0.7], [0.48, [-0.45, 0, 0.17], [-0.88, 0.02, 0.40], [-0.86, 0.46, 0.09], [-0.80, -0.48, 0.10], [0.36, 0.18, 0.34], [0.30, -0.16, 0.16], -1.1, -1.0], [0.66, [-0.47, 0, 0.13], [-0.95, 0, 0.21], [-0.92, 0.56, 0.07], [-0.98, -0.52, 0.08], [0.36, 0.18, 0.09], [0.34, -0.15, 0.09], -1.2, -1.1], [1.25, [-0.47, 0, 0.13], [-0.94, 0.02, 0.23], [-0.90, 0.54, 0.07], [-0.72, -0.34, 0.24], [0.34, 0.18, 0.09], [0.16, -0.15, 0.08], -1.1, -0.3],
       [1.70, [-0.45, 0, 0.14], [-0.47, 0.02, 0.60], [-0.74, 0.30, 0.08], [-0.30, -0.12, 0.76], [0.24, 0.17, 0.09], [0.00, -0.16, 0.08], -0.8, 0], [2.10, [-0.42, 0, 0.17], [-0.36, 0.02, 0.63], [-0.66, 0.30, 0.08], [-0.24, -0.12, 0.78], [0.06, 0.16, 0.08], [-0.10, -0.16, 0.08], 0, 0.2], [2.48, [-0.24, 0, 0.50], [-0.02, 0, 0.92], [0.06, 0.18, 0.56], [0.08, -0.26, 0.52], [0.02, 0.13, 0.075], [-0.52, -0.13, 0.10], 0, 0.9], [2.86, [-0.05, 0, 0.83], [0.13, 0, 1.27], [0.16, 0.24, 0.80], [0.18, -0.24, 0.82], [0.02, 0.13, 0.075], [-0.14, -0.13, 0.075], 0, 0.1], [3.15, ...UP]] };
 
+  /* A lighter form of a figure's shape, for when the figure is small on the screen (stream.js shows one form or the other). Everything of it inside one
+   * `cell` becomes a single point, and the triangles that close up are dropped. Points that share a cell stand in the same place, so nothing comes apart
+   * along the seams of its picture; each keeps the bones and the place in the picture of one of the corners it is made from. → null if the shape is not
+   * a figure's, or would be hardly lighter. */
+  const lights = new WeakMap();
+  const lightOf = (T, g, cell) => { if (lights.has(g)) return lights.get(g); let out = null; const A = g.attributes, P = A.position, U = A.uv, N = A.normal;
+    if (P && A.skinIndex && A.skinWeight && cell > 0) { // (read through getX and its like: these shapes come packed, whole numbers standing for fractions)
+      const n = P.count, to = new Int32Array(n), cells = new Map(), at = new Map(), rep = [], place = [], sum = [];
+      for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ck = Math.round(x / cell) + ',' + Math.round(y / cell) + ',' + Math.round(z / cell); let c = cells.get(ck); if (c === undefined) { c = sum.length / 7; cells.set(ck, c); sum.push(0, 0, 0, 0, 0, 0, 0); }
+        const s = c * 7; sum[s] += x; sum[s + 1] += y; sum[s + 2] += z; sum[s + 6]++; if (N) { sum[s + 3] += N.getX(i); sum[s + 4] += N.getY(i); sum[s + 5] += N.getZ(i); }
+        const k = U ? ck + ',' + Math.floor(U.getX(i) * 16) + ',' + Math.floor(U.getY(i) * 16) : ck; let j = at.get(k); if (j === undefined) { j = rep.length; at.set(k, j); rep.push(i); place.push(c); } to[i] = j; }
+      const ix = g.index ? g.index.array : null, m = ix ? ix.length : n, tri = []; for (let t = 0; t + 2 < m; t += 3) { const a = to[ix ? ix[t] : t], b = to[ix ? ix[t + 1] : t + 1], c = to[ix ? ix[t + 2] : t + 2]; if (a !== b && b !== c && a !== c) tri.push(a, b, c); }
+      if (tri.length && tri.length < m * 0.7) { const k = rep.length, pos = new Float32Array(k * 3), nor = N ? new Float32Array(k * 3) : null; out = new T.BufferGeometry();
+        for (let j = 0; j < k; j++) { const s = place[j] * 7, c = sum[s + 6]; pos[j * 3] = sum[s] / c; pos[j * 3 + 1] = sum[s + 1] / c; pos[j * 3 + 2] = sum[s + 2] / c; if (nor) { const l = Math.hypot(sum[s + 3], sum[s + 4], sum[s + 5]) || 1; nor[j * 3] = sum[s + 3] / l; nor[j * 3 + 1] = sum[s + 4] / l; nor[j * 3 + 2] = sum[s + 5] / l; } }
+        out.setAttribute('position', new T.BufferAttribute(pos, 3)); if (nor) out.setAttribute('normal', new T.BufferAttribute(nor, 3));
+        const GET = ['getX', 'getY', 'getZ', 'getW']; for (const name of ['uv', 'skinIndex', 'skinWeight', 'color']) { const a = A[name]; if (!a) continue; const w = Math.min(4, a.itemSize), arr = name === 'skinIndex' ? new Uint16Array(k * w) : new Float32Array(k * w); for (let j = 0; j < k; j++) for (let q = 0; q < w; q++) arr[j * w + q] = a[GET[q]](rep[j]); out.setAttribute(name, new T.BufferAttribute(arr, w)); }
+        out.setIndex(new T.BufferAttribute(k > 65535 ? new Uint32Array(tri) : new Uint16Array(tri), 1)); } }
+    lights.set(g, out); return out; };
+
   function make(T, SK, gltf, wear, size = 1) {
     const V = (x, y, z) => new T.Vector3(x, y, z), root = new T.Group(), turned = new T.Group(), wrap = new T.Group(), sc = SK.clone(gltf.scene), B = {}; root.userData.hill = 'own'; root.rotation.order = 'ZYX'; root.scale.setScalar(size); root.add(turned); turned.rotation.z = Math.PI / 2; turned.add(wrap); wrap.rotation.x = Math.PI / 2; wrap.add(sc);
-    sc.traverse(n => { if (n.isBone) B[n.name] = n; if (!n.isMesh) return; n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; const m = n.material = n.material.clone(); if (m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }
+    sc.traverse(n => { if (n.isBone) B[n.name] = n; if (!n.isMesh) return; n.castShadow = true; n.receiveShadow = true; const m = n.material = n.material.clone(); if (m.transparent) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }
       if (m.name === 'skin' || m.name === 'face') m.color.setRGB(...(wear.skin || [0.8, 0.66, 0.57])); else if (m.name === 'outfit' && wear.map) m.map = wear.map; else if (m.name === 'beanie') { if (wear.cap != null) { m.map = wear.knit || null; m.color.setHex(wear.cap); m.roughness = 1; } } else if (m.name === 'brows' && wear.hair != null) m.color.setHex(wear.hair); });
     const made = gltf.userData.made; if (made) for (const n of Object.keys(B)) if (made[n]) { B[n].position.copy(made[n][0]); B[n].quaternion.copy(made[n][1]); }
+    /* A figure is 33,000 triangles, and a renderer told never to leave it out draws it three times a frame (the view and both of the sun's pictures)
+     * wherever it stands. It is told where the figure is instead: a ball round the whole of it, wide enough for any pose, a jump or a fall. So it is
+     * left out of the view when it is behind the camera, and out of the sun's pictures when it is beyond them. Nothing that is seen changes. */
+    root.updateMatrixWorld(true); sc.traverse(n => { if (!n.isSkinnedMesh) return; const inv = new T.Matrix4().copy(n.matrixWorld).invert(); n.boundingSphere = new T.Sphere(V(0, 0, size).applyMatrix4(inv), 2.6 * size / (n.matrixWorld.getMaxScaleOnAxis() || 1)); });
+    /* Its lighter form: the same shapes with every 5 cm of them drawn as one point, on the same bones and in the same clothes (whatever the game puts
+     * on the figure, the lighter one wears: it has no clothes, shadow or visibility of its own). It is off every layer until stream.js, which shows it
+     * in the figure's place once the figure is under 90 pixels tall, puts it on. They hang from the figure's root, not among its parts, so nothing that
+     * goes through the parts meets them. */
+    { const skins = [], M = new T.Matrix4(); sc.traverse(n => { if (n.isSkinnedMesh && n.skeleton && n.skeleton.bones.length) skins.push(n); });
+      for (const n of skins) { const per = M.multiplyMatrices(n.skeleton.bones[0].matrixWorld, n.skeleton.boneInverses[0]).multiply(n.bindMatrix).getMaxScaleOnAxis() / size; /* metres of the figure to one unit of this shape: each shape is packed to a scale of its own */ const g = per > 0 ? lightOf(T, n.geometry, 0.05 / per) : null; if (!g) continue; const low = new T.SkinnedMesh(g, n.material); low.bind(n.skeleton, n.bindMatrix); low.boundingSphere = new T.Sphere(V(0, 0, 1), 2.6); low.name = (n.name || 'part') + ' (light)'; low.userData.standIn = true; low.layers.mask = 0;
+        for (const k of ['visible', 'material', 'castShadow', 'receiveShadow']) Object.defineProperty(low, k, { configurable: true, enumerable: true, get: () => n[k], set() {} }); root.add(low); n.userData.far = low; } }
     const face = window.FBFace ? window.FBFace.give(T, sc, B, { who: gltf.userData.who || 'skater' }) : null; // eyes that see and a mouth that talks (face.js)
     root.updateMatrixWorld(true); let arm = B.pelvis; while (arm.parent && arm.parent.isBone) arm = arm.parent; arm = arm.parent;
     const Q = () => new T.Quaternion(), R = {}, W = {}, off = {}, ONE = Q(), NONE = { q: Q(), p: V(0, 0, 0) }, inv = new T.Matrix4().copy(arm.matrixWorld).invert(), m4 = new T.Matrix4(), unit = V(1, 1, 1);
@@ -165,5 +195,5 @@
       pos.addScaledVector(by, G.WIDE - REACH).addScaledVector(bz, PALM - G.UNDER).applyMatrix4(root.matrixWorld); quat.setFromRotationMatrix(fm.makeBasis(bx, by, bz)).premultiply(root.quaternion); }
     return { root, update, face, tuck, hand: (side, into) => B['hand_' + side].getWorldPosition(into), cup: into => into.copy(cupP).applyMatrix4(toMe).applyMatrix4(root.matrixWorld) };
   }
-  window.FBPlayer = { smaller, kit, make, dress, person, curl };
+  window.FBPlayer = { smaller, kit, make, dress, person, curl, lightOf };
 })();
