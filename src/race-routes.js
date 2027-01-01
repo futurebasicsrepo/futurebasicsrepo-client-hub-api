@@ -17,7 +17,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { IMMUTABLE_CC } from './page-cache.js';
-import { byteRange, CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, owed, newCode, progressOf, raceMetres, rewardEmail, withoutEval } from './race.js';
+import { byteRange, CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, HEALTH, deviceOf, owed, newCode, progressOf, raceMetres, rewardEmail, withoutEval } from './race.js';
 
 const file = name => readFileSync(new URL(name, import.meta.url));
 const DISCOUNT_CREATE = `mutation RaceDiscountCreate($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message code } } }`;
@@ -137,6 +137,13 @@ export function registerRaceRoutes(app, d) {
     if (!CITIES.includes(b.city)) return bad(reply, 'That city is not on the calendar');
     if (b.mode === 'skate') { if (!skateOf[b.city]) return bad(reply, 'That city has no skate run'); return { run: seal(secret, 'run', { id: randomUUID(), city: b.city, mode: 'skate', at: Date.now() }) }; }
     return { run: seal(secret, 'run', { id: randomUUID(), city: b.city, car: CARS.includes(b.car) ? b.car : 'formula', at: Date.now() }) };
+  });
+  // how a run went on the device (`tally` in game.js): one more on the day's count. What kind of device it is comes from the browser's own name for itself, which is not kept
+  app.post('/v1/public/race/health', async (req, reply) => {
+    if (!limited(req, reply, 'health', 300)) return; const b = req.body || {};
+    if (!CITIES.includes(b.city) || !['race', 'skate'].includes(b.kind) || !HEALTH.includes(b.event)) return bad(reply, 'That is not something the game counts');
+    await pool.query(`insert into race_health(kind, city, device, event, n) values($1,$2,$3,$4,1) on conflict(day, kind, city, device, event) do update set n=race_health.n+1`, [b.kind, b.city, deviceOf(req.headers['user-agent']), b.event]);
+    return { ok: true };
   });
   app.post('/v1/public/race/finish', async (req, reply) => {
     if (!limited(req, reply, 'finish', 240)) return; const b = req.body || {}, ticket = unseal(secret, 'run', b.run);

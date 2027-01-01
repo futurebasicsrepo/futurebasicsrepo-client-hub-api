@@ -7,6 +7,7 @@ import { staffGateConfig } from './staff-gate.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { overallStatus } from './telemetry.js';
 import { googleCredit } from './check.js';
+import { healthOf } from './race.js';
 
 const ms = t => Date.now() - t;
 const withTimeout = (p, label, limit = 6000) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} did not answer within ${limit / 1000}s`)), limit))]);
@@ -215,13 +216,14 @@ export async function insights(pool, { days = 30, priceCents = 4800 } = {}) {
     q(`select (select count(*) from clients)::int clients,(select count(*) from users)::int users,(select count(*) from projects)::int projects,(select count(*) from products)::int products,
        (select count(*) from tech_packs)::int tech_packs,(select count(*) from project_messages)::int messages,(select count(*) from project_files)::int files,(select count(*) from login_codes)::int login_codes`)
   ]);
+  const arcade = healthOf(await q(`select kind, city, device, event, sum(n)::int n from race_health where day>current_date-$1::int group by 1,2,3,4`, [days]));
   const t = totals[0], f = funnel[0], a = ai[0], m = money[0], done = a.done + a.failed;
   return {
     days, priceCents, totals: t, signups, packsDaily, active: active[0], funnel: f,
     ai: { ...a, successRate: done ? a.done / done : null, reasons: aiReasons, models: aiModels },
     money: { ...m, estRevenueCents: m.paid * priceCents, paywallConversion: m.reached_paywall ? m.paid / m.reached_paywall : null },
     sources, signins: { ...signins[0], successRate: signins[0].sent ? signins[0].used / signins[0].sent : null },
-    topRooms, ops: ops[0], volumes: volumes[0],
+    topRooms, ops: ops[0], volumes: volumes[0], arcade,
     notTracked: ['Visits to /start and page views (there is no web analytics yet)', 'Devices, locations and time on page', 'AI spend in dollars (tokens are counted since the last deploy only)']
   };
 }

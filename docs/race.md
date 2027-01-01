@@ -303,6 +303,9 @@ one: an old tune in a new recording is not free. Only the track being played is 
   wherever it happened: as it was starting, half way through being built, at the first frame or in the middle. That device is given less for a week
   (`fbrace.lighter`). After three in four minutes the browser is refusing (an iPhone does this to a whole tab, and reloading does not help), and the
   player is told to close the tab and open the Arcade in a new one.
+- **It is counted.** The game tells the hub when a run begins, reaches the lights, loses the picture, gets it back, is refused or comes back after the page was closed
+  (`tally` in `game.js`, `POST /v1/public/race/health`). The hub keeps a count for the day by city, race or skate, and kind of device (`race_health`), and nothing about who. Staff
+  see the share under Sites & health → Insights, "The Arcade on people's devices". A player who blocks the call, or a browser that dies for good, is not counted.
 - **What a run holds is let go of as it is left.** The pictures it draws for itself (number plates, liveries, signs) stay with the browser until it sweeps
   up, and on a phone they count: one race after another went from 76 MB to 103. They are emptied in `dispose` (`look.js`); a picture drawn on to a canvas that is not
   a material's own map is registered with `FBLook.mine`, and one kept for the next run is marked `userData.kept`. A race left now keeps about 3 MB.

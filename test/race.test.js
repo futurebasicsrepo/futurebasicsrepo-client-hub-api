@@ -1276,7 +1276,16 @@ test('a spin ends with the board running straight, and she leans into a turn wit
 
 test('a phone that runs short of memory: the run comes back by itself, drawn more simply, or the player is told what to do', () => {
   const g = src('race/game.js'), look = src('race/look.js'), css = src('race/game.css');
-  assert.match(g, /const startRace = \(c, o\) => surely\(buildRace\)\(c, o\), startSkate = \(c, o\) => surely\(buildSkate\)\(c, o\)/); assert.match(g, /catch \(e\) \{ if \(!dark\(\)\) throw e; return trouble\(/, 'a run half built with no picture is not left there'); assert.equal((g.match(/await shown\(look\)/g) || []).length, 2);
+  assert.match(g, /const startRace = \(c, o\) => \{ begin\('race', c\.id\); return surely\(buildRace\)\(c, o\); \}, startSkate = .*surely\(buildSkate\)\(c, o\)/); assert.match(g, /catch \(e\) \{ if \(!dark\(\)\) throw e; return trouble\(/, 'a run half built with no picture is not left there'); assert.equal((g.match(/await shown\(look\)/g) || []).length, 2);
   assert.match(g, /level: Math\.max\(1, Math\.min\(\(level \?\? 3\) - 1/, 'never again at the detail that was too much'); assert.match(g, /Close this tab, then open the Arcade in a new one/); assert.match(css, /\.fbr-off\{/);
   assert.match(look, /get lost\(\) \{ return lost \|\| \(lost = renderer\.getContext\(\)\.isContextLost\(\)\)/); assert.match(look, /async send\(/); assert.match(look, /for \(const c of window\.FBLook\.drawn\) c\.width = c\.height = 0/, 'what a run drew for itself goes with it');
+});
+
+test('how runs go on people\'s devices is counted by the day, with nothing about who', async () => {
+  const { healthOf, deviceOf, HEALTH } = await import('../src/race.js');
+  assert.equal(deviceOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) CriOS/131'), 'iPhone'); assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 15; Pixel 9)'), 'Android'); assert.equal(deviceOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'Computer'); assert.equal(deviceOf(), 'Computer');
+  const row = (city, kind, device, event, n) => ({ city, kind, device, event, n }), h = healthOf([row('tokyo', 'race', 'iPhone', 'began', 20), row('tokyo', 'race', 'iPhone', 'stopped', 4), row('tokyo', 'race', 'iPhone', 'back', 3), row('tokyo', 'race', 'iPhone', 'closed', 1), row('paris', 'race', 'Computer', 'began', 80), row('paris', 'race', 'Computer', 'nonsense', 9)]);
+  assert.equal(h.began, 100); assert.equal(h.lost, 5); assert.equal(h.rate, 0.05); assert.equal(h.back, 3); assert.deepEqual(h.cities.map(c => [c.city, c.rate]), [['tokyo', 0.25], ['paris', 0]]); assert.equal(h.devices[0].device, 'iPhone'); assert.equal(healthOf([]).rate, null);
+  const g = src('race/game.js'), sent = /const tally = .*?;\s*\}?;/s.exec(g)[0]; assert.match(sent, /JSON\.stringify\(\{ event, kind, city \}\)/); assert.doesNotMatch(sent, /customer/); for (const e of HEALTH) assert.match(g, new RegExp(`tally\\('${e}'`), e);
+  assert.match(src('db.js'), /create table if not exists race_health \([^;]*primary key \(day, kind, city, device, event\)/); assert.match(src('admin.html'), /pfArcade\(d\.arcade,d\.days\)/);
 });

@@ -99,6 +99,20 @@ export function owed(wonCities, given = []) { const n = new Set(wonCities.filter
 export function newCode(percent, rand = randomBytes) { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return `RACE${percent}-${[...rand(6)].map(b => A[b % A.length]).join('')}`; }
 
 // what the game is told about a player
+// ---- how runs go on people's devices: counted by the day, nothing about who ----
+// began: a run was chosen. ready: it reached the lights. stopped: the browser took the picture away (once a run). back: it came back by itself.
+// refused: the player had to be told to open a new tab. closed: the browser closed the whole page, and it opened again on that run
+export const HEALTH = ['began', 'ready', 'stopped', 'back', 'refused', 'closed'];
+export const deviceOf = ua => (/iPhone|iPod/.test(ua || '') ? 'iPhone' : /iPad/.test(ua || '') ? 'iPad' : /Android/.test(ua || '') ? 'Android' : 'Computer');
+// rows of { kind, city, device, event, n } → the whole, and the same by city and by device, the ones that stop most often first. rate: of the runs begun, how many lost
+// the picture or the page
+export function healthOf(rows = []) {
+  const blank = () => Object.fromEntries(HEALTH.map(e => [e, 0])), all = blank(), by = { city: new Map(), device: new Map() };
+  for (const r of rows) { if (!HEALTH.includes(r.event)) continue; const n = Number(r.n) || 0; all[r.event] += n; for (const [k, key] of [['city', `${r.city}|${r.kind}`], ['device', r.device]]) { if (!by[k].has(key)) by[k].set(key, blank()); by[k].get(key)[r.event] += n; } }
+  const sum = c => ({ ...c, lost: c.stopped + c.closed, rate: c.began ? Math.min(1, (c.stopped + c.closed) / c.began) : null }), list = (m, name) => [...m].map(([k, c]) => ({ ...name(k), ...sum(c) })).sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0) || b.began - a.began);
+  return { ...sum(all), cities: list(by.city, k => ({ city: k.split('|')[0], kind: k.split('|')[1] })), devices: list(by.device, k => ({ device: k })) };
+}
+
 export function progressOf(wins = [], rewards = []) {
   return { wins: Object.fromEntries(wins.map(w => [w.city, { bestMs: Number(w.best_ms), pos: Number(w.position) }])),
     rewards: rewards.filter(r => r.code).map(r => ({ tier: r.tier, percent: Number(r.percent), code: r.code, expires: r.expires_at, sent: r.sent_to || '' })).sort((a, b) => b.percent - a.percent) };
