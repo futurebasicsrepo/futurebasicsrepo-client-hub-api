@@ -85,7 +85,20 @@
     many(T, scene, join(T, [box(0, 0.8, 1.25, 4.1, 0.012, 2.0), box(-2.1, 0.12, 1.25, 0.012, 1.2, 2.0)]), new T.MeshStandardMaterial({ color: 0xb8cdd2, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.24, depthWrite: false }), at, { cast: false, order: 11 });
     const c = document.createElement('canvas'); c.width = 512; c.height = 800; const g = c.getContext('2d'); g.scale(2, 2); const gr = g.createLinearGradient(0, 0, 0, 400); gr.addColorStop(0, '#f3efe6'); gr.addColorStop(1, '#d9d2c4'); g.fillStyle = gr; g.fillRect(0, 0, 256, 400); g.fillStyle = '#c1121f'; g.beginPath(); g.arc(128, 165, 74, 0, 6.2832); g.fill(); g.fillStyle = '#141416'; g.textAlign = 'center'; if (window.FBWord) window.FBWord.draw(g, 128, 318, 212, '#141416'); g.font = '500 14px "Space Grotesk",Arial,sans-serif'; g.fillText('MADE FOR THE CITY', 128, 356);
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const face = s => { const p = new T.PlaneGeometry(1.13, 1.8).rotateX(Math.PI / 2).rotateZ(s * Math.PI / 2).translate(2.1 + s * 0.085, 0.12, 1.28); return p; }, one = face(1), two = face(-1), poster = join(T, [one, two]); poster.setAttribute('uv', new T.Float32BufferAttribute([...one.attributes.uv.array, ...two.attributes.uv.array], 2));
-    many(T, scene, poster, o.night ? new T.MeshBasicMaterial({ map: t, color: new T.Color(o.glow ? 1.5 : 1, o.glow ? 1.5 : 1, o.glow ? 1.5 : 1) }) : new T.MeshStandardMaterial({ map: t, roughness: 0.2 }), at, { cast: false });
+    posted(T, scene, poster, at, o, t);
+  }
+  // What is on a poster: one of the adverts (ads.js), a different one from its neighbour's; without them, the plain Future Basics poster. Lit from
+  // behind at night
+  function posted(T, scene, poster, at, o, plain, first = 0) { const A = window.FBAds, n = A ? Math.min(A.MOST, at.length) : 0, paper = map => (o.night ? new T.MeshBasicMaterial({ map, color: new T.Color(o.glow ? 1.5 : 1, o.glow ? 1.5 : 1, o.glow ? 1.5 : 1) }) : new T.MeshStandardMaterial({ map, roughness: 0.2 }));
+    if (!n) { if (plain) many(T, scene, poster, paper(plain), at, { cast: false }); return; } /* an advert is a photograph, with whites in it: lit from behind it is shown as it is, not brighter, or the glow takes the picture */ const ad = map => (o.night ? new T.MeshBasicMaterial({ map, color: new T.Color(0.86, 0.86, 0.86) }) : new T.MeshStandardMaterial({ map, roughness: 0.32 }));
+    for (let k = 0; k < n; k++) many(T, scene, poster, ad(A.texture(T, 'tall', k + first, o.from || 0)), at.filter((_, i) => i % n === k), { cast: false }); }
+  // Advertising panels: a poster in a steel frame on a foot, standing across the pavement so that it is read from along the street, one on each
+  // face. at: [x, y, 0, the way the street runs]
+  function panels(T, scene, at, o) {
+    if (!at.length || !window.FBAds) return; const box = (x, y, z, l, w, h) => new T.BoxGeometry(l, w, h).translate(x, y, z);
+    many(T, scene, join(T, [box(0, 0, 1.36, 0.15, 1.27, 1.98), box(0, 0, 0.19, 0.11, 0.78, 0.38), box(0, 0, 0.03, 0.42, 1.0, 0.06)]), new T.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.45, metalness: 0.65 }), at);
+    const face = s => new T.PlaneGeometry(1.13, 1.8).rotateX(Math.PI / 2).rotateZ(s * Math.PI / 2).translate(s * 0.078, 0, 1.36), one = face(1), two = face(-1), poster = join(T, [one, two]); poster.setAttribute('uv', new T.Float32BufferAttribute([...one.attributes.uv.array, ...two.attributes.uv.array], 2));
+    posted(T, scene, poster, at, o, null, 3); // (three on from the shelters', so a panel by a shelter shows something else)
   }
 
   // Where the streets that are built come to an end: trestles across the road, barred red and white, a lamp on each and a sign on the middle one.
@@ -99,5 +112,5 @@
     const mid = spots.filter(s => s[4]), face = new T.PlaneGeometry(1.25, 0.78); face.rotateX(Math.PI / 2); face.rotateZ(-Math.PI / 2); put(box, dark, mid.map(([x, y, z, a]) => [x, y, z + 1.52, a, 0.03, 1.25, 0.78])); put(face, new T.MeshStandardMaterial({ map: sign, roughness: 0.55 }), mid.map(([x, y, z, a]) => [x - Math.cos(a) * 0.05, y - Math.sin(a) * 0.05, z + 1.52, a])); return spots.length;
   }
 
-  window.FBStreet = { trees, lamps, props, shelters, closed, near };
+  window.FBStreet = { trees, lamps, props, shelters, panels, closed, near };
 })();
