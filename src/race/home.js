@@ -22,12 +22,14 @@
     const { $, root, ui, show, assets, store, buzz } = X;
     // ---------- the films, behind every screen of the menu ----------
     const reel = $('<div class="fbr-reel" aria-hidden="true"><i class="fbr-shade"></i></div>'); root.insertBefore(reel, ui);
-    const shots = new Map(); let at = -1, pages = [];
+    const shots = new Map(); let at = -1, pages = [], gone = 0;
+    // the film is back on the page (it is taken off it during a run: see clear)
+    const back = deep => { clearTimeout(gone); if (reel.classList.contains('gone')) { reel.classList.remove('gone'); void reel.offsetWidth; } reel.classList.remove('off'); reel.classList.toggle('deep', Boolean(deep)); };
     const keyOf = p => p && (p.reel || p.film); // one film can be up for two pages
     const cut = () => root.clientWidth < root.clientHeight ? 'up' : 'side';
     function shot(i) {
       const p = pages[i]; if (!p) return null; let s = shots.get(keyOf(p));
-      if (!s) { s = { el: $(`<div class="fbr-shot ${p.kind}"><div class="fbr-lens"><img alt="" decoding="async"></div></div>`), video: null, cut: '' }; reel.insertBefore(s.el, reel.lastElementChild); shots.set(keyOf(p), s); }
+      if (!s) { s = { el: $(`<div class="fbr-shot ${p.kind}"><div class="fbr-lens"><img alt="" decoding="async" draggable="false"></div></div>`), video: null, cut: '' }; reel.insertBefore(s.el, reel.lastElementChild); shots.set(keyOf(p), s); }
       if (s.film !== p.film) { s.film = p.film; s.cut = ''; }
       const c = cut(); if (s.cut !== c) { s.cut = c; s.el.querySelector('img').src = `${assets}/film/${p.film}-${c}.jpg`; if (s.video) { s.video.remove(); s.video = null; } }
       return s;
@@ -82,7 +84,7 @@
 
     function open(id, said) { // said: something the player should know, shown for a while at the top
       X.stop(); build(); const next = pages.findIndex(p => p.kind === 'race' && X.open(p.id) && !X.won(p.id)); let start = pages.findIndex(p => p.id === id); if (start < 0) start = Math.max(0, next);
-      reel.classList.remove('off', 'deep');
+      back(false);
       const el = show($(`<section class="fbr-screen fbr-home"><div class="fbr-pages">${pages.map(panel).join('')}</div>
         <header class="fbr-head">${X.shop ? `<a class="fbr-brand" href="${X.shop}/" aria-label="City Circuit. Back to the Future Basics shop"><span><i>‹</i> Future Basics</span>City Circuit</a>` : '<p class="fbr-brand"><span>Future Basics</span>City Circuit</p>'}${pages.length > X.ORDER.length ? '<div class="fbr-modes" role="tablist"><button role="tab" data-mode="race">Race</button><button role="tab" data-mode="skate">Skate</button>' + (window.FBCup ? '<button role="tab" data-mode="cup">Cup</button>' : '') + '<i></i></div>' : ''}<div class="fbr-tools"><button data-sound></button><button data-settings aria-label="Settings">${ICON.set}</button></div></header>
         <button class="fbr-nudge l" data-prev aria-label="Previous city">${ICON.back}</button><button class="fbr-nudge r" data-forward aria-label="Next city">${ICON.next}</button>
@@ -158,14 +160,16 @@
 
     // ---------- while a city is built ----------
     function loading(c, kind) {
-      const i = pages.findIndex(p => kind === 'skate' ? p.kind === 'skate' && p.c.id === c.id : p.kind === 'race' && p.id === c.id); reel.classList.remove('off'); reel.classList.add('deep'); if (i >= 0) { at = i; roll(i); lay(i); }
+      const i = pages.findIndex(p => kind === 'skate' ? p.kind === 'skate' && p.c.id === c.id : p.kind === 'race' && p.id === c.id); back(true); if (i >= 0) { at = i; roll(i); lay(i); }
       const el = show($(`<section class="fbr-screen fbr-load over" role="status"><p class="fbr-kick">${kind === 'skate' ? 'Skate run' : 'Building the city'}</p><h2 class="fbr-name">${rise(kind === 'skate' ? 'Skate ' + c.skate.name : c.name)}</h2><p class="fbr-bar1"><i></i></p><p class="fbr-step"></p></section>`));
       const bar = el.querySelector('.fbr-bar1 i'), say = el.querySelector('.fbr-step'); el.classList.add('on'); const api = { step(v, t) { bar.style.transform = `scaleX(${clamp(v, 0, 1)})`; if (t) say.textContent = t; return new Promise(ok => requestAnimationFrame(() => setTimeout(ok, 0))); } }; api.step(0.06, 'Starting the engine'); return api;
     }
-    // the race has begun: the film fades off it
-    function clear() { reel.classList.add('off'); for (const s of shots.values()) if (s.video) s.video.pause(); }
+    /* The race has begun: the film fades off it, and is then taken off the page. Left there unseen, its still and its film lay under the
+     * controls, where a long press on Gas found the still and opened the browser's "Save image" menu; and a phone kept the film ready to play. */
+    function clear() { reel.classList.add('off'); for (const s of shots.values()) if (s.video) s.video.pause(); clearTimeout(gone);
+      gone = setTimeout(() => { if (!reel.classList.contains('off')) return; reel.classList.add('gone'); for (const s of shots.values()) if (s.video) { const v = s.video; s.video = null; try { v.removeAttribute('src'); v.load(); } catch { /* it is going anyway */ } v.remove(); } }, 700); }
     // the film, darker, behind a screen of the menu
-    const behind = () => { reel.classList.remove('off'); reel.classList.add('deep'); };
+    const behind = () => back(true);
     return { open, garage, crew, standings, loading, clear, wipe, get at() { return pages[at] ? pages[at].id : null; } };
   }
   window.FBHome = { create };

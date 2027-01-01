@@ -1392,3 +1392,20 @@ test('a figure has a lighter form on the same bones and in the same clothes, and
   assert.ok(parts >= 4, `${parts} parts have a light form`); assert.ok(light < whole * 0.3, `the light form is ${Math.round(light)} triangles of ${Math.round(whole)}`);
   const p = src('race/parked.js'); assert.match(p, /m\.castShadow = false; \/\* its shadow is cast by the light skin/); assert.match(p, /colorWrite: false, depthWrite: false, side: coat\.side \}\), NEAR\)/, "a whole car's shadow comes from the light skin, drawn into the sun's pictures only"); assert.match(p, /p\.shade\.count = n;/);
 });
+
+test('the far mountains stand in the day\'s air, and the menu\'s film cannot be touched during a run', async () => {
+  // Las Vegas's range was drawn in its own dark colour whatever the weather: on an overcast day, a black shape behind pale buildings
+  const pen = new Proxy({}, { get: () => () => ({}) }), w = {}, box = vm.createContext({ window: w, document: { createElement: () => ({ width: 0, height: 0, getContext: () => pen }) }, console }); for (const f of ['places.js', 'bits.js']) vm.runInContext(src('race/' + f), box);
+  const air = w.FBBits.ridgeAir, near = (a, b) => Math.abs(a - b) < 1e-9; assert.ok(near(air(0.00085, 0.2), 0.8) && near(air(0.0018, 0.2), 0.8), 'a clear and a dull day leave a fifth of its own colour'); assert.ok(near(air(0.0016, 0.3), 0.7), 'the nearer hills keep more');
+  assert.ok(air(0.0036, 0.2) > 0.93, 'rain takes nearly all of it'); assert.equal(air(0.0052, 0.2), 0.97, 'and a wet night all but a trace'); assert.equal(air(0.006, 0.3), 0.97);
+  const T = await import('three'), scene = new T.Scene(), m = w.FBBits.ridge({ T, scene }, { r: 2450, h: 250, c: 0x241a33 }); assert.equal(m.parent, scene); assert.equal(m.material.fog, true, 'the air reaches it'); assert.equal(m.userData.ridge, 0.2);
+  const sh = { fragmentShader: 'a\n#include <fog_fragment>\nb' }; m.material.onBeforeCompile(sh); assert.ok(!sh.fragmentShader.includes('#include <fog_fragment>') && /min\( ridgeFog, ridgeMost \)/.test(sh.fragmentShader) && sh.fragmentShader.includes('1.0 - 0.200'), 'its own measure of air, never all of it on an ordinary day');
+  assert.notEqual(w.FBBits.ridge({ T, scene }, { keep: 0.3 }).material.customProgramCacheKey(), m.material.customProgramCacheKey(), 'two ranges that keep different amounts do not share a program');
+  assert.ok(!/ridge\([^\n]*fog: false/.test(src('race/bits.js'))); assert.match(src('race/nights.js'), /B\.ridge\(k, \{ r: 2300, h: 130, c: 0x1a1428, seed: 77, keep: 0\.3 \}\)/);
+  /* The film behind the menu stayed on the page, unseen, under the controls: a long press on Gas found its still and opened the browser's
+   * "Save image" menu. It can no longer be touched, and once a run has begun it is taken off the page and its film let go. */
+  const css = src('race/game.css'), home = src('race/home.js');
+  assert.match(css, /\.fbr-reel,\.fbr-reel \*\{pointer-events:none;/); assert.match(css, /\.fbr-reel\.off \.fbr-shot\{visibility:hidden!important\}/, 'a shot made visible in its own style is hidden with the film'); assert.match(css, /\.fbr-reel\.gone\{display:none\}/); assert.match(css, /\.fbr img,\.fbr video,\.fbr canvas\{-webkit-touch-callout:none;/);
+  assert.match(home, /<img alt="" decoding="async" draggable="false">/); assert.match(home, /reel\.classList\.add\('gone'\); for \(const s of shots\.values\(\)\) if \(s\.video\) \{ const v = s\.video; s\.video = null;/, 'the film is taken off the page and let go');
+  assert.match(home, /const back = deep => \{ clearTimeout\(gone\); if \(reel\.classList\.contains\('gone'\)\) \{ reel\.classList\.remove\('gone'\); void reel\.offsetWidth; \}/, 'and put back before it is shown again'); assert.equal((home.match(/reel\.classList\.remove\('off'/g) || []).length, 1, 'every way back to the film goes through one place');
+});
