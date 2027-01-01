@@ -947,6 +947,26 @@ and takes out any that would be through a tree or a lamp, in a place kept clear,
 
 In a free skate any of them can be got into.
 
+### On foot
+
+In a free skate (never in a run for the prize) she can step off the board anywhere and walk or run with it under her arm.
+
+- **Off and on:** when she has slowed to a walk or stopped, a **Walk** button is offered where Hop off is (E on a keyboard, up on a controller's
+  cross). On foot the same button says **Skate**, and puts her back on the board where she stands.
+- **Which way and how fast:** the stick says which way, as the camera sees it: up is away from the camera, down is back towards it. A little is
+  a stroll, further a walk (1.7 m/s), all the way a jog (3.9). **Run**, held down, is a sprint (6.3). **Jump** is a hop 0.8 m high, enough for a
+  bench or a ledge. On a keyboard: the arrows or WASD, Shift to run, Space to jump.
+- **What is in her way:** the same walls, boxes, posts and heights the board meets (`roam.js`). A kerb or a step up to 0.46 m is taken in her
+  stride; anything higher is edged round, or hopped onto; off anything more than half a metre she drops. People are eased round, never walked
+  through, and brushed past at a run they have something to say. Where the streets that are built stop, so does she.
+- **The camera** sits over her shoulder and comes round behind her as she goes: most quickly when she goes across it, and not at all when she
+  comes straight at it, so she can be walked towards it. Standing still, it stays where it is.
+- **Everything else carries on:** the map, the missions, the calls, the people and the traffic all go by where she is. Beside a car the button
+  says **Get in**, and she goes to its door from where she stands; getting out, she is on foot again. At a game, a taproom or somebody with
+  something to say it says **Join in**, **Go in** or **Talk to**, and afterwards she is on foot where she was.
+- **Where it is:** `src/race/foot.js`. Its first half is the rules, with no browser in them (`FBFoot.start`, `FBFoot.step`), so a test walks
+  up kerbs, round posts, onto a bench and to the edge of the city. The second half is her own figure (`player.js`, carrying) and the camera.
+
 ### Getting in and out of cars
 
 In a free skate (never in a run for the prize) every car at a kerb can be taken. Beside one, **Get in** is offered like Hop off (E on a keyboard, up on
@@ -1087,6 +1107,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The ground, water, lawns and trees of those five | `src/race/real/<city>.json` and `<city>-ground.jpg`, made by `scripts/race/build-ground.mjs` |
 | Cars parked along an everyday street | `src/race/parked.js` |
 | Driving one of them: the rules; getting in and out, the views, the crashes | `src/race/drive.js`; `src/race/ride.js` |
+| On foot: walking and running with the board in hand | `src/race/foot.js` |
 | The net of streets, and what stands along them; the traffic: the rules, and how it looks | `src/race/streets.js`; `src/race/traffic.js`, `src/race/flow.js` |
 | Trouble and the patrol: the rules; how it looks | `src/race/heat.js`; `src/race/patrol.js` |
 | The missions: the rules; what stands in the street for them | `src/race/missions.js`; `src/race/errand.js` |
