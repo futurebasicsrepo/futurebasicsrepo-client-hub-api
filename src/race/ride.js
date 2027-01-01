@@ -30,8 +30,21 @@
       [1.78, [sx, sy], 0, up(sx, sy, hz), [sx - 0.07, sy, hz + 0.47], [sx + 0.36, W - 0.02, belt - 0.10], [sx + 0.46, sy - 0.12, hz + 0.33], [sx + 0.30, W + 0.02, fl + 0.24], [sx + 0.62, sy - 0.10, fl + 0.085]],
       [2.02, [sx, sy], 0, up(sx, sy, hz), [sx - 0.11, sy, hz + 0.47], [sx + 0.38, W - 0.10, belt - 0.10], [sx + 0.48, sy - 0.12, hz + 0.33], [sx + 0.60, sy + 0.12, fl + 0.085], [sx + 0.62, sy - 0.10, fl + 0.085]],
       [2.40, [sx, sy], 0, up(sx, sy, hz), [sx - 0.12, sy, hz + 0.47], [sx + 0.46, sy + 0.14, hz + 0.33], [sx + 0.48, sy - 0.13, hz + 0.33], [sx + 0.60, sy + 0.12, fl + 0.085], [sx + 0.62, sy - 0.10, fl + 0.085]],
-    ]; }
+    ].map(m => { if (top != null && m[0] >= BEND - 1e-9) m[4] = under(m[3], m[4], top - ROOF + (m[0] < BEND + 0.01 ? 0.05 : 0)); return m; }); }
   const IN = 2.40, SHUT = 2.02, HEARD = 2.32; // she is in; the door starts to; it is to
+  /* The board across her back on two wheels: along her spine, its grip against her back and its wheels away from her, far enough out that neither
+   * the deck nor the trucks are in her. k: the kind's numbers (twos.js: where her hips and neck are). → where its middle is, and how it is turned */
+  const BACK = 0.115 + 0.1155; // from the line of her spine to the board's own middle, which is on the ground under it: her back and her shirt, and then as far as its grip is above its wheels (HIGH in gear.js)
+  function across(k) { const dx = k.neck[0] - k.hip[0], dz = k.neck[2] - k.hip[2], L = hyp(dx, dz), ux = dx / L, uz = dz / L; return { x: k.hip[0] + ux * 0.30 - uz * BACK, z: k.hip[2] + uz * 0.30 + ux * BACK, turn: Math.atan2(uz, -ux) }; }
+  /* Her head stays under the roof. From the moment she bends to get in, her neck is kept far enough below the roof's middle line for her head, and
+   * what she has on it, to be inside: her back leans to make up the height it gives up, forward as she ducks in at the door and back into the seat
+   * once she is sat, as in any low car. moments() does it to each of its moments from there on, so that she moves between them as smoothly as before.
+   * hip, neck: in the car's metres; most: how high her neck may be. → where her neck is */
+  function under(hip, neck, most) {
+    if (!(neck[2] > most)) return neck; const L = Math.hypot(neck[0] - hip[0], neck[1] - hip[1], neck[2] - hip[2]), dz = Math.max(0.2, most - hip[2]), flat = Math.min(0.34, Math.sqrt(Math.max(0, L * L - dz * dz))); let ux = neck[0] - hip[0], uy = neck[1] - hip[1]; const h0 = Math.hypot(ux, uy); if (h0 < 0.02) { ux = -1; uy = 0; } else { ux /= h0; uy /= h0; }
+    const out = Math.max(h0, flat); return [hip[0] + ux * out, hip[1] + uy * out, hip[2] + dz];
+  }
+  const BEND = 1.26, ROOF = 0.44; // when she bends to get in; how far under the roof's middle line her neck is kept, sat (a little less as she bends, still outside)
   // how far open the door is, so long after she reaches for it
   const doorAt = t => (t < 0.30 ? 0 : t < 0.78 ? ease((t - 0.30) / 0.48) : t < SHUT ? 1 : 1 - Math.pow(clamp((t - SHUT) / (HEARD - SHUT), 0, 1), 1.6));
   function momentAt(K, t) { let i = 1; while (i < K.length - 1 && K[i][0] < t) i++; const a = K[i - 1], b = K[i], k = ease(clamp((t - a[0]) / (b[0] - a[0]), 0, 1)), mix = (p, q) => p.map((v, j) => lerp(v, q[j], k)); return { at: mix(a[1], b[1]), turn: lerp(a[2], b[2], k), hip: mix(a[3], b[3]), neck: mix(a[4], b[4]), hL: mix(a[5], b[5]), hR: mix(a[6], b[6]), fL: mix(a[7], b[7]), fR: mix(a[8], b[8]) }; }
@@ -95,7 +108,7 @@
       place(walk.at[0], walk.at[1], 0, aim); her.update(dt, { x: aim.x, y: aim.y, z: aim.z, h: walk.h, v: walk.v, act: 'carry', t: walk.t }); carry(0); if (L < 0.06 || L < g + 0.02) { path.shift(); if (!path.length) { path = null; clock = 0; } } if (walk.t > 6) { path = null; clock = 0; } }
 
     // ---------- two wheels: on from the left, the board across her back, and she is part of what leans ----------
-    const qL = new T.Quaternion(), slung = () => { const k = TW.KINDS[car.kind], dx = k.neck[0] - k.hip[0], dz = k.neck[2] - k.hip[2], L = hyp(dx, dz), ux = dx / L, uz = dz / L; return { x: k.hip[0] + ux * 0.30 - uz * 0.15, z: k.hip[2] + uz * 0.30 + ux * 0.15, turn: Math.atan2(uz, -ux) }; };
+    const qL = new T.Quaternion(), slung = () => across(TW.KINDS[car.kind]);
     function sling(k) { const b = slung(), body = model.userData.body; her.tuck(aim, qA); if (k > 0) { model.updateMatrixWorld(true); body.localToWorld(tmp.set(b.x, 0, b.z)); body.getWorldQuaternion(qB).multiply(qL.setFromEuler(e1.set(0, b.turn, 0, 'XYZ'))); aim.lerp(tmp, k); qA.slerp(qB, k); } board.position.copy(aim); board.quaternion.copy(qA); }
     function seat() { const b = slung(), body = model.userData.body; body.add(her.root); body.add(board); board.position.set(b.x, 0, b.z); board.rotation.set(0, b.turn, 0); astride(0); }
     function unseat() { if (her.root.parent !== scene) { scene.add(her.root); scene.add(board); } }
@@ -186,5 +199,5 @@
     return { get on() { return Boolean(phase); }, get phase() { return phase; }, get driving() { return phase === 'drive'; }, get can() { return can() && !leaving; }, get car() { return d; }, get view() { return view; }, get model() { return model; }, fleet, near, enter, out, step, frame, next, called: c => D.called(c), whole, bin, get standing() { return standing; }, stop() { if (S()) S().drive(null); if (cabin) cabin.dispose(); if (standing && standing.cabin) standing.cabin.dispose(); } };
   }
 
-  window.FBRide = { create, moments, momentAt, doorAt, wayRound, IN, VIEWS };
+  window.FBRide = { create, moments, momentAt, under, across, doorAt, wayRound, IN, VIEWS };
 })();

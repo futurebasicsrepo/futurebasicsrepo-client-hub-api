@@ -786,6 +786,45 @@ test('the store: what hangs is what the shop sells, nothing for clients, and the
   for (const f of ['race-routes.js', 'platform-map.js']) assert.ok(src(f).includes('race/store.js'), f); assert.ok(game.includes("'/store.js'"));
   for (const c of [phl, runs[0]]) { const s = c.skate.spots.find(q => q.kind === 'store'); assert.ok(s && /^Future Basics, /.test(s.name) && s.who && s.line); }
 });
+test('the adverts: a campaign for each thing the shop sells today, somebody in the picture where there is one, and made-up things that are never clothes or shoes', async () => {
+  const w = {}; vm.runInNewContext(src('race/store.js'), { window: w }); vm.runInNewContext(src('race/ads.js'), { window: w }); const A = w.FBAds, F = w.FBStore, im = (...n) => n.map(x => ({ src: `https://cdn.example/${x}?v=1`, width: 1200, height: 1500 })), v = (id, left = true) => [{ id, title: 'Default Title', price: '42.00', available: left }];
+  const list = F.tidy([
+    { id: 1, handle: 'linear-progress-hat', title: 'Linear Progress Hat', product_type: 'Hats', images: im('hat-front.jpg', 'hat-back.jpg', 'hat-WORN.jpg'), variants: v(11) },
+    { id: 2, handle: 'non-linear-progress-crew-neck', title: 'Crew Neck', product_type: 'Sweatshirts', images: im('crew-front.jpg', 'crew-chest.jpg', 'crew-patch.jpg'), variants: v(21) },
+    { id: 3, handle: 'new-thing', title: 'Brand   new   jacket', product_type: 'Jackets', images: im('moving.gif', 'a.jpg', 'a-on-model.jpg'), variants: v(31) },
+    { id: 4, handle: 'plain-tee', title: 'Plain Tee', product_type: 'T-Shirts', images: im('t.jpg'), variants: v(41) },
+    { id: 5, handle: 'gone', title: 'Gone', product_type: 'Tops', images: im('g.jpg'), variants: v(51, false) },
+    { id: 6, handle: 'studio-membership', title: 'Studio membership', product_type: 'Service', images: im('m.jpg'), variants: v(61) },
+    { id: 7, handle: 'cap-natural', title: 'Cap', product_type: 'Hats', tags: ['Client spec'], images: im('c.jpg'), variants: v(71) },
+    { id: 8, handle: 'only-gif', title: 'Only a gif', product_type: 'Hats', images: im('x.gif'), variants: v(81) }]);
+  const live = JSON.parse(JSON.stringify(A.from(list))), by = Object.fromEntries(live.map(a => [a.id, a])), LOOKS = Array.from(A.LOOKS);
+  assert.deepEqual(live.map(a => a.id), ['linear-progress-hat', 'non-linear-progress-crew-neck', 'new-thing', 'plain-tee'], 'nothing sold out, no membership, nothing of a client\'s, nothing with no still picture');
+  // a campaign says which of the product's own photographs: the one with it on somebody
+  { const a = by['linear-progress-hat']; assert.equal(a.look, 'bleed'); assert.ok(a.pics[0].includes('hat-WORN.jpg')); assert.ok(a.thumb.includes('hat-front.jpg')); assert.equal(a.line, '$42'); assert.equal(a.head, 'STRIKE\nTHE NON.'); assert.equal(a.name, 'LINEAR PROGRESS HAT'); assert.equal(a.made, false); }
+  { const a = by['non-linear-progress-crew-neck']; assert.equal(a.look, 'stack'); assert.equal(a.pics.length, 3); assert.ok(a.pics[1].includes('chest') && a.pics[2].includes('patch')); }
+  // a product nobody has written a campaign for still gets one: the photograph of it worn if the shop has one, a line by its kind, and never a moving picture
+  { const a = by['new-thing']; assert.equal(a.look, 'bleed'); assert.ok(a.pics[0].includes('a-on-model.jpg')); assert.ok(a.thumb.includes('/a.jpg')); assert.equal(a.head, 'ZIP\nAND GO.'); assert.equal(a.name, 'BRAND NEW JACKET'); }
+  { const a = by['plain-tee']; assert.ok(LOOKS.includes(a.look) && a.look !== 'cut' && a.look !== 'stack'); assert.equal(a.head, 'WEAR IT\nOUT.'); assert.match(a.ground, /^#[0-9a-f]{6}$/); }
+  { const a = A.from(F.tidy([{ id: 2, handle: 'non-linear-progress-crew-neck', title: 'Crew Neck', images: im('one.jpg'), variants: v(21) }]))[0]; assert.equal(a.look, 'block', 'three photographs are not shown where there is one'); assert.equal(a.pics.length, 1); }
+  assert.equal(A.from(null).length, 0); assert.equal(A.from([{ handle: 'x', title: 'X', left: true, price: 1 }]).length, 0);
+  for (const [h, c] of Object.entries(A.CAMPAIGNS)) { assert.ok(LOOKS.includes(c.look) && c.look !== 'cut', h); assert.ok(c.head === c.head.toUpperCase() && c.head.split('\n').length <= 2 && c.head.length <= 24, h); for (const k of ['ground', 'ink', 'accent']) assert.match(c[k], /^#[0-9a-f]{6}$/, h + ' ' + k); assert.notEqual(c.ground, c.ink, h); }
+  assert.ok(new Set(Object.values(A.CAMPAIGNS).map(c => c.look)).size >= 5, 'the shop\'s posters are not all one layout');
+  // made up for the game: never clothes or shoes, somebody with each, and the pictures are there, cut out
+  const made = Array.from(A.MADE); assert.equal(made.length, 4);
+  for (const m of made) { assert.ok(m.made && m.look === 'cut' && m.head && m.line && m.name, m.id); assert.ok(!/\b(tee|shirt|hood\w*|jacket|pants?|shorts?|socks?|shoes?|sneakers?|trainers?|boots?|hat|cap|beanie|gloves?|coat|sweat\w*|denim|jeans)\b/i.test(`${m.id} ${m.name} ${m.head} ${m.line}`), m.id);
+    for (const f of [`ad-${m.shot}.webp`, `ad-${m.shot}-on.webp`]) { const u = new URL(`../src/race/real/${f}`, import.meta.url); assert.ok(existsSync(u), f); assert.ok(statSync(u).size < 130000, f); const meta = await sharp(readFileSync(u)).metadata(); assert.ok(meta.hasAlpha && Math.max(meta.width, meta.height) <= 760, f); } }
+  // the two kinds turn about, the shop's first; a city shows eight, one after another, from its own place in the list
+  const all = A.mix(live); assert.equal(all.length, live.length + 4); assert.equal(all[0].id, 'linear-progress-hat'); assert.ok(all[1].made && !all[2].made); assert.ok(Array.from(A.mix([])).every(a => a.made)); assert.equal(A.MOST, 8);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => A.turn(i, 12, 5)), [5, 6, 7, 8, 9, 10, 11, 0, 5, 6]); assert.deepEqual([0, 1, 2, 3].map(i => A.turn(i, 3, 1)), [1, 2, 0, 1]); assert.equal(A.turn(3, 0), 0);
+  // a photograph fills its space round the point that matters in it; somebody cut out stands inside theirs
+  assert.deepEqual(Array.from(A.fit(1000, 2000, 100, 100)), [0, 500, 1000, 1000]); assert.deepEqual(Array.from(A.fit(1000, 2000, 100, 100, 0.5, 0)), [0, 0, 1000, 1000]); assert.deepEqual(Array.from(A.fit(2000, 1000, 100, 100, 1, 0.5)), [1000, 0, 1000, 1000]);
+  { const [x, y, fw, fh] = A.float(300, 760, 200, 100); assert.ok(x >= 0 && y >= 0 && x + fw <= 200 && y + fh <= 100 && Math.abs(fw / fh - 300 / 760) < 1e-9); }
+  // where they are shown, and that a poster's picture is kept until its photographs are on it
+  const game = src('race/game.js'), own = src('race/ads.js'); assert.ok(game.indexOf("'/ads.js'") > game.indexOf("'/store.js'") && game.indexOf("'/store.js'") > 0); assert.match(game, /window\.FBAds\.use\(shop, assets \+ '\/real\/'\)/);
+  assert.match(src('race/street.js'), /A\.texture\(T, 'tall', k \+ first, o\.from \|\| 0\)/); assert.match(src('race/street.js'), /posted\(T, scene, poster, at, o, null, 3\)/); assert.match(src('race/city.js'), /window\.FBStreet\.panels\(T, scene, panels,/); assert.match(src('race/look.js'), /window\.FBAds\.strips\(boards\.image, \[cell\(2\), cell\(4\)\]/); assert.match(src('race/store.js'), /window\.FBAds\.texture\(T, 'wide'/);
+  assert.match(own, /t\.userData\.kept = true; made\.set\(k, t\);/); assert.match(own, /if \(last\) free\(ad\);/); assert.match(own, /window\.FBStore \? window\.FBStore\.catalog\(s\)/, 'the same public list as the store');
+  for (const f of ['race-routes.js', 'platform-map.js']) assert.ok(src(f).includes('race/ads.js'), f); assert.ok(src('platform-map.js').includes('scripts/race/ads/shots.mjs'));
+});
 test('the taproom: a beer makes the board wander and a root beer makes it quicker, both wear off, and nobody is served a fourth', () => {
   const away = o => { const run = lot(); Object.assign(run, o); let far = 0; skate(run, 20, r => { far = Math.max(far, Math.abs(Math.sin(r.me.dir))); return {}; }); return far; }; assert.ok(away({}) < 1e-6, 'sober, she goes straight'); assert.ok(away({ loose: 45, drinks: 1 }) > 0.02); assert.ok(away({ loose: 45, drinks: 3 }) > away({ loose: 45, drinks: 1 }));
   const top = o => { const run = lot(); Object.assign(run, o); skate(run, 8, () => ({ y: 1 })); return run.me.v; }; assert.ok(Math.abs(top({ rush: 45 }) / top({}) - 1.15) < 0.02); { const run = lot(undefined, 1, 90); run.loose = run.rush = 45; skate(run, 46, () => ({})); assert.equal(run.loose, 0); assert.equal(run.rush, 0); }
@@ -1129,6 +1168,26 @@ test('driving about the city: whatever is pressed the car is never inside a buil
   const k = town(runs[0]), p = k.course.pts.find(q => q.s > 290), W = k.world({ real: k.real, solids: [['car', p.x, p.y, 0, 4.5, 1.84, 1.3]] }), d = D.start(W, D.fleet(W, [{ x: p.x, y: p.y, a: 0, kind: 'sedan', coat: 0 }]), D.fleet(W, [{ x: p.x, y: p.y, a: 0, kind: 'sedan', coat: 0 }]).cars[0]); Object.assign(d, { x: p.x + p.ty * 5.6, y: p.y - p.tx * 5.6, h: Math.atan2(p.ty, p.tx), vx: p.tx * 32, vy: p.ty * 32 }); const seen = driven(d, 4, q => ({ ...D.auto(q, 40), g: 1, b: 0 })), land = seen.filter(e => e.kind === 'land').sort((a, b) => b.secs - a.secs)[0]; /* the crest itself, and not a hop on the way to it */ assert.ok(land && land.secs > 0.3 && land.secs < 2, `${land && land.secs.toFixed(2)} s in the air`);
 });
 
+test('getting in: her head stays under the roof, ducking in at the door and sat in the seat; and on two wheels the board is on her back, not in it', () => {
+  const w = { FBDrive: D, FBRoam: M }; vm.runInNewContext(src('race/ride.js'), { window: w }); vm.runInNewContext(src('race/twos.js'), { window: w }); vm.runInNewContext(src('race/gear.js'), { window: w }); const X = w.FBRide, HEAD = 0.30, plain = q => JSON.parse(JSON.stringify(q)); // HEAD: from the base of her neck to the top of what she has on her head
+  // the three cars that can be borrowed, as their models measure: half the width, where the seat is, how high her hips sit, the roof's middle line over her
+  const CARS3 = { sedan: { d0: 0.68, d1: -0.16, W: 0.95, sx: 0.04, sy: 0.38, hz: 0.63, fl: 0.21, belt: 0.90, top: 1.40 }, hatch: { d0: 0.62, d1: -0.20, W: 0.96, sx: 0.02, sy: 0.384, hz: 0.67, fl: 0.24, belt: 0.92, top: 1.44 }, mini: { d0: 0.55, d1: -0.22, W: 0.885, sx: 0.0, sy: 0.354, hz: 0.71, fl: 0.27, belt: 0.96, top: 1.46 } };
+  for (const [name, C] of Object.entries(CARS3)) { const K = X.moments(C), bare = X.moments({ ...C, top: null }); let was = null, ducked = 0; // bare: with no roof to mind (her hips and neck are as they would be)
+    for (let t = 0; t <= X.IN + 1e-9; t += 1 / 60) { const raw = plain(X.momentAt(bare, t)), q = plain(X.momentAt(K, t)), back = p => Math.hypot(...p.neck.map((n, i) => n - p.hip[i]));
+      if (Math.abs(q.neck[1]) < C.W + 0.05) assert.ok(q.neck[2] + HEAD <= C.top - 0.05 + 1e-9, `${name}: her head is through the roof at ${t.toFixed(2)} s (${(q.neck[2] + HEAD).toFixed(2)} m under a roof at ${C.top})`);
+      assert.deepEqual(q.hip, raw.hip, 'her hips are where the seat is'); assert.ok(back(q) <= back(raw) + 1e-9 && back(q) > back(raw) * 0.55, `${name}: her back is ${back(q).toFixed(2)} m at ${t.toFixed(2)} s`); assert.ok(q.neck[2] <= raw.neck[2] + 1e-9);
+      if (was) assert.ok(Math.hypot(...q.neck.map((n, i) => n - was.neck[i])) < 0.09, `${name}: her neck jumps at ${t.toFixed(2)} s`); if (q.neck[2] < raw.neck[2] - 0.01) ducked++; was = q; }
+    assert.ok(ducked > 20, `${name}: she ducks`); assert.deepEqual(plain(X.momentAt(K, 0.9)).neck, plain(X.momentAt(bare, 0.9)).neck, 'walking up to it, she is as she was');
+    const sat = plain(X.momentAt(K, X.IN)); assert.ok(sat.neck[0] < sat.hip[0] - 0.1 && Math.abs(sat.neck[1] - sat.hip[1]) < 1e-9, `${name}: sat, she leans back into the seat`); }
+  // the sum itself: a neck that is low enough is left alone; one that is not comes down, and her back leans the way it already did (or back) to keep its length
+  assert.deepEqual(Array.from(X.under([0, 0, 0.6], [-0.1, 0, 1.0], 1.2)), [-0.1, 0, 1.0]); { const n = Array.from(X.under([0, 0, 0.6], [-0.12, 0, 1.07], 0.96)); assert.ok(Math.abs(n[2] - 0.96) < 1e-9 && n[0] < -0.12 && n[1] === 0); assert.ok(Math.abs(Math.hypot(n[0], n[2] - 0.6) - Math.hypot(0.12, 0.47)) < 1e-9); }
+  { const n = Array.from(X.under([0, 0, 0.6], [0, 0, 1.07], 0.96)); assert.ok(n[0] < -0.2, 'straight up, she leans back'); }
+  // the board across her back: its grip against her, its wheels away from her, and none of it inside her
+  const G = w.FBGear, HIGH = G.UNDER + 0.0115; for (const [kind, k] of Object.entries(w.FBTwos.KINDS)) { const a = X.across(k), dx = k.neck[0] - k.hip[0], dz = k.neck[2] - k.hip[2], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, px = a.x - k.hip[0], pz = a.z - k.hip[2];
+    const out = px * -uz + pz * ux, up = px * ux + pz * uz, grip = out - HIGH, nx = Math.sin(a.turn), nz = Math.cos(a.turn); // out: how far behind the line of her spine its middle (on the ground under it) is; the grip is HIGH nearer her
+    assert.ok(grip >= 0.10 && grip <= 0.15, `${kind}: its grip is ${grip.toFixed(3)} m behind her spine`); assert.ok(Math.abs(up - 0.30) < 1e-9, kind); assert.ok(nx * uz + nz * -ux > 0.999, `${kind}: its grip is towards her back, so its wheels are away from her`); }
+  const own = src('race/ride.js'); assert.match(own, /m\[4\] = under\(m\[3\], m\[4\], top - ROOF/); assert.match(own, /slung = \(\) => across\(TW\.KINDS\[car\.kind\]\)/);
+});
 test('getting in: she goes round the car and not through it, the door opens before she sits and shuts after, and what is in the car stays inside it', () => {
   const w = { FBDrive: D, FBRoam: M }; vm.runInNewContext(src('race/ride.js'), { window: w }); const X = w.FBRide, L = 4.72, B = 0.95;
   for (let a = 0; a < 24; a++) { const from = [Math.cos(a / 24 * 6.283) * 4.4, Math.sin(a / 24 * 6.283) * 3.2], way = [from, ...X.wayRound(L, B, from, [-0.14, B + 0.56])]; for (let i = 1; i < way.length; i++) for (let t = 0; t <= 1; t += 0.05) { const u = way[i - 1][0] + (way[i][0] - way[i - 1][0]) * t, v = way[i - 1][1] + (way[i][1] - way[i - 1][1]) * t; assert.ok(!(Math.abs(u) < L / 2 + 0.1 && Math.abs(v) < B + 0.1), `from ${from.map(n => n.toFixed(1))}: through the car at ${u.toFixed(1)}, ${v.toFixed(1)}`); } }

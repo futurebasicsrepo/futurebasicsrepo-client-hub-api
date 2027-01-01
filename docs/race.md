@@ -799,6 +799,45 @@ open front, a counter with an espresso machine and somebody behind it. Go in lik
 
 On foot she can walk in as well as skate up (see On foot). The shop is a solid building from outside, like the taproom.
 
+### The adverts
+
+What Future Basics puts up around the cities are campaigns, not pack shots (`src/race/ads.js`). Each has a line of its own, one of six layouts,
+and somebody in the picture where there is one. Two kinds of thing are advertised, turn about:
+
+- **What the shop sells today.** The adverts read the same public list as the store (`FBStore.catalog`), so a new product is on the posters
+  the next time somebody plays, and a sold-out one comes down. Nothing the store leaves out is advertised (memberships, services, anything
+  marked for a client). Every piece of clothing and every shoe on a poster is one of these: a real product, in its own photographs.
+  - A product's **campaign** is in `CAMPAIGNS`, by its handle: the line (`head`), the layout (`look`), the colours, and which of the
+    product's own photographs to use (`pick`: a piece of the file's name, or its place in the list). Where the shop has a photograph of it
+    on somebody, that is the one picked (the hat, the Saturday Button Up, the Flyer Jacket). `focus` is the point kept when it is cropped.
+  - A product with **no campaign yet** still gets a poster: the photograph whose file name says it is worn (`worn`, `on-model`, `model`,
+    `lifestyle`) if there is one, a line by its kind (`LINES`), and a layout and colours by its turn. To give it a proper campaign, add its
+    handle to `CAMPAIGNS`.
+  - Moving pictures (GIFs) are never used.
+- **Things made up for the game**, none of them clothing or shoes: a deck (PARKWAY 8.25), a helmet (CIRCUIT LID), a bicycle (CROSSTOWN)
+  and a scooter (KERBSIDE 125). Each is the game's own model photographed with one of the game's own people carrying, holding or riding it
+  (`node scripts/race/ads/shots.mjs` writes `src/race/real/ad-<shot>-on.webp`, cut out from its background, and `ad-<shot>.webp`, the
+  thing alone, for the small strips). They have a name and a line and no price, as nobody can buy one.
+
+The six layouts (`LOOKS`): `bleed` (the photograph is the poster, the line across its foot), `block` (the line on a block of colour, the
+photograph under it, the price on a sticker), `stack` (three photographs of it), `stamp` (the photograph pinned askew under the line),
+`frame` (the photograph framed, the line run up the side) and `cut` (somebody cut out in front of the thing's name said three times).
+
+Where they are:
+
+| Where | Shape | Made in |
+|---|---|---|
+| Bus shelters | tall | `shelters` in `src/race/street.js` |
+| Panels on the pavement, a poster on each face, about every 180 m | tall | `panels` in `street.js`, placed by `city.js` |
+| The side walls of the store | wide | `src/race/store.js` |
+| Two of the six boards along a race | strip | `look.js` |
+
+A city shows eight adverts (`MOST`), one after another from its own place in the list, so two cities do not show the same eight. Each is
+one picture on the graphics chip, 320 px wide, shared by every place that shows it. A poster is drawn at once with what is known and again
+as the shop's list and each photograph come; its picture is kept by the page until then (`userData.kept`, see look.js). If the shop cannot
+be reached, the made-up things are all that is advertised. After dark a poster is lit from behind but shown no brighter than it is, so the
+glow does not take the photograph.
+
 ### The story: the crew
 
 Future Basics is putting a crew together. Each skate city has four locals; do three things for one and they join, and give the player
@@ -991,6 +1030,8 @@ In a free skate (never in a run for the prize) she can step off the board anywhe
 In a free skate (never in a run for the prize) every car at a kerb can be taken. Beside one, **Get in** is offered like Hop off (E on a keyboard, up on
 a controller's cross). She walks round to the driver's door with the board on its side under her arm, opens it, puts the board on the other seat, gets
 in and shuts the door. **Get out** does it backwards; asked for on the move, the car is braked to a stop first. The car stays where it is left.
+Her head stays under the roof: she bends before she goes in at the door, and sat she leans back into the seat as far as the roof asks (`under`
+in `ride.js`, applied to each moment of getting in from the bend on; `ROOF` is how far under the roof's middle line her neck is kept).
 
 | | Touch | Keyboard | Controller |
 |---|---|---|---|
@@ -1032,7 +1073,8 @@ in place of Get in, and everything a car takes part in (the traffic, the mission
 | Sport bike | 62 m/s | The garage's Hairpin 1000, the same way. There are fewest of these |
 
 - **She is on it, not in it.** She walks round to its left, takes the bars, swings a leg over and sits (`FBTwos.moments`, eased by `ride.js`), with
-  the board slung across her back. While she rides, her figure is part of what leans (`seat` in `ride.js`): hands on the bars, feet on the pegs or
+  the board slung across her back: grip against her, wheels away from her, and far enough out that none of it is in her (`across` in
+  `ride.js`). While she rides, her figure is part of what leans (`seat` in `ride.js`): hands on the bars, feet on the pegs or
   boards, and on the bicycle going round with the pedals (`FBTwos.riding`).
 - **How it goes** is `drive.js`, with its own numbers (`two: true` in `KINDS`): it leans into a corner and turns inside a car, is paddled backwards at a
   walk and no faster, and hardly moves a car it runs into (`mass`). It takes no damage.
@@ -1145,6 +1187,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The taproom | `src/race/bar.js` |
 | Two wheels at the kerb: the bicycle and scooter, who gets which, and her on them | `src/race/twos.js`; how they go is in `drive.js`, getting on and off in `ride.js` |
 | The Future Basics store: the shop's live products, the bag, the link to the real checkout | `src/race/store.js` |
+| The adverts: campaigns for the shop's live products and for the made-up things, the six layouts | `src/race/ads.js`; the made-up things' photographs: `scripts/race/ads/shots.mjs` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
 | The museum's hill and steps; the Embarcadero's bay, piers and streetcars | `src/race/places.js` |

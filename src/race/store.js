@@ -25,7 +25,7 @@
     const out = []; for (const p of Array.isArray(list) ? list : []) {
       if (!p || !p.handle || !p.title || NOT.test(p.product_type || '') || NOT.test(p.handle) || (p.tags || []).some(t => NOT.test(String(t)))) continue; const im = (p.images || [])[0], vs = (p.variants || []).filter(v => v && v.id); if (!im || !im.src || !vs.length) continue;
       const one = vs.length === 1 && /default title/i.test(vs[0].title || ''), sizes = vs.map(v => ({ id: v.id, name: one ? 'One size' : String(v.title || ''), price: money(v.price), left: v.available !== false }));
-      out.push({ id: p.id, handle: p.handle, title: String(p.title), type: String(p.product_type || ''), price: Math.min(...sizes.map(s => s.price)), image: im.src, wide: im.width && im.height ? im.width / im.height : 1, sizes, left: sizes.some(s => s.left) }); }
+      out.push({ id: p.id, handle: p.handle, title: String(p.title), type: String(p.product_type || ''), price: Math.min(...sizes.map(s => s.price)), image: im.src, wide: im.width && im.height ? im.width / im.height : 1, images: (p.images || []).filter(i => i && i.src).slice(0, 12).map(i => ({ src: i.src })), sizes, left: sizes.some(s => s.left) }); }
     return out.sort((a, b) => Number(b.left) - Number(a.left)); // what can be bought hangs first
   }
   const catalog = shop => fetch(`${shop}/products.json?limit=250`, { credentials: 'omit' }).then(r => (r.ok ? r.json() : { products: [] })).then(j => tidy(j.products).map(p => ({ ...p, url: `${shop}/products/${p.handle}` })));
@@ -58,6 +58,8 @@
     box(1.9, 0.03, 0.03, steel, -3.6, 5.6, 1.66); for (const x of [-4.5, -2.7]) box(0.03, 0.03, 1.66, steel, x, 5.6, 0); for (const [i, c] of [0x17171a, 0x17171a, 0x2f4a3c, 0xe9e6dc, 0x23365c, 0x17171a, 0xc9bfa9, 0x8a1c20].entries()) box(0.045, 0.46, 0.78, std(c, { roughness: 0.95 }), -4.35 + i * 0.215, 5.6, 0.84);
     box(0.6, 0.6, 0.9, white, 2.2, 5.5, 0);
     const mark = X.marker(T, G, [0, D(2 * HV + 2.4)], face);
+    // outside, on each side wall, an advert (ads.js) large enough to be read from along the street
+    if (window.FBAds) for (const s of [-1, 1]) plane(4.4, 2.2, new T.MeshBasicMaterial({ map: window.FBAds.texture(T, 'wide', s > 0 ? 0 : 2, 0) }), s * (HU + 0.2), HV, 1.72, s * Math.PI / 2);
 
     // ---------- what hangs on the wall ----------
     // a picture and the card under it, for each of the first nine things the shop has. The pictures are fetched when she comes near
