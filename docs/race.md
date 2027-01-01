@@ -709,10 +709,10 @@ they are reached, which `skate.js` eases between while the board goes its own wa
 
 Beside each run there are places where locals are playing, and she can get off the board and join in:
 
-| | Soccer cage | Hoops court | Taproom |
-|---|---|---|---|
-| Philadelphia | the Parkway between 20th and 21st | by Logan Circle | the Parkway Taproom |
-| San Francisco | Huntington Park, at the top of Nob Hill | California Street, among the banks | Old St Mary’s Taproom |
+| | Soccer cage | Hoops court | Taproom | Store |
+|---|---|---|---|---|
+| Philadelphia | the Parkway between 20th and 21st | by Logan Circle | the Parkway Taproom | Future Basics, Parkway |
+| San Francisco | Huntington Park, at the top of Nob Hill | California Street, among the banks | Old St Mary’s Taproom | Future Basics, California Street |
 
 A pin and a beam of light mark each. Within about 17 m of it a **Hop off** button is offered (E on a keyboard, up on a controller's cross). Pressed in the
 middle of a trick, it waits for the wheels to be down. The run waits where it was, clock included, and what the game was worth is added to
@@ -779,6 +779,25 @@ An open-fronted brick bar on each run (`src/race/bar.js`; `kind: 'bar'` in `skat
   `bar-rosa`. "Anything going on?" gets a tip about the street.
 - What is left of either drink is counted down under the speed.
 - The glass is where the hand is: `player.js` works out where the lips are and brings the glass and the arm to them (`act: 'sip'`).
+
+### The store
+
+A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate.spots`): white walls, a concrete floor, the wordmark over an
+open front, a counter with an espresso machine and somebody behind it. Go in like a match; the run waits.
+
+- **What is on the wall is what the real shop sells today.** As a run opens the game reads the shop's own public list of products
+  (`<shop>/products.json`, which any browser may read) and hangs up to nine of them: the picture, name, price and sizes. Nothing is kept in
+  the game, so a new product or a price change shows on the next visit with no work. Sold-out things hang last and cannot be put in the bag.
+  Memberships, services, gift cards and anything marked for a client are left out (`NOT` in `store.js`), and drafts are never in that list.
+  If the list has not come when she walks in, it is asked for again at the door and the wall fills when it arrives.
+- **The bag.** ‹ and › go along the wall, and the camera turns to each picture. Pick a size and **Add to bag**. The bag is kept on the device
+  (`fbrace.bag`), so it is still there on the next visit.
+- **Check out** opens the shop's real checkout in a new tab with those things in the cart (`FBStore.checkout`: the shop's own cart link,
+  `/cart/<variant>:<how many>,…`). The best code the player has won in the game is put on the link, so it comes off at the checkout.
+  The order is marked `From: City Circuit` so it can be told apart in the shop's orders. Paying happens in the shop, never in the game.
+- **Espresso** is on the house: she goes to the counter, drinks it, and is 15% faster for 60 s (`run.rush`, as a root beer in the taproom).
+
+On foot she can walk in as well as skate up (see On foot). The shop is a solid building from outside, like the taproom.
 
 ### The story: the crew
 
@@ -1100,6 +1119,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The ways to fall | `src/race/falls.js` |
 | Faces: eyes, blinking, moods, skin | `src/race/face.js`; the shapes are made by `scripts/race/skater/head.py` |
 | The taproom | `src/race/bar.js` |
+| The Future Basics store: the shop's live products, the bag, the link to the real checkout | `src/race/store.js` |
 | A street on its hill, and the heights it is laid on | `src/race/hills.js`; `src/race/real/<street>-hill.json`, made by `scripts/race/build-hill.mjs` |
 | The cable car line | `src/race/cable.js` |
 | The museum's hill and steps; the Embarcadero's bay, piers and streetcars | `src/race/places.js` |
