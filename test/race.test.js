@@ -970,7 +970,7 @@ test('everything the crew and the people on the street say has been recorded, in
 });
 
 test('the map of a skate run: everybody and everything to go to is on it, and the run waits while it is open', () => {
-  const g = src('race/game.js'), c = src('race/chart.js'); assert.match(g, /const places = \(\) =>/); assert.match(g, /run\.held = on/); assert.match(g, /if \(!run\.held\) \{ if \(away\) ride\.step\([^;]*; else M\.step\(/); assert.match(g, /if \(!run\.held\) for \(const w of minds\.tick/);
+  const g = src('race/game.js'), c = src('race/chart.js'); assert.match(g, /const places = \(\) =>/); assert.match(g, /run\.held = on/); assert.match(g, /if \(!run\.held\) \{ if \(away\) ride\.step\([^;]*; else if \(foot && foot\.on\) foot\.step\([^;]*; else M\.step\(/); assert.match(g, /if \(!run\.held\) for \(const w of minds\.tick/);
   for (const k of ['talk', 'soccer', 'hoops']) assert.ok(c.includes(`'${k}'`), k); for (const k of ['tick', 'open', 'close', 'pick']) assert.match(c, new RegExp(`\\b${k}\\b`)); assert.match(src('race/pads.js'), /X\.map && X\.map\(\)/);
 });
 
@@ -1408,4 +1408,30 @@ test('the far mountains stand in the day\'s air, and the menu\'s film cannot be 
   assert.match(css, /\.fbr-reel,\.fbr-reel \*\{pointer-events:none;/); assert.match(css, /\.fbr-reel\.off \.fbr-shot\{visibility:hidden!important\}/, 'a shot made visible in its own style is hidden with the film'); assert.match(css, /\.fbr-reel\.gone\{display:none\}/); assert.match(css, /\.fbr img,\.fbr video,\.fbr canvas\{-webkit-touch-callout:none;/);
   assert.match(home, /<img alt="" decoding="async" draggable="false">/); assert.match(home, /reel\.classList\.add\('gone'\); for \(const s of shots\.values\(\)\) if \(s\.video\) \{ const v = s\.video; s\.video = null;/, 'the film is taken off the page and let go');
   assert.match(home, /const back = deep => \{ clearTimeout\(gone\); if \(reel\.classList\.contains\('gone'\)\) \{ reel\.classList\.remove\('gone'\); void reel\.offsetWidth; \}/, 'and put back before it is shown again'); assert.equal((home.match(/reel\.classList\.remove\('off'/g) || []).length, 1, 'every way back to the film goes through one place');
+});
+
+test('on foot: she goes where the stick points as the camera sees it, at a walk, a jog or a sprint; up a kerb, round what is in the way, onto a ledge with a hop', () => {
+  const w0 = { FBRoam: M }; vm.runInNewContext(src('race/foot.js'), { window: w0 }); const F = w0.FBFoot, near = (a, b, e = 0.05) => Math.abs(a - b) < e;
+  const go = (w, secs, inp, cam = 0) => { for (let i = 0; i < Math.round(secs * 60); i++) F.step(w, 1 / 60, typeof inp === 'function' ? inp(w, i) : inp, cam); return w; }, at = (W, o) => F.start(W, { x: 0, y: 0, h: 0, ...o });
+  let W = M.world({}), w = go(at(W), 3, { x: 0, y: 0.5 }); assert.ok(w.v > 1.2 && w.v < F.WALK + 0.01 && w.x > 3.5 && w.x < 5.2 && near(w.y, 0, 1e-6), `a walk: ${w.v.toFixed(2)} m/s, ${w.x.toFixed(1)} m`);
+  w = go(at(W), 3, { x: 0, y: 1 }); assert.ok(near(w.v, F.JOG), 'the stick all the way is a jog'); w = go(at(W), 3, { x: 0, y: 0.4, run: true }); assert.ok(w.v > F.JOG + 0.5 && w.v < F.RUN, 'Run is a sprint however far the stick is'); w = go(at(W), 3, { x: 0, y: 1, run: true }); assert.ok(near(w.v, F.RUN));
+  w = go(w, 1, {}); assert.equal(w.v, 0, 'let go, she stops'); const still = [w.x, w.y]; go(w, 1, { x: 0.05, y: 0.05 }); assert.deepEqual([w.x, w.y], still, 'a thumb resting on the stick does not move her');
+  // which way: up is the way the camera looks, right is to its right, and down is back towards it
+  w = go(at(W), 2, { x: 1, y: 0 }, 0); assert.ok(w.y < -3 && near(w.h, -Math.PI / 2), 'right of a camera looking east is south'); w = go(at(W), 2, { x: 0, y: 1 }, Math.PI / 2); assert.ok(w.y > 3 && Math.abs(w.x) < 1.2, 'up, with the camera looking north, is north');
+  w = go(at(W), 2.5, { x: 0, y: -1 }, 0); assert.ok(w.x < -3, 'and she can be walked back towards the camera'); assert.ok(near(F.way(0, 1, 1.2), 1.2) && near(F.way(-1, 0, 0), Math.PI / 2)); assert.equal(F.pace(0.1), 0); assert.ok(F.pace(0.3) < F.pace(0.6) && F.pace(0.6) < F.pace(1));
+  // a kerb and a step are taken in her stride; a wall is not walked through, and she is never inside it
+  W = M.world({}); W.box(6, 0, 0, 4, 6, 0.15); W.box(9, 0, 0, 2, 6, 0.55); W.box(14, 0, 0, 2, 40, 1.4); w = at(W); let top = 0, inside = 0; go(w, 9, q => { top = Math.max(top, q.z); if (M.solid(W, q.x, q.y, q.z + 0.5, 0.05)) inside++; return { x: 0, y: 1 }; });
+  assert.ok(near(top, 0.55, 0.01), `up the kerb and the step: ${top}`); assert.ok(w.x > 11.5 && w.x < 13, `stopped at the wall: ${w.x.toFixed(2)}`); assert.equal(inside, 0); assert.equal(w.z, 0, 'and down off the step on the far side');
+  // a post in her way is gone round; a bench is hopped onto, and walked off the end of
+  W = M.world({}); W.post(5, 0.05, 0.3, 3); w = go(at(W), 5, { x: 0, y: 1 }); assert.ok(w.x > 12, `round the post and on: ${w.x.toFixed(1)}`);
+  W = M.world({}); W.box(5, 0, 0, 3, 3, 0.75); w = at(W); let on = 0; const seen = []; go(w, 4, q => { if (!q.air && near(q.z, 0.75, 0.01)) on++; seen.push(...q.events.splice(0)); return { x: 0, y: 1, jump: q.x > 2.4 && q.x < 2.8 }; }); assert.ok(on > 20, 'she lands on top of it'); assert.ok(seen.some(e => e.kind === 'hop') && seen.filter(e => e.kind === 'land').length === 2, 'and drops off the far end'); assert.equal(w.z, 0);
+  w = at(W); let up = 0; go(w, 6, q => { up = Math.max(up, q.z); return { x: 0, y: 1 }; }); assert.ok(up === 0 && w.x > 8 && w.v > 3, 'without a hop she goes round it');
+  // people are gone round, never through; and the city that is built has an end
+  W = M.world({}); W.folk = [{ x: 4, y: 0.1 }]; w = at(W); let least = 9; go(w, 4, q => { least = Math.min(least, Math.hypot(q.x - 4, q.y - 0.1)); return { x: 0, y: 1 }; }); assert.ok(least > 0.4 && w.x > 8, `${least.toFixed(2)} m from them at the nearest`);
+  W = M.world({ near: (x, y) => ({ x: 0, y: 0, d: Math.hypot(x, y), tx: 1, ty: 0 }), reach: 12 }); w = at(W); const told = []; go(w, 6, q => { told.push(...q.events.splice(0)); return { x: 0, y: 1, run: true }; }); assert.ok(Math.hypot(w.x, w.y) <= 10.01 && told.some(e => e.kind === 'edge'), 'she is turned back at the edge, and told so');
+  // the game: only in a free skate, with its own button, controls and way back
+  const g = src('race/game.js'); assert.match(g, /'\/ride\.js', '\/foot\.js'/); assert.ok(src('race-routes.js').includes("'/race/foot.js'")); assert.match(g, /run\.ride = ride;\n\s+if \(window\.FBFoot\) \{ foot = window\.FBFoot\.create\(/, 'made with the cars, which only a free skate has');
+  assert.match(g, /foot\.on \? \(foot\.can \? 'skate' : ''\) : \(me\.mode === 'ride' \|\| me\.mode === 'manual'\) && me\.v < 2\.6 \? 'walk' : ''/, 'Walk is offered when she has slowed to a walk'); assert.match(g, /else if \(foot && foot\.on\) foot\.step\(dt, run\.walk \|\| inp\); else M\.step\(run, dt, inp\)/);
+  assert.match(g, /afoot = Boolean\(foot && foot\.on\); if \(afoot\) foot\.end\(\); ride\.enter\(c2\)/, 'into a car from where she stands'); assert.match(g, /if \(afoot\) \{ afoot = false; if \(foot\) foot\.start\(camH\); \}/, 'and out of it on foot'); assert.match(g, /footed = true; cutFirst = \(\) => \{ foot\.back\(true\); hud\.dataset\.ride = '';/, 'into a game from where she stands, with the game\'s own buttons'); assert.match(g, /if \(footed\) \{ footed = false; if \(foot\) foot\.start\(\); \}/);
+  assert.match(src('race/game.css'), /\.fbr-skate\[data-ride="foot"\] \.fbr-btns \.fbr-brake\{display:none\}/); assert.match(src('race/sound.js'), /what === 'step'/);
 });
