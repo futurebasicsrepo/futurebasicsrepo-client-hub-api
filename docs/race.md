@@ -298,9 +298,16 @@ one: an old tune in a new recording is not free. Only the track being played is 
   five million.
 - **Sharpness eases** after about four seconds of slow frames ("The look stays; only sharpness gives", above). The change is made before the next
   frame is drawn: resizing the canvas wipes it, and a wiped frame is seen as a black blink.
-- **A browser can take the picture away** when the graphics chip is overloaded or short of memory. The page then shows through as white while the
-  race runs on. The game waits (`noPicture` in `game.js`), says so, and carries on at a lower detail when the picture is back. After four seconds
-  it offers to start again on a fresh canvas. That device is given less for a week (`fbrace.lighter`).
+- **A browser can take the picture away** when the graphics chip is overloaded or short of memory. A computer gives it back in a moment and the race
+  carries on. A phone does not, so the run is built again there and then on a fresh canvas, a step more simply each time (`trouble` in `game.js`),
+  wherever it happened: as it was starting, half way through being built, at the first frame or in the middle. That device is given less for a week
+  (`fbrace.lighter`). After three in four minutes the browser is refusing (an iPhone does this to a whole tab, and reloading does not help), and the
+  player is told to close the tab and open the Arcade in a new one.
+- **What a run holds is let go of as it is left.** The pictures it draws for itself (number plates, liveries, signs) stay with the browser until it sweeps
+  up, and on a phone they count: one race after another went from 76 MB to 103. They are emptied in `dispose` (`look.js`); a picture drawn on to a canvas that is not
+  a material's own map is registered with `FBLook.mine`, and one kept for the next run is marked `userData.kept`. A race left now keeps about 3 MB.
+- **It is sent a little at a time.** `send` (`look.js`) passes the pictures to the graphics chip about 14 MB at a go while the loading screen is up, rather than all of
+  them with the first frame. In a race on a phone the rivals' liveries and the parked cars are drawn at half size or less, and the shadows are a little smaller.
 - **A phone short of memory closes the whole page** and loads it afresh, with nothing said. The player who chose a city was then back on the home
   screen at the next city to win. So the run being played is noted (`fbrace.playing`), and the note is crossed out when the run is left or the
   page goes out of sight. A page that loads and finds a note opens on that run, says so, and asks less of the device for that kind of run for a
@@ -601,6 +608,14 @@ screen, and the Skate tab goes to them.
   run (`startSkate`) and draws its screen. The run itself is set in `scripts/race/cities.mjs` (`skate: { from, to, target, name, steps, spots }`) and
   carried in `circuits.json`. A street that is not on a race circuit has a course of its own (`RUNS` in `cities.mjs`, `runs` in
   `circuits.json`); a win there is kept under the city it is in.
+- **How they hold themselves** (`pose` in `skate.js`): over **into** a turn, folded at the knees over the toes one way and sat back on the heels the other,
+  with the head round first, then the shoulders, then the hips and the board. A hand is asked for from its own shoulder (how far out, in front and up), each
+  moment mixes its own shape in, and the hands follow on springs, so they swing after the body and never jump.
+- **Coming down from a spin** the turn is over: in the last quarter second they square up if they are nearly straight, and whatever is left is only the board slipping,
+  which the wheels pull straight in under half a second. After a half turn they land riding backwards and swing round smoothly.
+- **The screen** is kept clear (the end of `game.css`): one thin line at the top (score, radio, phone, close), a small map under it on the right, and on the
+  left one column that says one thing at a time: the combo and the trick, or the job in hand, or a message, or where they are as it changes, which fades after
+  three seconds. Nothing sits over the middle, the speed is shown only in a car, and the buttons can be seen through until they are pressed.
 - **The skater:** a real figure, not a drawing: `src/race/real/skater.glb` is a person with a skeleton, skin, a black tee with our
   wordmark, olive trousers, off-white trainers and a mustard beanie, built from MakeHuman's free (CC0) body and clothes by the scripts in
   `scripts/race/skater` (its README has the steps). The game fetches it while the street is being built (`FBSkate.model`, read by

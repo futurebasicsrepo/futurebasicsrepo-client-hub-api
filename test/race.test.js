@@ -983,7 +983,7 @@ test('a page the browser closed under the player opens where they were, and asks
 });
 
 test('a skate run on a phone holds less than it might, and looks as good as a race', () => {
-  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const light = Boolean\(o\.crowded\) && hand\(\); if \(light\) renderer\.capabilities\.maxTextureSize/);
+  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const thin = hand\(\), light = Boolean\(o\.crowded\) && thin; if \(light\) renderer\.capabilities\.maxTextureSize/);
   assert.doesNotMatch(look, /LIGHT\.(dpr|samples|shadow)/, 'its sharpness, edges and shadows are not cut'); assert.match(look, /composer\.renderTarget1\.samples = 0/); assert.match(look, /composer\.readBuffer = composer\.renderTarget2/, 'the street is always drawn into the picture that has edges and depth');
   for (const f of ['player', 'crowd']) assert.match(src(`race/${f}.js`), /smaller\(g\)/, f); assert.match(src('race/player.js'), /smaller\(g\); g\.userData\.who = who/); assert.match(src('race/bar.js'), /F\.person\(T, o\.assets, o\.keeper/, 'the keeper comes the same way as the crew');
 });
@@ -1261,5 +1261,22 @@ test('a car driven off takes its shade with it, and every street of the free cit
 });
 test('her clothes crease where she bends, and what is said never covers the score or the map', () => {
   const gear = src('race/gear.js'); assert.match(gear, /function cloth\(T, mesh/); assert.match(src('race/skate.js'), /suit\.set\(\{ wind:.*left: knees\[0\], right: knees\[1\], t \}\)/); assert.match(src('race/player.js'), /FBGear\.cloth\(T, n/);
-  const css = src('race/game.css'); assert.match(css, /\.fbr-skate:not\(\.soccer\) \.fbr-msg\{[^}]*right:136px/); assert.match(css, /\.fbr-skate:not\(\.soccer\) \.fbr-ring\{[^}]*right:136px/); assert.match(css, /:has\(\.fbr-msg\.on\).*\.fbr-where\{opacity:0\}/);
+  const css = src('race/game.css'); assert.match(css, /\.fbr-skate:not\(\.soccer\) :is\(\.fbr-msg,\.fbr-ring\)\{left:var\(--l\);right:calc\(var\(--r\) \+ 98px\);top:var\(--col\)\}/); assert.match(css, /:has\(\.fbr-msg\.on\).*:is\(\.fbr-where,\.fbr-call,\.fbr-combo,\.fbr-job\)\{opacity:0\}/);
+});
+
+test('a spin ends with the board running straight, and she leans into a turn with her hands swinging after it', async () => {
+  // every way of coming down that is not a fall: square to the way she is going within half a second, and nothing of the turn left over
+  for (const held of [0.2, 0.3, 0.4, 0.5, 0.62, 0.75]) for (const s of [-1, 1]) { const run = lot(), me = run.me; run.go = true; let down = null, worst = 0; for (let t = 0; t < 4; t += 1 / 60) { M.step(run, 1 / 60, { y: 0.4, ollie: t > 0.2 && t < 0.9, x: t > 0.95 && t < 0.95 + held ? s : 0 }); run.events.length = 0; if (t > 1.2 && down == null && me.mode === 'ride') down = t; if (down != null) { assert.equal(me.spin, 0); if (t > down + 0.5) worst = Math.max(worst, Math.abs(me.slip)); } } assert.ok(down && run.bails === 0, `held ${held}`); assert.ok(worst < 0.05, `held ${held}: ${(worst * 57.3).toFixed(0)}° across`); }
+  // the figure: put in a hard turn each way, her head and the board are over on the inside of it, and the hands do not jump
+  const T = await import('three'), pen = () => new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 100 }) : /ImageData$/.test(String(k)) && k !== 'putImageData' ? (a, b, w, h) => ({ data: new Uint8ClampedArray((w || a) * (h || b) * 4) }) : /Gradient/.test(String(k)) ? () => ({ addColorStop() {} }) : t[k] ?? (() => {}), set: (t, k, v) => { t[k] = v; return true; } }), w = {}, doc = { createElement: () => ({ width: 1, height: 1, style: {}, getContext: pen }) };
+  for (const f of ['gear', 'skate']) new Function('window', 'document', src(`race/${f}.js`))(w, doc); const scene = new T.Scene(), sk = w.FBSkate.skater(T, scene, {}), deck = sk.root.children[0], body = sk.root.children[1], head = body.children.find(m => m.geometry.type === 'SphereGeometry'), at = new T.Vector3();
+  for (const x of [1, -1]) { const run = lot(), me = run.me; run.go = true; let far = 0, was = null; for (let t = 0; t < 1.5; t += 1 / 60) { M.step(run, 1 / 60, { y: 0.5, x: t > 0.5 ? x : 0 }); sk.pose(me, 1 / 60, t, { x: 0, y: 0, h: 0, z: 0, pitch: 0 }); sk.root.updateMatrixWorld(true); const hands = body.children.filter(m => m.geometry.type === 'SphereGeometry').slice(-2).map(m => m.position.clone()); if (was && t > 0.3) hands.forEach((p, i) => { far = Math.max(far, p.distanceTo(was[i])); }); was = hands; }
+    head.getWorldPosition(at); assert.ok(at.y * -x > 0.1, `turning ${x > 0 ? 'right' : 'left'}, her head is ${at.y.toFixed(2)} m to the left`); assert.ok(deck.rotation.x * x > 0.1, 'and the board is tipped the same way'); assert.ok(far < 0.07, `a hand went ${(far * 100).toFixed(0)} cm in one frame`); }
+});
+
+test('a phone that runs short of memory: the run comes back by itself, drawn more simply, or the player is told what to do', () => {
+  const g = src('race/game.js'), look = src('race/look.js'), css = src('race/game.css');
+  assert.match(g, /const startRace = \(c, o\) => surely\(buildRace\)\(c, o\), startSkate = \(c, o\) => surely\(buildSkate\)\(c, o\)/); assert.match(g, /catch \(e\) \{ if \(!dark\(\)\) throw e; return trouble\(/, 'a run half built with no picture is not left there'); assert.equal((g.match(/await shown\(look\)/g) || []).length, 2);
+  assert.match(g, /level: Math\.max\(1, Math\.min\(\(level \?\? 3\) - 1/, 'never again at the detail that was too much'); assert.match(g, /Close this tab, then open the Arcade in a new one/); assert.match(css, /\.fbr-off\{/);
+  assert.match(look, /get lost\(\) \{ return lost \|\| \(lost = renderer\.getContext\(\)\.isContextLost\(\)\)/); assert.match(look, /async send\(/); assert.match(look, /for \(const c of window\.FBLook\.drawn\) c\.width = c\.height = 0/, 'what a run drew for itself goes with it');
 });

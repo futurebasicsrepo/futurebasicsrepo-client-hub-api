@@ -47,7 +47,7 @@
   function knit(T, gltf) {
     if (gltf.userData.knit) return gltf.userData.knit; let from = gltf.userData.plain && gltf.userData.plain.cap; if (!from) gltf.scene.traverse(n => { if (n.isMesh && n.material.name === 'beanie') from = n.material.map; }); if (!from || !from.image) return null;
     const w = from.image.width, h = from.image.height, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(from.image, 0, 0); const px = g.getImageData(0, 0, w, h), d = px.data; let top = 1; for (let i = 0; i < d.length; i += 4) top = Math.max(top, d[i]); for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = Math.min(255, d[i] / top * 255); g.putImageData(px, 0, 0);
-    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.flipY = from.flipY; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return gltf.userData.knit = t;
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.flipY = from.flipY; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; t.userData.kept = true; /* for the next run too */ return gltf.userData.knit = t;
   }
 
   // Hands at rest: the model's are held out flat. Each finger is bent towards the palm, about the line across it, by `k` radians a joint. B: the bones by

@@ -24,8 +24,8 @@
   const css = c => '#' + c.toString(16).padStart(6, '0');
   // The picture on a racer's flanks: 5.6 m of car by 1.1 m, the right side in the lower half and the left side above it, its words turned round because it is seen from the other way
   const FLANK = { x0: -2.7, len: 5.6, high: 1.1 };
-  function livery(T, L) {
-    const W = 1536, H = 302, c = document.createElement('canvas'); c.width = W; c.height = H * 2; const g = c.getContext('2d'), X = m => (m - FLANK.x0) / FLANK.len * W, Z = m => H - m / FLANK.high * H, k = W / FLANK.len;
+  function livery(T, L, half) { // half: a rival on a phone, never seen that close
+    const W = half ? 768 : 1536, H = half ? 151 : 302, c = document.createElement('canvas'); c.width = W; c.height = H * 2; const g = c.getContext('2d'), X = m => (m - FLANK.x0) / FLANK.len * W, Z = m => H - m / FLANK.high * H, k = W / FLANK.len;
     const side = left => { g.fillStyle = css(L.base); g.fillRect(0, 0, W, H);
       // the dark sweeps up from the floor to the back, with a line of the second colour riding on it
       const sweep = up => { g.beginPath(); g.moveTo(X(2.9), Z(0.2 + up)); g.bezierCurveTo(X(1.6), Z(0.24 + up), X(0.9), Z(0.17 + up), X(0.3), Z(0.2 + up)); g.bezierCurveTo(X(-0.6), Z(0.26 + up), X(-1.0), Z(0.5 + up), X(-1.7), Z(0.98 + up * 1.4)); g.lineTo(X(-2.7), Z(1.3)); g.lineTo(X(-2.7), Z(0)); g.lineTo(X(2.9), Z(0)); g.closePath(); };
@@ -47,7 +47,7 @@
     const paint = new Paint({ color: race ? 0xffffff : spec.color, metalness: race ? 0.15 : 0.45, roughness: 0.32, envMapIntensity: 1.25, side: T.DoubleSide, ...coat });
     const accent = new Paint({ color: race ? skin.two : spec.accent ?? 0xf4f4f0, metalness: 0.2, roughness: 0.36, side: T.DoubleSide, ...coat });
     const second = race ? new Paint({ color: skin.base, metalness: 0.2, roughness: 0.32, side: T.DoubleSide, ...coat }) : paint;
-    if (race) { const art = livery(T, skin); paint.map = art; paint.onBeforeCompile = sh => { sh.uniforms.uArt = { value: art }; sh.vertexShader = 'varying vec3 vFbB;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef FB_REST\nvFbB = rest;\n#else\nvFbB = position;\n#endif');
+    if (race) { const art = livery(T, skin, o.plain && window.FBLook && window.FBLook.hand && window.FBLook.hand()); paint.map = art; paint.onBeforeCompile = sh => { sh.uniforms.uArt = { value: art }; sh.vertexShader = 'varying vec3 vFbB;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef FB_REST\nvFbB = rest;\n#else\nvFbB = position;\n#endif');
       sh.fragmentShader = 'uniform sampler2D uArt; varying vec3 vFbB;\n' + sh.fragmentShader.replace('#include <map_fragment>', `{ vec2 a = vec2((vFbB.x - (${FLANK.x0.toFixed(2)})) / ${FLANK.len.toFixed(2)}, clamp(vFbB.z / ${FLANK.high.toFixed(2)}, 0.01, 0.99) * 0.5); vec2 dx = dFdx(a), dy = dFdy(a); if (vFbB.y > 0.0) a.y += 0.5; diffuseColor *= textureGrad(uArt, a, dx, dy); }`); }; paint.customProgramCacheKey = () => 'livery'; }
     const carbon = new T.MeshStandardMaterial({ color: 0x131418, metalness: 0.45, roughness: 0.36, side: T.DoubleSide });
     const glass = new T.MeshPhysicalMaterial({ color: 0x0a0e14, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.8, clearcoat: 1, side: T.DoubleSide });

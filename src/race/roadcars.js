@@ -65,7 +65,7 @@
   // The picture: the right side, the left side, the top, then the front and the back side by side. All drawn in metres.
   const PIC = { W: 2048, H: 1664, side: 400, top: 464, end: 400, high: 1.6 };
   function paintwork(T, S, F, spec, name, scale) {
-    const mk = () => { const c = document.createElement('canvas'); c.width = PIC.W * scale; c.height = PIC.H * scale; return c; }, art = mk(), mask = mk(), g = art.getContext('2d'), m = mask.getContext('2d'), h = S.L / 2, HI = S.high || PIC.high, X = h + 0.1, Y = S.W + 0.08, BODY = css(spec.color), DARK = '#0c0d0f', GAP = 'rgba(6,6,8,.9)', two = css(spec.accent ?? 0xf4f1ea);
+    const mk = () => { const c = document.createElement('canvas'); c.width = PIC.W * scale; c.height = PIC.H * scale; window.FBLook && window.FBLook.mine && window.FBLook.mine(c); return c; }, art = mk(), mask = mk(), g = art.getContext('2d'), m = mask.getContext('2d'), h = S.L / 2, HI = S.high || PIC.high, X = h + 0.1, Y = S.W + 0.08, BODY = css(spec.color), DARK = '#0c0d0f', GAP = 'rgba(6,6,8,.9)', two = css(spec.accent ?? 0xf4f1ea);
     m.fillStyle = '#000'; m.fillRect(0, 0, mask.width, mask.height);
     // one panel: a box of the picture, with the world laid over it: u to the right, v up
     const panel = (px, py, pw, ph, u0, u1, v0, v1, draw) => { for (const k of [g, m]) { k.save(); k.setTransform(scale, 0, 0, scale, 0, 0); k.beginPath(); k.rect(px, py, pw, ph); k.clip(); k.translate(px, py); k.scale(pw / (u1 - u0), -ph / (v1 - v0)); k.translate(-u0, -v1); k.lineJoin = k.lineCap = 'round'; } draw(); g.restore(); m.restore(); };
