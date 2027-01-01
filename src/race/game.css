@@ -629,3 +629,4 @@
 @media (prefers-reduced-motion:reduce){.fbr .fbr-skate:not(.soccer) :is(.fbr-call,.fbr-job){transform:none}}
 /* the browser will draw no more in this tab (trouble, game.js) */
 .fbr .fbr-off{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:24px}.fbr .fbr-off>*{flex:none;margin:0;max-width:420px;text-wrap:balance}.fbr .fbr-off .fbr-btn{width:min(100%,300px);min-height:52px}.fbr .fbr-off .fbr-lede+.fbr-btn{margin-top:12px}
+.fbr .fbr-off .fbr-why{margin-top:18px;font:500 11px/1.45 var(--mono);color:var(--dim);overflow-wrap:anywhere;text-wrap:wrap;max-width:min(100%,460px)}.fbr .fbr-load .fbr-lede+.fbr-mono{margin-top:10px}

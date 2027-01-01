@@ -2592,6 +2592,16 @@ export async function migrate() {
       position smallint not null,
       created_at timestamptz not null default now()
     );
+    -- how runs of the Arcade went on people's devices, as counts for a day: nothing about who
+    create table if not exists race_health (
+      day date not null default current_date,
+      kind text not null,
+      city text not null,
+      device text not null,
+      event text not null,
+      n integer not null default 0,
+      primary key (day, kind, city, device, event)
+    );
     create table if not exists race_rewards (
       id uuid primary key default gen_random_uuid(),
       player_id uuid not null references race_players(id) on delete cascade,

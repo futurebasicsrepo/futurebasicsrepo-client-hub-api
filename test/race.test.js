@@ -170,7 +170,7 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   for (const nm of ['N 17TH ST', 'N 18TH ST', 'N 20TH ST', 'VINE ST', 'RACE ST', 'ARCH ST', 'CALLOWHILL ST']) assert.ok(signs.includes(nm), `${nm} does not cross the course`);
   assert.ok(real.cross.every(x => Number.isInteger(x[0]) && x[0] >= 0 && x[0] < P.length && x[2] >= 0 && x[2] < 180 && x[1] === x[1].toUpperCase()), 'a crossing has a point on the course, a sign and a bearing');
   assert.ok(real.cross.every((x, i) => i === 0 || x[0] - real.cross[i - 1][0] >= 4), 'crossings are in order and apart');
-  assert.match(src('race/look.js'), /real\.cross/); assert.match(src('race/city.js'), /opts\.real\.cross/); assert.match(src('race/game.js'), /track, c, guide, real, \{ soft \}\)/);
+  assert.match(src('race/look.js'), /real\.cross/); assert.match(src('race/city.js'), /opts\.real\.cross/); assert.match(src('race/game.js'), /track, c, guide, real, \{ soft, bare: M\.bare \}\)/);
   // the real streets round the course are laid as asphalt between pavements, each with its width; a crossing knows how wide its street is
   assert.ok(real.roads.length > 300, `${real.roads.length} runs of street`);
   assert.ok(real.roads.every(row => row.length >= 5 && row.length % 2 === 1 && row[0] >= 60 && row[0] <= 200), 'a street has a width in decimetres and two points or more');
@@ -976,14 +976,14 @@ test('the map of a skate run: everybody and everything to go to is on it, and th
 
 test('a page the browser closed under the player opens where they were, and asks for less', () => {
   const now = 1e12, note = { page: 'skate-san-francisco', kind: 'skate', at: now - 6e4 }, go = (...a) => ({ ...G.reopen(...a) });
-  assert.deepEqual(go(note, null, now), { page: 'skate-san-francisco', kind: 'skate', level: 2 }); assert.equal(G.reopen(note, 3, now).level, 2); assert.equal(G.reopen(note, 2, now).level, 1, 'closed again: a step less'); assert.equal(G.reopen(note, 1, now).level, 1, 'and never the emergency level, which looks like another game');
+  assert.deepEqual(go(note, null, now), { page: 'skate-san-francisco', kind: 'skate', level: 3 }, 'the first time nothing is lowered: a softer picture frees very little memory'); assert.equal(G.reopen(note, 3, now).level, 2, 'closed again within the day: a step lighter'); assert.equal(G.reopen(note, 2, now).level, 1, 'and again: a step less'); assert.equal(G.reopen(note, 1, now).level, 1, 'and never the emergency level, which looks like another game');
   assert.equal(G.reopen(null, null, now), null); assert.equal(G.reopen({ ...note, at: now - 73e5 }, null, now), null, 'an old note is let go'); assert.equal(G.reopen({ at: now }, null, now), null);
   const g = src('race/game.js'); assert.match(g, /begun\(round\.id, 'race'\)/); assert.match(g, /begun\(page, 'skate'\)/); assert.match(g, /function stopRace\(\) \{ begun\(null\)/); assert.match(g, /'pagehide', \(\) => store\.set\(NOTE, null\)/);
   assert.match(g, /onclick = \(\) => home\(page\)/, 'a skate run that cannot load goes back to its own page');
 });
 
 test('a skate run on a phone holds less than it might, and looks as good as a race', () => {
-  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const thin = hand\(\), light = Boolean\(o\.crowded\) && thin; if \(light\) renderer\.capabilities\.maxTextureSize/);
+  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const thin = hand\(\), light = Boolean\(o\.crowded\) && thin; if \(light \|\| o\.bare\) renderer\.capabilities\.maxTextureSize/);
   assert.doesNotMatch(look, /LIGHT\.(dpr|samples|shadow)/, 'its sharpness, edges and shadows are not cut'); assert.match(look, /composer\.renderTarget1\.samples = 0/); assert.match(look, /composer\.readBuffer = composer\.renderTarget2/, 'the street is always drawn into the picture that has edges and depth');
   for (const f of ['player', 'crowd']) assert.match(src(`race/${f}.js`), /smaller\(g\)/, f); assert.match(src('race/player.js'), /smaller\(g\); g\.userData\.who = who/); assert.match(src('race/bar.js'), /F\.person\(T, o\.assets, o\.keeper/, 'the keeper comes the same way as the crew');
 });
@@ -1276,7 +1276,95 @@ test('a spin ends with the board running straight, and she leans into a turn wit
 
 test('a phone that runs short of memory: the run comes back by itself, drawn more simply, or the player is told what to do', () => {
   const g = src('race/game.js'), look = src('race/look.js'), css = src('race/game.css');
-  assert.match(g, /const startRace = \(c, o\) => surely\(buildRace\)\(c, o\), startSkate = \(c, o\) => surely\(buildSkate\)\(c, o\)/); assert.match(g, /catch \(e\) \{ if \(!dark\(\)\) throw e; return trouble\(/, 'a run half built with no picture is not left there'); assert.equal((g.match(/await shown\(look\)/g) || []).length, 2);
-  assert.match(g, /level: Math\.max\(1, Math\.min\(\(level \?\? 3\) - 1/, 'never again at the detail that was too much'); assert.match(g, /Close this tab, then open the Arcade in a new one/); assert.match(css, /\.fbr-off\{/);
+  assert.match(g, /const startRace = \(c, o\) => \{ begin\('race', c\.id\); return surely\(buildRace\)\(c, o\); \}, startSkate = .*surely\(buildSkate\)\(c, o\)/); assert.match(g, /catch \(e\) \{ if \(!dark\(\)\) throw e; return trouble\(/, 'a run half built with no picture is not left there'); assert.equal((g.match(/await shown\(look\)/g) || []).length, 2);
+  assert.match(g, /level: bare \? 0 : Math\.max\(1, Math\.min\(\(level \?\? 3\) - 1/, 'never again at the detail that was too much'); assert.match(g, /const more = n < 4/); assert.match(g, /if \(mending \|\| M\.probe\) \{ const r = await look\.probe\(note\)/, 'after a loss, everything is tried a thing at a time'); assert.match(g, /if \(M\.skip\.length\) look\.hide\(M\.skip\)/); assert.match(look, /async probe\(/); assert.match(look, /gl\.getError\(\) === 0x9242/); assert.match(look, /antialias: !o\.bare/); assert.match(g, /'What happened: ' \+ why/); assert.match(g, /Close this tab, then open the Arcade in a new one/); assert.match(css, /\.fbr-off\{/);
   assert.match(look, /get lost\(\) \{ return lost \|\| \(lost = renderer\.getContext\(\)\.isContextLost\(\)\)/); assert.match(look, /async send\(/); assert.match(look, /for \(const c of window\.FBLook\.drawn\) c\.width = c\.height = 0/, 'what a run drew for itself goes with it');
+});
+
+test('how runs go on people\'s devices is counted by the day, with nothing about who', async () => {
+  const { healthOf, deviceOf, HEALTH } = await import('../src/race.js');
+  assert.equal(deviceOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) CriOS/131'), 'iPhone'); assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 15; Pixel 9)'), 'Android'); assert.equal(deviceOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'Computer'); assert.equal(deviceOf(), 'Computer');
+  const row = (city, kind, device, event, n) => ({ city, kind, device, event, n }), h = healthOf([row('tokyo', 'race', 'iPhone', 'began', 20), row('tokyo', 'race', 'iPhone', 'stopped', 4), row('tokyo', 'race', 'iPhone', 'back', 3), row('tokyo', 'race', 'iPhone', 'closed', 1), row('paris', 'race', 'Computer', 'began', 80), row('paris', 'race', 'Computer', 'nonsense', 9)]);
+  assert.equal(h.began, 100); assert.equal(h.lost, 5); assert.equal(h.rate, 0.05); assert.equal(h.back, 3); assert.deepEqual(h.cities.map(c => [c.city, c.rate]), [['tokyo', 0.25], ['paris', 0]]); assert.equal(h.devices[0].device, 'iPhone'); assert.equal(healthOf([]).rate, null);
+  const g = src('race/game.js'), sent = /const tally = .*?;\s*\}?;/s.exec(g)[0]; assert.match(sent, /JSON\.stringify\(\{ event, kind, city, note \}\)/); assert.doesNotMatch(sent, /customer/); for (const e of HEALTH) assert.match(g, new RegExp(`tally\\('${e}'`), e);
+  assert.match(src('db.js'), /create table if not exists race_health \([^;]*primary key \(day, kind, city, device, event\)/); assert.match(src('admin.html'), /pfArcade\(d\.arcade,d\.days\)/);
+});
+
+test('a phone keeps one copy of a picture the game drew: the page\'s copy is let go once the graphics chip has it', () => {
+  const l = src('race/look.js'), g = src('race/game.js');
+  assert.match(l, /if \(thin && now - leanAt > 5000\)/, 'only on a phone, and not every frame');
+  assert.match(l, /t\.userData\.kept \|\| t\.userData\.live/, 'never one shared between runs, or redrawn in play');
+  assert.match(l, /now - was\.at < 12000/, 'and only after it has stood unchanged');
+  assert.match(l, /c\.width = c\.height = 1;/, 'a dot, not nothing: drawing from it still works');
+  assert.match(l, /leaned\.missed\+\+/, 'a late redraw is counted, and the picture is live from then on');
+  for (const f of ['race/cabin.js', 'race/trackside.js']) assert.match(src(f), /userData\.live = true/, f);
+  assert.match(g, /closed the game to free memory\. Closing other tabs and apps helps\./, 'a first closed page lowers nothing');
+  assert.match(g, /\[kind \? store\.get\('fbrace\.lighter-' \+ kind, null\) : null, 1\]/, 'and a closed page counts for a day, not a week');
+});
+
+// ---- streaming (race/stream.js): fakes of what three.js gives it ----
+const streamKit = () => {
+  const w = {}; new Function('window', src('race/stream.js'))(w);
+  const pic = (o = {}) => ({ isTexture: true, image: { width: 512, height: 512, data: new Uint8Array(4) }, userData: {}, gone: 0, dispose() { this.gone++; }, ...o });
+  const geo = r => ({ attributes: { position: { array: new Float32Array(300) } }, index: null, boundingSphere: { center: { x: 0, y: 0, z: 0 }, radius: r }, gone: 0, dispose() { this.gone++; } });
+  const mesh = (x, y, r, o = {}) => ({ isMesh: true, isObject3D: true, userData: {}, visible: true, frustumCulled: true, geometry: o.geometry || geo(r), material: o.material || { map: o.map || pic(), dispose() {} }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 0, 1] }, layers: { mask: 1 }, parent: null, traverse(f) { f(this); }, ...o.more });
+  const scene = list => ({ list, traverse(f) { for (const m of this.list) m.traverse(f); }, add(m) { m.parent = this; this.list.push(m); }, remove(m) { m.parent = null; this.list.splice(this.list.indexOf(m), 1); } });
+  return { S: w.FBStream, pic, geo, mesh, scene };
+};
+
+test('streaming: a thing is drawn while it is large enough on the screen to be seen, and never flickers at the edge', () => {
+  const { S, mesh, scene } = streamKit();
+  assert.equal(S.reach(1, 1150, 4), 287.5, 'a thing a metre in radius is 4 pixels in radius at 287 m'); assert.equal(S.reach(0.1, 1150, 4), 90, 'nothing within 90 m is left out');
+  assert.equal(S.step(true, 300, 287.5), true, 'already drawn: kept a little past where it came in'); assert.equal(S.step(false, 300, 287.5), false); assert.equal(S.step(true, 287.5 * S.SLACK + 1, 287.5), false);
+  const near = mesh(50, 0, 0.5), far = mesh(900, 0, 0.5), tower = mesh(3000, 0, 60), sc = scene([near, far, tower]), st = S.create({ scene: sc, f: 1150 });
+  assert.equal(st.take(sc), 2, 'something 60 m in radius is seen from anywhere: it is not streamed'); st.settle({ x: 0, y: 0, z: 0 });
+  assert.equal(near.layers.mask, 1); assert.equal(far.layers.mask, 0, 'far and small: on no layer, so nothing draws it'); assert.equal(far.visible, true, "the game's own say over it is not touched"); assert.equal(st.stats.cold, 1);
+  far.layers.mask |= 4; /* the game puts it in the wet road's reflection while it is away */ st.settle({ x: 860, y: 0, z: 0 }); assert.equal(far.layers.mask, 5, 'back on the layers it had, and the one it was given'); assert.equal(near.layers.mask, 0);
+  st.on = false; assert.equal(near.layers.mask, 1, 'turned off: everything is drawn'); st.settle({ x: 5000, y: 0, z: 0 }); assert.equal(near.layers.mask, 1);
+});
+
+test('streaming: a shape or a file picture leaves the graphics chip when nothing near uses it, and only if the page can send it again', () => {
+  const { S, pic, geo, mesh, scene } = streamKit();
+  const shared = geo(0.5), map = pic(), dot = pic({ image: { width: 1, height: 1, getContext() {} } }), a = mesh(900, 0, 0.5, { map }), b = mesh(905, 0, 0.5, { geometry: shared, map: dot }), c = mesh(3000, 0, 60, { geometry: shared, more: { userData: { always: true } } }); // the game says this one is always drawn
+  const sc = scene([a, b, c]), st = S.create({ scene: sc, f: 1150, wait: 10000 }); st.take(sc); st.settle({ x: 0, y: 0, z: 0 }); assert.equal(st.stats.cold, 2);
+  st.tick({ x: 0, y: 0, z: 0 }, 2000); assert.equal(a.geometry.gone, 0, 'not at once: it may be turned back to');
+  st.tick({ x: 0, y: 0, z: 0 }, 2e6); assert.equal(a.geometry.gone, 1); assert.equal(map.gone, 1); assert.ok(st.stats.away > 0);
+  assert.equal(shared.gone, 0, 'a shape the tower also uses stays'); assert.equal(dot.gone, 0, 'a drawn picture whose page copy was let go (look.js) stays: there is nothing to send it from');
+  const held = st.stats.held; st.settle({ x: 900, y: 0, z: 0 }); assert.equal(a.layers.mask, 1); assert.equal(st.stats.away, 0, 'come back to: counted as on the chip again'); assert.ok(st.stats.held > held); assert.ok(st.stats.sent > 0);
+  assert.equal(S.back(pic({ isCompressedTexture: true, mipmaps: [{ data: null }] })), false); assert.equal(S.back(pic({ isCompressedTexture: true, mipmaps: [{ data: new Uint8Array(8) }] })), true);
+});
+
+test('streaming: what the game moves about looks after itself, a phone has a budget, and a place can be built on arriving and taken apart on leaving', async () => {
+  const { S, mesh, scene } = streamKit();
+  const pool = mesh(900, 0, 0.5, { more: { isInstancedMesh: true, count: 4, instanceMatrix: { version: 1 }, boundingSphere: null, computeBoundingSphere() { this.boundingSphere = { center: { x: 0, y: 0, z: 0 }, radius: 0.5 }; } } }), sc = scene([pool]), st = S.create({ scene: sc, f: 1150 });
+  st.take(sc); st.settle({ x: 0, y: 0, z: 0 }); assert.equal(pool.layers.mask, 0); pool.instanceMatrix.version = 2; st.tick({ x: 0, y: 0, z: 0 }, 100); assert.equal(pool.layers.mask, 1, 'its instances were moved: it is no longer streamed'); st.settle({ x: 0, y: 0, z: 0 }); assert.equal(pool.layers.mask, 1);
+  const many = Array.from({ length: 40 }, (_, i) => mesh(20 + i, 0, 0.5)), sc2 = scene(many), tight = S.create({ scene: sc2, f: 1150, budget: 1000 }); tight.take(sc2); tight.settle({ x: 0, y: 0, z: 0 }); for (let t = 1; t < 30; t++) tight.tick({ x: 0, y: 0, z: 0 }, t * 1100);
+  assert.equal(tight.stats.scale, 2, 'over the budget: the draw distance is drawn in, and no farther than by half'); assert.equal(S.create({ scene: sc2, f: 1150 }).stats.scale, 1, 'no budget: never');
+  const sc3 = scene([]), z = S.create({ scene: sc3, f: 1150 }); let made = 0, dropped = 0; const thing = mesh(500, 0, 2); z.zone({ name: 'bar', at: [500, 0], reach: 150, make: async () => { made++; return { add: [thing], drop() { dropped++; } }; } });
+  z.tick({ x: 0, y: 0, z: 0 }, 2000); await new Promise(r => setTimeout(r, 5)); assert.equal(made, 0, 'not built while the player is far');
+  z.tick({ x: 400, y: 0, z: 0 }, 4000); await new Promise(r => setTimeout(r, 5)); assert.equal(made, 1); assert.equal(sc3.list.length, 1); assert.equal(z.stats.zonesIn, 1); assert.equal(z.stats.things, 1, 'and what it is made of is streamed like everything else');
+  z.tick({ x: 380, y: 0, z: 0 }, 6000); assert.equal(made, 1, 'once');
+  z.tick({ x: 0, y: 0, z: 0 }, 8000); assert.equal(dropped, 1); assert.equal(sc3.list.length, 0); assert.equal(thing.geometry.gone, 1, 'taken apart: off the chip and out of the scene'); assert.equal(z.stats.zonesIn, 0); assert.equal(z.stats.things, 0);
+});
+
+test('streaming is wired in: the engine is served and loaded, told where the run begins, and far things are not sent to the chip before the lights', () => {
+  const l = src('race/look.js'), g = src('race/game.js'); assert.match(src('race-routes.js'), /'\/race\/stream\.js'/); assert.match(g, /'\/stream\.js', '\/look\.js'/);
+  assert.match(l, /window\.FBStream && !o\.bare \? window\.FBStream\.create\(/); assert.match(l, /stream\.tick\(camera\.position, now, lens\(camera\)\)/); assert.match(l, /stream\.take\(scene\); if \(focus\) stream\.settle\(focus/);
+  assert.match(l, /if \(x\.layers\.mask === 0\) return;/, 'send: far things wait'); assert.match(l, /getItem\('fbrace\.stream'\) === 'false'/, 'and it can be turned off to compare');
+  assert.match(g, /look\.follow\(player\.x, player\.y\);[^\n]*\n\s*await shown\(look\)/); assert.match(g, /look\.follow\(run\.me\.x, run\.me\.y, run\.me\.z \|\| 0\);[^\n]*\n\s*await shown\(look\)/);
+});
+
+test('a file picture that lives for one run keeps only its smallest sizes in the page, and comes back whole when the chip loses its copy', async () => {
+  const w = {}; new Function('window', src('race/pictures.js'))(w); const P = w.FBPictures; w.FBPictures = P;
+  const make = () => ({ isCompressedTexture: true, image: { width: 1024, height: 1024 }, userData: {}, gone: 0, dispose() { this.gone++; }, mipmaps: Array.from({ length: 11 }, (_, i) => ({ width: 1024 >> i, height: 1024 >> i, data: new Uint8Array(Math.max(16, (1024 >> i) ** 2)) })) });
+  let loads = 0; P.ready({}, '', { loadAsync: async () => { loads++; return make(); }, dispose() {} });
+  const kept = await P.colour('real/fans.ktx2', { lasting: true }); assert.equal(P.owns(kept), false); assert.equal(P.spare(kept), 0, 'one a module keeps for the next run is never let go');
+  const t = await P.colour('real/bar-brick.ktx2'); assert.equal(P.owns(t), true); const n = P.spare(t);
+  assert.equal(n, 1024 ** 2 + 512 ** 2 + 256 ** 2 + 128 ** 2, 'everything larger than 64 dots'); assert.equal(t.mipmaps[0].width, 64); assert.equal(t.image.width, 64, 'and it says so, so it can still be sent as it stands'); assert.ok(t.mipmaps.every(m => m.data), 'never a picture with nothing in it');
+  assert.equal(P.spare(t), 0, 'once'); assert.equal(typeof t.onUpdate, 'function');
+  t.onUpdate(); t.onUpdate(); await new Promise(r => setTimeout(r, 5)); /* the chip lost it and was sent the small one */ assert.equal(loads, 3, 'fetched again, once'); assert.equal(t.mipmaps[0].width, 1024); assert.equal(t.image.width, 1024); assert.equal(t.userData.spared, null); assert.equal(t.gone, 2, 'the small copy on the chip is dropped, so the whole one is sent at the next frame');
+  t.onUpdate(); await new Promise(r => setTimeout(r, 5)); assert.equal(loads, 3, 'the whole one going up asks for nothing');
+  const l = src('race/look.js'); assert.match(l, /if \(e\.size !== 1\) continue;/, 'a picture used under two settings is left alone'); assert.match(l, /!F\.owns\(t\)/);
+  for (const [f, re] of [['race/street.js', /\.ktx2', \{ lasting: true \}\)/], ['race/street.js', /street\.glb', \{ lasting: true \}\)/], ['race/trackside.js', /\.ktx2', \{ lasting: true \}\)/], ['race/player.js', /crew-\$\{who\}\.glb`, \{ lasting: true \}\)/]]) assert.match(src(f), re, f + ' keeps what it loads for later runs');
+  assert.match(src('race/stream.js'), /userData\.spared\) return true;/, 'and a far place may drop the chip copy of such a picture');
 });

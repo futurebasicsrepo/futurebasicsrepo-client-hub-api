@@ -36,7 +36,7 @@
       const s = most / Math.max(im.width, im.height), c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); const x = c.getContext('2d'); if (!x) continue; x.drawImage(im, 0, 0, c.width, c.height); t.image = c; t.needsUpdate = true; if (im.close) im.close(); } }); return g;
   }
   const known = {}; function person(T, base, who, skater) {
-    return known[who] ||= import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => (window.FBPictures ? window.FBPictures.model(new m.GLTFLoader(), `${base}/real/crew-${who}.glb`) : null)).then(g => { if (!g) throw new Error('nobody came');
+    return known[who] ||= import(base + '/vendor/three/examples/jsm/loaders/GLTFLoader.js').then(m => (window.FBPictures ? window.FBPictures.model(new m.GLTFLoader(), `${base}/real/crew-${who}.glb`, { lasting: true }) : null)).then(g => { if (!g) throw new Error('nobody came');
       smaller(g); g.userData.who = who;
       const lent = {}; skater.scene.traverse(n => { if (n.isMesh) lent[n.material.name] = n.material; }); const plain = skater.userData.plain;
       g.scene.traverse(n => { if (!n.isMesh) return; const m = n.material, from = lent[m.name]; if (m.name === 'outfit' && window.FBGear) { window.FBGear.loosen(T, n); window.FBGear.cloth(T, n, { baggy: 0.5 }); } if (m.name === 'hair') { m.side = T.DoubleSide; m.alphaTest = 0.4; return; } if (from && !m.map && m.name !== 'beanie') { m.color.setRGB(1, 1, 1); m.map = m.name === 'outfit' && plain ? plain.map : from.map; m.normalMap = from.normalMap; m.normalScale = from.normalScale; m.roughness = from.roughness; } });

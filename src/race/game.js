@@ -308,7 +308,8 @@
 
   // The page was closed under the player if the note of what they were playing is still there when it loads (see begun, below): where to open it, and
   // how much detail to ask for next time (was: what was asked for last time, null if nothing had gone wrong yet). A note over two hours old is let go.
-  const reopen = (note, was, now = Date.now()) => (!note || !note.page || !note.kind || now - note.at > 72e5 ? null : { page: note.page, kind: note.kind, level: was == null || was > 2 ? 2 : 1 });
+  /* The first time, nothing is lowered: a browser closes a page for want of memory, and a softer picture frees very little of that. Only if it closes again within the day does the run load a step lighter, then one more. */
+  const reopen = (note, was, now = Date.now()) => (!note || !note.page || !note.kind || now - note.at > 72e5 ? null : { page: note.page, kind: note.kind, level: was == null ? 3 : was > 2 ? 2 : 1 });
 
   // ---------- the game ----------
   function mount(root, opts = {}) {
@@ -359,15 +360,18 @@
     // the engine of the car just chosen, blipped once
     const blip = shape => { if (sound === false) return; const a = makeAudio(shape); if (!a) return; audio = a; const t0 = performance.now(), tick = () => { const t = (performance.now() - t0) / 1000; if (audio !== a || t > 1.7) { if (audio === a) a.quiet(); return; } const k = t < 0.18 ? t / 0.18 : Math.exp(-(t - 0.18) * 2.6); a.engine({ rev: 0.14 + 0.72 * k, throttle: t < 0.22 ? 1 : 0, gr: 0, v: 0, run: t < 1.5 }); setTimeout(tick, 25); }; tick(); };
     async function ready(c, kind) {
-      const L = H.loading(c, kind); wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
+      const L = H.loading(c, kind), step0 = L.step.bind(L); L.step = (p, words) => { if (words) at.step = words; return step0(p, words); }; at.step = 'loading the game'; at.culprit = ''; wake(); if (!radio && window.FBRadio) radio = window.FBRadio.create({ assets, store, context: () => mixer, on: () => sound !== false, tell: radioSays }); if (radio) radio.play(); // the music starts with the tap, while the city is built
       await L.step(0.08); if (whole) return L;
-      try { await engine(); await bring(['/gear.js', '/city.js', '/pictures.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/streets.js', '/chart.js', '/voice.js', '/crowd.js', '/trackside.js', '/green.js', '/soccer.js', '/hoops.js', '/face.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/traffic.js', '/flow.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/hands.js', '/cabin.js', '/sound.js', '/drive.js', '/ride.js', '/missions.js', '/errand.js', '/heat.js', '/patrol.js']); whole = true; return L; }
+      try { await engine(); await bring(['/gear.js', '/city.js', '/pictures.js', '/stream.js', '/look.js', '/cars.js', '/park.js', '/skate.js', '/falls.js', '/roam.js', '/pads.js', '/streets.js', '/chart.js', '/voice.js', '/crowd.js', '/trackside.js', '/green.js', '/soccer.js', '/hoops.js', '/face.js', '/player.js', '/pitch.js', '/court.js', '/bar.js', '/story.js', '/folk.js', '/storm.js', '/tv.js', '/fronts.js', '/hills.js', '/cable.js', '/parked.js', '/traffic.js', '/flow.js', '/street.js', '/places.js', '/bits.js', '/europe.js', '/nights.js', '/wordmark.js', '/crash.js', '/roadcars.js', '/stable.js', '/bikes.js', '/hands.js', '/cabin.js', '/sound.js', '/drive.js', '/ride.js', '/missions.js', '/errand.js', '/heat.js', '/patrol.js']); whole = true; return L; }
       catch { T = null; show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The game could not load. Check your connection and try again.</p><button class="fbr-btn fbr-go" onclick="location.reload()">Try again</button></section>`)); return false; }
     }
     // building a run with the picture gone part way fails somewhere in the middle of it: caught here, whatever it was
     const surely = build => async (c, o = {}) => { try { return await build(c, o); } catch (e) { if (!dark()) throw e; return trouble(null, () => surely(build)(c, o)); } };
-    const startRace = (c, o) => surely(buildRace)(c, o), startSkate = (c, o) => surely(buildSkate)(c, o);
-    const shown = async (look, camera) => { if (!look) return; if (look.lost) throw new Error('no picture'); if (look.send && !(await look.send())) throw new Error('no picture'); };
+    const startRace = (c, o) => { begin('race', c.id); return surely(buildRace)(c, o); }, startSkate = (c, o) => { begin('skate', c.city || c.id); return surely(buildSkate)(c, o); };
+    // Before the lights: what is to be left out is left out, the pictures are sent to the graphics chip a little at a time, and on a device that has just lost the
+    // picture everything is tried one thing at a time, so that what stops it is known by name (`trouble`)
+    const shown = async look => { if (!look) return; const M = mended(), note = w => { at.step = w; }; if (M.skip.length) look.hide(M.skip); if (look.lost) throw new Error('no picture'); if (!(await look.send(note))) throw new Error('no picture');
+      if (mending || M.probe) { const r = await look.probe(note); if (!r.ok) { at.culprit = r.kin; at.step = `drawing ${r.k} of ${r.n}: ${r.at}${r.kin !== r.at ? ' (' + r.kin + ')' : ''}`; throw new Error('no picture'); } } at.step = 'the first frames'; };
     async function buildRace(round, o = {}) { // o.cup: it is a round of the championship
       begun(round.id, 'race'); const L = await ready(round, 'race'); if (!L) return begun(null); await L.step(0.3, 'Warming the tyres');
       // the weather: left to chance unless the player has set it, and never the same two races running (storm.js)
@@ -379,11 +383,11 @@
       let gmap = null; if (opts.mapsKey && opts.mapRace) gmap = await loadMap(track).catch(() => null); // a Maps key alone does not swap the built city for the map: that is asked for by name
       // the picture: on a Google map the road and cars are laid over it; otherwise look.js lights and draws a city of our own (city.js)
       const gl = stage.querySelector('.fbr-gl'), mapEl = stage.querySelector('.fbr-map'), pin = opts.quality ?? store.get('fbrace.quality', null);
-      let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null ? null : Number(pin), most: easier('race'), pace: pulse() }).catch(() => null); if (!gmap && (!look || look.lost) && dark()) throw new Error('no picture');
+      const M = mended(); at.step = 'starting 3D'; let look = null; if (!gmap && window.FBLook) look = await window.FBLook.create(T, { canvas: gl, assets, theme: c.theme, quality: pin == null || M.bare ? null : Number(pin), most: easier('race'), bare: M.bare, pace: pulse() }).catch(() => null); if (look) at.gpu = look.about; if (!gmap && (!look || look.lost) && dark()) throw new Error('no picture');
       // a city that has its real buildings (circuits.json says so) brings them now; without them the city is drawn from made-up blocks as before
       let real = null; if (look && c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       await L.step(0.52, 'Laying the road'); const scene = look ? look.scene : buildScene(T, track, Boolean(gmap), c);
-      let side = null; const seen = new Set(scene.children); if (look) { const guide = track.profile(CARS.formula), soft = window.FBTrackside ? window.FBTrackside.tyres(track, guide) : []; side = window.FBLook.road(T, look, track, c, guide, real, { soft }).side; if (window.FBCabin) { scene.traverse(x => { if (x.isLight) x.layers.enable(window.FBCabin.LAYER); }); for (const x of scene.children) if (!seen.has(x) || (x.isMesh && x.renderOrder === -100)) x.traverse(y => y.layers.enable(window.FBCabin.LAYER)); } await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/', keep: side ? [side.keep] : null }) : null; } catch (e) { scene.userData.city = null; } await settled(scene); }
+      let side = null; const seen = new Set(scene.children); if (look) { const guide = track.profile(CARS.formula), soft = window.FBTrackside ? window.FBTrackside.tyres(track, guide) : []; side = window.FBLook.road(T, look, track, c, guide, real, { soft, bare: M.bare }).side; if (window.FBCabin) { scene.traverse(x => { if (x.isLight) x.layers.enable(window.FBCabin.LAYER); }); for (const x of scene.children) if (!seen.has(x) || (x.isMesh && x.renderOrder === -100)) x.traverse(y => y.layers.enable(window.FBCabin.LAYER)); } await L.step(0.7, 'Raising the buildings'); try { scene.userData.city = window.FBCity ? window.FBCity.build(T, scene, track, c, { stage: look, real, base: assets + '/real/', keep: side ? [side.keep] : null }) : null; } catch (e) { scene.userData.city = null; } await settled(scene); }
       await L.step(0.92, 'Rolling out the grid'); const sights = scene.userData.city; window.fbrScenery = sights ? sights.stats : null; // what the city put beside the road (for looking, and the tests)
       const camera = gmap ? new T.Camera() : new T.PerspectiveCamera(60, 1, 0.2, 9000); camera.up.set(0, 0, 1);
       // the grid: rivals ahead in pairs, the player at the back
@@ -397,6 +401,7 @@
       let storm = null; if (sky && look && (wet || dark)) { const lit = scene.userData.city || {}; storm = window.FBStorm.create(T, look, track, { day: !dark, dry: !wet, lamps: lit.lamps, heads: dark ? lit.heads : [], lit: c.theme.lit, neon: c.theme.neon, small: look.level < 2 }); if (wet) for (const [m, deep] of look.wetOnes || []) storm.wet(m, deep); storm.dress(scene); look.storm = storm; }
       const player = cars[RIVALS], profile = track.profile(rival), tag = window.FBCup && look ? window.FBCup.tag(T, scene) : null; let cabin = null; if (look && window.FBCabin) { if (window.FBHands) { try { await Promise.race([window.FBHands.load(T, assets), new Promise(r => setTimeout(r, 4000))]); } catch { /* the plain hands do */ } } try { cabin = window.FBCabin.build(T, me, { model: player.model, night: dark, wet, livery: teams[0], level: look.level }); } catch (e) { cabin = null; } for (const k of cars) if (!k.me) k.model.traverse(x => x.layers.enable(window.FBCabin.LAYER)); } // the inside of the player's own car (cabin.js)
       if (look && look.steady) for (const k of cars) look.steady(k.model); if (cabin) { try { cabin.show(true); look.renderer.compile(scene, camera); } catch { /* it is made ready the first time it is seen */ } cabin.show(false); } // the cars travel with the camera, so the shutter leaves them sharp
+      if (look) look.follow(player.x, player.y); // where the race begins: only what is near it is sent to the graphics chip (stream.js)
       await shown(look);
       const tv = window.FBTV && look ? window.FBTV.director(track, (x, y, i) => overRoad(track, x, y, i, HALF + 1.5)) : null, film = tv ? window.FBTV.tape(cars) : null;
       const hud = show($(`<section class="fbr-hud"><div class="fbr-top"><div><span class="fbr-mono">Pos</span><b data-pos>P6</b><small>/6</small></div><div><span class="fbr-mono">Lap</span><b data-lap>1</b><small>/${track.laps}</small></div><div><span class="fbr-mono">Time</span><b data-time>0:00.00</b></div><button class="fbr-pause fbr-cam" data-cam aria-label="Change the camera view">Cam</button><button class="fbr-pause" data-quit aria-label="Leave the race">✕</button></div>
@@ -459,7 +464,7 @@
       call('/start', { city: c.id, car: prog.car }).then(r => { if (r && r.run) run.token = r.run; });
 
       // the lights: five on, one a second, then all out
-      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 5) { lights[lit++].classList.add('on'); if (side) side.lights(lit); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); if (side) { side.lights(0); side.flag('green', 14); } run.go = true; run.gear = null; if (audio) audio.beep(880, 0.4); buzz(60); } }, 800);
+      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 5) { lights[lit++].classList.add('on'); if (side) side.lights(lit); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); arrived(); if (side) { side.lights(0); side.flag('green', 14); } run.go = true; run.gear = null; if (audio) audio.beep(880, 0.4); buzz(60); } }, 800);
 
       let last = performance.now();
       const frame = now => {
@@ -556,7 +561,7 @@
       const mid = track.P[Math.round((c.skate.from + c.skate.to) / 2) % track.n], way = Math.atan2(mid.tx, mid.ty) * 180 / Math.PI, W = window.FBStorm, set1 = store.get('fbrace.sky', 'random');
       const sky = o.free ? (set1 !== 'random' && (W.WEATHER[set1] || W.ROAM[set1]) ? set1 : o.sky || W.outing(store.get('fbrace.lastOut', null), Boolean(c.hill))) : 'golden'; if (o.free) store.set('fbrace.lastOut', sky);
       const theme = { ...W.roam(sky, c.theme || {}, way, c.skate.sun), ...(sky === 'golden' ? { bloom: o.free ? 0.08 : c.skate.sun ? 0.15 : 0.28 } : {}) }, city = { ...c, theme }, dark = Boolean(theme.night);
-      const look = await window.FBLook.create(T, { canvas: gl, assets, theme, crowded: true, quality: pin == null ? null : Number(pin), most: easier('skate'), pace: pulse() }).catch(() => null); if ((!look || look.lost) && dark()) throw new Error('no picture'); if (!look) return fail();
+      const fix = mended(); at.step = 'starting 3D'; const look = await window.FBLook.create(T, { canvas: gl, assets, theme, crowded: true, quality: pin == null || fix.bare ? null : Number(pin), most: easier('skate'), bare: fix.bare, pace: pulse() }).catch(() => null); if (look) at.gpu = look.about; if ((!look || look.lost) && dark()) throw new Error('no picture'); if (!look) return fail();
       let real = null; if (c.real) { try { const got = await fetch(assets + '/real/' + c.id + '.json'); if (got.ok) real = await got.json(); } catch { real = null; } }
       const streets = o.free && real && real.roads && window.FBStreets ? window.FBStreets.net(real.roads, track.P, true) : null; // every street of the city, joined up
       await L.step(0.52, 'Laying the street'); const KINDS = { soccer: window.FBPitch, hoops: window.FBCourt, bar: window.FBBar, talk: window.FBFolk }, cast = story() ? story().of(place) : [], folk = window.FBFolk ? cast.filter(p => !p.game).map(p => ({ kind: 'talk', at: p.at, side: p.side, off: p.off || 9.9, person: p })) : [], spots = (window.FBPitch && window.FBPlayer ? [...c.skate.spots || [], ...folk] : []).filter(d => KINDS[d.kind] && (!KINDS[d.kind].needs || window[KINDS[d.kind].needs])).map(d => ({ def: d, person: d.person || cast.find(p => p.game === d.kind) || null, kind: KINDS[d.kind], at: window.FBPitch.place(course, S.at, d, ground && ground.at, KINDS[d.kind].size), done: false })); // where she can hop off and play
@@ -582,6 +587,7 @@
       if (minds) { const come = window.FBCrowd.create(T, scene, { assets, three: assets + THREE_PATH.replace(/build\/[^/]*$/, ''), minds, ground: ground && ground.at, level: look.level, far: folkNow }).then(x => { if (!x || race && race.run !== run) return; crowd = x; world.folk = minds.live; if (window.fbrScenery) window.fbrScenery.walkers = x.slots.filter(Boolean).length; }).catch(() => {}); await Promise.race([come, new Promise(ok => setTimeout(ok, 6000))]); }
       if (tongue) tongue.load([...(cast.map(p => 'crew-' + p.id)), ...(o.free && window.FBMissions ? [...new Set(window.FBMissions.of(place).map(m => 'ring-' + m.from))] : []), ...spots.filter(p => p.def.voice).map(p => 'bar-' + p.def.voice), ...(minds ? window.FBCrowd.WHO.map(w => 'walk-' + w[0]) : [])]);
       run.c = c; run.track = track; run.token = null; run.minds = minds; run.people = () => peopled; // for the crew's pictures (scripts/race/film.mjs)
+      if (run.me && Number.isFinite(run.me.x)) look.follow(run.me.x, run.me.y, run.me.z || 0); // where the run begins: only what is near it is sent to the graphics chip (stream.js)
       await shown(look);
       // the street is built: now the camera comes down over the real city to the start (if it is there to fly), and the lights wait for it
       if (fly) await fly.go(ui.querySelector('[data-skip]')).catch(() => false);
@@ -605,7 +611,7 @@
       race = { run, look, stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); pads.off(); if (errand) errand.stop(); if (patrol) patrol.stop(); if (ride) ride.stop(); if (fly) fly.away(); if (audio) audio.quiet(); if (tongue) tongue.hush(); look.dispose(); } };
       call('/start', { city: place, mode: 'skate' }).then(r => { if (r && r.run) run.token = r.run; });
       // three lights, then go
-      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);
+      let lit = 0; const tick = setInterval(() => { if (race?.run !== run) return clearInterval(tick); if (lit < 3) { lights[lit++].classList.add('on'); if (audio) audio.beep(440, 0.12); buzz(20); } else { clearInterval(tick); lights.forEach(l => l.classList.remove('on')); hud.classList.add('go'); arrived(); run.go = true; if (audio) audio.beep(880, 0.4); buzz(60); } }, 700);
       // the call-outs: a trick's name as it lands on the combo, what a combo banked, a bail
       const callEl = q('[data-call]'); let callT = 0; const shout = (text, kind, sub) => { callEl.innerHTML = `<b></b><small></small>`; callEl.firstChild.textContent = text; callEl.lastChild.textContent = sub || ''; callEl.className = 'fbr-call on ' + (kind || ''); callT = performance.now(); };
       // Hopping off: near the cage a button offers the match. The run waits where it is (its clock too), the match is played, and she gets back on
@@ -805,7 +811,7 @@
     // Counted on the menu and while a run loads, never during one.
     const beats = []; let beat = 0; const count = now => { if (!race) { const d = now - beat; if (beat && d > 4 && d < 120) { beats.push(d); if (beats.length > 80) beats.shift(); } beat = now; } else beat = 0; requestAnimationFrame(count); }; requestAnimationFrame(count);
     const pulse = () => (beats.length < 24 ? 0 : [...beats].sort((a, b) => a - b)[Math.floor(beats.length * 0.2)]);
-    const easier = kind => { const lv = [store.get('fbrace.lighter', null), kind ? store.get('fbrace.lighter-' + kind, null) : null].filter(e => e && Date.now() - e.at < 7 * 864e5).map(e => e.level); return lv.length ? Math.min(...lv) : null; };
+    const easier = kind => { const lv = [[store.get('fbrace.lighter', null), 7], [kind ? store.get('fbrace.lighter-' + kind, null) : null, 1]].filter(([e, days]) => e && Date.now() - e.at < days * 864e5).map(([e]) => e.level); /* a closed page counts for a day, lost graphics for a week */ return lv.length ? Math.min(...lv) : null; };
     // A phone short of memory does more than take the picture away: it closes the whole page and loads it afresh, with nothing said, and the player who
     // chose a city is back on the home screen at another one. So what is being played is written down while it is, and crossed out when it is left
     // or the page goes out of sight. A page that begins with a note still there was closed under the player: it opens where they were, says so,
@@ -813,23 +819,35 @@
     let noted = null; const NOTE = 'fbrace.playing', begun = (page, kind) => { noted = page ? { page, kind, at: Date.now() } : null; store.set(NOTE, noted); };
     window.addEventListener('pagehide', () => store.set(NOTE, null)); window.addEventListener('pageshow', () => { if (noted) store.set(NOTE, noted); });
     document.addEventListener('visibilitychange', () => { if (noted) store.set(NOTE, document.hidden ? null : noted); });
-    const closed = () => { const n = store.get(NOTE, null); store.set(NOTE, null); const go = reopen(n, n && easier(n.kind)); if (go) store.set('fbrace.lighter-' + go.kind, { level: go.level, at: Date.now() }); return go; };
+    const closed = () => { const n = store.get(NOTE, null); store.set(NOTE, null); const k = n && store.get('fbrace.lighter-' + n.kind, null), go = reopen(n, k && Date.now() - k.at < 864e5 ? k.level : null); if (go) store.set('fbrace.lighter-' + go.kind, { level: go.level, at: Date.now() }); return go; };
     // The picture taken away while a run is on. A computer usually gives it back in a moment and the run goes on. A phone does not, or gives back an
     // empty one: the run is built again there and then, on a fresh canvas and drawn a step more simply (`trouble`), without being asked
     function noPicture(look, again) {
-      if (!look || !look.lost) { if (veil) { veil.remove(); veil = null; } return false; }
-      if (!veil) { veilAt = performance.now(); veil = $(`<div class="fbr-veil" role="status"><p>Bringing the picture back</p></div>`); ui.append(veil); }
+      if (!look || !look.lost) { if (veil) { veil.remove(); veil = null; arrived(); } return false; }
+      if (!veil) { stopped(); veilAt = performance.now(); veil = $(`<div class="fbr-veil" role="status"><p>Bringing the picture back</p></div>`); ui.append(veil); }
       if (audio) audio.quiet(); if (performance.now() - veilAt > (window.FBLook && window.FBLook.hand && window.FBLook.hand() ? 700 : 4000)) trouble(look.level, again);
       return true;
     }
     // Once the browser has taken it away a few times running it gives no more to this tab, and a reload does not help. Saying so, and what to do, beats
     // a dark screen with the controls on it
+    // how runs go on people's devices, for the hub to count (Sites & health → Insights): that it was begun, that the picture stopped, that it came back. Nothing about who
+    let playing = {}, mending = false; const tally = (event, kind = playing.kind, city = playing.city, note) => { if (!api || !city) return; fetch(api + '/v1/public/race/health', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event, kind, city, note }) }).catch(() => {}); };
+    const begin = (kind, city) => { if (mending) return; playing = { kind, city }; tally('began'); }, stopped = () => { if (!playing.hit) { playing.hit = true; tally('stopped'); } }, arrived = () => { if (playing.hit && !playing.back) { playing.back = true; tally('back', undefined, undefined, said()); } else if (!playing.hit) tally('ready'); mending = false; at.tries = []; at.step = 'playing'; const e = store.get('fbrace.lighter', null); if (e && e.probe) store.set('fbrace.lighter', { ...e, probe: false }); };
+    // what a run was doing when the picture went, each time it went, and on what: said to the player who is stuck, and to the hub's failure log
+    const at = { step: '', culprit: '', gpu: '', tries: [] }, said = () => `${at.tries.join(' | ') || at.step} · ${at.gpu || 'no 3D given'}`;
+    const mended = () => { const e = store.get('fbrace.lighter', null), ok = e && Date.now() - e.at < 7 * 864e5; return { bare: Boolean(ok && e.bare), probe: Boolean(ok && e.probe), skip: ok && Array.isArray(e.skip) ? e.skip.slice(-12) : [] }; };
     let fell = []; const dark = () => { try { const g = stage.querySelector('.fbr-gl').getContext('webgl2'); return !g || g.isContextLost(); } catch { return true; } };
     function trouble(level, again) {
-      const now = Date.now(); store.set('fbrace.lighter', { level: Math.max(1, Math.min((level ?? 3) - 1, easier() ?? 9)), at: now }); fell = fell.filter(t => now - t < 240000); const more = fell.length < 2; fell.push(now); stopRace(); fresh();
-      if (more) { show($('<section class="fbr-screen fbr-load"><p class="fbr-lede" role="status">Bringing the picture back</p></section>')); setTimeout(again, 900); return false; }
-      const el = show($(`<section class="fbr-screen fbr-load fbr-off"><h2>Your browser has switched 3D&nbsp;off</h2><p class="fbr-lede">It does this when a phone runs short of memory, and it will not switch it back on in this tab.</p><p class="fbr-lede"><b>Close this tab, then open the Arcade in a new one.</b> If it happens again, close your browser completely and reopen it. Your wins are saved.</p><button class="fbr-btn fbr-go" data-again>Try again</button><button class="fbr-btn" data-home>Home</button></section>`));
-      el.querySelector('[data-again]').onclick = () => { fell = []; again(); }; el.querySelector('[data-home]').onclick = () => home(); return false;
+      stopped(); const now = Date.now(), was = mended(); fell = fell.filter(t => now - t < 360000); fell.push(now); const n = fell.length;
+      at.tries.push(at.step || 'starting'); if (at.tries.length > 4) at.tries.shift();
+      // The next try asks for less, and the tries after that for less again: drawn more simply and watched a thing at a time; then without whatever it stopped at,
+      // or, if it stopped at nothing in particular, at the barest there is; then both. What worked is kept for a week
+      const skip = at.culprit && !was.skip.includes(at.culprit) ? [...was.skip, at.culprit].slice(-12) : was.skip, found = skip.length > was.skip.length, bare = was.bare || n >= 3 || (n === 2 && !found);
+      store.set('fbrace.lighter', { level: bare ? 0 : Math.max(1, Math.min((level ?? 3) - 1, easier() ?? 9)), at: now, bare, skip, probe: true });
+      const more = n < 4, why = said(); at.culprit = ''; at.step = ''; stopRace(); fresh(); mending = more; if (!more) tally('refused', undefined, undefined, why);
+      if (more) { show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede" role="status">Bringing the picture back</p><p class="fbr-mono">Try ${n + 1} of 4${found ? ' · leaving out what stopped it' : bare ? ' · drawn as simply as it can be' : ''}</p></section>`)); setTimeout(again, 900); return false; }
+      const el = show($(`<section class="fbr-screen fbr-load fbr-off"><h2>Your browser has switched 3D&nbsp;off</h2><p class="fbr-lede">It does this when a phone runs short of memory, and it will not switch it back on in this tab.</p><p class="fbr-lede"><b>Close this tab, then open the Arcade in a new one.</b> If it happens again, close your browser completely and reopen it. Your wins are saved.</p><button class="fbr-btn fbr-go" data-again>Try again</button><button class="fbr-btn" data-home>Home</button><p class="fbr-why" data-why></p></section>`));
+      el.querySelector('[data-why]').textContent = 'What happened: ' + why; el.querySelector('[data-again]').onclick = () => { fell = []; at.tries = []; again(); }; el.querySelector('[data-home]').onclick = () => home(); return false;
     }
     const fresh = () => { const old = stage.querySelector('.fbr-gl'), c = old.cloneNode(); old.replaceWith(c); old.width = old.height = 0; c.style.display = 'none'; };
     function stopRace() { begun(null); const gone = race && race.look && race.look.lost; if (veil) { veil.remove(); veil = null; } if (race) { try { race.stop(); } catch { /* there is nothing left of it to stop */ } race = null; } if (gone) fresh(); stage.querySelector('.fbr-gl').style.display = 'none'; stage.querySelector('.fbr-map').style.display = 'none'; }
@@ -924,7 +942,7 @@
       try { const page = window.FBHome ? null : Promise.all([load(assets + '/home.js'), load(assets + '/radio.js').catch(() => {}), load(assets + '/story.js').catch(() => {}), load(assets + '/missions.js').catch(() => {}), load(assets + '/feel.js').catch(() => {}), load(assets + '/garage.js').catch(() => {}), load(assets + '/cup.js').catch(() => {})]); const doc = opts.circuits ? { circuits: opts.circuits } : await (await fetch(assets + '/circuits.json')).json(); circuits = doc.circuits; runs = doc.runs || []; await page; if (window.FBCup) prog.cup = window.FBCup.load(prog.cup); H = menu(); } catch { return show($(`<section class="fbr-screen fbr-load"><p class="fbr-lede">The circuits could not load. Check your connection and try again.</p></section>`)); }
       const s = await call('/session', { receipts: signedIn ? prog.receipts.map(r => r.receipt) : [] });
       if (s && !s.error) { signedIn = Boolean(s.signedIn); takeProgress(s.progress); if (signedIn && prog.receipts.length) { prog.receipts = []; save(); } }
-      const n = closed(); home(n ? n.page : undefined, n ? 'Your browser closed the game while it was busy. It will load lighter this time.' : undefined);
+      const n = closed(); if (n) tally('closed', n.kind, n.page === 'skate' ? 'philadelphia' : n.page.replace('skate-', '')); home(n ? n.page : undefined, !n ? undefined : n.level > 2 ? 'Your browser closed the game to free memory. Closing other tabs and apps helps.' : 'Your browser closed the game again to free memory. It will load lighter this time.');
     })();
     return { home, destroy() { stopRace(); root.innerHTML = ''; }, get run() { return race ? race.run : null; } }; // run: the race in progress (the journeys drive it)
   }
