@@ -237,7 +237,9 @@
 .fbr-modes button{position:relative;z-index:1;min-width:62px;min-height:36px;padding:0 12px;font-size:14px;font-weight:600;color:rgba(255,255,255,.8);transition:color .3s}
 .fbr-modes button[aria-selected=true]{color:#141416}
 .fbr-modes i{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:999px;background:#fff;transition:transform .45s var(--ease)}
-.fbr-modes.two i{transform:translateX(100%)}
+.fbr-modes.two i{transform:translateX(100%)}.fbr-modes.three i{transform:translateX(200%)}
+.fbr-modes:has([data-mode=cup]){grid-template-columns:repeat(3,1fr)}.fbr-modes:has([data-mode=cup]) button{min-width:54px;padding:0 9px}.fbr-modes:has([data-mode=cup]) i{width:calc((100% - 6px)/3)}
+@media (max-width:400px){.fbr-modes:has([data-mode=cup]) button{min-width:46px;padding:0 7px;font-size:13px}}
 .fbr-tools{display:flex;justify-content:flex-end;gap:2px;margin-right:-8px}
 .fbr-tools button{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;transition:transform .2s var(--ease)}
 .fbr-tools button:active{transform:scale(.88)}
@@ -449,8 +451,6 @@
 .fbr-hud:is(.talk,.mapped,.replay) .fbr-bubbles{display:none}
 /* the speed, under the map */
 .fbr-skate .fbr-nav .fbr-speed{position:static;transform:none;padding:5px 11px;border-radius:999px;gap:5px}.fbr-nav .fbr-speed b{font-size:19px}.fbr-nav .fbr-speed .fbr-mono{font-size:10px}
-@media (orientation:portrait) and (max-width:560px){.fbr-skate .fbr-lights{margin:12px 0 0 -14px}.fbr-skate .fbr-tip{top:calc(max(12px,env(safe-area-inset-top)) + 274px);font-size:13px;line-height:1.4;padding:10px 14px}.fbr-skate:not(.soccer) .fbr-call{left:12px;right:136px;top:max(27%,calc(max(12px,env(safe-area-inset-top)) + 192px));font-size:7.6vw;width:auto;transform-origin:50% 50%}.fbr-skate .fbr-combo{left:calc(50% - 62px);top:calc(max(27%,max(12px,env(safe-area-inset-top)) + 192px) + 84px)}}
-@media (max-height:500px) and (orientation:landscape){.fbr-skate:not(.soccer) .fbr-call{left:172px;right:calc(50% - 84px);top:calc(max(12px,env(safe-area-inset-top)) + 8px);font-size:26px}.fbr-skate .fbr-combo{left:calc(25% + 128px);top:calc(max(12px,env(safe-area-inset-top)) + 100px)}}
 /* the third button in a match: a sprint, or the trick that gets past somebody, ringed by the wind there is left for it */
 .fbr-extra{right:0;top:0;width:38%}.fbr-extra span{font-size:10px;letter-spacing:.08em}.fbr-extra u{position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(#f6c343 calc(var(--w,1)*360deg),rgba(255,255,255,.12) 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(closest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))}.fbr-extra.out{opacity:.55}.fbr-extra.on{background:#f6c343;color:#141416}
 /* a goal or a dunk shown again */
@@ -517,17 +517,14 @@
 .fbr-end{flex-wrap:wrap;padding:16px 18px}.fbr-end b{display:block;font-size:26px;line-height:1.1;letter-spacing:-.025em}.fbr-end span{display:block;margin-top:5px;font-size:15px}.fbr-end>div{display:flex;gap:9px;flex:1 0 100%}.fbr .fbr-end .fbr-btn{flex:1;min-height:46px}
 .fbr-end.fail{top:auto;bottom:calc(max(18px,env(safe-area-inset-bottom)) + clamp(150px,42vw,190px) + 26px);animation:fbr-pop .4s var(--ease) both}.fbr-end.pass{top:calc(max(12px,env(safe-area-inset-top)) + 184px);right:auto;margin:0;max-width:min(62vw,320px);background:#f6c343;color:#141416;pointer-events:none}
 .fbr-call.mission b{letter-spacing:-.03em}
-@media (orientation:portrait) and (max-width:560px){.fbr-skate:not(.soccer) .fbr-call.mission b{font-size:clamp(20px,6.4vw,30px);line-height:1.02}}
 /* upright, what is asked is on the left, across from the map and the way there */
-@media (min-height:501px),(orientation:portrait){.fbr-skate:not(.soccer) .fbr-job.mission{left:max(12px,env(safe-area-inset-left));right:auto;top:calc(max(12px,env(safe-area-inset-top)) + 184px);width:min(50vw,250px)}}
-@media (orientation:portrait) and (max-width:560px){.fbr-skate:not(.soccer):has(.fbr-job.mission.on) .fbr-call{top:calc(max(12px,env(safe-area-inset-top)) + 286px)}.fbr-skate:has(.fbr-job.mission.on) .fbr-combo{top:calc(max(12px,env(safe-area-inset-top)) + 372px)}}
 .fbr-phone{position:absolute;inset:0;z-index:8;padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));background:rgba(14,14,17,.94);color:#fff;overflow:auto;pointer-events:auto}.fbr-phone[hidden]{display:none}.fbr-phone>*{max-width:560px;margin-inline:auto}
 .fbr-phone header{display:flex;justify-content:space-between;align-items:flex-start}.fbr-phone header small{font-size:13px;opacity:.75}.fbr-phone header b{display:block;font-size:34px;line-height:1.05;letter-spacing:-.03em}.fbr .fbr-phone header button{width:48px;height:48px;border-radius:50%;border:0!important;background:#fff!important;color:#141416!important;font-size:17px;cursor:pointer}.fbr-phone>p{margin-block:14px 18px;font-size:16px;line-height:1.4;opacity:.85}
 .fbr-phone .list{display:grid;gap:8px}.fbr-phone .list>div{display:flex;align-items:center;gap:13px;padding:10px 12px 10px 10px;border-radius:18px;background:rgba(255,255,255,.08)}.fbr-phone .list .later{opacity:.5}.fbr-phone img{width:54px;height:54px;border-radius:14px;object-fit:cover;object-position:50% 18%}.fbr-phone .list p{flex:1;min-width:0;margin:0}.fbr-phone .list b{display:block;font-size:18px;line-height:1.2}.fbr-phone .list small{font-size:13.5px;opacity:.78}.fbr .fbr-phone .fbr-btn{flex:none;width:auto;min-height:44px;padding:9px 18px}
 .fbr-hud:is(.soccer,.talk,.mapped,.replay) :is(.fbr-ring,.fbr-end,.fbr-dialler){display:none}
 .fbr-tasks{margin:14px 0 4px;padding:14px 16px;border-radius:18px;background:rgba(255,255,255,.07)}.fbr-tasks h4{margin:0 0 9px;font-size:16px;display:flex;justify-content:space-between}.fbr-tasks h4 span{font:600 13px/1.3 var(--mono);opacity:.8}.fbr-tasks p{display:grid;grid-template-columns:18px 1fr;column-gap:9px;margin:0 0 8px;font-size:15px;align-items:center}.fbr-tasks p i{width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.5)}.fbr-tasks p.did i{background:#f6c343;border-color:#f6c343}.fbr-tasks p span{grid-column:2;font-size:13px;opacity:.72}
 @media (max-height:500px) and (orientation:landscape){.fbr-ring{left:auto;right:auto;left:50%;transform:translateX(-50%);width:min(420px,60vw);animation:none}.fbr-end.fail{left:50%;right:auto;transform:translateX(-50%);width:360px;bottom:14px;animation:none}.fbr-end.pass{top:92px;left:50%;transform:translateX(-50%);animation:none}.fbr .fbr-dialler{width:40px;height:40px}
-.fbr-skate .fbr-nav{left:auto;right:max(12px,env(safe-area-inset-right));transform:none;flex-direction:row-reverse}.fbr-skate:not(.soccer) .fbr-job.mission{top:max(12px,env(safe-area-inset-top));right:auto;left:50%;transform:translateX(-50%);width:min(300px,38vw)}.fbr-skate:not(.soccer):has(.fbr-job.mission.on) .fbr-call{top:120px;right:390px}.fbr-skate .fbr-call.mission{display:none}.fbr-skate .fbr-nav>:not(.fbr-dial){transform:translateY(16px)}.fbr-skate:has(.fbr-msg.on) .fbr-job.mission{opacity:0}
+
 .fbr .fbr-skate[data-ride="drive"]:not(.soccer) .fbr-hop{left:calc(max(14px,env(safe-area-inset-left)) + clamp(88px,25vw,128px) + 14px);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 6px)}}
 @media (prefers-reduced-motion:reduce){.fbr-ring,.fbr-end,.fbr-ring img{animation:none}}
 /* What is said to her never covers the score, the clock or the map: on a phone held upright a message or a call has the column beside the map, and the name of the
@@ -540,7 +537,6 @@
   .fbr-skate:not(.soccer) .fbr-msg.join{background:#f6c343;color:#141416}.fbr-skate:not(.soccer) .fbr-msg.join b{color:#141416}.fbr-skate:not(.soccer) .fbr-msg.late{background:#ffe1dc;color:#141416}.fbr-skate:not(.soccer) .fbr-msg.late b{color:#8c1a10}
   .fbr-skate:not(.soccer) .fbr-ring{left:max(12px,env(safe-area-inset-left));right:136px;margin:0;top:calc(max(12px,env(safe-area-inset-top)) + 62px);max-width:300px;flex-wrap:wrap;gap:10px;padding:11px;border-radius:18px;background:rgba(16,16,19,.9);box-shadow:none}
   .fbr-skate:not(.soccer) .fbr-ring img{width:42px;height:42px}.fbr-skate:not(.soccer) .fbr-ring p{flex:1 0 calc(100% - 62px)}.fbr-skate:not(.soccer) .fbr-ring b{font-size:18px}.fbr-skate:not(.soccer) .fbr-ring .fbr-btn{flex:1}
-  .fbr-skate:not(.soccer):has(.fbr-goal:not([hidden])) :is(.fbr-msg,.fbr-ring){top:calc(max(12px,env(safe-area-inset-top)) + 108px)}
   .fbr-skate:not(.soccer):is(:has(.fbr-msg.on),:has(.fbr-ring:not([hidden]))) .fbr-where{opacity:0}.fbr-skate .fbr-where{transition:opacity .25s}
 }
 @media (prefers-reduced-motion:reduce){.fbr-skate:not(.soccer) .fbr-msg{transform:none}}
@@ -552,3 +548,84 @@
 @media (min-width:820px) and (min-height:501px){.fbr-heat{width:138px}}
 @media (max-height:500px) and (orientation:landscape){.fbr-heat{right:calc(max(12px,env(safe-area-inset-right)) + 200px);top:max(12px,env(safe-area-inset-top))}}
 @media (prefers-reduced-motion:reduce){.fbr-heat i{animation:none!important}}
+
+/* the championship (cup.js): the table, the rounds, the steps at the end, and what a rival has to say */
+.fbr-cup{display:flex;flex-direction:column;--gold:#f6c343}.fbr-cupin{flex:1;width:100%;max-width:640px;padding:4px var(--r) 20px var(--l)}.fbr-cupin h3{margin:26px 0 12px;font-size:17px;font-weight:600}
+.fbr-lid path:first-child{stroke:rgba(255,255,255,.42);stroke-width:1.6}.me .fbr-lid path:first-child{stroke:none}.fbr-lid{display:block;overflow:visible;width:40px;height:40px;flex:none}
+.fbr-table,.fbr-rounds{list-style:none;margin:0;padding:0}.fbr-table{margin-top:20px;display:grid;gap:6px}
+.fbr-table li{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 16px 8px 12px;border-radius:16px;background:rgba(22,22,26,.86);transition:transform .7s var(--ease),background .4s;animation:fbr-pop .5s var(--ease) backwards;animation-delay:calc(var(--i)*45ms)}
+.fbr-table .me{background:#fff;color:#141416}.fbr-table .n{width:1.3em;text-align:center;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}.fbr-table .n:empty{display:none}
+.fbr-table .w{flex:1;min-width:0}.fbr-table .w b{display:block;font-size:17px;font-weight:600;letter-spacing:-.01em}.fbr-table small{display:block;font-size:13px;opacity:.72}
+.fbr-table .g{font-size:14px;font-weight:600;color:#4be37a;font-variant-numeric:tabular-nums}.fbr-table .me .g{color:#0b7a3b}.fbr-table .t{min-width:1.9em;text-align:right;font-size:22px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.fbr-table :is(.up,.down) .n{position:relative}.fbr-table :is(.up,.down) .n::after{content:"";position:absolute;left:50%;margin-left:-4px;border:4px solid transparent}.fbr-table .up .n::after{bottom:100%;border-bottom-color:#4be37a}.fbr-table .me.up .n::after{border-bottom-color:#0b7a3b}.fbr-table .down .n::after{top:100%;border-top-color:#ff6a5e}
+.fbr-rounds{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}.fbr-rounds li{padding:10px 12px;border-radius:14px;background:rgba(22,22,26,.7);color:rgba(255,255,255,.7)}.fbr-rounds b{display:block;font-size:19px;font-weight:600;color:inherit}.fbr-rounds span{font-size:13px}.fbr-rounds .ran{color:#fff}.fbr-rounds .pod b{color:var(--gold)}.fbr-rounds .next{background:var(--cue);color:#fff}
+.fbr-cupgo{position:sticky;bottom:0;width:100%;padding:14px var(--r) max(18px,env(safe-area-inset-bottom)) var(--l);background:linear-gradient(0deg,#0a0a0d 72%,rgba(10,10,13,0))}.fbr .fbr-cupgo .fbr-play{width:100%;max-width:600px}
+.fbr-steps{display:grid;grid-template-columns:repeat(3,1fr);align-items:end;gap:8px;margin:8px 0 0}.fbr-steps>div{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;animation:fbr-pop .7s var(--ease) backwards}.fbr-steps .fbr-lid{width:clamp(64px,20vw,92px);height:auto}.fbr-steps b{font-size:15px;font-weight:600}
+.fbr-steps i{display:grid;place-items:center;width:100%;border-radius:14px 14px 0 0;background:linear-gradient(180deg,var(--c),rgba(20,20,24,.9));font-style:normal;font-size:30px;font-weight:600}.fbr-steps .p1 i{height:112px}.fbr-steps .p2 i{height:78px}.fbr-steps .p3 i{height:54px}.fbr-steps .p3{animation-delay:.1s}.fbr-steps .p2{animation-delay:.35s}.fbr-steps .p1{animation-delay:.65s}
+.fbr-crown{margin:20px 0 8px;font-size:clamp(44px,14vw,84px);line-height:.95;letter-spacing:-.05em;font-weight:600}.fbr-steps+.fbr-crown:only-of-type{text-wrap:balance}
+.fbr-word{display:flex;align-items:center;gap:12px;margin:0;padding:12px 16px 12px 12px;border-radius:18px;background:rgba(255,255,255,.12);font-size:15px;line-height:1.35}.fbr-screen:not(.fbr-glass) .fbr-word{background:var(--panel)}.fbr-word b{display:block;font-weight:600}
+@media (max-height:500px) and (orientation:landscape){.fbr-steps .p1 i{height:60px}.fbr-steps .p2 i{height:42px}.fbr-steps .p3 i{height:30px}.fbr-word{display:none}}
+@media (prefers-reduced-motion:reduce){.fbr-table li,.fbr-steps>div{animation:none;transition:none}}
+
+/* The skate screen: the street is what there is to look at, so nothing sits over the middle of it. One thin line along the top (the score, and what can be
+   pressed), a small map under it on the right, and on the left one column in which one thing is said at a time: the combo, or the street as it changes, or
+   the job in hand. No boxes behind what can be read without one, and buttons that can be seen through until they are pressed. */
+.fbr .fbr-skate:not(.soccer){--t:max(10px,env(safe-area-inset-top));--l:max(14px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--col:calc(var(--t) + 46px);--pads:calc(max(16px,env(safe-area-inset-bottom)) + clamp(160px,43vw,196px) + 54px)}
+.fbr .fbr-skate:not(.soccer):has(.fbr-goal:not([hidden])){--col:calc(var(--t) + 66px)}
+.fbr .fbr-skate:not(.soccer) .fbr-top{top:var(--t);left:var(--l);right:var(--r);gap:8px;align-items:center;min-height:38px}
+.fbr .fbr-skate:not(.soccer) .fbr-top>div{display:flex;padding:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;text-shadow:0 1px 3px rgba(0,0,0,.6),0 0 16px rgba(0,0,0,.45)}
+.fbr .fbr-skate:not(.soccer) .fbr-top>div .fbr-mono,.fbr .fbr-skate:not(.soccer) .fbr-top>div:nth-child(3),.fbr .fbr-skate.free:not(.soccer) .fbr-top>div:nth-child(2){display:none}
+.fbr .fbr-skate:not(.soccer) .fbr-top>div b{font-size:25px;letter-spacing:-.02em}.fbr .fbr-skate:not(.soccer) .fbr-top>div+div{margin-left:12px}.fbr .fbr-skate:not(.soccer) .fbr-top>div+div b{font-size:18px;font-weight:500;opacity:.92}
+.fbr .fbr-skate:not(.soccer) .fbr-top>button{flex:none;width:38px!important;height:38px;min-height:0;margin:0;padding:0;display:grid;place-items:center;border:0!important;border-radius:50%;background:rgba(20,20,22,.38)!important;color:#fff!important;font-size:14px;position:relative;order:0}
+.fbr .fbr-skate:not(.soccer) .fbr-top>button::before{content:"";position:absolute;inset:-5px -4px}
+.fbr .fbr-skate:not(.soccer) .fbr-top>button.fbr-cam{font-size:9.5px!important;letter-spacing:.06em}.fbr .fbr-skate:not(.soccer) .fbr-top>button[hidden]{display:none!important}
+.fbr .fbr-skate:not(.soccer) .fbr-top>.fbr-radio,.fbr .fbr-skate:not(.soccer) .fbr-top:not(:has(.fbr-radio))>.fbr-dialler,.fbr .fbr-skate:not(.soccer) .fbr-top:not(:has(.fbr-radio,.fbr-dialler))>.fbr-cam{margin-left:auto}
+.fbr .fbr-skate:not(.soccer) .fbr-top:not(:has(.fbr-radio,.fbr-dialler))>[data-quit]{margin-left:auto}.fbr .fbr-skate:not(.soccer) .fbr-top>.fbr-cam:not([hidden])+[data-quit]{margin-left:0}
+.fbr .fbr-skate:not(.soccer) .fbr-radio svg{width:15px;height:15px}.fbr .fbr-skate:not(.soccer) .fbr-radio :is(b,span){display:none}.fbr .fbr-skate:not(.soccer) .fbr-radio::after{content:none}
+.fbr .fbr-skate:not(.soccer) .fbr-radio.full{display:flex;width:auto!important;padding:0 13px;border-radius:19px;gap:7px}.fbr .fbr-skate:not(.soccer) .fbr-radio.full b{display:block;font:600 12.5px/1 var(--sans);white-space:nowrap}
+.fbr .fbr-skate:not(.soccer) .fbr-dialler svg{width:17px;height:17px}.fbr .fbr-skate:not(.soccer) .fbr-dialler i{width:11px;height:11px}
+.fbr .fbr-skate:not(.soccer) .fbr-goal{top:calc(var(--t) + 42px);left:var(--l);right:auto;width:min(42vw,190px);height:4px}
+.fbr .fbr-skate:not(.soccer) .fbr-goal span{right:auto;left:calc(100% + 9px);top:-3px;white-space:nowrap}
+.fbr .fbr-skate:not(.soccer) .fbr-nav{top:var(--col);right:var(--r);left:auto;transform:none;display:grid;justify-items:end;gap:6px;width:auto}
+.fbr .fbr-skate:not(.soccer) .fbr-dial{width:86px;height:86px;opacity:.94;box-shadow:0 4px 16px rgba(0,0,0,.28)}
+.fbr .fbr-skate:not(.soccer) .fbr-way{max-width:150px;padding:4px 10px 4px 5px}.fbr .fbr-skate:not(.soccer) .fbr-way i{width:20px;height:20px}.fbr .fbr-skate:not(.soccer) .fbr-way b{font-size:11.5px;max-width:106px}.fbr .fbr-skate:not(.soccer) .fbr-way small{font-size:10px;margin-top:1px}
+.fbr .fbr-skate:not(.soccer) .fbr-nav .fbr-speed{display:none;padding:0 4px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;text-shadow:0 1px 3px rgba(0,0,0,.6),0 0 16px rgba(0,0,0,.45)}.fbr .fbr-skate[data-ride="drive"]:not(.soccer) .fbr-nav .fbr-speed{display:flex}.fbr .fbr-skate:not(.soccer) .fbr-nav .fbr-speed b{font-size:26px}
+/* the column: each of these is at its top, and gives way to the one that matters more */
+.fbr .fbr-skate:not(.soccer) .fbr-where{top:var(--col);left:var(--l);right:calc(var(--r) + 98px);opacity:0;transition:opacity .5s}
+.fbr .fbr-skate:not(.soccer) .fbr-where.fresh{opacity:1;transition:opacity .2s}
+.fbr .fbr-skate:not(.soccer) .fbr-where span{order:2;padding:0;background:none;font:600 12.5px/1.2 var(--sans);letter-spacing:0;text-transform:none;text-shadow:0 1px 3px rgba(0,0,0,.7),0 0 12px rgba(0,0,0,.5)}
+.fbr .fbr-skate:not(.soccer) .fbr-where b{order:1;padding:0;background:none;color:#fff;font-size:17px;letter-spacing:-.01em;text-shadow:0 1px 3px rgba(0,0,0,.7),0 0 14px rgba(0,0,0,.5);display:none}.fbr .fbr-skate:not(.soccer) .fbr-where.sight b{display:block}.fbr .fbr-skate:not(.soccer) .fbr-where b::before{content:none}
+.fbr .fbr-skate:not(.soccer) .fbr-combo{left:var(--l);top:var(--col);transform:none;padding:0 0 7px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;gap:7px;transition:opacity .15s}
+.fbr .fbr-skate:not(.soccer) .fbr-combo b{font-size:19px;text-shadow:0 1px 3px rgba(0,0,0,.6),0 0 14px rgba(0,0,0,.45)}.fbr .fbr-skate:not(.soccer) .fbr-combo i{font-size:13px;padding:3px 5px}.fbr .fbr-skate:not(.soccer) .fbr-combo u{left:0;right:0;bottom:0}
+.fbr .fbr-skate:not(.soccer) .fbr-call{left:var(--l);right:calc(var(--r) + 98px);top:calc(var(--col) + 38px);text-align:left;font-size:clamp(20px,6vw,30px);line-height:1.02;letter-spacing:-.025em;text-shadow:0 1px 3px rgba(0,0,0,.65),0 0 18px rgba(0,0,0,.45);transform:translateX(-10px)}
+.fbr .fbr-skate:not(.soccer) .fbr-call.on{transform:none}.fbr .fbr-skate:not(.soccer) .fbr-call small{font-size:11.5px;letter-spacing:.06em;margin-top:4px}
+.fbr .fbr-skate:not(.soccer) .fbr-job{left:var(--l);right:auto;top:var(--col);width:max-content;max-width:min(calc(100% - var(--l) - var(--r) - 98px),270px);padding:0 0 0 10px;border:0;border-left:3px solid #f6c343;border-radius:0;background:none;text-shadow:0 1px 3px rgba(0,0,0,.7),0 0 14px rgba(0,0,0,.5);transform:translateX(-10px)}
+.fbr .fbr-skate:not(.soccer) .fbr-job.on{transform:none}.fbr .fbr-skate:not(.soccer) .fbr-job p{margin:0}.fbr .fbr-skate:not(.soccer) .fbr-job em{display:none}.fbr .fbr-skate:not(.soccer) .fbr-job b{font-size:14.5px}.fbr .fbr-skate:not(.soccer) .fbr-job>i{margin-top:6px;height:3px;min-width:96px}
+.fbr .fbr-skate:not(.soccer):has(.fbr-job.on) .fbr-combo{top:calc(var(--col) + 66px)}.fbr .fbr-skate:not(.soccer):has(.fbr-job.on) .fbr-call{top:calc(var(--col) + 102px)}
+.fbr .fbr-skate:not(.soccer) :is(.fbr-msg,.fbr-ring){left:var(--l);right:calc(var(--r) + 98px);top:var(--col)}
+.fbr .fbr-skate:not(.soccer) .fbr-msg{margin:0;max-width:340px;padding:10px 13px 11px;border-radius:16px}.fbr .fbr-skate:not(.soccer) .fbr-msg:not(.join,.late){background:rgba(16,16,19,.8);color:#fff;box-shadow:none}.fbr .fbr-skate:not(.soccer) .fbr-msg:not(.join,.late) b{color:#f6c343}.fbr .fbr-skate:not(.soccer) .fbr-msg span{font-size:14px;line-height:1.3}
+.fbr .fbr-skate:not(.soccer):is(:has(.fbr-msg.on),:has(.fbr-ring:not([hidden]))) :is(.fbr-where,.fbr-call,.fbr-combo,.fbr-job){opacity:0}
+.fbr .fbr-skate:not(.soccer):is(:has(.fbr-job.on),:has(.fbr-combo.on),:has(.fbr-call.on)) .fbr-where{opacity:0}
+.fbr .fbr-skate:not(.soccer) .fbr-heat{left:var(--l);right:auto;top:calc(var(--col) + 150px);width:104px;padding:6px 9px 7px;background:rgba(16,16,19,.55)}
+.fbr .fbr-skate:not(.soccer) .fbr-tip{left:var(--l);right:calc(var(--r) + 98px);top:calc(var(--col) + 46px);bottom:auto;width:auto;max-width:330px;transform:none;padding:0;background:none;text-align:left;font-size:14px;line-height:1.4;text-shadow:0 1px 3px rgba(0,0,0,.75),0 0 14px rgba(0,0,0,.6)}
+.fbr .fbr-skate:not(.soccer) .fbr-lights{margin-left:-14px}
+/* the controls */
+.fbr .fbr-skate:not(.soccer) .fbr-face{width:clamp(160px,43vw,196px)}
+.fbr .fbr-skate:not(.soccer) :is(.fbr-face i,.fbr-man):not(.on){background:rgba(20,20,22,.20);border-color:rgba(255,255,255,.34);backdrop-filter:none;-webkit-backdrop-filter:none;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.fbr .fbr-skate:not(.soccer) .fbr-face i.lit:not(.on){border-color:#f6c343}
+.fbr .fbr-skate:not(.soccer) .fbr-face i:not(.on,.lit) small{display:none}
+.fbr .fbr-skate:not(.soccer) .fbr-man{width:82px;height:38px;bottom:calc(max(16px,env(safe-area-inset-bottom)) + clamp(160px,43vw,196px) + 8px)}
+.fbr .fbr-skate:not(.soccer) .fbr-stick{background:rgba(20,20,22,.16);border-color:rgba(255,255,255,.28);backdrop-filter:none;-webkit-backdrop-filter:none}.fbr .fbr-skate:not(.soccer) .fbr-stick::before,.fbr .fbr-skate:not(.soccer) .fbr-stick::after{content:none}
+.fbr .fbr-skate:not(.soccer) .fbr-stick:not(.on) i{background:rgba(255,255,255,.62);box-shadow:0 2px 8px rgba(0,0,0,.22)}
+.fbr .fbr-skate[data-ride="drive"]:not(.soccer) .fbr-btns i:not(.on){background:rgba(20,20,22,.30);border-color:rgba(255,255,255,.4)!important;backdrop-filter:none;-webkit-backdrop-filter:none;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.fbr .fbr-skate[data-ride="drive"]:not(.soccer) .fbr-hop{background:rgba(20,20,22,.34)!important;border-color:rgba(255,255,255,.4)!important}
+@media (min-width:820px) and (min-height:501px){.fbr .fbr-skate:not(.soccer) .fbr-dial{width:128px;height:128px}.fbr .fbr-skate:not(.soccer) .fbr-call{font-size:34px}}
+@media (max-height:500px) and (orientation:landscape){
+  .fbr .fbr-skate:not(.soccer){--col:calc(var(--t) + 44px)}.fbr .fbr-skate:not(.soccer) .fbr-dial{width:74px;height:74px}.fbr .fbr-skate:not(.soccer) .fbr-nav{display:flex;flex-direction:row-reverse;align-items:center;gap:10px}
+  .fbr .fbr-skate:not(.soccer) .fbr-face{width:min(176px,48vh)}.fbr .fbr-skate:not(.soccer) .fbr-man{bottom:max(16px,env(safe-area-inset-bottom));right:calc(var(--r) + min(176px,48vh) + 10px)}
+  .fbr .fbr-skate:not(.soccer) .fbr-call{right:58%;font-size:24px}.fbr .fbr-skate:not(.soccer) .fbr-job{max-width:38%}.fbr .fbr-skate:not(.soccer) :is(.fbr-msg,.fbr-ring){right:auto;transform:none;width:min(300px,40%)}.fbr .fbr-skate:not(.soccer) .fbr-tip{max-width:38%;top:var(--col)}
+  .fbr .fbr-skate:not(.soccer) .fbr-heat{left:50%;top:var(--t);transform:translateX(-50%)}
+}
+@media (prefers-reduced-motion:reduce){.fbr .fbr-skate:not(.soccer) :is(.fbr-call,.fbr-job){transform:none}}
+/* the browser will draw no more in this tab (trouble, game.js) */
+.fbr .fbr-off{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:24px}.fbr .fbr-off>*{flex:none;margin:0;max-width:420px;text-wrap:balance}.fbr .fbr-off .fbr-btn{width:min(100%,300px);min-height:52px}.fbr .fbr-off .fbr-lede+.fbr-btn{margin-top:12px}

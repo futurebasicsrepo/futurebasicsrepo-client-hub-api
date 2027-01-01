@@ -102,7 +102,7 @@
   // ---------- the parts a cabin is made of ----------
   function kit(T, spec, o) {
     const group = new T.Group(), V = (x, y, z) => new T.Vector3(x, y, z), fine = o.level == null || o.level > 0, loop = (n, f) => { for (let i = 0; i < n; i++) f(i); };
-    const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; }, tile = (c, x, y, colour) => { const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(x, y); t.anisotropy = 4; if (colour) t.colorSpace = T.SRGBColorSpace; return t; };
+    const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); if (window.FBLook && window.FBLook.mine) window.FBLook.mine(c); return c; }, tile = (c, x, y, colour) => { const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(x, y); t.anisotropy = 4; if (colour) t.colorSpace = T.SRGBColorSpace; return t; };
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     // grain of leather: little closed cells; nap of suede: noise; carbon: a two-by-two twill
     const grain = canvas(256, 256, g => { g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 1500; i++) { const x = rnd() * 256, y = rnd() * 256, r = 2.4 + rnd() * 3.4; for (const [dx, dy] of [[0, 0], [256, 0], [-256, 0], [0, 256], [0, -256]]) { const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); gr.addColorStop(0, 'rgba(235,235,235,.5)'); gr.addColorStop(0.7, 'rgba(150,150,150,.25)'); gr.addColorStop(1, 'rgba(40,40,40,.4)'); g.fillStyle = gr; g.beginPath(); g.arc(x + dx, y + dy, r, 0, TAU); g.fill(); } } });

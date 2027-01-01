@@ -23,7 +23,7 @@
     const standing = (x, y, a) => { const m = new T.Matrix4().makeRotationAxis(up, a).setPosition(x, y, 0.02); if (o.hill) m.premultiply(o.hill.stand(x, y)); return m; }, cars = list.map(([x, y, a, out]) => { const m = standing(x, y, a); return { x, y, a, m, out: Boolean(out), kind: deal(r(), KINDS), coat: deal(r(), COATS), at: null, slot: -1 }; });
     const own = m => { m.userData.hill = 'set'; scene.add(m); return m; }, pools = {};
     for (const [kind] of KINDS) { const mine = cars.filter(c => c.kind === kind); if (!mine.length) continue;
-      const whole = window.FBCars.build(T, { shape: kind, color: 0xffffff, street: true, plate: { sedan: 'KTR 4821', hatch: 'LMB 3097', mini: 'GHV 6154' }[kind] }, { plain: true, night: o.night }), S = window.FBRoad.SHAPES[kind], F = window.FBRoad.lines(S); whole.updateMatrixWorld(true);
+      const whole = window.FBCars.build(T, { shape: kind, color: 0xffffff, street: true, plate: { sedan: 'KTR 4821', hatch: 'LMB 3097', mini: 'GHV 6154' }[kind] }, { plain: true, night: o.night, scale: o.scale || 0 }), S = window.FBRoad.SHAPES[kind], F = window.FBRoad.lines(S); whole.updateMatrixWorld(true);
       // everything of the car in four meshes: the painted skin, what else is in its colour, what is dull and what shines (each part keeping its own colour)
       const bins = {}; let coat = null; whole.traverse(k => { if (!k.isMesh || k.material.transparent) return; const mat = k.material, key = mat.userData.own ? 'skin' : mat.userData.tint ? 'coat' : (mat.metalness || 0) > 0.4 ? 'metal' : 'dull'; if (key === 'skin') coat = mat; (bins[key] = bins[key] || []).push(k); });
       const fuse = fuser(T);
