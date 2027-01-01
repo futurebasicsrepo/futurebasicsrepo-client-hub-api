@@ -332,6 +332,14 @@ one: an old tune in a new recording is not free. Only the track being played is 
   - **New places should be built on arriving**: `look.stream.zone({ name, at: [x, y], reach, make })`, where `make()` returns `{ add: [objects], drop() }`. The place is
     built when the player is within `reach` and taken apart 25% farther out, so what a city gains costs nothing until it is reached. Nothing uses this yet: today's
     places are built whole with the city, and only what they hold on the chip comes and goes.
+  - **A lighter form for what is small.** A thing can name a lighter stand-in (`userData.far`, itself marked `userData.standIn`). It is drawn whole while it is at
+    least 90 pixels tall (23 m away on a phone), and the stand-in is drawn in its place while it is smaller. Every detailed figure has one (`lightOf` in
+    `player.js`): the same shapes with every 5 cm of them drawn as one point, a fifth of the triangles, on the same bones and in the same clothes.
+  - **A figure is left out where it cannot be seen.** Each is 33,000 triangles and used to be drawn three times a frame wherever it stood (the view and both of the
+    sun's pictures). `make` in `player.js` now gives the renderer a ball round the whole figure, so it is left out of the view when it is out of sight and out of the
+    sun's pictures when it is beyond them.
+  - **A whole parked car's shadow is cast by its light skin** (`parked.js`): the same outline in a twentieth of the triangles.
+  - Anything added to the scene after the run has begun is taken in hand within a few seconds: people arrive late.
   - `fbrace.stream` set to `false` in the browser's storage turns it off, to compare. `FBLook.streamed` has the counts.
   On an emulated phone at the start of a run, on against off: Philadelphia skate 662 of 1,887 meshes not drawn, 19% fewer draws, 58 MB less on the chip. San Francisco
   skate 327 of 1,063, 37 MB less. A race 371 of 1,686, 11 MB less. The number of triangles in a frame hardly changes (2.3 million in the Philadelphia skate, 3.7 million
