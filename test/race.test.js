@@ -1353,3 +1353,18 @@ test('streaming is wired in: the engine is served and loaded, told where the run
   assert.match(l, /if \(x\.layers\.mask === 0\) return;/, 'send: far things wait'); assert.match(l, /getItem\('fbrace\.stream'\) === 'false'/, 'and it can be turned off to compare');
   assert.match(g, /look\.follow\(player\.x, player\.y\);[^\n]*\n\s*await shown\(look\)/); assert.match(g, /look\.follow\(run\.me\.x, run\.me\.y, run\.me\.z \|\| 0\);[^\n]*\n\s*await shown\(look\)/);
 });
+
+test('a file picture that lives for one run keeps only its smallest sizes in the page, and comes back whole when the chip loses its copy', async () => {
+  const w = {}; new Function('window', src('race/pictures.js'))(w); const P = w.FBPictures; w.FBPictures = P;
+  const make = () => ({ isCompressedTexture: true, image: { width: 1024, height: 1024 }, userData: {}, gone: 0, dispose() { this.gone++; }, mipmaps: Array.from({ length: 11 }, (_, i) => ({ width: 1024 >> i, height: 1024 >> i, data: new Uint8Array(Math.max(16, (1024 >> i) ** 2)) })) });
+  let loads = 0; P.ready({}, '', { loadAsync: async () => { loads++; return make(); }, dispose() {} });
+  const kept = await P.colour('real/fans.ktx2', { lasting: true }); assert.equal(P.owns(kept), false); assert.equal(P.spare(kept), 0, 'one a module keeps for the next run is never let go');
+  const t = await P.colour('real/bar-brick.ktx2'); assert.equal(P.owns(t), true); const n = P.spare(t);
+  assert.equal(n, 1024 ** 2 + 512 ** 2 + 256 ** 2 + 128 ** 2, 'everything larger than 64 dots'); assert.equal(t.mipmaps[0].width, 64); assert.equal(t.image.width, 64, 'and it says so, so it can still be sent as it stands'); assert.ok(t.mipmaps.every(m => m.data), 'never a picture with nothing in it');
+  assert.equal(P.spare(t), 0, 'once'); assert.equal(typeof t.onUpdate, 'function');
+  t.onUpdate(); t.onUpdate(); await new Promise(r => setTimeout(r, 5)); /* the chip lost it and was sent the small one */ assert.equal(loads, 3, 'fetched again, once'); assert.equal(t.mipmaps[0].width, 1024); assert.equal(t.image.width, 1024); assert.equal(t.userData.spared, null); assert.equal(t.gone, 2, 'the small copy on the chip is dropped, so the whole one is sent at the next frame');
+  t.onUpdate(); await new Promise(r => setTimeout(r, 5)); assert.equal(loads, 3, 'the whole one going up asks for nothing');
+  const l = src('race/look.js'); assert.match(l, /if \(e\.size !== 1\) continue;/, 'a picture used under two settings is left alone'); assert.match(l, /!F\.owns\(t\)/);
+  for (const [f, re] of [['race/street.js', /\.ktx2', \{ lasting: true \}\)/], ['race/street.js', /street\.glb', \{ lasting: true \}\)/], ['race/trackside.js', /\.ktx2', \{ lasting: true \}\)/], ['race/player.js', /crew-\$\{who\}\.glb`, \{ lasting: true \}\)/]]) assert.match(src(f), re, f + ' keeps what it loads for later runs');
+  assert.match(src('race/stream.js'), /userData\.spared\) return true;/, 'and a far place may drop the chip copy of such a picture');
+});

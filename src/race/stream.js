@@ -26,7 +26,7 @@
   const reach = (r, f, px = 4, least = 90) => Math.max(least, r * f / px);
   const step = (hot, d, far) => (hot ? d <= far * SLACK : d < far);
   // is the page's own copy of a picture still there, to send again?
-  const back = t => { const i = t && t.image; if (!i) return false; if (t.isCompressedTexture) return Boolean(t.mipmaps && t.mipmaps[0] && t.mipmaps[0].data); if (i.getContext) return i.width * i.height > 1; if (i.data) return true; if (typeof i.close === 'function') return i.width > 0; return i.complete !== false && (i.naturalWidth || i.width || 0) > 0; };
+  const back = t => { const i = t && t.image; if (!i) return false; if (t.userData && t.userData.spared) return true; /* pictures.js: sent from its small copy, and the whole one follows */ if (t.isCompressedTexture) return Boolean(t.mipmaps && t.mipmaps[0] && t.mipmaps[0].data); if (i.getContext) return i.width * i.height > 1; if (i.data) return true; if (typeof i.close === 'function') return i.width > 0; return i.complete !== false && (i.naturalWidth || i.width || 0) > 0; };
   const picBytes = t => { const i = t.image || {}, w = i.width || i.naturalWidth || 0, h = i.height || i.naturalHeight || 0; return Math.round(w * h * (t.isCompressedTexture ? 1 : 4) * 1.33); };
   const geoBytes = g => { let n = 0; for (const a of [...Object.values(g.attributes || {}), g.index]) { const arr = a && (a.data || a).array; if (arr) n += arr.byteLength; } return n; };
   const pictures = x => { const out = new Set(); for (const m of [].concat(x.material || [])) { if (!m) continue; for (const k of MAPS) if (m[k] && m[k].isTexture) out.add(m[k]); for (const u of Object.values(m.uniforms || {})) if (u && u.value && u.value.isTexture) out.add(u.value); } return out; };
@@ -50,7 +50,7 @@
       const glow = mats.some(m => m.isMeshBasicMaterial || m.blending === 2 || (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) * (m.emissiveIntensity ?? 1) > 0.6)); // a light or a lit sign is seen from farther than its size
       return { o: x, c: [bs.center.x, bs.center.y, bs.center.z], r, glow, hot: true, mask: x.layers.mask, iv: x.isInstancedMesh && x.instanceMatrix ? x.instanceMatrix.version : -1, res: [], off: false };
     };
-    const heat = r => { if (r.hot) return 0; r.hot = true; r.o.layers.mask |= r.mask; S.cold--; let n = 0; for (const e of r.res) if (e.hot++ === 0 && e.gone) { e.gone = false; n += e.bytes; S.away -= e.bytes; S.held += e.bytes; S.sent += e.bytes; } return n; };
+    const heat = r => { if (r.hot) return 0; r.hot = true; r.o.layers.mask |= r.mask; S.cold--; let n = 0; for (const e of r.res) if (e.hot++ === 0 && e.gone) { e.gone = false; n += e.bytes; S.away -= e.bytes; S.held += e.bytes; S.sent += e.bytes; if (e.kind === 't' && e.x.userData && e.x.userData.spared && window.FBPictures && window.FBPictures.restore) window.FBPictures.restore(e.x); /* the whole picture is on its way before the thing is large enough to tell */ } return n; };
     const cool = (r, now) => { if (!r.hot) return; r.hot = false; r.mask = r.o.layers.mask; r.o.layers.mask = 0; S.cold++; for (const e of r.res) if (--e.hot === 0) e.at = now; };
     const let_ = r => { r.off = true; heat(r); }; // no longer streamed: it is drawn as the game says
     const far = r => reach(r.r, f, px * S.scale, least) * (r.glow ? glowK : 1);

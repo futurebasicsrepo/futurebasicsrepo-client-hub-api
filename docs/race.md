@@ -317,6 +317,25 @@ one: an old tune in a new recording is not free. Only the track being played is 
   a race, with nothing changed on screen. Pictures shared between runs (`userData.kept`) and ones redrawn in play (`userData.live`: cabin gauges, the cracked
   windscreen, the gantry screens) are left alone. **A new canvas picture that is redrawn after it is first shown must be marked `userData.live`.** If one is missed,
   it loses one redraw and `FBLook.leaned.missed` counts it. Pictures loaded from files keep both copies for now, because the next run uses them again.
+- **File pictures too, when they live for one run.** A picture loaded from a file (`pictures.js`) that only this run uses keeps its smallest sizes in the page (64 dots,
+  a few kilobytes) once the chip has the whole of it: about 22 MB more in a free skate. If the chip loses its copy, it is sent from the small one, which is never black,
+  and the whole picture is fetched again from the browser's own store and takes its place. **A module that keeps a picture or a model for later runs must load it with
+  `{ lasting: true }`** (street furniture, the grandstand crowd, the crew): the next run draws on a new canvas and has to send it again, so its page copy stays.
+- **Streaming: only what is near is drawn and held on the graphics chip** (`stream.js`, made in `look.js`). Every mesh is weighed by how large it is on the screen.
+  - One smaller than 4 pixels in radius is not drawn. It comes back before it is large enough to be seen arrive, and is let go 15% farther out than it came in. Nothing
+    within 90 m is left out, a light or a lit sign counts as larger, and anything over 40 m in radius is always drawn. A larger or sharper screen draws farther.
+  - When everything that uses a shape or a file picture has been far for ten seconds, it leaves the chip. It goes back when it is come to, 3 MB a frame at most.
+  - Before the lights only what is near the start is sent to the chip (`look.follow` before `shown` says where that is).
+  - The game's own `visible` is not touched: a far thing is taken off every layer and put back on the ones it had. Sprites, points, the sky, `userData.always` and
+    instanced things the game moves about are left alone.
+  - On a phone there is a budget (220 MB of streamed shapes and pictures). Over it the draw distance is drawn in, by half at most. No city reaches it today.
+  - **New places should be built on arriving**: `look.stream.zone({ name, at: [x, y], reach, make })`, where `make()` returns `{ add: [objects], drop() }`. The place is
+    built when the player is within `reach` and taken apart 25% farther out, so what a city gains costs nothing until it is reached. Nothing uses this yet: today's
+    places are built whole with the city, and only what they hold on the chip comes and goes.
+  - `fbrace.stream` set to `false` in the browser's storage turns it off, to compare. `FBLook.streamed` has the counts.
+  On an emulated phone at the start of a run, on against off: Philadelphia skate 662 of 1,887 meshes not drawn, 19% fewer draws, 58 MB less on the chip. San Francisco
+  skate 327 of 1,063, 37 MB less. A race 371 of 1,686, 11 MB less. The number of triangles in a frame hardly changes (2.3 million in the Philadelphia skate, 3.7 million
+  in San Francisco): those are near and large, and need simpler far-off versions of people, cars and trees, which is the next thing to do for speed.
 - **It is counted.** The game tells the hub when a run begins, reaches the lights, loses the picture, gets it back, is refused or comes back after the page was closed
   (`tally` in `game.js`, `POST /v1/public/race/health`). The hub keeps a count for the day by city, race or skate, and kind of device (`race_health`), and nothing about who. Staff
   see the share under Sites & health → Insights, "The Arcade on people's devices". A player who blocks the call, or a browser that dies for good, is not counted.
