@@ -137,8 +137,9 @@
     const th = o.theme || {}, night = Boolean(th.night), wet = Boolean(th.wet), canvas = o.canvas, A = (o.assets || '') + '/vendor/three/examples/jsm/';
     let PP = null; try { const [ec, rp, bp, sp, op, ps] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'ShaderPass', 'OutputPass', 'Pass'].map(f => import(A + 'postprocessing/' + f + '.js'))); PP = { EffectComposer: ec.EffectComposer, RenderPass: rp.RenderPass, UnrealBloomPass: bp.UnrealBloomPass, ShaderPass: sp.ShaderPass, OutputPass: op.OutputPass, FullScreenQuad: ps.FullScreenQuad }; } catch (e) { PP = null; }
     let Sun = null; try { Sun = (await import(A + 'lights/SunLight.js')).SunLight; } catch { /* the plain one, below */ }
-    const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); window.FBLook.drawn.clear();
-    const thin = hand(), light = Boolean(o.crowded) && thin; if (light) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, LIGHT.picture); // three.js scales down whatever is larger as it is sent to the graphics chip
+    const renderer = new T.WebGLRenderer({ canvas, antialias: !o.bare, powerPreference: 'high-performance' }); window.FBLook.drawn.clear();
+    let about = ''; try { const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info'); about = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).slice(0, 60) + ', pictures to ' + gl.getParameter(gl.MAX_TEXTURE_SIZE); } catch { /* it is only for saying what went wrong */ }
+    const thin = hand(), light = Boolean(o.crowded) && thin; if (light || o.bare) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, o.bare ? 1024 : LIGHT.picture); /* bare (game.js, trouble): what is tried last on a device that keeps losing the picture */ // three.js scales down whatever is larger as it is sent to the graphics chip
     if (window.FBPictures) window.FBPictures.ready(renderer, o.assets || '');
     canvas.style.background = '#14110f'; // the edge of a head of hair is let half through (face.js), and where nothing is drawn after it the page shows there: better dark than white
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = th.exposure ?? (night ? 1.25 : 0.78);
@@ -218,6 +219,10 @@
       steam(x, y, z, k) { emit(x + (Math.random() - 0.5) * 0.5, y + (Math.random() - 0.5) * 0.5, z, { life: 1.0 + k * 0.5, vz: 1.5, s0: 0.35, s1: 1.6 + k * 1.6, a: (night ? 0.16 : 0.22) + k * 0.2, color: k > 0.7 ? 0x3c3c40 : k > 0.45 ? 0x8d8f94 : 0xdcdee2 }); }, // out of a bent nose: white at first, black when it is bad
       sparks(x, y, dx, dy, n = 9) { for (let i = 0; i < n; i++) emit(x, y, 0.15 + Math.random() * 0.4, { life: 0.32 + Math.random() * 0.2, vx: dx * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vy: dy * (6 + Math.random() * 10) + (Math.random() - 0.5) * 6, vz: 2 + Math.random() * 4, g: 14, s0: 0.10, s1: 0.03, a: 1, color: 0xffa040, add: true }); },
       update(dt) { for (const b of bits) { if (b.life <= 0) continue; b.life -= dt; if (b.life <= 0) { b.sp.visible = false; continue; } const t = 1 - b.life / b.span, k = b.s0 + (b.s1 - b.s0) * t; b.vz -= b.g * dt; b.sp.position.x += b.vx * dt; b.sp.position.y += b.vy * dt; b.sp.position.z = Math.max(floor - 0.6, b.sp.position.z + b.vz * dt); b.sp.scale.set(k, k, 1); b.o = b.sp.material.opacity = b.a * (1 - t) * (t < 0.1 ? t * 10 : 1); } } };
+    const drawable = x => x.isMesh || x.isPoints || x.isLine || x.isSprite, sig = x => { const g = x.geometry, m = [].concat(x.material || [])[0] || {}; let p = x.parent, path = ''; for (let i = 0; i < 2 && p && !p.isScene; i++, p = p.parent) if (p.name) path = p.name + '/' + path; return `${path}${x.name || x.type}:${g && g.attributes && g.attributes.position ? g.attributes.position.count : 0}:${String(m.name || m.type || '').replace('Material', '')}${x.isInstancedMesh ? 'x' + x.count : ''}`; };
+    // and what it is one of: everything drawn by the same shader of our own is left out together, since what stops one of them stops them all; a thing drawn by three.js's own
+    // shaders is only itself
+    const PLAIN = new T.Material().customProgramCacheKey(), kin = x => { const m = [].concat(x.material || [])[0]; let key = ''; try { key = m && m.customProgramCacheKey ? String(m.customProgramCacheKey()) : ''; } catch { key = ''; } if (!key || key === PLAIN) return sig(x); let h = 5381; for (let i = 0; i < key.length; i++) h = (h * 33 ^ key.charCodeAt(i)) >>> 0; return `${String(m.type).replace('Material', '')}~${h.toString(36)}`; };
     const stage = { scene, renderer, sun, night, wet, theme: th, fx, steady, sunDir, dull: Boolean(th.dull), set storm(x) { storm = x; }, get storm() { return storm; }, cut() { hadWas = false; }, assets: o.assets || '', get level() { return level; }, get trim() { return keep.trim; }, get capped() { return capped; }, get lost() { return lost || (lost = renderer.getContext().isContextLost()); },
       resize(w, h) { W = Math.max(2, w); H = Math.max(2, h); apply(); },
       // where the car is. (A plain sun's shadows are drawn only round it, so that light is carried along with it.)
@@ -237,8 +242,25 @@
         if (pinned == null && lastFrame) { const ms = now - lastFrame; if (!asked && keep.slow > 3500 && ms > 28 && ms < 38) { asked = true; hold = 7; held = []; } else if (weigh(keep, ms, capped)) { level = keep.level; down = true; } } lastFrame = now; },
       // Everything sent to the graphics chip a little at a time while the city is still being built, not all at once with the first frame: two hundred
       // megabytes in one go is when a phone gives up. rest(): a moment for it to catch up. → false if the browser has taken the picture away
-      async send(rest = () => new Promise(r => setTimeout(r, 0))) { const all = new Set(), gl = renderer.getContext(); scene.traverse(x => { for (const m of [].concat(x.material || [])) for (const k in m) { const t = m[k]; if (t && t.isTexture && !t.isRenderTargetTexture && t.image) all.add(t); } }); let sent = 0;
-        for (const t of all) { if (stage.lost) return false; const i = t.image, w = i && (i.width || i.videoWidth) || 0, h = i && (i.height || i.videoHeight) || 0; if (!w || (i.complete === false)) continue; try { renderer.initTexture(t); } catch { continue; } sent += w * h * 4; if (sent > 14e6) { sent = 0; gl.flush(); await rest(); } } gl.flush(); await rest(); return !stage.lost; },
+      async send(say = () => {}, rest = () => new Promise(r => setTimeout(r, 0))) { const all = new Set(), gl = renderer.getContext(); scene.traverseVisible(x => { for (const m of [].concat(x.material || [])) for (const k in m) { const t = m[k]; if (t && t.isTexture && !t.isRenderTargetTexture && t.image) all.add(t); } }); let sent = 0, sum = 0, n = 0;
+        for (const t of all) { n++; if (stage.lost) return false; const i = t.image, w = i && (i.width || i.videoWidth) || 0, h = i && (i.height || i.videoHeight) || 0; if (!w || (i.complete === false)) continue; say(`sending picture ${n} of ${all.size} (${w}x${h}, ${Math.round(sum / 1e6)} MB so far)`); try { renderer.initTexture(t); } catch { continue; } sent += w * h * 4; sum += w * h * 4; if (sent > 14e6) { sent = 0; gl.flush(); await rest(); } } gl.flush(); await rest(); return !stage.lost; },
+      // What a thing is called when it has to be named: for saying what the picture stopped at, and for leaving that thing out the next time
+      sig, kin,
+      hide(names) { let n = 0; if (names && names.length) scene.traverse(x => { if (drawable(x) && names.includes(kin(x))) { x.visible = false; n++; } }); return n; },
+      // After the picture has been lost once, everything is drawn one thing at a time into a corner before the run begins, asking the graphics chip after each whether
+      // it is still there. If one of them is what stops it (a shader a phone's chip cannot take), that one is known. → { ok, at: its name, kin: what to leave out, k, n }
+      async probe(say = () => {}, rest = () => new Promise(r => setTimeout(r, 0))) {
+        const gl = renderer.getContext(), units = []; scene.traverseVisible(x => { if (drawable(x) && !(x.isInstancedMesh && !x.count)) units.push(x); });
+        const cam = new T.PerspectiveCamera(60, 1, 0.5, 9000); cam.up.set(0, 0, 1); cam.position.set(0, 0, 30); cam.lookAt(80, 0, 0); cam.layers.enableAll(); cam.updateMatrixWorld();
+        const tiny = composer ? new T.WebGLRenderTarget(16, 16, { type: T.HalfFloatType }) : null, was = units.map(x => x.frustumCulled), port = new T.Vector4(); let out = { ok: true, n: units.length }, t0 = performance.now();
+        for (const x of units) { x.visible = false; x.frustumCulled = false; }
+        try { renderer.setRenderTarget(tiny); if (!tiny) { renderer.getViewport(port); renderer.setViewport(0, 0, 16, 16); renderer.setScissor(0, 0, 16, 16); renderer.setScissorTest(true); }
+          for (let k = 0; k < units.length; k++) { const x = units[k], name = sig(x); x.visible = true; say(`drawing ${name} (${k + 1} of ${units.length})`); let threw = false; try { renderer.render(scene, cam); } catch { threw = true; } x.visible = false;
+            if (threw || gl.getError() === 0x9242 || gl.isContextLost()) { out = { ok: false, at: name, kin: kin(x), k: k + 1, n: units.length }; break; }
+            if (performance.now() - t0 > 14) { await rest(); t0 = performance.now(); if (stage.lost) { out = { ok: false, at: name, kin: kin(x), k: k + 1, n: units.length }; break; } } } }
+        finally { units.forEach((x, i) => { x.visible = true; x.frustumCulled = was[i]; }); if (out.ok) { renderer.setRenderTarget(null); if (!tiny) { renderer.setScissorTest(false); renderer.setViewport(port); } } if (tiny) tiny.dispose(); hadWas = false; }
+        return out; },
+      get about() { return about; },
       dispose() { if (storm) storm.dispose(); if (skyPic) skyPic.dispose(); renderer.dispose(); if (composer) { composer.dispose(); nook.dispose(); } if (sun.shadow.map) sun.dispose(); scene.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) [].concat(x.material).forEach(m => { for (const k of ['map', 'emissiveMap', 'roughnessMap', 'alphaMap', 'normalMap', 'bumpMap']) if (m[k] && !m[k].userData.kept) { const c = m[k].image; m[k].dispose(); if (c && c.getContext && !c.isConnected) { c.width = c.height = 0; } /* and the picture it was drawn from: a phone counts those too, and is slow to sweep them up */ } m.dispose(); }); }); if (scene.environment) scene.environment.dispose(); for (const c of window.FBLook.drawn) c.width = c.height = 0; window.FBLook.drawn.clear(); } };
     return stage;
   }
@@ -355,7 +377,7 @@
 
     // the start: a chequered line. The gantry over it, the stand of people beside it and the rest of what a race has round it are in trackside.js
     const s0 = P[0], chk = new T.Mesh(new T.PlaneGeometry(2.4, HALF * 2 - 1.8), new T.MeshBasicMaterial({ map: tex(32, 128, (g, w, h) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#d9d8d2' : '#17171a'; g.fillRect(x * 8, y * 8, 8, 8); } }), depthWrite: false })); chk.position.set(s0.x, s0.y, 0.07); chk.rotation.z = Math.atan2(s0.ty, s0.tx); chk.renderOrder = 7; scene.add(chk);
-    const side = window.FBTrackside && guide ? window.FBTrackside.create(T, stage, track, city, { real, profile: guide, soft: o.soft, at: standSpot(track, real) }) : null;
+    const side = window.FBTrackside && guide && !o.bare ? window.FBTrackside.create(T, stage, track, city, { real, profile: guide, soft: o.soft, at: standSpot(track, real) }) : null;
     return { side };
   }
 

@@ -17,6 +17,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { IMMUTABLE_CC } from './page-cache.js';
+import { reportError } from './telemetry.js';
 import { byteRange, CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, HEALTH, deviceOf, owed, newCode, progressOf, raceMetres, rewardEmail, withoutEval } from './race.js';
 
 const file = name => readFileSync(new URL(name, import.meta.url));
@@ -143,6 +144,8 @@ export function registerRaceRoutes(app, d) {
     if (!limited(req, reply, 'health', 300)) return; const b = req.body || {};
     if (!CITIES.includes(b.city) || !['race', 'skate'].includes(b.kind) || !HEALTH.includes(b.event)) return bad(reply, 'That is not something the game counts');
     await pool.query(`insert into race_health(kind, city, device, event, n) values($1,$2,$3,$4,1) on conflict(day, kind, city, device, event) do update set n=race_health.n+1`, [b.kind, b.city, deviceOf(req.headers['user-agent']), b.event]);
+    // what it was doing each time the picture went, for the failure log on Sites & health: the game's own words, and the kind of graphics chip
+    if (b.note && ['back', 'refused'].includes(b.event)) reportError('arcade', `The Arcade's picture ${b.event === 'back' ? 'stopped and came back' : 'could not be brought back'}: ${b.city}, ${b.kind}, ${deviceOf(req.headers['user-agent'])}`, { note: String(b.note).slice(0, 700), agent: String(req.headers['user-agent'] || '').slice(0, 160) });
     return { ok: true };
   });
   app.post('/v1/public/race/finish', async (req, reply) => {

@@ -298,11 +298,17 @@ one: an old tune in a new recording is not free. Only the track being played is 
   five million.
 - **Sharpness eases** after about four seconds of slow frames ("The look stays; only sharpness gives", above). The change is made before the next
   frame is drawn: resizing the canvas wipes it, and a wiped frame is seen as a black blink.
-- **A browser can take the picture away** when the graphics chip is overloaded or short of memory. A computer gives it back in a moment and the race
-  carries on. A phone does not, so the run is built again there and then on a fresh canvas, a step more simply each time (`trouble` in `game.js`),
-  wherever it happened: as it was starting, half way through being built, at the first frame or in the middle. That device is given less for a week
-  (`fbrace.lighter`). After three in four minutes the browser is refusing (an iPhone does this to a whole tab, and reloading does not help), and the
-  player is told to close the tab and open the Arcade in a new one.
+- **A browser can take the picture away** when the graphics chip is overloaded, short of memory, or given something it cannot take. A computer gives it back in a
+  moment and the race carries on. A phone does not, so the run is built again there and then on a fresh canvas (`trouble` in `game.js`), up to three more times, each asking
+  for less:
+  1. a step more simply, and **watched**: before the lights everything is drawn one thing at a time into a corner, asking the chip after each whether it is still there
+     (`probe` in `look.js`). If one thing is what stops it, it is known by name.
+  2. without that thing, and everything drawn by the same shader (`kin`, `hide`). If it stopped at nothing in particular, **bare** instead: the lowest detail, no picture
+     over 1,024, no smoothed edges, no trackside.
+  3. bare, and without whatever was found.
+  What worked is kept on that device for a week (`fbrace.lighter`: level, bare, skip). After the fourth loss the player is told to close the tab, and under the buttons is
+  what the run was doing each time the picture went and the name of the graphics chip. The same words go to the hub's failure log (source `arcade`), so a shader a phone
+  cannot take is found from one player's bad evening.
 - **It is counted.** The game tells the hub when a run begins, reaches the lights, loses the picture, gets it back, is refused or comes back after the page was closed
   (`tally` in `game.js`, `POST /v1/public/race/health`). The hub keeps a count for the day by city, race or skate, and kind of device (`race_health`), and nothing about who. Staff
   see the share under Sites & health → Insights, "The Arcade on people's devices". A player who blocks the call, or a browser that dies for good, is not counted.

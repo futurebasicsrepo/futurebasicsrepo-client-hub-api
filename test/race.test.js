@@ -170,7 +170,7 @@ test('Philadelphia is drawn from its real buildings: outlines clear of the road,
   for (const nm of ['N 17TH ST', 'N 18TH ST', 'N 20TH ST', 'VINE ST', 'RACE ST', 'ARCH ST', 'CALLOWHILL ST']) assert.ok(signs.includes(nm), `${nm} does not cross the course`);
   assert.ok(real.cross.every(x => Number.isInteger(x[0]) && x[0] >= 0 && x[0] < P.length && x[2] >= 0 && x[2] < 180 && x[1] === x[1].toUpperCase()), 'a crossing has a point on the course, a sign and a bearing');
   assert.ok(real.cross.every((x, i) => i === 0 || x[0] - real.cross[i - 1][0] >= 4), 'crossings are in order and apart');
-  assert.match(src('race/look.js'), /real\.cross/); assert.match(src('race/city.js'), /opts\.real\.cross/); assert.match(src('race/game.js'), /track, c, guide, real, \{ soft \}\)/);
+  assert.match(src('race/look.js'), /real\.cross/); assert.match(src('race/city.js'), /opts\.real\.cross/); assert.match(src('race/game.js'), /track, c, guide, real, \{ soft, bare: M\.bare \}\)/);
   // the real streets round the course are laid as asphalt between pavements, each with its width; a crossing knows how wide its street is
   assert.ok(real.roads.length > 300, `${real.roads.length} runs of street`);
   assert.ok(real.roads.every(row => row.length >= 5 && row.length % 2 === 1 && row[0] >= 60 && row[0] <= 200), 'a street has a width in decimetres and two points or more');
@@ -983,7 +983,7 @@ test('a page the browser closed under the player opens where they were, and asks
 });
 
 test('a skate run on a phone holds less than it might, and looks as good as a race', () => {
-  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const thin = hand\(\), light = Boolean\(o\.crowded\) && thin; if \(light\) renderer\.capabilities\.maxTextureSize/);
+  const look = src('race/look.js'), g = src('race/game.js'); assert.match(g, /crowded: true, quality/); assert.match(look, /const thin = hand\(\), light = Boolean\(o\.crowded\) && thin; if \(light \|\| o\.bare\) renderer\.capabilities\.maxTextureSize/);
   assert.doesNotMatch(look, /LIGHT\.(dpr|samples|shadow)/, 'its sharpness, edges and shadows are not cut'); assert.match(look, /composer\.renderTarget1\.samples = 0/); assert.match(look, /composer\.readBuffer = composer\.renderTarget2/, 'the street is always drawn into the picture that has edges and depth');
   for (const f of ['player', 'crowd']) assert.match(src(`race/${f}.js`), /smaller\(g\)/, f); assert.match(src('race/player.js'), /smaller\(g\); g\.userData\.who = who/); assert.match(src('race/bar.js'), /F\.person\(T, o\.assets, o\.keeper/, 'the keeper comes the same way as the crew');
 });
@@ -1277,7 +1277,7 @@ test('a spin ends with the board running straight, and she leans into a turn wit
 test('a phone that runs short of memory: the run comes back by itself, drawn more simply, or the player is told what to do', () => {
   const g = src('race/game.js'), look = src('race/look.js'), css = src('race/game.css');
   assert.match(g, /const startRace = \(c, o\) => \{ begin\('race', c\.id\); return surely\(buildRace\)\(c, o\); \}, startSkate = .*surely\(buildSkate\)\(c, o\)/); assert.match(g, /catch \(e\) \{ if \(!dark\(\)\) throw e; return trouble\(/, 'a run half built with no picture is not left there'); assert.equal((g.match(/await shown\(look\)/g) || []).length, 2);
-  assert.match(g, /level: Math\.max\(1, Math\.min\(\(level \?\? 3\) - 1/, 'never again at the detail that was too much'); assert.match(g, /Close this tab, then open the Arcade in a new one/); assert.match(css, /\.fbr-off\{/);
+  assert.match(g, /level: bare \? 0 : Math\.max\(1, Math\.min\(\(level \?\? 3\) - 1/, 'never again at the detail that was too much'); assert.match(g, /const more = n < 4/); assert.match(g, /if \(mending \|\| M\.probe\) \{ const r = await look\.probe\(note\)/, 'after a loss, everything is tried a thing at a time'); assert.match(g, /if \(M\.skip\.length\) look\.hide\(M\.skip\)/); assert.match(look, /async probe\(/); assert.match(look, /gl\.getError\(\) === 0x9242/); assert.match(look, /antialias: !o\.bare/); assert.match(g, /'What happened: ' \+ why/); assert.match(g, /Close this tab, then open the Arcade in a new one/); assert.match(css, /\.fbr-off\{/);
   assert.match(look, /get lost\(\) \{ return lost \|\| \(lost = renderer\.getContext\(\)\.isContextLost\(\)\)/); assert.match(look, /async send\(/); assert.match(look, /for \(const c of window\.FBLook\.drawn\) c\.width = c\.height = 0/, 'what a run drew for itself goes with it');
 });
 
@@ -1286,6 +1286,6 @@ test('how runs go on people\'s devices is counted by the day, with nothing about
   assert.equal(deviceOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) CriOS/131'), 'iPhone'); assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 15; Pixel 9)'), 'Android'); assert.equal(deviceOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'Computer'); assert.equal(deviceOf(), 'Computer');
   const row = (city, kind, device, event, n) => ({ city, kind, device, event, n }), h = healthOf([row('tokyo', 'race', 'iPhone', 'began', 20), row('tokyo', 'race', 'iPhone', 'stopped', 4), row('tokyo', 'race', 'iPhone', 'back', 3), row('tokyo', 'race', 'iPhone', 'closed', 1), row('paris', 'race', 'Computer', 'began', 80), row('paris', 'race', 'Computer', 'nonsense', 9)]);
   assert.equal(h.began, 100); assert.equal(h.lost, 5); assert.equal(h.rate, 0.05); assert.equal(h.back, 3); assert.deepEqual(h.cities.map(c => [c.city, c.rate]), [['tokyo', 0.25], ['paris', 0]]); assert.equal(h.devices[0].device, 'iPhone'); assert.equal(healthOf([]).rate, null);
-  const g = src('race/game.js'), sent = /const tally = .*?;\s*\}?;/s.exec(g)[0]; assert.match(sent, /JSON\.stringify\(\{ event, kind, city \}\)/); assert.doesNotMatch(sent, /customer/); for (const e of HEALTH) assert.match(g, new RegExp(`tally\\('${e}'`), e);
+  const g = src('race/game.js'), sent = /const tally = .*?;\s*\}?;/s.exec(g)[0]; assert.match(sent, /JSON\.stringify\(\{ event, kind, city, note \}\)/); assert.doesNotMatch(sent, /customer/); for (const e of HEALTH) assert.match(g, new RegExp(`tally\\('${e}'`), e);
   assert.match(src('db.js'), /create table if not exists race_health \([^;]*primary key \(day, kind, city, device, event\)/); assert.match(src('admin.html'), /pfArcade\(d\.arcade,d\.days\)/);
 });
