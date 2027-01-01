@@ -43,6 +43,7 @@ opens at the next city to win. The name at the top left goes back to the shop, w
   **Skate San Francisco** button. (The tab used to open the first run, Philadelphia's, whatever the city.)
 - **The ticks** are the seven cities (red once won) and the skate runs. Under them is one line about the code: what a win is worth, "Sign in
   to claim your 10% off", or the code itself.
+- **Cup** is the championship's page ("The championship", below), the last one along, over the film of the city it goes to next.
 - **Garage** is a room of its own ("The garage", below).
 - **Settings** is a sheet: steering, braking aid, damage, vibration, weather and radio. **Sound** has its own button.
 
@@ -50,6 +51,24 @@ The films and the garage's pictures are in `src/race/film`, made by `node script
 for one, `--only car-` for the cars, `--quick` to look at the shots first). It steps the game's clock a frame at a time at the top level of
 detail, so they look better than a phone draws live. Shoot a city again when its buildings, light or cars change enough to show. The hub
 sends them in byte ranges, which an iPhone needs before it will play a video.
+
+## The championship
+
+The Seven City Cup (`src/race/cup.js`): the seven cities in order, one race each, against the same five drivers, with a table after every race.
+
+- **The rivals** are Ines Marlo, Kofi Brandt, Yuki Sand, Dario Finch and Petra Vale, all made up, each in the colours of one of the grid's teams
+  (`LIVERIES` in `cars.js`) whatever they are driving. Each holds so much of the line's speed (`pace`), has better and worse days, and is at their
+  best in one city. They have the same names in a race outside the cup: the big screens use them, the nearest car ahead carries its driver's name
+  (`tag`), and the message line says who has been passed.
+- **Points**: 25, 18, 15, 12, 10 and 8. Level on points, more wins is ahead, then more seconds, and so on, then whoever was ahead last time out.
+- **The grid**: the player starts last in the first race. After that it is the table turned over: the leader starts last, and whoever is last starts
+  first. A driver who is having a bad season gets a hand, and one who is winning has to do it again.
+- **A round counts at the line**, wherever the player finishes. Leaving a race part way leaves the round to be raced. No city is locked in the cup.
+- **The end**: a final table and the steps. Winning it puts gold among the paints in the garage. The next season is a little quicker, up to the fourth.
+- **The discounts are not touched by it.** A podium in the cup is a podium: it unlocks the car, counts as that city's win and earns what any win earns.
+  The cup itself earns no code. It is kept on the device (`prog.cup`, `prog.titles`); the hub is not told of it.
+
+To see how a season goes without drawing it, the test in `test/race.test.js` builds grids and tables from the same file the game uses.
 
 ## The cities
 

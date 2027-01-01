@@ -23,20 +23,22 @@
     // ---------- the films, behind every screen of the menu ----------
     const reel = $('<div class="fbr-reel" aria-hidden="true"><i class="fbr-shade"></i></div>'); root.insertBefore(reel, ui);
     const shots = new Map(); let at = -1, pages = [];
+    const keyOf = p => p && (p.reel || p.film); // one film can be up for two pages
     const cut = () => root.clientWidth < root.clientHeight ? 'up' : 'side';
     function shot(i) {
-      const p = pages[i]; if (!p) return null; let s = shots.get(p.film);
-      if (!s) { s = { el: $(`<div class="fbr-shot ${p.kind}"><div class="fbr-lens"><img alt="" decoding="async"></div></div>`), video: null, cut: '' }; reel.insertBefore(s.el, reel.lastElementChild); shots.set(p.film, s); }
+      const p = pages[i]; if (!p) return null; let s = shots.get(keyOf(p));
+      if (!s) { s = { el: $(`<div class="fbr-shot ${p.kind}"><div class="fbr-lens"><img alt="" decoding="async"></div></div>`), video: null, cut: '' }; reel.insertBefore(s.el, reel.lastElementChild); shots.set(keyOf(p), s); }
+      if (s.film !== p.film) { s.film = p.film; s.cut = ''; }
       const c = cut(); if (s.cut !== c) { s.cut = c; s.el.querySelector('img').src = `${assets}/film/${p.film}-${c}.jpg`; if (s.video) { s.video.remove(); s.video = null; } }
       return s;
     }
     const roll = i => { // the film of the page being looked at runs; the others hold still
-      for (const [k, s] of shots) if (pages[i]?.film !== k && s.video) s.video.pause();
+      for (const [k, s] of shots) if (keyOf(pages[i]) !== k && s.video) s.video.pause();
       const s = shot(i); if (!s || calm() || saving()) return;
       if (!s.video) { const v = s.video = document.createElement('video'); v.muted = v.loop = v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = `${assets}/film/${pages[i].film}-${s.cut}.mp4`; v.addEventListener('playing', () => v.classList.add('on'), { once: true }); s.el.firstElementChild.append(v); }
       const go = s.video.play(); if (go) go.catch(() => { /* saving power: the still stays up */ });
     };
-    const lay = p => { pages.forEach((q, i) => { const d = i - p, s = Math.abs(d) < 1 ? shot(i) : shots.get(q.film); if (!s) return; const on = Math.abs(d) < 0.999; s.el.style.visibility = on ? 'visible' : 'hidden'; if (!on) return; s.el.style.transform = `translate3d(${d * 100}%,0,0)`; s.el.firstElementChild.style.transform = `translate3d(${-d * 72}%,0,0)`; }); };
+    const lay = p => { pages.forEach((q, i) => { const d = i - p, s = Math.abs(d) < 1 ? shot(i) : shots.get(keyOf(q)); if (!s) return; const on = Math.abs(d) < 0.999; s.el.style.visibility = on ? 'visible' : 'hidden'; if (!on) return; s.el.style.transform = `translate3d(${d * 100}%,0,0)`; s.el.firstElementChild.style.transform = `translate3d(${-d * 72}%,0,0)`; }); };
 
     // five bars across the screen: out of the menu and into the race
     function wipe(then) {
@@ -50,14 +52,18 @@
       pages = X.ORDER.map((id, i) => { const c = cities.find(x => x.id === id), car = X.CARS[id]; return { id, c, car, i, film: id, kind: 'race' }; });
       // the skate runs: on a stretch of a race's own course, or on a street of their own (circuits.json, runs)
       for (const c of [...cities, ...(X.runs ? X.runs() : [])].filter(c => c.skate)) { const id = c.city ? 'skate-' + c.city : 'skate'; pages.push({ id, c, film: id, kind: 'skate', i: pages.length }); }
+      // and the championship, over the film of the city it goes to next (cup.js)
+      if (window.FBCup) { const F = window.FBCup, k = X.cup, id = F.ROUNDS[k && !F.done(k) ? F.round(k) : k ? F.ROUNDS.length - 1 : 0]; pages.push({ id: 'cup', c: cities.find(x => x.id === id), film: id, reel: 'cup', kind: 'cup', i: pages.length }); }
     }
     // where a city is skated: the page of its own skate run (a race page or a skate page, by the city), or -1
-    const cityOf = p => (p.kind === 'skate' ? p.c.city || p.c.id : p.id), skateIn = city => pages.findIndex(p => p.kind === 'skate' && cityOf(p) === city);
+    const cityOf = p => (p.kind !== 'race' ? p.c.city || p.c.id : p.id), skateIn = city => pages.findIndex(p => p.kind === 'skate' && cityOf(p) === city);
     // the cities there are to skate, side by side on every skate page, so none of them is a swipe nobody knows about
     const towns = p => { const all = pages.filter(q => q.kind === 'skate'); return all.length < 2 ? '' : `<div class="fbr-towns" role="group" aria-label="Where to skate">${all.map(q => `<button data-town="${q.i}" aria-pressed="${q === p}">${esc(q.c.name)}</button>`).join('')}</div>`; };
     const path = pts => 'M' + pts.split(' ').join('L') + 'Z';
     const rise = words => words.split(' ').map((w, i) => `<span class="fbr-w"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
     function panel(p) {
+      if (p.kind === 'cup') { const F = window.FBCup, k = X.cup, n = k ? k.results.length : 0, over = F.done(k), me = k && F.table(k).find(r => r.me); return `<section class="fbr-page" data-page="cup" aria-label="The Seven City Cup"><div class="fbr-words"><p class="fbr-kick">Championship${k ? ` · Season ${k.season}` : ''}</p><h1 class="fbr-name">${rise('The Seven City Cup')}</h1>
+        <p class="fbr-facts">${over ? `<span>You finished <b>${F.nth(me.pos)}</b></span><span><b>${me.points}</b> points</span>` : n ? `<span>Round <b>${n + 1} of ${F.ROUNDS.length}</b></span><span>You’re <b>${F.nth(me.pos)}</b> on <b>${me.points}</b></span>` : `<span><b>${F.ROUNDS.length}</b> rounds</span><span><b>${F.RIVALS.length}</b> rivals</span><span>Points every race</span>`}</p><button class="fbr-freely" data-standings>${over ? 'Final table' : n ? 'Standings' : 'Meet the rivals'}</button></div></section>`; }
       const w = X.wins()[p.id];
       if (p.kind === 'skate') { const best = X.skateBest(p.c.city || p.c.id); return `<section class="fbr-page" data-page="${p.id}" aria-label="Skate run, ${esc(p.c.name)}"><div class="fbr-words">${towns(p)}<p class="fbr-kick">Skate run · ${esc(p.c.name)}</p><h1 class="fbr-name">${rise('Skate ' + p.c.skate.name)}</h1>
         <p class="fbr-facts"><span>${best ? `Best <b>${best.best.toLocaleString('en-US')}</b>` : 'Flips, grinds and combos'}</span>${X.story ? (([n, all]) => `<span>${n ? `Crew <b>${n} of ${all}</b>` : `<b>${all}</b> people to meet`}</span>`)([X.story.of(p.c.city || p.c.id).filter(q => X.story.joined(q.id)).length, X.story.of(p.c.city || p.c.id).length]) : ''}<span><b>${p.c.skate.target.toLocaleString('en-US')}</b> points wins 10% off</span></p><button class="fbr-freely" data-free="${p.id}">Free skate, no clock</button></div></section>`; }
@@ -78,10 +84,10 @@
       X.stop(); build(); const next = pages.findIndex(p => p.kind === 'race' && X.open(p.id) && !X.won(p.id)); let start = pages.findIndex(p => p.id === id); if (start < 0) start = Math.max(0, next);
       reel.classList.remove('off', 'deep');
       const el = show($(`<section class="fbr-screen fbr-home"><div class="fbr-pages">${pages.map(panel).join('')}</div>
-        <header class="fbr-head">${X.shop ? `<a class="fbr-brand" href="${X.shop}/" aria-label="City Circuit. Back to the Future Basics shop"><span><i>‹</i> Future Basics</span>City Circuit</a>` : '<p class="fbr-brand"><span>Future Basics</span>City Circuit</p>'}${pages.length > X.ORDER.length ? '<div class="fbr-modes" role="tablist"><button role="tab" data-mode="race">Race</button><button role="tab" data-mode="skate">Skate</button><i></i></div>' : ''}<div class="fbr-tools"><button data-sound></button><button data-settings aria-label="Settings">${ICON.set}</button></div></header>
+        <header class="fbr-head">${X.shop ? `<a class="fbr-brand" href="${X.shop}/" aria-label="City Circuit. Back to the Future Basics shop"><span><i>‹</i> Future Basics</span>City Circuit</a>` : '<p class="fbr-brand"><span>Future Basics</span>City Circuit</p>'}${pages.length > X.ORDER.length ? '<div class="fbr-modes" role="tablist"><button role="tab" data-mode="race">Race</button><button role="tab" data-mode="skate">Skate</button>' + (window.FBCup ? '<button role="tab" data-mode="cup">Cup</button>' : '') + '<i></i></div>' : ''}<div class="fbr-tools"><button data-sound></button><button data-settings aria-label="Settings">${ICON.set}</button></div></header>
         <button class="fbr-nudge l" data-prev aria-label="Previous city">${ICON.back}</button><button class="fbr-nudge r" data-forward aria-label="Next city">${ICON.next}</button>
         <footer class="fbr-dock"><div class="fbr-acts"><button class="fbr-play" data-play><span data-words></span>${ICON.go}</button><button class="fbr-shed" data-garage aria-label="Garage, ${X.fleet.filter(X.owned).length} of ${X.fleet.length} vehicles">${ICON.car}<span>${X.fleet.filter(X.owned).length}/${X.fleet.length}</span></button></div>
-          <nav class="fbr-ticks" aria-label="Cities">${pages.map((p, i) => `<button data-to="${i}" class="${p.kind === 'race' && X.won(p.id) ? 'won' : ''} ${p.kind}" aria-label="${esc(p.kind === 'skate' ? 'Skate run, ' + p.c.name : p.c.name + (X.won(p.id) ? ', won' : X.open(p.id) ? '' : ', locked'))}"><i></i></button>`).join('')}</nav>
+          <nav class="fbr-ticks" aria-label="Cities">${pages.map((p, i) => `<button data-to="${i}" class="${p.kind === 'race' && X.won(p.id) ? 'won' : ''} ${p.kind}" aria-label="${esc(p.kind === 'cup' ? 'The Seven City Cup' : p.kind === 'skate' ? 'Skate run, ' + p.c.name : p.c.name + (X.won(p.id) ? ', won' : X.open(p.id) ? '' : ', locked'))}"><i></i></button>`).join('')}</nav>
           <div class="fbr-line1">${worth()}</div><p class="fbr-credit">Map data © OpenStreetMap contributors, USGS, IGN${X.google ? ', Google' : ''}</p></footer></section>`));
       const q = s => el.querySelector(s), all = s => [...el.querySelectorAll(s)], rail = q('.fbr-pages'), dock = q('.fbr-dock'), play = q('[data-play]'), words = q('[data-words]');
       const width = () => rail.clientWidth || 1, to = (i, jump) => rail.scrollTo({ left: clamp(i, 0, pages.length - 1) * width(), behavior: jump || calm() ? 'instant' : 'smooth' });
@@ -89,11 +95,11 @@
       // the Skate tab opens the city the player is looking at if it has a run, or else the one they skated last: never simply the first
       let lastSkate = pages.findIndex(p => p.kind === 'skate' && p.id === store.get('fbrace.skated', '')); if (lastSkate < 0) lastSkate = pages.findIndex(p => p.kind === 'skate');
       const land = i => { // a page has come to rest
-        if (i === at && el.dataset.up) return; at = i; el.dataset.up = '1'; const p = pages[i], can = p.kind === 'skate' || X.open(p.id); if (p.kind === 'race') { last = i; const s = skateIn(p.id); if (s >= 0) lastSkate = s; } else { lastSkate = i; store.set('fbrace.skated', p.id); }
+        if (i === at && el.dataset.up) return; at = i; el.dataset.up = '1'; const p = pages[i], can = p.kind !== 'race' || X.open(p.id); if (p.kind === 'race') { last = i; const s = skateIn(p.id); if (s >= 0) lastSkate = s; } else if (p.kind === 'skate') { lastSkate = i; store.set('fbrace.skated', p.id); }
         all('.fbr-page').forEach((x, k) => x.classList.toggle('on', k === i)); all('[data-to]').forEach((x, k) => { x.classList.toggle('on', k === i); if (k === i) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
-        const m = q('.fbr-modes'); if (m) { m.classList.toggle('two', p.kind === 'skate'); m.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === p.kind))); }
+        const m = q('.fbr-modes'); if (m) { m.classList.toggle('two', p.kind === 'skate'); m.classList.toggle('three', p.kind === 'cup'); m.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === p.kind))); }
         play.classList.toggle('shut', !can); play.classList.remove('in'); void play.offsetWidth; play.classList.add('in'); play.lastElementChild.outerHTML = can ? ICON.go : ICON.lock;
-        words.textContent = p.kind === 'skate' ? 'Skate' : can ? (X.won(p.id) ? 'Race again' : 'Race') : `Win ${pages[i - 1].c.name} first`;
+        words.textContent = p.kind === 'cup' ? (window.FBCup.done(X.cup) ? 'New season' : X.cup && X.cup.results.length ? 'Race ' + p.c.name : 'Start the cup') : p.kind === 'skate' ? 'Skate' : can ? (X.won(p.id) ? 'Race again' : 'Race') : `Win ${pages[i - 1].c.name} first`;
         q('[data-prev]').disabled = i === 0; q('[data-forward]').disabled = i === pages.length - 1; roll(i); shot(i + 1); shot(i - 1); lay(i);
         const shed = q('.fbr-shed'), t = p.kind === 'skate' && X.story; if (shed) { const n = t ? t.crew().length : X.fleet.filter(X.owned).length, all8 = t ? t.CAST.length : X.fleet.length; shed.innerHTML = `${t ? ICON.crew : ICON.car}<span>${n}/${all8}</span>`; shed.setAttribute('aria-label', t ? `Crew, ${n} of ${all8} people` : `Garage, ${n} of ${all8} vehicles`); shed.dataset.go = t ? 'crew' : 'garage'; }
       };
@@ -102,17 +108,20 @@
       at = -1; el.style.setProperty('--dock', dock.offsetHeight + 'px'); rail.scrollTo({ left: start * width(), behavior: 'instant' }); land(start); addEventListener('resize', fit);
       if (said) { const p = $('<p class="fbr-said" role="status"></p>'); p.textContent = said; el.append(p); setTimeout(() => p.classList.add('off'), 9000); setTimeout(() => p.remove(), 9600); }
       // the presses
-      play.onclick = () => { const k = clamp(Math.round(rail.scrollLeft / width()), 0, pages.length - 1); if (k !== at) land(k); /* pressed before the swipe had settled: the page under the thumb, not the one before it */ const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
+      play.onclick = () => { const k = clamp(Math.round(rail.scrollLeft / width()), 0, pages.length - 1); if (k !== at) land(k); /* pressed before the swipe had settled: the page under the thumb, not the one before it */ const p = pages[at]; if (p.kind === 'race' && !X.open(p.id)) { buzz(20); return to(Math.max(0, next)); } buzz([12, 40, 24]); play.disabled = true; wipe(() => p.kind === 'cup' ? X.cupRace() : p.kind === 'skate' ? X.skate(p.c) : X.race(p.c)); };
+      { const b = q('[data-standings]'); if (b) b.onclick = () => { buzz(8); standings(); }; }
       all('[data-free]').forEach(b => { b.onclick = () => { const p = pages.find(x => x.id === b.dataset.free); buzz([12, 40, 24]); b.disabled = true; wipe(() => X.skate(p.c, { free: true })); }; });
       all('[data-town]').forEach(b => { b.onclick = () => { buzz(8); to(+b.dataset.town, true); }; });
       q('[data-garage]').onclick = () => (q('.fbr-shed').dataset.go === 'crew' ? crew() : garage()); all('[data-to]').forEach(b => { b.onclick = () => to(+b.dataset.to, Math.abs(+b.dataset.to - at) > 1); });
-      q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'skate' ? lastSkate : last, true); });
+      q('[data-prev]').onclick = () => to(at - 1); q('[data-forward]').onclick = () => to(at + 1); all('[data-mode]').forEach(b => { b.onclick = () => to(b.dataset.mode === 'cup' ? pages.findIndex(p => p.kind === 'cup') : b.dataset.mode === 'skate' ? lastSkate : last, true); });
       const rw = q('[data-reward]'); if (rw) rw.onclick = () => X.openReward();
       const sb = q('[data-sound]'), paint = () => { sb.innerHTML = X.sound() ? ICON.loud : ICON.mute; sb.setAttribute('aria-label', X.sound() ? 'Sound on' : 'Sound off'); sb.setAttribute('aria-pressed', String(X.sound())); }; sb.onclick = () => { X.setSound(!X.sound()); buzz(8); paint(); }; paint();
       q('[data-settings]').onclick = () => settings(el);
       const key = e => { if (!el.isConnected) return removeEventListener('keydown', key); if (el.querySelector('.fbr-sheet')) return; if (e.key === 'ArrowRight') to(at + 1); else if (e.key === 'ArrowLeft') to(at - 1); else if (e.key === 'Enter' && !(e.target.closest && e.target.closest('button,a'))) play.click(); }; addEventListener('keydown', key);
     }
 
+    // ---------- the championship's table (cup.js). fresh: straight from a race, so the points go up as they are watched ----------
+    function standings(fresh) { const F = window.FBCup; build(); at = pages.findIndex(p => p.kind === 'cup'); roll(at); lay(at); behind(); F.open(X, X.cup || F.fresh(), { fresh, back: () => open('cup'), go: () => wipe(() => X.cupRace()) }); }
     // ---------- the garage is a room of its own (garage.js) ----------
     function garage() { behind(); const was = pages[at] && pages[at].id; if (!window.FBGarage) return open(was); window.FBGarage.open(X, { back: to => open(to || was) }); }
 
@@ -157,7 +166,7 @@
     function clear() { reel.classList.add('off'); for (const s of shots.values()) if (s.video) s.video.pause(); }
     // the film, darker, behind a screen of the menu
     const behind = () => { reel.classList.remove('off'); reel.classList.add('deep'); };
-    return { open, garage, crew, loading, clear, wipe, get at() { return pages[at] ? pages[at].id : null; } };
+    return { open, garage, crew, standings, loading, clear, wipe, get at() { return pages[at] ? pages[at].id : null; } };
   }
   window.FBHome = { create };
 })();
