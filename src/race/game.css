@@ -195,6 +195,10 @@
 /* ---------- the menu: a page per city over a film shot in the game (home.js) ---------- */
 .fbr-reel{position:absolute;inset:0;overflow:hidden;background:#0b0b0d;transition:opacity .5s linear,visibility 0s}
 .fbr-reel.off{opacity:0;visibility:hidden;transition:opacity .5s linear,visibility 0s .5s}
+.fbr-reel.off .fbr-shot{visibility:hidden!important}
+.fbr-reel.gone{display:none}
+.fbr-reel,.fbr-reel *{pointer-events:none;-webkit-user-select:none;user-select:none}
+.fbr img,.fbr video,.fbr canvas{-webkit-touch-callout:none;-webkit-user-drag:none}
 .fbr-shot{position:absolute;inset:0;overflow:hidden;visibility:hidden;will-change:transform}
 .fbr-lens{position:absolute;inset:0;will-change:transform}
 .fbr-lens img,.fbr-lens video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}

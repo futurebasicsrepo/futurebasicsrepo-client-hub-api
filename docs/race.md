@@ -37,6 +37,10 @@ opens at the next city to win. The name at the top left goes back to the shop, w
 - **Behind each page is a film shot in the game**: about four seconds, upright or sideways to suit the screen, with its first frame as a
   still underneath. A phone that is saving data or power, and anyone who has asked for less motion, sees the still. The same film stays up
   while that city is built, with a line saying what is being made.
+  **Once a run begins the film is taken off the page.** It fades, and is then removed (`.fbr-reel.gone`) and its video let go; it comes back
+  with the menu. While it is up it cannot be touched (`pointer-events: none`), and no picture in the game offers the browser's own menu
+  (`-webkit-touch-callout: none`). Left on the page unseen, its still lay under the controls, and a long press on Gas in Chrome on an
+  iPhone found it and opened "Save image".
 - **One button** says what happens next: Race, Race again, Skate, or "Win Las Vegas first" for a locked city, which goes to the city to win.
 - **Race and Skate** at the top stay in the city being looked at: from San Francisco, Skate opens San Francisco's run. From a city with no run
   it opens the one skated last. Every skate page has the cities there are to skate side by side, and a race page whose city has a run has a
@@ -506,7 +510,10 @@ trams, taxis, lamps, jets of water, screens, footbridges, and the town behind th
 - **London** (`europe.js`): the Thames and its bridges, the Houses of Parliament, Trafalgar Square with its lions, flags down the Mall, the memorial
   and the palace behind their railings, buses, cabs, telephone and letter boxes.
 - **Las Vegas** (`nights.js`): marquees and footbridges on the Strip, fountains that rise and fall in turn, the great lit ball, a Roman forecourt, a
-  canal with gondolas, the welcome board, and mountains behind.
+  canal with gondolas, the welcome board, and mountains behind. The mountains (`FBBits.ridge`) stand in the day's air like everything
+  else: on a clear or dull day a fifth of their own colour is left at that distance (`keep`; the nearer hills keep more), and rain, fog
+  or a wet night takes nearly all of it (`FBBits.ridgeAir`). They were once drawn in their own dark colour whatever the weather, which on
+  an overcast day was a black shape behind pale buildings.
 - **Tokyo** (`nights.js`): the red-brick station and its square, the palace moat under its stone walls, the expressway standing in the river, the
   clock at Ginza, hoardings on the roofs, vending machines, lanterns and taxis.
 - **Hong Kong** (`nights.js`): the harbour with its ferries, a junk and the piers, trams, red taxis, signs hung over the pavement, footbridges, and

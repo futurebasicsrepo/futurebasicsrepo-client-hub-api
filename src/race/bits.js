@@ -98,8 +98,21 @@
     const im = new T.InstancedMesh(geo, mat, list.length), top = new T.InstancedMesh(new T.CylinderGeometry(0.5, 0.7071, 1, 4, 1).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), k.M(roof, { roughness: 0.8 }), list.length), d = new T.Object3D(), c = new T.Color(); list.forEach(([x, y, a, w, dp, h], i) => { d.position.set(x, y, h / 2 - 0.05); d.rotation.set(0, 0, a); d.scale.set(w, dp, h); d.updateMatrix(); im.setMatrixAt(i, d.matrix); im.setColorAt(i, c.setHex(wall[i % wall.length]).multiplyScalar(k.night ? 0.5 : 0.8)); const rh = h < 40 ? 4.4 : 1.4; d.position.z = h + rh / 2 - 0.06; d.scale.set(w * 1.01, dp * 1.01, rh); d.updateMatrix(); top.setMatrixAt(i, d.matrix); }); for (const m of [im, top]) { m.castShadow = false; m.receiveShadow = false; m.name = 'town'; scene.add(m); } return list.length;
   }
 
-  // a jagged line of mountains a long way off, all round or on one side
-  function ridge(k, { r = 2500, h = 260, c = 0x2a2036, from = 0, to = TAU, seed = 5 } = {}) { const { T } = k; let s = seed; const rr = () => ((s = (s * 16807) % 2147483647) / 2147483647), N = 150, pos = [], idx = [], hs = []; let a = 0.5, b = 0.5; for (let i = 0; i <= N; i++) { a = Math.max(0.1, Math.min(1, a + (rr() - 0.5) * 0.34)); b = b * 0.8 + a * 0.2; hs.push(h * (0.35 + 0.65 * b) * (0.9 + rr() * 0.14)); } for (let i = 0; i <= N; i++) { const t = from + (to - from) * i / N, x = Math.cos(t) * r, y = Math.sin(t) * r; pos.push(x, y, -5, x, y, hs[i]); if (i) { const q = i * 2; idx.push(q - 2, q, q - 1, q - 1, q, q + 1); } } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const m = new T.Mesh(g, new T.MeshBasicMaterial({ color: c, side: T.DoubleSide, fog: false })); m.frustumCulled = false; m.renderOrder = -29; k.scene.add(m); }
+  /* A jagged line of mountains a long way off, all round or on one side. They stand in the day's air like everything else, but never quite
+   * vanish in it: `keep` is how much of their own colour is left at that distance on a clear or dull day, and thick air (rain, fog, a wet
+   * night) takes most of the rest. (They were once drawn in their own dark colour whatever the weather: a black shape behind pale buildings.) */
+  function ridge(k, { r = 2500, h = 260, c = 0x2a2036, from = 0, to = TAU, seed = 5, keep = 0.2 } = {}) { const { T } = k; let s = seed; const rr = () => ((s = (s * 16807) % 2147483647) / 2147483647), N = 150, pos = [], idx = [], hs = []; let a = 0.5, b = 0.5; for (let i = 0; i <= N; i++) { a = Math.max(0.1, Math.min(1, a + (rr() - 0.5) * 0.34)); b = b * 0.8 + a * 0.2; hs.push(h * (0.35 + 0.65 * b) * (0.9 + rr() * 0.14)); } for (let i = 0; i <= N; i++) { const t = from + (to - from) * i / N, x = Math.cos(t) * r, y = Math.sin(t) * r; pos.push(x, y, -5, x, y, hs[i]); if (i) { const q = i * 2; idx.push(q - 2, q, q - 1, q - 1, q, q + 1); } } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const mat = new T.MeshBasicMaterial({ color: c, side: T.DoubleSide }); mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', RIDGE_AIR.replace('KEEP', keep.toFixed(3))); }; mat.customProgramCacheKey = () => 'ridge' + keep.toFixed(3);
+    const m = new T.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = -29; m.userData.ridge = keep; k.scene.add(m); return m; }
+  // how far the air takes a ridge: all the way in thick air, and no further than 1 - keep on an ordinary day (0.0018 is a dull day's air: storm.js)
+  const ridgeAir = (density, keep) => Math.min(0.97, Math.max(1 - keep, 1 - keep + (density - 0.0018) * 80));
+  const RIDGE_AIR = `#ifdef USE_FOG
+      #ifdef FOG_EXP2
+        float ridgeFog = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth ), ridgeMost = clamp(1.0 - KEEP + (fogDensity - 0.0018) * 80.0, 1.0 - KEEP, 0.97);
+      #else
+        float ridgeFog = smoothstep( fogNear, fogFar, vFogDepth ), ridgeMost = 1.0 - KEEP;
+      #endif
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, min( ridgeFog, ridgeMost ) );
+    #endif`;
 
   // ---------- light ----------
   // screens that change their picture every few seconds: `list` of pictures in one strip, `n` strips out of step with one another
@@ -176,5 +189,5 @@
   // a picture that is its own light: a screen, a marquee
   const screen = (k, key, w, h, draw, bright) => { k.screens ||= {}; return k.screens[key] ||= new k.T.MeshBasicMaterial({ map: canvas(k.T, w, h, draw), color: new k.T.Color(1, 1, 1).multiplyScalar(bright ?? (k.night ? 0.75 : 0.85)) }); };
 
-  window.FBBits = { town, ridge, reel, roofs, overpass, beams, inside, wet, off, beside, free, row, traffic, cloths, ownBridges, many, railing, quays, bridges, overWater, lantern, jets, sail, side, coach, wheels, decker, taxi, hull, boats, screen };
+  window.FBBits = { town, ridge, ridgeAir, reel, roofs, overpass, beams, inside, wet, off, beside, free, row, traffic, cloths, ownBridges, many, railing, quays, bridges, overWater, lantern, jets, sail, side, coach, wheels, decker, taxi, hull, boats, screen };
 })();
