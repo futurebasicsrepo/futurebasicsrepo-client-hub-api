@@ -93,12 +93,17 @@
     scene.add(G);
 
     // ---------- the people ----------
+    // Who plays: the one whose cage it is beside the player, and the city's other people as themselves where there are any: the two the player is
+    // up against first, then the one in the player's goal. Whoever is left is the skater's figure in other clothes
+    // how far to the side whoever is diving has still to go: they are carried some of the way as the match moves them, and never turn round in the air
+    const reach = p => { const d = p.dive || 0; if (Math.abs(d) < 0.45 || p.diveTo == null) return d; const s = Math.sign(d); return s * Math.max(0.5, s * (p.diveTo - p.v)); };
+    const cast6 = (pal, more) => { const w = [null, pal && pal.gltf ? pal : null, null, null, null, null], free = (more || []).filter(q => q && q.gltf); for (const i of [3, 4, 2, 5]) if (free.length) w[i] = free.shift(); return w; };
     let cast = null, game = null; const J = window.FBSoccer, crew = new T.Group(); G.add(crew);
-    function people(gltf, SK, pal = null) { if (cast || !window.FBPlayer || !J) return; const F = window.FBPlayer, home = { shirt: 0x202226, shorts: 0x8b8e90 }, away = { shirt: 0xd9542f, shorts: 0x2a2d33 }, kits = [F.kit(T, gltf, home), F.kit(T, gltf, away)], one = i => { const his = i === 1 && pal ? pal : null, l = his ? his.look : LOOKS[i], e = F.make(T, SK, his && his.gltf || gltf, { ...kits[i < 3 ? 0 : 1], skin: l.skin, hair: l.hair, cap: l.cap }, l.size); crew.add(e.root); return e; };
+    function people(gltf, SK, pal = null, more = []) { if (cast || !window.FBPlayer || !J) return; const F = window.FBPlayer, home = { shirt: 0x202226, shorts: 0x8b8e90 }, away = { shirt: 0xd9542f, shorts: 0x2a2d33 }, kits = [F.kit(T, gltf, home), F.kit(T, gltf, away)], who = cast6(pal, more), one = i => { const his = who[i], l = his ? his.look : LOOKS[i], e = F.make(T, SK, his && his.gltf || gltf, { ...kits[i < 3 ? 0 : 1], skin: l.skin, hair: l.hair, cap: l.cap }, l.size); crew.add(e.root); return e; };
       const men = LOOKS.map((_, i) => one(i)), me = F.make(T, SK, gltf, {}, 1); me.root.visible = false; crew.add(me.root); cast = { men, me }; for (const e of [...men, me]) { const s = flat(1.0, under.material.map, 0xffffff, 0.55); crew.add(s); s.position.z = 0.008; e.shade = s; } game = J.newMatch(5, { auto: true, to: 99, secs: 1e9 }); }
     const roll = new T.Vector3(), turnQ = new T.Quaternion(); let bu = 0, bv = 0;
     function draw(m, dt, own) { // the match as it stands, on the people and the ball
-      m.men.forEach((p, i) => { const e = i === 0 && own ? cast.me : cast.men[i], act = p.act === 'run' && p.set ? 'set' : p.act; let look = Math.atan2(m.ball.v - p.v, m.ball.u - p.u) - p.h; while (look > Math.PI) look -= TAU; while (look < -Math.PI) look += TAU; e.update(dt, { x: p.u, y: p.v, z: 0, h: p.h + (p.spin || 0), v: hyp(p.du, p.dv), act, t: p.t, lean: p.turn || 0, look: Math.abs(look) < 2 ? look * 0.6 : 0 }); }); shades();
+      m.men.forEach((p, i) => { const e = i === 0 && own ? cast.me : cast.men[i], dives = p.look === 'dive', act = dives ? 'posed' : p.act === 'run' && p.set ? 'set' : p.act; let look = Math.atan2(m.ball.v - p.v, m.ball.u - p.u) - p.h; while (look > Math.PI) look -= TAU; while (look < -Math.PI) look += TAU; e.update(dt, { x: p.u, y: p.v, z: 0, h: p.h + (p.spin || 0), v: hyp(p.du, p.dv), act, t: dives ? 1 : p.t, pose: dives ? dive(p.lt, reach(p), p.high || 0.5, p.h) : undefined, nod: dives ? 0.2 : 0, lean: p.turn || 0, look: Math.abs(look) < 2 && !dives ? look * 0.6 : 0 }); }); shades();
       const b = m.ball, du = b.u - bu, dv = b.v - bv, L = hyp(du, dv); if (L > 1e-5 && L < 2) { roll.set(-dv / L, du / L, 0); turnQ.setFromAxisAngle(roll, L / 0.115); ball.quaternion.premultiply(turnQ); } bu = b.u; bv = b.v; ball.position.set(b.u, b.v, b.z + 0.02); under.position.set(b.u, b.v, 0.012); under.scale.setScalar(1 + b.z * 0.8); under.material.opacity = 0.8 / (1 + b.z * 1.6);
       for (const n of nets) if (n.t < 1.2) { n.t += dt; const a = n.back.geometry.attributes.position, r = n.back.userData.rest, k = Math.sin(Math.min(1, n.t * 5) * Math.PI / 2) * Math.exp(-n.t * 3.2) * 0.55; for (let i = 0; i < a.count; i++) { const x = r[i * 3], y = r[i * 3 + 1]; a.setZ(i, k * Math.exp(-((x - n.v * n.side) ** 2 + (y - n.h) ** 2) * 1.4)); } a.needsUpdate = true; }
     }
@@ -144,5 +149,22 @@
     if (kind === 'tackle') return { hit: ['pass'], buzz: e.on === 0 ? 40 : e.by === 0 ? 18 : 0, say: e.by === 0 ? ['Won it', 'hot'] : null }; if (kind === 'golden') return { say: ['Next goal wins', 'hot'] };
     if (kind === 'goal') return { hit: ['net', e.team ? 'groan' : 'cheer'], buzz: e.team ? 80 : [40, 30, 90], say: [e.team ? 'They score' : e.by === 0 ? 'Goal' : 'Goal · ' + (e.by === 1 ? pal : 'team'), e.team ? 'bail' : 'bank', e.score[0] + ' – ' + e.score[1]] }; if (kind === 'over') return { hit: e.won ? ['whistle', 'cheer'] : ['whistle'] }; return null;
   }
-  window.FBPitch = { size: [HL + 1 + PAD, HW + PAD], needs: 'FBSoccer', name: 'Pick-up soccer', them: '#e4572e', tell, place, holds, build, tools: { canvas, paint, rng, fuse: fuseInto, tape, marker, ringPicture, ballFace, LOOKS } };
+  /* Whoever is in goal going for a shot (soccer.js says when, how far to the side and how high). Out to one side it is a dive: a step, then their
+   * whole length in the air with both hands to the ball, down on their side, and up again. Straight at them they set themselves and take it.
+   * t: seconds since they went; to: metres along v to where the ball will pass; high: how high it will be; h: the way they face.
+   * long(high): how many seconds all of it takes, which is longer from higher.
+   * → where their hips, neck, hands and feet are, in their own metres (x the way they face, y to their left), for player.js to reach */
+  const long = high => 0.93 + 0.22 * (cl(cl(high, 0.12, 1.9) - 0.55, 0.38, 1.25) - 0.38) / 0.87, ez = t => t * t * (3 - 2 * t), cl = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k;
+  function dive(t, to, high, h) {
+    const far = Math.abs(to), ly = to * Math.cos(h), lx = to * Math.sin(h), L = Math.hypot(lx, ly) || 1, ux = lx / L, uy = ly / L, z = cl(high, 0.12, 1.9);
+    if (far < 0.45) { const k = ez(cl(t / 0.16, 0, 1)) * (1 - ez(cl((t - 0.6) / 0.35, 0, 1))), hz = mix(0.93, z < 0.6 ? 0.6 : 0.84, k), reach = [0.16 + 0.26 * k, mix(0.2, ly, k), mix(0.95, cl(z, 0.25, hz + 0.45 + 0.5), k)]; // straight at them
+      return { hip: [0, 0, hz], neck: [0.05 + 0.1 * k * (z < 0.6 ? 1 : 0.3), 0, hz + mix(0.47, z < 0.6 ? 0.34 : 0.45, k)], hL: [reach[0], reach[1] + 0.1, reach[2]], hR: [reach[0], reach[1] - 0.1, reach[2]], fL: [0.02, 0.2, 0], fR: [0.02, -0.2, 0], tL: 0, tR: 0 }; }
+    const air = cl(z - 0.55, 0.38, 1.25) /* how high her hips are in the air: for a high one she goes up as well as across */, fall = 0.16 + 0.22 * (air - 0.38) / 0.87 /* and from higher she is longer coming down */;
+    const up = ez(cl((t - 0.46 - fall) / 0.31, 0, 1)), set = ez(cl(t / 0.1, 0, 1)) * (1 - up), fly = ez(cl((t - 0.08) / 0.34, 0, 1)), down = ez(cl((t - 0.42) / fall, 0, 1)), a = fly * (1 - up), go = Math.min(far, 2.2) * 0.42 * a; // a: how far into it they are
+    const hz = mix(mix(0.93, 0.8, set), mix(air, 0.2, down), a), hip = [ux * go, uy * go, hz], lean = 0.44 * a, nz = hz + mix(0.47, mix(0.16, 0.06, down), a), neck = [hip[0] + ux * lean + 0.04 * (1 - a), hip[1] + uy * lean, nz];
+    const arm = p => { const d = Math.hypot(p[0] - neck[0], p[1] - neck[1], p[2] - neck[2]), k = d > 0.74 ? 0.74 / d : 1; return [neck[0] + (p[0] - neck[0]) * k, neck[1] + (p[1] - neck[1]) * k, neck[2] + (p[2] - neck[2]) * k]; }; // no further than her arm is long
+    const hand = s => arm([neck[0] + ux * 0.6 * a + 0.2 * (1 - a), neck[1] + uy * 0.6 * a + s * mix(0.24, 0.1, a), mix(0.98, mix(cl(z, 0.2, 1.9), 0.22, down * 0.8), a)]), leg = p => { const d = Math.hypot(p[0] - hip[0], p[1] - hip[1], p[2] - hip[2]), k = d > 0.98 ? 0.98 / d : 1; return [hip[0] + (p[0] - hip[0]) * k, hip[1] + (p[1] - hip[1]) * k, Math.max(0, hip[2] + (p[2] - hip[2]) * k)]; }, foot = s => leg([hip[0] - ux * 0.78 * a, hip[1] - uy * 0.78 * a + s * mix(0.2, 0.09, a), mix(0, mix(Math.max(0.32, air - 0.5), 0.07, down), a) * (s * uy > 0 ? 0.45 : 1)]);
+    return { hip, neck, hL: hand(1), hR: hand(-1), fL: foot(1), fR: foot(-1), tL: 0.5 * a, tR: 0.5 * a };
+  }
+  window.FBPitch = { size: [HL + 1 + PAD, HW + PAD], needs: 'FBSoccer', name: 'Pick-up soccer', them: '#e4572e', tell, place, holds, build, dive, long, tools: { canvas, paint, rng, fuse: fuseInto, tape, marker, ringPicture, ballFace, LOOKS } };
 })();

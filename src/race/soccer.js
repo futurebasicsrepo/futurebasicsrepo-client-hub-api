@@ -19,6 +19,15 @@
   const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
   const SPOTS = [[-1.6, 0], [-4.5, 4], [-10.2, 0]];            // where a side lines up: the one who takes it, one wide, and one in goal
 
+  /* A shot on its way: whoever is in that goal goes for it, a moment before it reaches them. How far to the side it will pass and how high is
+   * kept on them (look, lt: how long ago; dive, high) for the picture (FBPitch.dive). It is only how they look: what they are doing by the rules
+   * (act) is untouched, nothing here decides whether it is saved, and no luck is spent on it. */
+  const long = high => 0.93 + 0.22 * (clamp(clamp(high, 0.12, 1.9) - 0.55, 0.38, 1.25) - 0.38) / 0.87; // how long going for one takes: longer from higher (as FBPitch.long)
+  function going(m) {
+    const b = m.ball; if (!b.shot || b.by < 0 || m.owner >= 0) return; const by = m.men[b.by], k = m.men.find(q => q.team !== by.team && q.role === 2); if (!k || k.look || k.act !== 'run' || k.stun > 0) return;
+    const s = side(by), gap = (k.u - b.u) * s, sp = b.du * s; if (!(sp > 6) || !(gap > 0)) return; const t = gap / sp; if (t > 0.4) return;
+    const v = b.v + b.dv * t, z = Math.max(0.11, b.z + b.dz * t - 0.5 * G * t * t); if (Math.abs(v) > GOAL + 0.9) return; k.look = 'dive'; k.lt = 0; k.dive = clamp(v - k.v, -2.2, 2.2); k.diveTo = v; k.high = clamp(z, 0.11, 1.9);
+  }
   function newMatch(seed = 1, o = {}) {
     const m = { rand: rng(seed), to: o.to || 3, secs: o.secs || 150, clock: 0, score: [0, 0], phase: 'kickoff', wait: 1.6, kick: 0, over: false, won: false, golden: false, events: [], level: clamp(o.level || 0, 0, 4), wind: 1, stats: { shots: [0, 0], saves: [0, 0], won: [0, 0] }, auto: Boolean(o.auto), owner: -1, last: -1,
       ball: { u: 0, v: 0, z: 0.11, du: 0, dv: 0, dz: 0, cool: 0, shot: false, by: -1, tried: new Set() },
@@ -27,7 +36,7 @@
   }
   const side = p => (p.team ? -1 : 1), tally = (m, what, team) => { m.stats[what][team]++; };
   function line(m) { // everyone back to their own half; whoever is owed the ball stands on it
-    for (const p of m.men) { const s = side(p), [u, v] = SPOTS[p.role]; p.u = u * s * (p.role === 0 && p.team !== m.kick ? 2.6 : p.role === 0 ? 0.35 : 1); p.v = v * s; p.du = p.dv = 0; p.h = p.team ? Math.PI : 0; p.act = 'run'; p.t = 0; p.cool = 0; p.stun = 0; p.hold = 0; p.called = false; p.think = 0.5; }
+    for (const p of m.men) { const s = side(p), [u, v] = SPOTS[p.role]; p.u = u * s * (p.role === 0 && p.team !== m.kick ? 2.6 : p.role === 0 ? 0.35 : 1); p.v = v * s; p.du = p.dv = 0; p.h = p.team ? Math.PI : 0; p.act = 'run'; p.t = 0; p.cool = 0; p.stun = 0; p.hold = 0; p.called = false; p.think = 0.5; p.look = null; }
     Object.assign(m.ball, { u: 0, v: 0, z: 0.11, du: 0, dv: 0, dz: 0, cool: 0, shot: false, by: -1 }); m.ball.tried.clear(); m.owner = m.men.find(p => p.team === m.kick && p.role === 0).i; m.phase = 'kickoff'; m.wait = 1.3;
   }
   const say = (m, kind, o) => m.events.push({ kind, ...(o || {}) });
@@ -70,7 +79,8 @@
   }
   // a player who plays by themself, for the tests and the films: the same mind as a local, on faster legs
   function step(m, dt, inp = {}) {
-    if (m.over) return; const b = m.ball; for (const p of m.men) { p.t += dt; p.cool = Math.max(0, p.cool - dt); p.stun = Math.max(0, p.stun - dt); if ((p.act === 'kick' && p.t > 0.42) || (p.act === 'slide' && p.t > 0.62) || (p.act === 'down' && p.t > 0.9)) { p.act = 'run'; p.t = 0; } }
+    if (m.over) return; const b = m.ball; for (const p of m.men) { p.t += dt; p.cool = Math.max(0, p.cool - dt); p.stun = Math.max(0, p.stun - dt); if ((p.act === 'kick' && p.t > 0.42) || (p.act === 'slide' && p.t > 0.62) || (p.act === 'down' && p.t > 0.9)) { p.act = 'run'; p.t = 0; } if (p.look) { p.lt += dt; if (p.lt > long(p.high)) p.look = null; } }
+    going(m);
     if (m.phase === 'kickoff') { m.wait -= dt; if (m.wait <= 0) { m.phase = 'play'; say(m, 'whistle'); } }
     else if (m.phase === 'goal') { m.wait -= dt; if (m.wait <= 0) { if (m.score[0] >= m.to || m.score[1] >= m.to || m.golden) return finish(m); line(m); return; } }
     else { m.clock += dt; if (m.clock >= m.secs && !m.golden) { if (m.score[0] !== m.score[1]) return finish(m); m.golden = true; say(m, 'golden'); } }
@@ -116,12 +126,12 @@
         else { const post = Math.abs(at - GOAL) < 0.14 && b.z < HIGH + 0.1 || Math.abs(b.z - HIGH) < 0.12 && at < GOAL; b.u = s * (HL - 0.11); say(m, post ? 'post' : 'wall', { speed: Math.abs(b.du) }); b.du *= -0.6; b.shot = false; } }
       // who gets to it. A hard shot can beat a man: whoever is minding the goal usually has a chance at it, anyone else mostly gets a foot in
       if (live && b.cool <= 0) { for (const p of [...m.men].sort((x, y) => hyp(x.u - b.u, x.v - b.v) - hyp(y.u - b.u, y.v - b.v))) { const d = hyp(p.u - b.u, p.v - b.v), sp = hyp(b.du, b.dv), long = p.role === 2 && b.shot && p.team !== m.men[b.by].team ? 1.35 : p.act === 'slide' ? 1.1 : 0.72; if (d > long) continue; if (p.cool > 0 && p.act !== 'slide' || p.stun || p.act === 'down' || b.z > (long > 0.9 ? 1.9 : 1.0)) continue;
-          if (b.shot && sp > 7.5 && b.by >= 0) { if (p.team === m.men[b.by].team || b.tried.has(p.i)) continue; b.tried.add(p.i); const reach = p.role === 2 ? lerp(0.96, 0.46, clamp((sp - 9) / 9, 0, 1)) - Math.max(0, d - 0.6) * 0.45 + (p.team ? keen * 0.1 + m.level * 0.03 : 0) : 0.34; if (m.rand() > reach) continue; b.du *= -0.28; b.dv = (m.rand() - 0.5) * 7; b.dz = m.rand() * 2.2; b.shot = false; b.cool = 0.16; b.by = p.i; tally(m, 'saves', p.team); say(m, 'save', { by: p.i }); if (p.role === 2) { p.act = 'slide'; p.t = 0.1; p.cool = 0.25; } break; }
+          if (b.shot && sp > 7.5 && b.by >= 0) { if (p.team === m.men[b.by].team || b.tried.has(p.i)) continue; b.tried.add(p.i); const reach = p.role === 2 ? lerp(0.96, 0.46, clamp((sp - 9) / 9, 0, 1)) - Math.max(0, d - 0.6) * 0.45 + (p.team ? keen * 0.1 + m.level * 0.03 : 0) : 0.34; if (m.rand() > reach) continue; b.du *= -0.28; b.dv = (m.rand() - 0.5) * 7; b.dz = m.rand() * 2.2; b.shot = false; b.cool = 0.16; b.by = p.i; tally(m, 'saves', p.team); say(m, 'save', { by: p.i }); if (p.role === 2) { p.act = 'slide'; p.t = 0.1; p.cool = 0.25; if (!p.look) { p.look = 'dive'; p.lt = 0.12; p.dive = clamp(b.v - p.v, -2.2, 2.2); p.diveTo = b.v; p.high = clamp(b.z, 0.11, 1.9); } } break; }
           const first = p.me && !m.auto && p.wasS && b.to === 0 && b.by > 0 && b.by < 3; m.owner = p.i; m.last = p.team; b.to = -1; if (first) { m.first = true; b.u = p.u + side(p) * 0.3; b.v = p.v; shoot(m, p, 0.62, Math.abs(p.aimV || 0) > 0.25 ? p.aimV : null); m.first = false; say(m, 'volley', { by: p.i }); break; } p.think = Math.min(p.think, 0.35); p.hold = 0; if (p.act === 'slide') { p.act = 'run'; p.t = 0; } break; } } }
   }
   function finish(m) { m.over = true; m.phase = 'over'; m.won = m.score[0] > m.score[1]; say(m, 'over', { won: m.won, score: [...m.score] }); for (const p of m.men) { p.act = (p.team === 0) === m.won ? 'cheer' : 'run'; p.t = 0; p.du = p.dv = 0; } }
   // what a match is worth to the run it was hopped off from
   const worth = m => m.score[0] * 1000 + (m.won ? 5000 + m.level * 1000 : 0);
 
-  window.FBSoccer = { newMatch, step, worth, mateFor, HL, HW, GOAL, HIGH };
+  window.FBSoccer = { newMatch, step, worth, mateFor, long, HL, HW, GOAL, HIGH };
 })();
