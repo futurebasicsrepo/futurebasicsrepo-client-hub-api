@@ -142,5 +142,5 @@
       fall(dt); shade.count = n; shade.instanceMatrix.needsUpdate = true; O.scale.setScalar(0); O.updateMatrix(); for (const s of slots) { if (!s) continue; let top = 0; for (let j = 0; j < CAP; j++) if (s.who[j]) top = j + 1; for (let j = 0; j < top; j++) if (!s.who[j]) s.m.setMatrixAt(j, O.matrix); s.m.count = top; s.m.instanceMatrix.needsUpdate = true; s.aPose.needsUpdate = true; } };
     return { tick, slots, drops, head: (p, out) => { const low = p.act === 'knock' ? Math.min(1, p.t / 0.45) * (1 - Math.max(0, Math.min(1, (p.t - 2.2) / 0.7))) : 0, back = low * 0.75; return out.set(p.x - Math.cos(p.a) * back, p.y - Math.sin(p.a) * back, up(p.x, p.y) + p.z + (1.78 - 1.12 * low) * (p.size || 1)); } };
   }
-  window.FBCrowd = { minds, create, WHO };
+  window.FBCrowd = { minds, create, WHO, COLOURS };
 })();
