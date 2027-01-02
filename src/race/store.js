@@ -8,7 +8,7 @@
  *
  * The room lights itself: everything in it glows a little in its own colour, as a bright shop does, so it reads the same at noon and at night.
  *
- *   FBStore.catalog(shop) → Promise<[{ id, handle, title, type, price, image, url, sizes: [{ id, name, price, left }] }]>     left: it can be bought
+ *   FBStore.catalog(shop, collection?) → Promise<[{ id, handle, title, type, price, image, url, sizes: [{ id, name, price, left }] }]>     left: it can be bought
  *   FBStore.tidy(list) → the same, from the shop's own JSON (no browser: a test reads it)      FBStore.checkout(shop, bag, code) → the link
  *   FBStore.build(T, scene, place, { night, level, assets, name }) → { people(gltf, SK), stock(list), idle(dt, near, now, done), match(), stands(), hush(), ready }
  *   match() → { talk, store, frame(dt, camera), show(i), counter(), glass(), drop(), wear(on), sip(done), end(), busy }
@@ -35,7 +35,10 @@
       out.push({ id: p.id, handle: p.handle, title: String(p.title), type: String(p.product_type || ''), price: Math.min(...sizes.map(s => s.price)), note: blurb(p.body_html, p.title), image: im.src, wide: im.width && im.height ? im.width / im.height : 1, images: (p.images || []).filter(i => i && i.src).slice(0, 12).map(i => ({ src: i.src })), sizes, left: sizes.some(s => s.left) }); }
     return out.sort((a, b) => Number(b.left) - Number(a.left)); // what can be bought hangs first
   }
-  const catalog = shop => fetch(`${shop}/products.json?limit=250`, { credentials: 'omit' }).then(r => (r.ok ? r.json() : { products: [] })).then(j => tidy(j.products).map(p => ({ ...p, url: `${shop}/products/${p.handle}` })));
+  // What the store hangs: the shop's collection of that name if it has anything in it, and otherwise everything the shop sells. Both are the
+  // shop's own public lists, read with nothing of the player's sent.
+  const listed = url => fetch(url, { credentials: 'omit' }).then(r => (r.ok ? r.json() : { products: [] })).then(j => tidy(j.products), () => []);
+  const catalog = async (shop, collection) => { const some = /^[a-z0-9][a-z0-9-]{0,60}$/.test(collection || '') ? await listed(`${shop}/collections/${collection}/products.json?limit=250`) : [], list = some.length ? some : await listed(`${shop}/products.json?limit=250`); return list.map(p => ({ ...p, url: `${shop}/products/${p.handle}` })); };
   // The shop's own link for a cart: /cart/<variant>:<how many>,… goes straight to its checkout. A code won in the game comes off there.
   function checkout(shop, bag, code) { const n = new Map(); for (const b of bag || []) { const id = String(b.id).replace(/\D/g, ''); if (id) n.set(id, Math.min(9, (n.get(id) || 0) + Math.max(1, Math.round(b.n || 1)))); } if (!n.size) return ''; const q = ['attributes[From]=City+Circuit']; if (code && /^[\w-]{3,40}$/.test(code)) q.unshift('discount=' + encodeURIComponent(code)); return `${String(shop).replace(/\/$/, '')}/cart/${[...n].map(([id, k]) => `${id}:${k}`).join(',')}?${q.join('&')}`; }
   const sized = (url, w) => url + (url.includes('?') ? '&' : '?') + 'width=' + w; // the shop's picture server makes any size asked for
@@ -135,7 +138,7 @@
     // ---------- what hangs on the wall ----------
     // a picture and the card under it, for each of the first nine things the shop has. The pictures are fetched when she comes near
     const spots = [...BACK.map(x => ({ x, d: 0.02, turn: toRoom, nx: 0, nd: 1 })), ...LEFT.map(d => ({ x: -HU + 0.02, d, turn: Math.PI / 2, nx: 1, nd: 0 }))], hung = []; let list = [], fetched = false;
-    const card = p => X.paint(T, X.canvas(512, 112, g => { g.fillStyle = '#f1efea'; g.fillRect(0, 0, 512, 112); g.fillStyle = '#17171a'; g.textBaseline = 'middle'; g.font = '600 34px system-ui, sans-serif'; let t = p.title; while (g.measureText(t).width > 480 && t.length > 6) t = t.slice(0, -2); g.fillText(t === p.title ? t : t + '…', 16, 36); g.font = '400 28px system-ui, sans-serif'; g.fillStyle = p.left ? '#17171a' : '#8a8a86'; g.fillText(p.left ? price(p.price) : 'Sold out', 16, 82); }), {});
+    const card = p => X.paint(T, X.canvas(512, 112, g => { g.fillStyle = '#f1efea'; g.fillRect(0, 0, 512, 112); g.fillStyle = '#17171a'; g.textBaseline = 'middle'; g.font = '600 34px system-ui, sans-serif'; let t = p.title; while (g.measureText(t).width > 480 && t.length > 6) t = t.slice(0, -2); g.fillText(t === p.title ? t : t + '…', 16, 36); g.font = '400 28px system-ui, sans-serif'; g.fillStyle = p.left ? '#17171a' : '#8a8a86'; const cost = p.left ? price(p.price) : 'Sold out'; g.fillText(cost, 16, 82); if (p.drop) { g.fillStyle = '#c1121f'; g.font = '600 24px system-ui, sans-serif'; g.fillText(p.drop.kind === 'early' ? 'EARLY IN THE GAME' : 'ONLY IN THE GAME', 34 + g.measureText(cost).width * 28 / 24, 83); } }), {});
     function stock(products) { list = (products || []).slice(0, spots.length); for (const h of hung) { G.remove(h.pic, h.tag, h.rim, h.hook); } hung.length = 0;
       list.forEach((p, i) => { const s = spots[i], off = 0.012, rim = plane(FW + 0.024, FH + 0.024, dark, s.x + s.nx * off, s.d + s.nd * off, EYE, s.turn), hook = box(0.007, 0.007, NICHE.z1 - 0.1 - EYE - FH / 2, dark, s.x + s.nx * 0.075, s.d + s.nd * 0.075, EYE + FH / 2), pic = plane(FW, FH, new T.MeshBasicMaterial({ color: 0xdddad4 }), s.x + s.nx * off * 2, s.d + s.nd * off * 2, EYE, s.turn), tag = plane(FW, FW * 112 / 512, new T.MeshBasicMaterial({ map: card(p) }), s.x + s.nx * off * 2, s.d + s.nd * off * 2, EYE - FH / 2 - 0.16, s.turn); hung.push({ p, s, pic, tag, rim, hook }); }); fetched = false; }
     // a picture fills its frame whatever its own shape is: the middle of it is shown
