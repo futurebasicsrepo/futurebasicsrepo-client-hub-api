@@ -857,8 +857,15 @@ A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate
     visit through the shop's own `/discount/<code>`, so it comes off whichever way they pay. Why both: Shopify's CDN copy of the
     Checkout Kit (`v4`, 4.0.1 on 2 January 2027) does not yet carry the wallet-buttons component (it arrived in 4.1.0), so until it
     does the Kit buttons stay away without an error, and the theme's are the ones a player sees.
-  - Not proven: the Kit buttons have only been run against a stand-in for Shopify's script, and the theme's have not been through a
-    real payment. The first real try has to be on a phone.
+  - *Touches.* The play screen lets touches through to `<button>`s only (`.fbr-hud *{pointer-events:none}`), and Shopify's buttons
+    are custom elements, so the pay row is let through by name (`.fbr-hud .fbr-pay *`) and the screen's own touch handling leaves a
+    touch on it alone. Without that the button shows and does nothing.
+  - *What a shopper sees* (tried on the live page, 2 January 2027, emulated phone). The theme's button is one wallet, picked by
+    Shopify: Shop Pay here, or the wallet that shopper last used at a Shopify store (so Apple Pay only for some). A tap on Shop Pay
+    leaves the game for Shop Pay's own page in the same tab, with the right thing and size in it. Apple Pay could not be tried: it
+    only exists in Safari.
+  - Not proven: the Kit buttons have only been run against a stand-in for Shopify's script, and nothing has been through a real
+    payment. The first real try has to be on a phone.
 - **Espresso** is on the house: she goes to the counter, drinks it, and is 15% faster for 60 s (`run.rush`, as a root beer in the taproom).
 
 On foot she can walk in as well as skate up (see On foot). The shop is a solid building from outside, like the taproom.
