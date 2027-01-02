@@ -856,22 +856,27 @@ A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate
     a drop is not on the Online Store, so it has no form and falls to the Checkout Kit buttons (`FBPay.either`).
   - *Why only Apple Pay.* Shopify's button offers one wallet of its own choosing: Shop Pay on most visits, and a tap on Shop Pay
     leaves the game for Shop Pay's page. Apple Pay is the wallet that pays over the game (its sheet slides up; the page stays). So
-    the section tells each button to offer Apple Pay: it reads the shop's own Apple Pay settings out of the shop's cart buttons
-    (`content_for_additional_checkout_buttons`, the `apple_pay` entry of `wallet-configs`) and puts them in the button's
-    `recommended` attribute, which is what Shopify itself sends to a shopper whose usual wallet is Apple Pay. Where either is not in
-    the shape expected the button is left as Shopify made it. The game shows the row only while Shopify has really drawn an Apple
-    Pay button (`shopify-apple-pay-button`) in the form, and the stylesheet hides every other wallet there, so a phone without
-    Apple Pay sees no row at all and uses the bag.
+    the game makes each button again to offer Apple Pay: the same element with the same settings, and the shop's own Apple Pay
+    settings in its `recommended` attribute, which is what Shopify itself sends to a shopper whose usual wallet is Apple Pay. The
+    settings are the `apple_pay` entry of the `wallet-configs` the shop's cart buttons carry. The section leaves those buttons in a
+    `<template>` (nothing runs or shows there) for the game to read; where they are not there, the game reads them once off the
+    page of the thing that is picked (`/products/<handle>`, where the theme draws its cart buttons). With no settings anywhere the
+    button is left as Shopify made it. The game shows the row only while Shopify has really drawn an Apple Pay button
+    (`shopify-apple-pay-button`) in the form, and the stylesheet hides every other wallet there, so a phone without Apple Pay
+    sees no row at all and uses the bag.
+  - *Not done in Liquid.* The section first tried to put the settings in the button itself (capturing
+    `content_for_additional_checkout_buttons` and the payment button and splicing one into the other). On the live page the button
+    came out unchanged, so that was dropped for the above, which was tried on the live page as it stands.
   - *Touches.* The play screen lets touches through to `<button>`s only (`.fbr-hud *{pointer-events:none}`), and Shopify's buttons
     are custom elements, so the pay row is let through by name (`.fbr-hud .fbr-pay *`) and the screen's own touch handling leaves a
     touch on it alone. Without that the button shows and does nothing.
   - *Codes.* A code the player has won is put on their visit through the shop's own `/discount/<code>` (Shopify's wallets read that).
   - *The Checkout Kit buttons* are still behind it for drops, but Shopify's CDN copy of the Kit (`v4`, 4.0.1 on 2 January 2027) does
     not carry the wallet-buttons component yet, so they stay away without an error.
-  - *Tried* (2 January 2027, the live page on an emulated phone, with the page rewritten as the section will send it and a stand-in
-    for the phone's Apple Pay): Shopify's script drew "Buy with Apple Pay" in the panel; a tap started an Apple Pay session for
-    Future Basics in US dollars and Shopify approved the shop for it, with the game still on the page. Left as Shopify sends it
-    today (Shop Pay), the row stays down.
+  - *Tried* (2 January 2027, the live page as it stands on an emulated phone, with a stand-in for the phone's Apple Pay): the game
+    read the settings off the product's page, made the button again, and Shopify's script drew "Buy with Apple Pay" in the panel;
+    a tap started an Apple Pay session for Future Basics in US dollars and Shopify approved the shop for it, with the game still
+    on the page. On a phone without Apple Pay the row stays down.
   - Not proven: a real Apple Pay sheet and a real payment, which need an iPhone; and where Shopify sends the shopper once Apple Pay
     has taken the money (its order page is likely). The Kit buttons have only been run against a stand-in.
 - **Espresso** is on the house: she goes to the counter, drinks it, and is 15% faster for 60 s (`run.rush`, as a root beer in the taproom).
