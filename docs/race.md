@@ -849,7 +849,16 @@ A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate
     before. The hub's own `/race` page never shows them.
   - *Drops.* The wallet buttons are offered for a drop only to a player who is signed in and has not had theirs. A wallet purchase holds
     nothing while it is paid and is not recorded as that player's one: one each is only certain through **Get it**.
-  - Not proven: the buttons have only been run against a stand-in for Shopify's script. The first real try has to be on a phone.
+  - *The theme's own buttons come first.* On the shop's page the City Circuit section also renders, out of sight, a product form with
+    Shopify's own payment button (`{{ form | payment_button }}`, the buy-now button of any product page) for each thing in the Games
+    collection that is in stock. The game (`FBPay.forms`) moves the form for the thing that is picked into its panel, sets the picked
+    size on it, and puts it back when she moves on. These need no token and sell anything on the Online Store; a drop is not on the
+    Online Store, so it has no form and falls to the Checkout Kit buttons (`FBPay.either`). A code the player has won is put on their
+    visit through the shop's own `/discount/<code>`, so it comes off whichever way they pay. Why both: Shopify's CDN copy of the
+    Checkout Kit (`v4`, 4.0.1 on 2 January 2027) does not yet carry the wallet-buttons component (it arrived in 4.1.0), so until it
+    does the Kit buttons stay away without an error, and the theme's are the ones a player sees.
+  - Not proven: the Kit buttons have only been run against a stand-in for Shopify's script, and the theme's have not been through a
+    real payment. The first real try has to be on a phone.
 - **Espresso** is on the house: she goes to the counter, drinks it, and is 15% faster for 60 s (`run.rush`, as a root beer in the taproom).
 
 On foot she can walk in as well as skate up (see On foot). The shop is a solid building from outside, like the taproom.
