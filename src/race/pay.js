@@ -7,22 +7,26 @@
  * store works as it did: the bag and the shop's checkout.
  *
  * On the shop's own page there is a second way, and it is tried first: the theme's own buy-now button, as Apple Pay. The City Circuit
- * section renders a product form with Shopify's payment button for each thing in the Games collection, off to one side, and tells that
- * button to offer Apple Pay; the game moves the form for the thing that is picked into its panel and sets the size on it. Apple Pay is
- * the one wallet that pays over the game (its sheet slides up and the game stays behind it), so it is the only one shown: the row is
- * up only while Shopify has really drawn an Apple Pay button in it, and Shop Pay, "Buy it now" and the rest are never shown there
- * (they leave the page). It needs no token and sells anything on the Online Store. A drop is not on the Online Store, so it has no form.
+ * section renders a product form with Shopify's payment button for each thing in the Games collection, off to one side; the game moves
+ * the form for the thing that is picked into its panel and sets the size on it. Shopify's button offers one wallet of its own choosing
+ * (Shop Pay on most visits, which leaves the page). Apple Pay is the one wallet that pays over the game (its sheet slides up and the
+ * game stays behind it), so the game makes the button again to offer that: it is the same element with its `recommended` wallet set to
+ * the shop's own Apple Pay settings, which is what Shopify itself sends to a shopper whose usual wallet is Apple Pay. Those settings
+ * are read from the shop's cart buttons, which the section puts in a <template> (and, failing that, from a product page). The row is
+ * up only while Shopify has really drawn an Apple Pay button in it, and every other wallet is hidden there. It needs no token and
+ * sells anything on the Online Store. A drop is not on the Online Store, so it has no form.
  *
  *   FBPay.create({ domain, token, country, language }) → null without a usable domain and token, or
  *     { show(into, { variant, code, say, allow }), hide(into), state }     state: 'loading' | 'ready' | 'unavailable'
- *   FBPay.forms(selector) → null where the page has no such forms, or { show(into, { product, variant }) → whether it has one for that thing, hide(into) }
+ *   FBPay.forms(selector) → null where the page has no such forms, or { show(into, { product, variant, page }) → whether it has one for that thing, hide(into) }
+ *     (`page`: that thing's own page on the shop, where the shop's Apple Pay settings can be read if the section did not leave them)
  *     (the row gets its `on` only while an Apple Pay button is in that form)
  *   FBPay.either(first, second) → the first that has buttons for the thing, as one     (either may be null)
  *   FBPay.cartBody({ variant, country, code }) → what the shop is asked for when a wallet is picked (no browser: a test reads it)
  */
 (function () {
   'use strict';
-  const KIT = 'https://cdn.shopify.com/checkout-kit/v4/checkout-kit.js', TAG = 'shopify-accelerated-checkout-buttons', API = '2026-07', APPLE = 'shopify-apple-pay-button'; // APPLE: what Shopify's own script draws for Apple Pay
+  const KIT = 'https://cdn.shopify.com/checkout-kit/v4/checkout-kit.js', TAG = 'shopify-accelerated-checkout-buttons', API = '2026-07', APPLE = 'shopify-apple-pay-button', BUY = 'shopify-accelerated-checkout'; // what Shopify's own script draws for Apple Pay, and its buy-now element
   const CART = 'mutation GameCart($input: CartInput!) { cartCreate(input: $input) { cart { id checkoutUrl } userErrors { field message } } }';
   const gid = v => (/^gid:/.test(String(v)) ? String(v) : `gid://shopify/ProductVariant/${String(v).replace(/\D/g, '')}`);
   // One of that size, for a buyer in that country (so the cart is in the money the wallet shows), marked as from the game, with the
@@ -59,19 +63,30 @@
     return { show, hide, get state() { return state; } };
   }
 
+  // The shop's own Apple Pay settings, out of what its cart buttons carry (a list of wallets, as JSON)
+  const appleOf = text => { try { const all = JSON.parse(text); return (Array.isArray(all) && all.find(w => w && w.name === 'apple_pay' && w.wallet_params)) || null; } catch { return null; } };
+  const plain = text => { const t = document.createElement('textarea'); t.innerHTML = text; return t.value; }; // &quot; and the rest, undone
   // The theme's own forms (see the top of this file). `home` is where the section keeps them; one at a time is lent to the panel and put back.
   // The row is up only while Shopify's Apple Pay button is in the lent form: it is drawn late, and not at all on a device without Apple Pay.
   function forms(selector) {
-    if (typeof document === 'undefined' || !selector) return null; let home = null; try { home = document.querySelector(selector); } catch { home = null; } if (!home || !home.querySelector('form[data-fb-pay]')) return null; let lent = null, where = null;
+    if (typeof document === 'undefined' || !selector) return null; let home = null; try { home = document.querySelector(selector); } catch { home = null; } if (!home || !home.querySelector('form[data-fb-pay]')) return null; let lent = null, where = null, apple = null, asked = null;
     const num = v => String(v).replace(/\D/g, ''), mark = () => { if (where) where.classList.toggle('on', Boolean(lent && lent.querySelector(APPLE))); }, watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(mark);
     const back = () => { if (watch) watch.disconnect(); if (lent) home.append(lent); lent = null; mark(); };
+    // asked for once: from the <template> the section left, or else from the page of a thing the shop sells (its cart buttons are on it)
+    const settings = page => (asked ||= (async () => { const t = home.querySelector('template'), el = t && t.content && t.content.querySelector('[wallet-configs]'); let a = el ? appleOf(el.getAttribute('wallet-configs')) : null;
+      const at = [page, home.dataset && home.dataset.product].find(u => /^\/[\w\-/.%]+$/.test(u || ''));
+      if (!a && at && typeof fetch === 'function') { try { const r = await fetch(at, { credentials: 'same-origin' }), m = r.ok ? /wallet-configs="([^"]*)"/.exec(await r.text()) : null; if (m) a = appleOf(plain(m[1])); } catch { a = null; } }
+      return (apple = a); })());
+    // the button in a form, made again (once) to offer Apple Pay: the same element and settings, with that wallet in `recommended`
+    const offer = f => { if (!apple || !f.dataset || f.dataset.fbApple) return; const old = f.querySelector(BUY); if (!old || !old.cloneNode) return; f.dataset.fbApple = '1'; let was = null; try { was = JSON.parse(old.getAttribute('recommended')); } catch { was = null; } if (was && was.name === 'apple_pay') return;
+      const fresh = old.cloneNode(false); fresh.setAttribute('recommended', JSON.stringify(apple)); old.replaceWith(fresh); };
     return { show(into, what) { const f = into && what && /^\d+$/.test(String(what.product)) ? [...home.querySelectorAll('form[data-fb-pay]'), ...(lent ? [lent] : [])].find(x => x.dataset.fbPay === String(what.product)) : null; if (!f) { back(); if (into) into.classList.remove('on'); return false; }
         if (lent && lent !== f) back(); lent = f; where = into; const id = f.querySelector('input[name="id"]'); if (id && id.value !== num(what.variant)) { id.value = num(what.variant); id.dispatchEvent(new Event('change', { bubbles: true })); } if (f.parentNode !== into) into.append(f);
-        if (watch) { watch.disconnect(); watch.observe(f, { childList: true, subtree: true }); } mark(); return true; },
-      hide(into) { back(); if (into) into.classList.remove('on'); }, mark, get state() { return 'ready'; } };
+        if (watch) { watch.disconnect(); watch.observe(f, { childList: true, subtree: true }); } offer(f); mark(); settings(what.page).then(() => { if (lent === f) { offer(f); mark(); } }); return true; },
+      hide(into) { back(); if (into) into.classList.remove('on'); }, mark, settings, get state() { return 'ready'; } };
   }
   // the first that has buttons for the thing; the other is put away
   function either(a, b) { if (!a || !b) return a || b || null; return { show(into, what) { if (a.show(into, what)) { b.hide(null); if (a.mark) a.mark(); return true; } return b.show(into, what) !== false; }, hide(into) { a.hide(into); b.hide(into); }, get state() { return a.state === 'ready' ? 'ready' : b.state; } }; }
 
-  window.FBPay = { create, forms, either, cartBody, usable, KIT, TAG, APPLE };
+  window.FBPay = { create, forms, either, cartBody, usable, appleOf, KIT, TAG, APPLE };
 })();
