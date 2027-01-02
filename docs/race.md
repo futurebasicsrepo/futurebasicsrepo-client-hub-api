@@ -849,23 +849,31 @@ A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate
     before. The hub's own `/race` page never shows them.
   - *Drops.* The wallet buttons are offered for a drop only to a player who is signed in and has not had theirs. A wallet purchase holds
     nothing while it is paid and is not recorded as that player's one: one each is only certain through **Get it**.
-  - *The theme's own buttons come first.* On the shop's page the City Circuit section also renders, out of sight, a product form with
-    Shopify's own payment button (`{{ form | payment_button }}`, the buy-now button of any product page) for each thing in the Games
-    collection that is in stock. The game (`FBPay.forms`) moves the form for the thing that is picked into its panel, sets the picked
-    size on it, and puts it back when she moves on. These need no token and sell anything on the Online Store; a drop is not on the
-    Online Store, so it has no form and falls to the Checkout Kit buttons (`FBPay.either`). A code the player has won is put on their
-    visit through the shop's own `/discount/<code>`, so it comes off whichever way they pay. Why both: Shopify's CDN copy of the
-    Checkout Kit (`v4`, 4.0.1 on 2 January 2027) does not yet carry the wallet-buttons component (it arrived in 4.1.0), so until it
-    does the Kit buttons stay away without an error, and the theme's are the ones a player sees.
+  - *Apple Pay, from the theme's own button, comes first.* On the shop's page the City Circuit section also renders, out of sight, a
+    product form with Shopify's own payment button (`{{ form | payment_button }}`, the buy-now button of any product page) for each
+    thing in the Games collection that is in stock. The game (`FBPay.forms`) moves the form for the thing that is picked into its
+    panel, sets the picked size on it, and puts it back when she moves on. It needs no token and sells anything on the Online Store;
+    a drop is not on the Online Store, so it has no form and falls to the Checkout Kit buttons (`FBPay.either`).
+  - *Why only Apple Pay.* Shopify's button offers one wallet of its own choosing: Shop Pay on most visits, and a tap on Shop Pay
+    leaves the game for Shop Pay's page. Apple Pay is the wallet that pays over the game (its sheet slides up; the page stays). So
+    the section tells each button to offer Apple Pay: it reads the shop's own Apple Pay settings out of the shop's cart buttons
+    (`content_for_additional_checkout_buttons`, the `apple_pay` entry of `wallet-configs`) and puts them in the button's
+    `recommended` attribute, which is what Shopify itself sends to a shopper whose usual wallet is Apple Pay. Where either is not in
+    the shape expected the button is left as Shopify made it. The game shows the row only while Shopify has really drawn an Apple
+    Pay button (`shopify-apple-pay-button`) in the form, and the stylesheet hides every other wallet there, so a phone without
+    Apple Pay sees no row at all and uses the bag.
   - *Touches.* The play screen lets touches through to `<button>`s only (`.fbr-hud *{pointer-events:none}`), and Shopify's buttons
     are custom elements, so the pay row is let through by name (`.fbr-hud .fbr-pay *`) and the screen's own touch handling leaves a
     touch on it alone. Without that the button shows and does nothing.
-  - *What a shopper sees* (tried on the live page, 2 January 2027, emulated phone). The theme's button is one wallet, picked by
-    Shopify: Shop Pay here, or the wallet that shopper last used at a Shopify store (so Apple Pay only for some). A tap on Shop Pay
-    leaves the game for Shop Pay's own page in the same tab, with the right thing and size in it. Apple Pay could not be tried: it
-    only exists in Safari.
-  - Not proven: the Kit buttons have only been run against a stand-in for Shopify's script, and nothing has been through a real
-    payment. The first real try has to be on a phone.
+  - *Codes.* A code the player has won is put on their visit through the shop's own `/discount/<code>` (Shopify's wallets read that).
+  - *The Checkout Kit buttons* are still behind it for drops, but Shopify's CDN copy of the Kit (`v4`, 4.0.1 on 2 January 2027) does
+    not carry the wallet-buttons component yet, so they stay away without an error.
+  - *Tried* (2 January 2027, the live page on an emulated phone, with the page rewritten as the section will send it and a stand-in
+    for the phone's Apple Pay): Shopify's script drew "Buy with Apple Pay" in the panel; a tap started an Apple Pay session for
+    Future Basics in US dollars and Shopify approved the shop for it, with the game still on the page. Left as Shopify sends it
+    today (Shop Pay), the row stays down.
+  - Not proven: a real Apple Pay sheet and a real payment, which need an iPhone; and where Shopify sends the shopper once Apple Pay
+    has taken the money (its order page is likely). The Kit buttons have only been run against a stand-in.
 - **Espresso** is on the house: she goes to the counter, drinks it, and is 15% faster for 60 s (`run.rush`, as a root beer in the taproom).
 
 On foot she can walk in as well as skate up (see On foot). The shop is a solid building from outside, like the taproom.

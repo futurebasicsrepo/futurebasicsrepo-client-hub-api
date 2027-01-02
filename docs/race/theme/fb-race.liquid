@@ -23,16 +23,40 @@
 <style>.fb-race{position:fixed;inset:0;height:100dvh;background:#101216}</style>
 <div class="fb-race" id="fb-race-{{ section.id }}" aria-label="City Circuit, a racing game"></div>
 {%- comment -%}
-  Paying in the game: Shopify's own buy-now buttons (Shop Pay, Apple Pay), one product form for each thing in the collection the game sells.
+  Paying in the game with Apple Pay: Shopify's own buy-now button, one product form for each thing in the collection the game sells.
   They are kept out of sight here; the game lends the form for the thing that is picked to its own panel and sets the size on it.
+  Shopify's button offers one wallet of its own choosing (Shop Pay on most visits). Apple Pay is the one that pays over the game, so the
+  button is told to offer that: the shop's own Apple Pay settings are read from its cart buttons and put where the button looks for them.
+  Where either is not in the shape expected, the button is left exactly as Shopify made it, and the game shows nothing.
 {%- endcomment -%}
-{%- assign sold = collections[section.settings.collection] | default: collections['games'] -%}
+{%- liquid
+  assign sold = collections[section.settings.collection] | default: collections['games']
+  capture fb_cart_wallets
+    echo content_for_additional_checkout_buttons
+  endcapture
+  assign fb_apple = ''
+  if fb_cart_wallets contains 'wallet-configs="'
+    assign fb_each = fb_cart_wallets | split: 'wallet-configs="' | last | split: '"' | first | split: '{&quot;supports_subs&quot;'
+    for fb_one in fb_each
+      if fb_one contains '&quot;name&quot;:&quot;apple_pay&quot;'
+        assign fb_apple = fb_one | append: '|end' | remove: ',|end' | remove: ']|end' | remove: '|end' | prepend: '{&quot;supports_subs&quot;'
+      endif
+    endfor
+  endif
+-%}
 <div id="fb-race-pay-{{ section.id }}" style="position:absolute;left:-9999px;top:0;width:340px" aria-hidden="true">
   {%- for product in sold.products limit: 12 -%}
     {%- if product.available -%}
       {%- form 'product', product, data-fb-pay: product.id -%}
         <input type="hidden" name="id" value="{{ product.selected_or_first_available_variant.id }}">
-        {{ form | payment_button }}
+        {%- capture fb_button -%}{{ form | payment_button }}{%- endcapture -%}
+        {%- assign fb_cut = fb_button | split: 'recommended="' -%}
+        {%- if fb_apple != '' and fb_cut.size == 2 and fb_cut[1] contains '" fallback="' -%}
+          {%- assign fb_was = fb_cut[1] | split: '" fallback="' | first -%}
+          {{ fb_cut[0] }}recommended="{{ fb_apple }}{{ fb_cut[1] | remove_first: fb_was }}
+        {%- else -%}
+          {{ fb_button }}
+        {%- endif -%}
       {%- endform -%}
     {%- endif -%}
   {%- endfor -%}
