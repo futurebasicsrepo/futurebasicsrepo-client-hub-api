@@ -786,6 +786,31 @@ test('the store: what hangs is what the shop sells, nothing for clients, and the
   for (const f of ['race-routes.js', 'platform-map.js']) assert.ok(src(f).includes('race/store.js'), f); assert.ok(game.includes("'/store.js'"));
   for (const c of [phl, runs[0]]) { const s = c.skate.spots.find(q => q.kind === 'store'); assert.ok(s && /^Future Basics, /.test(s.name) && s.who && s.line); }
 });
+
+test('the store: a thing can be tried on in the glass in its own colour, each has a line about it, and the case in the middle holds what is only sold in the game', () => {
+  const w = {}; vm.runInNewContext(src('race/store.js'), { window: w }); const F = w.FBStore, im = [{ src: 'https://cdn.example/a.jpg', width: 1200, height: 1500 }], v = [{ id: 1, title: 'Default Title', price: '10.00', available: true }];
+  // what goes on her, and where: a hat on her head, a top on her back, trousers on her legs; shoes and boards are looked at, not tried on
+  const kinds = { 'Linear Progress Hat': 'cap', 'Beanie': 'cap', 'Collegiate T Shirt': 'tee', 'Non Linear Progress Crew Neck': 'tee', 'Saturday Button Up': 'tee', 'Flyer Jacket': 'tee', 'Flyer Pant': 'shorts', 'Cytoshift XTrainer': null, 'Skateboard': null, 'De Milo Fingerboard': null };
+  for (const [title, kind] of Object.entries(kinds)) assert.equal(F.worn({ title, type: '' }), kind, title); assert.equal(F.worn({ title: 'Thing', type: 'Headwear hat' }), 'cap');
+  // the colour is the thing's, not the background's: what is in the middle of the picture and unlike its corners
+  const pic = (bg, fg) => { const W = 16, d = new Uint8ClampedArray(W * W * 4); for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const c = fg && x >= 5 && x < 11 && y >= 5 && y < 11 ? fg : bg, i = (y * W + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; } return d; };
+  assert.equal(F.tone(pic([0, 0, 0], [240, 238, 230]), 16, 16), 0xf0eee6, 'a white tee on black is white'); assert.equal(F.tone(pic([255, 255, 255], [138, 15, 31]), 16, 16), 0x8a0f1f, 'a red thing on white is red'); assert.equal(F.tone(pic([12, 12, 14], null), 16, 16), 0x0c0c0e, 'a black thing on black is black');
+  // a line about each thing is the first sentence of what the shop says of it, without its markup, and never a paragraph
+  const one = (html) => F.tidy([{ id: 9, handle: 'x', title: 'X', images: im, variants: v, body_html: html }])[0].note;
+  assert.equal(one('<p>Heavyweight cotton, cut boxy.&nbsp;Made in Los Angeles.</p><ul><li>240 gsm</li></ul>'), 'Heavyweight cotton, cut boxy.'); assert.equal(one(''), ''); assert.equal(one(undefined), ''); assert.equal(one('<style>p{color:red}</style><p>Tom &amp; Jerry&rsquo;s cap</p>'), 'Tom & Jerry’s cap');
+  const long = one('<p>' + 'A very long line about a thing that never comes to a stop and goes on and on '.repeat(4) + '</p>'); assert.ok(long.length <= 84 && long.endsWith('…') && !/\s…$/.test(long), long);
+  assert.equal(F.tidy([{ id: 9, handle: 'x', title: 'Crew Neck', images: im, variants: v, body_html: '<p>The Crew Neck is a black crewneck sweatshirt from Future Basics, made from 240 gsm cotton fleece with a canvas patch and a screen print.</p>' }])[0].note, 'A black crewneck sweatshirt from Future Basics.', 'not its name again, and cut at a comma');
+  // the room: the case is there from the start and says something is coming until it is given something; the glass and the case are places she can be
+  const own = src('race/store.js'), game = src('race/game.js');
+  assert.match(own, /const SOON = \{ title: 'Soon', note: 'Something is coming that is only sold here\.' \}/); assert.match(own, /function feature\(d\) \{ shown = d && d\.title \? d : null; const now = shown \|\| SOON/); assert.match(own, /feature\(o\.drop \|\| null\);/); assert.match(own, /return \{ people, stock, feature, idle, match,/); assert.match(own, /get drop\(\) \{ return shown; \}/);
+  assert.match(own, /glass\(\) \{ if \(doing !== 'sip'\) doing = 'mirror'; \}, drop\(\) \{ if \(doing !== 'sip'\) doing = 'case'; \}/); assert.match(own, /else if \(doing === 'case'\) \{/); assert.match(own, /else if \(doing === 'mirror'\) \{/);
+  assert.match(own, /wear\(w\) \{ const F = window\.FBPlayer; if \(!me \|\| !kitOf \|\| !F \|\| \(!w && !on\)\) return;/, 'her own clothes are not made again for nothing'); assert.match(own, /end\(\) \{ M\.wear\(null\);/, 'she leaves in what she came in');
+  assert.match(own, /t < ARRIVE \? 0 :/, 'coming in, the whole room is seen from the door for a moment');
+  // the game: Try it on puts the thing on her in its colour, and only a thing that can be worn offers it; the case is one tap away and says what it is
+  assert.match(game, /const put = p => \{ const kind = F\.worn\(p\); if \(!kind\) return false; where = 'glass'; play\.glass\(\); F\.shade\(p\)\.then\(c => \{ if \(play && !play\.left && where === 'glass' && list\[at\] === p\) play\.wear\(\{ \[kind\]: c \}\); \}\);/);
+  assert.match(game, /if \(p && F\.worn\(p\)\) btn\(row, where === 'glass' \? 'Back to the wall' : 'Try it on'/); assert.match(game, /btn\(also, 'The case', \(\) => \{ where = 'case';/); assert.match(game, /only \? \(d \? d\.title : 'Soon'\)/); assert.match(game, /only \? 'Only in the game'/);
+  assert.match(game, /else \{ where = 'wall'; play\.wear\(null\); play\.show\(at\); \}/, 'back at the wall she is in her own clothes'); assert.match(src('race/game.css'), /\.fbr-also\{display:flex/);
+});
 test('the adverts: a campaign for each thing the shop sells today, somebody in the picture where there is one, and made-up things that are never clothes or shoes', async () => {
   const w = {}; vm.runInNewContext(src('race/store.js'), { window: w }); vm.runInNewContext(src('race/ads.js'), { window: w }); const A = w.FBAds, F = w.FBStore, im = (...n) => n.map(x => ({ src: `https://cdn.example/${x}?v=1`, width: 1200, height: 1500 })), v = (id, left = true) => [{ id, title: 'Default Title', price: '42.00', available: left }];
   const list = F.tidy([

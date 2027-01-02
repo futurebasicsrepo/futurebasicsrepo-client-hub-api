@@ -789,8 +789,24 @@ An open-fronted brick bar on each run (`src/race/bar.js`; `kind: 'bar'` in `skat
 
 ### The store
 
-A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate.spots`): white walls, a concrete floor, the wordmark over an
-open front, a counter with an espresso machine and somebody behind it. Go in like a match; the run waits.
+A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate.spots`). Go in like a match; the run waits.
+
+- **The room** is made of five things and no more: limewashed walls, a floor poured in one colour (`FLOOR`), brushed steel, Douglas fir and
+  black lacquer. The pictures hang from a steel rail in a long recess lined in steel, on the back wall and the left one. The counter is a
+  length of steel with round ends and a fir top, in front of a fir-lined wall. On the floor are two lacquer blocks with folded things on
+  them, a fir block with the Journal, two stones to sit on, and a rail of clothes in the window. Small round lights are let into the
+  ceiling, and one wide one (`OCULUS`) is over the case. The look takes its cues from Madhappy's shops (a poured coloured floor, a recessed
+  rail, glossy rounded blocks, fir and steel, a round skylight); the colours are Future Basics' own.
+- **Coming in**, the whole room is seen from the door for a moment (`ARRIVE`), the case under its light in the middle, before the camera
+  goes to the first picture.
+- **The case** in the middle of the floor is for the one thing that is only sold in the game: a steel block with a red line round the top
+  and glass over it, and what is in it turns slowly. `view.feature({ title, note, image })` puts something in it; until then it reads
+  **Soon**. **The case** in the panel takes her to it and says what it is. Nothing is sold from it yet: the product, and how a player gets
+  it, come next.
+- **Try it on.** A hat, a top or trousers (`FBStore.worn`) can be tried on: she goes to the tall glass, is seen as the glass sees her, and
+  is made again wearing it in the thing's own colour (`FBStore.tone` reads it from the middle of the product's picture, ignoring the
+  background). ‹ and › then try the next thing on. Back at the wall, or on leaving, she is in her own clothes again.
+- **A line about each thing** is shown under its sizes: the first sentence of the shop's own description (`blurb`), cut to two lines.
 
 - **What is on the wall is what the real shop sells today.** As a run opens the game reads the shop's own public list of products
   (`<shop>/products.json`, which any browser may read) and hangs up to nine of them: the picture, name, price and sizes. Nothing is kept in
