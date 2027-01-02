@@ -113,6 +113,32 @@ export function healthOf(rows = []) {
   return { ...sum(all), cities: list(by.city, k => ({ city: k.split('|')[0], kind: k.split('|')[1] })), devices: list(by.device, k => ({ device: k })) };
 }
 
+// ---- the drops: what is sold in the game and not (or not yet) on the website (docs/race.md, "The drops") ----
+// Each is an ordinary product in the shop that is active and carries one of these tags: `game-only` for a thing that is only ever sold in
+// the game, `game-early` for one that is sold in the game before the website has it. Neither is published to the online store while it is
+// a drop. One each: a player's checkout is their own, and what is in it is held for them for a while. The newest is the one in the case.
+export const DROP_TAGS = { only: 'game-only', early: 'game-early' }, DROP_TAG = DROP_TAGS.only, DROP_HOLD_MIN = 30, DROPS_MOST = 6;
+export const dropQuery = (tags = DROP_TAGS) => `(${Object.values(tags).map(t => `tag:'${t}'`).join(' OR ')}) AND status:active`;
+// the shop's records → the drops, the newest first; `tags` may rename the two tags
+export const dropsOf = (nodes, tags = DROP_TAGS) => (Array.isArray(nodes) ? nodes : []).map(p => dropOf(p, tags)).filter(Boolean).slice(0, DROPS_MOST);
+const gidTail = id => String(id || '').split('/').pop();
+// The shop's record of the product → what the game is told of it, or nothing if it is not on sale.
+// left: how many there are in all (null when the shop does not count them). A size's `left` is whether it can be bought.
+export function dropOf(p, tags = DROP_TAGS) {
+  if (!p || p.status !== 'ACTIVE' || !p.id) return null; const has = t => (p.tags || []).some(x => String(x).toLowerCase() === String(t).toLowerCase()), kind = has(tags.only) ? 'only' : has(tags.early) ? 'early' : null; if (!kind) return null;
+  const sizes = (p.variants?.nodes || []).filter(v => v && v.id).map(v => { const counted = v.inventoryItem?.tracked !== false && v.inventoryPolicy !== 'CONTINUE', n = Number(v.inventoryQuantity);
+    return { id: gidTail(v.id), name: /default title/i.test(v.title || '') ? 'One size' : String(v.title || ''), price: Number(v.price) || 0, count: counted ? Math.max(0, Number.isFinite(n) ? n : 0) : null }; });
+  if (!sizes.length) return null;
+  const text = String(p.description || '').replace(/\s+/g, ' ').trim(), m = text.match(/^.{12,}?[.!?](?=\s|$)/), one = m ? m[0] : text, note = one.length <= 90 ? one : one.slice(0, 88).replace(/\s+\S*$/, '') + '…';
+  return { id: gidTail(p.id), kind, title: String(p.title || ''), type: String(p.productType || ''), note, image: p.featuredMedia?.preview?.image?.url || '', price: Math.min(...sizes.map(s => s.price)),
+    sizes: sizes.map(s => ({ id: s.id, name: s.name, price: s.price, left: s.count == null || s.count > 0 })), left: sizes.every(s => s.count != null) ? sizes.reduce((a, s) => a + s.count, 0) : null };
+}
+// One of it, for one customer, held for them: what the shop is asked to make a checkout from
+export const dropOrder = ({ variant, customer, now = Date.now() }) => ({ lineItems: [{ variantId: `gid://shopify/ProductVariant/${variant}`, quantity: 1 }], purchasingEntity: { customerId: `gid://shopify/Customer/${customer}` },
+  reserveInventoryUntil: new Date(now + DROP_HOLD_MIN * 60_000).toISOString(), tags: ['city-circuit', 'city-circuit-drop'], note: 'Bought in City Circuit: the product that is only sold in the game.', customAttributes: [{ key: 'From', value: 'City Circuit' }] });
+// A checkout made a while ago no longer holds anything: it is made again
+export const dropHeld = (claim, now = Date.now()) => Boolean(claim && claim.url && !claim.bought_at && now - new Date(claim.updated_at).getTime() < DROP_HOLD_MIN * 60_000);
+
 export function progressOf(wins = [], rewards = []) {
   return { wins: Object.fromEntries(wins.map(w => [w.city, { bestMs: Number(w.best_ms), pos: Number(w.position) }])),
     rewards: rewards.filter(r => r.code).map(r => ({ tier: r.tier, percent: Number(r.percent), code: r.code, expires: r.expires_at, sent: r.sent_to || '' })).sort((a, b) => b.percent - a.percent) };
