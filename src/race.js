@@ -113,6 +113,28 @@ export function healthOf(rows = []) {
   return { ...sum(all), cities: list(by.city, k => ({ city: k.split('|')[0], kind: k.split('|')[1] })), devices: list(by.device, k => ({ device: k })) };
 }
 
+// ---- the drop: the one thing that is only sold in the game (the case in the middle of the store; docs/race.md, "The drop") ----
+// It is an ordinary product in the shop that is active, carries this tag, and is not published to the online store, so nobody finds or buys
+// it on the website. One each: a player's checkout is their own, and what is in it is held for them for a while.
+export const DROP_TAG = 'game-only', DROP_HOLD_MIN = 30;
+const gidTail = id => String(id || '').split('/').pop();
+// The shop's record of the product → what the game is told of it, or nothing if it is not on sale.
+// left: how many there are in all (null when the shop does not count them). A size's `left` is whether it can be bought.
+export function dropOf(p) {
+  if (!p || p.status !== 'ACTIVE' || !p.id) return null;
+  const sizes = (p.variants?.nodes || []).filter(v => v && v.id).map(v => { const counted = v.inventoryItem?.tracked !== false && v.inventoryPolicy !== 'CONTINUE', n = Number(v.inventoryQuantity);
+    return { id: gidTail(v.id), name: /default title/i.test(v.title || '') ? 'One size' : String(v.title || ''), price: Number(v.price) || 0, count: counted ? Math.max(0, Number.isFinite(n) ? n : 0) : null }; });
+  if (!sizes.length) return null;
+  const text = String(p.description || '').replace(/\s+/g, ' ').trim(), m = text.match(/^.{12,}?[.!?](?=\s|$)/), one = m ? m[0] : text, note = one.length <= 90 ? one : one.slice(0, 88).replace(/\s+\S*$/, '') + '…';
+  return { id: gidTail(p.id), title: String(p.title || ''), note, image: p.featuredMedia?.preview?.image?.url || '', price: Math.min(...sizes.map(s => s.price)),
+    sizes: sizes.map(s => ({ id: s.id, name: s.name, price: s.price, left: s.count == null || s.count > 0 })), left: sizes.every(s => s.count != null) ? sizes.reduce((a, s) => a + s.count, 0) : null };
+}
+// One of it, for one customer, held for them: what the shop is asked to make a checkout from
+export const dropOrder = ({ variant, customer, now = Date.now() }) => ({ lineItems: [{ variantId: `gid://shopify/ProductVariant/${variant}`, quantity: 1 }], purchasingEntity: { customerId: `gid://shopify/Customer/${customer}` },
+  reserveInventoryUntil: new Date(now + DROP_HOLD_MIN * 60_000).toISOString(), tags: ['city-circuit', 'city-circuit-drop'], note: 'Bought in City Circuit: the product that is only sold in the game.', customAttributes: [{ key: 'From', value: 'City Circuit' }] });
+// A checkout made a while ago no longer holds anything: it is made again
+export const dropHeld = (claim, now = Date.now()) => Boolean(claim && claim.url && !claim.bought_at && now - new Date(claim.updated_at).getTime() < DROP_HOLD_MIN * 60_000);
+
 export function progressOf(wins = [], rewards = []) {
   return { wins: Object.fromEntries(wins.map(w => [w.city, { bestMs: Number(w.best_ms), pos: Number(w.position) }])),
     rewards: rewards.filter(r => r.code).map(r => ({ tier: r.tier, percent: Number(r.percent), code: r.code, expires: r.expires_at, sent: r.sent_to || '' })).sort((a, b) => b.percent - a.percent) };

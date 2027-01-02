@@ -2615,6 +2615,19 @@ export async function migrate() {
       created_at timestamptz not null default now(),
       unique (player_id, tier)
     );
+    -- the product that is only sold in the game: each player's one checkout for it, and whether it was paid
+    create table if not exists race_drop_claims (
+      player_id uuid not null references race_players(id) on delete cascade,
+      product_id text not null,
+      variant_id text not null,
+      size text,
+      draft_id text,
+      url text,
+      bought_at timestamptz,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      primary key (player_id, product_id)
+    );
     create index if not exists money_invoices_deal_idx on money_invoices (deal_id) where deal_id is not null;
     create index if not exists money_invoices_status_idx on money_invoices (status, due_on);
     create index if not exists money_invoices_company_idx on money_invoices (lower(company));

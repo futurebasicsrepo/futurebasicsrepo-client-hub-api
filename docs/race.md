@@ -800,9 +800,8 @@ A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate
 - **Coming in**, the whole room is seen from the door for a moment (`ARRIVE`), the case under its light in the middle, before the camera
   goes to the first picture.
 - **The case** in the middle of the floor is for the one thing that is only sold in the game: a steel block with a red line round the top
-  and glass over it, and what is in it turns slowly. `view.feature({ title, note, image })` puts something in it; until then it reads
-  **Soon**. **The case** in the panel takes her to it and says what it is. Nothing is sold from it yet: the product, and how a player gets
-  it, come next.
+  and glass over it, and what is in it turns slowly. `view.feature(drop)` puts something in it; until then it reads **Soon**. **The case**
+  in the panel takes her to it. What is in it, and how it is bought, is "The drop" below.
 - **Try it on.** A hat, a top or trousers (`FBStore.worn`) can be tried on: she goes to the tall glass, is seen as the glass sees her, and
   is made again wearing it in the thing's own colour (`FBStore.tone` reads it from the middle of the product's picture, ignoring the
   background). ‹ and › then try the next thing on. Back at the wall, or on leaving, she is in her own clothes again.
@@ -818,6 +817,22 @@ A Future Basics shop on each run (`src/race/store.js`; `kind: 'store'` in `skate
 - **Check out** opens the shop's real checkout in a new tab with those things in the cart (`FBStore.checkout`: the shop's own cart link,
   `/cart/<variant>:<how many>,…`). The best code the player has won in the game is put on the link, so it comes off at the checkout.
   The order is marked `From: City Circuit` so it can be told apart in the shop's orders. Paying happens in the shop, never in the game.
+- **The drop** is the one product that is only sold in the game. Anyone who is signed in to the shop can buy one, while there are any.
+  - *In the shop* it is an ordinary product that is **active**, carries the tag `game-only` (`RACE_DROP_TAG` changes the tag), and is
+    **not published to the Online Store**, so it is not on the website, in search or in `products.json`. Stock is the shop's own count.
+    If more than one product carries the tag, the one changed most recently is used. No tagged product: the case reads Soon.
+    `RACE_DROP=off` on the hub empties the case whatever the shop says.
+  - *The hub* asks the shop for it at most once a minute (`POST /v1/public/race/drop` → `{ drop, signedIn, mine }`): its name, first
+    sentence, picture, price, sizes and how many are left. The game asks as a run opens and again at the case.
+  - *Buying.* **Get it** asks the hub for a checkout (`POST /v1/public/race/drop/checkout { customer, variant }`). The hub makes a Shopify
+    draft order for one of that size, for that customer only, and hands back its payment link, which opens in a new tab. The unit is
+    held for 30 minutes (`DROP_HOLD_MIN`); paying is the shop's own checkout, with shipping and tax as for any order. The order is tagged
+    `city-circuit-drop`. Signed out, the button is **Sign in to get it**.
+  - *One each.* A player has one checkout at a time (`race_drop_claims`). Asking again hands back the same link; picking another size,
+    or coming back after the hold has lapsed, deletes the old draft order and makes a new one. Once the draft is paid the hub says
+    "You have yours" and makes no more. A sold-out size cannot be picked, and the hub asks the shop afresh before every checkout.
+  - The rules are in `src/race.js` (`dropOf`, `dropOrder`, `dropHeld`) and `test/race-drop.test.js`, where the shop is stood in for.
+    It has not been bought for real: the first real purchase should be a test one.
 - **Espresso** is on the house: she goes to the counter, drinks it, and is 15% faster for 60 s (`run.rush`, as a root beer in the taproom).
 
 On foot she can walk in as well as skate up (see On foot). The shop is a solid building from outside, like the taproom.
@@ -1230,7 +1245,7 @@ playing. Calls are limited to 240 an hour per kind from one address.
 | The hub's own page of the game, for trying a build | `src/race.html` at `/race` (not listed by search engines) |
 | Rules | `src/race.js` |
 | Routes | `src/race-routes.js` |
-| Tables | `race_players`, `race_wins`, `race_runs`, `race_rewards` |
+| Tables | `race_players`, `race_wins`, `race_runs`, `race_rewards`, `race_health`, `race_drop_claims` |
 | The shop's section and page template | `docs/race/theme/fb-race.liquid`, `page.race.json`, and `layout-race.liquid` (the theme's `layout/race.liquid`: full screen, no shop header, and the tile a shared link shows: `city-circuit-share.jpg`, kept in the shop's Files) (copies of what goes in the theme; the race phrase is filled in there only) |
 | Checks | `test/race.test.js`, journey J348 |
 
@@ -1263,6 +1278,8 @@ The "Streets and buildings © OpenStreetMap contributors" credit on the home scr
 | Hub (Railway) | `RACE_CUSTOMER_SECRET` | The race phrase. Long and random. Without it nobody counts as signed in and no codes are made. |
 | Hub | `RACE_SHOP_URL` | The shop's address for links in the email. Default `https://thefuturebasics.com`. |
 | Hub | `RACE_EMAIL=off` | Stops the hub's email (when a Shopify automation sends it instead). |
+| Hub | `RACE_DROP_TAG` | The tag that marks the product only sold in the game. Unset, it is `game-only`. |
+| Hub | `RACE_DROP=off` | Empties the store's case and stops its checkouts, whatever the shop says. |
 | Hub | `GOOGLE_MAPS_BROWSER_KEY`, `GOOGLE_MAPS_MAP_ID`, `RACE_ON_GOOGLE_MAP` | Only for the hub's own `/race` page. With a key the page's rules also let Google's map in. |
 | Theme section "City Circuit" | Hub address, Google Maps browser key, map ID, race phrase | The shop's page. The Maps key is a browser key: restrict it to the shop's address in Google Cloud. |
 

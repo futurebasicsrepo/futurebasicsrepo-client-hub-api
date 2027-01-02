@@ -8,6 +8,8 @@
 //   POST /v1/public/race/finish  { run, city, timeMs, position, customer? }
 //        signed in:  the win is kept, the city's car unlocks, and a reward that is now earned is issued → { progress, reward }
 //        signed out: the win comes back as a signed receipt for the browser to keep                    → { receipt }
+//   POST /v1/public/race/drop    { customer? }                 what is in the store's case (the product only sold in the game), and the player's own checkout for it
+//   POST /v1/public/race/drop/checkout { customer, variant }   one of it for this player: the shop's own checkout, held for them → { url }
 //
 // A reward is a Shopify discount code only that customer can use, once, for CODE_DAYS days. The customer also gets tags and metafields
 // (city-circuit, city-circuit-10 / -20; city_circuit.code, .percent, .expires) so a Shopify email or text automation can pick them up,
@@ -18,12 +20,16 @@ import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { IMMUTABLE_CC } from './page-cache.js';
 import { reportError } from './telemetry.js';
-import { byteRange, CITIES, CARS, TIERS, CODE_DAYS, SKATE, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, HEALTH, deviceOf, owed, newCode, progressOf, raceMetres, rewardEmail, withoutEval } from './race.js';
+import { byteRange, CITIES, CARS, TIERS, CODE_DAYS, SKATE, DROP_TAG, DROP_HOLD_MIN, dropOf, dropOrder, dropHeld, seal, unseal, customerOf, checkFinish, checkSkate, receiptFresh, HEALTH, deviceOf, owed, newCode, progressOf, raceMetres, rewardEmail, withoutEval } from './race.js';
 
 const file = name => readFileSync(new URL(name, import.meta.url));
 const DISCOUNT_CREATE = `mutation RaceDiscountCreate($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message code } } }`;
 const CUSTOMER = `query RaceCustomer($id: ID!) { customer(id: $id) { id displayName defaultEmailAddress { emailAddress } } }`;
 const TAGS_ADD = `mutation RaceTags($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`;
+const DROP_QUERY = `query RaceDrop($q: String!) { products(first: 1, query: $q, sortKey: UPDATED_AT, reverse: true) { nodes { id title status description featuredMedia { preview { image { url } } } variants(first: 30) { nodes { id title price inventoryQuantity inventoryPolicy inventoryItem { tracked } } } } } }`;
+const DROP_DRAFT = `mutation RaceDropCheckout($input: DraftOrderInput!) { draftOrderCreate(input: $input) { draftOrder { id invoiceUrl } userErrors { field message } } }`;
+const DROP_STATUS = `query RaceDropStatus($id: ID!) { draftOrder(id: $id) { id status order { id } } }`;
+const DROP_UNDO = `mutation RaceDropUndo($input: DraftOrderDeleteInput!) { draftOrderDelete(input: $input) { deletedId userErrors { message } } }`;
 const METAFIELDS_SET = `mutation RaceMetafields($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`;
 
 const gzipped = promisify(gzip);
@@ -122,6 +128,52 @@ export function registerRaceRoutes(app, d) {
     const m = rewardEmail(r, { shopUrl, name: c.displayName || '', esc: emailEscape });
     if (await sendHubEmail({ to, subject: m.subject, html: hubEmailShell(m.title, m.body) })) await pool.query('update race_rewards set sent_to=$2, sent_at=now() where id=$1', [r.id, to]);
   }
+
+  // ---- the drop: the one product that is only sold in the game ----
+  // Asked of the shop at most once a minute; a checkout always asks afresh, so nobody is sold a size that has just gone.
+  const dropTag = () => String(env.RACE_DROP_TAG || DROP_TAG); let dropAt = 0, dropNow = null;
+  async function theDrop(fresh = false) {
+    if (!shopifyGraphql || !shopifyReady() || env.RACE_DROP === 'off') return null;
+    if (!fresh && Date.now() - dropAt < 60_000) return dropNow;
+    try { dropNow = dropOf((await shopifyGraphql(DROP_QUERY, { q: `tag:'${dropTag()}' AND status:active` }))?.products?.nodes?.[0]); dropAt = Date.now(); } catch (e) { log.warn?.({ err: String(e.message || e).slice(0, 200) }, 'race drop not read'); }
+    return dropNow;
+  }
+  // the player's own checkout for it: whether it has been paid is asked of the shop until it has
+  async function claimOf(player, drop) {
+    const c = (await pool.query('select * from race_drop_claims where player_id=$1 and product_id=$2', [player.id, drop.id])).rows[0]; if (!c || c.bought_at || !c.draft_id) return c || null;
+    const d = (await shopifyGraphql(DROP_STATUS, { id: c.draft_id }).catch(() => null))?.draftOrder;
+    if (d && (d.status === 'COMPLETED' || d.order)) { c.bought_at = new Date(); await pool.query('update race_drop_claims set bought_at=now() where player_id=$1 and product_id=$2', [player.id, drop.id]); }
+    return c;
+  }
+  const mineOf = c => (c ? { size: c.size || '', bought: Boolean(c.bought_at), url: dropHeld(c) ? c.url : '' } : null);
+  app.post('/v1/public/race/drop', async (req, reply) => {
+    if (!limited(req, reply, 'drop', 600)) return; const drop = await theDrop(), cid = customerOf((req.body || {}).customer, customerSecret());
+    if (!drop || !cid) return { drop, signedIn: Boolean(cid), mine: null };
+    return { drop, signedIn: true, mine: mineOf(await claimOf(await playerFor(cid), drop)) };
+  });
+  app.post('/v1/public/race/drop/checkout', async (req, reply) => {
+    if (!limited(req, reply, 'drop-checkout', 60)) return; const b = req.body || {}, cid = customerOf(b.customer, customerSecret());
+    if (!cid) return bad(reply, 'Sign in to the shop to get it.', 401);
+    const drop = await theDrop(true); if (!drop) return bad(reply, 'Nothing is in the case yet.', 404);
+    const size = drop.sizes.find(s => s.id === String(b.variant || '')); if (!size) return bad(reply, 'Pick a size first.');
+    const player = await playerFor(cid), db = await pool.connect();
+    // one at a time per player, so two taps cannot make two checkouts
+    try {
+      await db.query('select pg_advisory_lock(7742, $1)', [Number(BigInt(cid) % 2147483647n)]);
+      const was = await claimOf(player, drop);
+      if (was?.bought_at) return bad(reply, 'You already have yours. It is one each.', 409);
+      if (was && dropHeld(was) && was.variant_id === size.id) return { url: was.url, size: size.name, holdMinutes: DROP_HOLD_MIN };
+      if (!size.left) return bad(reply, drop.sizes.some(s => s.left) ? 'That size has gone. Try another.' : 'They have all gone.', 409);
+      // a checkout she made before (another size, or one that no longer holds anything) is taken back, so it cannot be paid as a second one
+      if (was?.draft_id) await shopifyGraphql(DROP_UNDO, { input: { id: was.draft_id } }).catch(e => log.warn?.({ err: String(e.message || e).slice(0, 200) }, 'race drop checkout not taken back'));
+      const out = (await shopifyGraphql(DROP_DRAFT, { input: dropOrder({ variant: size.id, customer: cid }) }).catch(e => ({ draftOrderCreate: { userErrors: [{ message: String(e.message || e) }] } })))?.draftOrderCreate;
+      if (out?.userErrors?.length || !out?.draftOrder?.invoiceUrl) { log.warn?.({ err: (out?.userErrors || []).map(e => e.message).join('; ').slice(0, 200), player: player.id }, 'race drop checkout not made'); return bad(reply, 'The shop could not make your checkout. Please try again.', 502); }
+      await db.query(`insert into race_drop_claims(player_id, product_id, variant_id, size, draft_id, url) values($1,$2,$3,$4,$5,$6)
+        on conflict(player_id, product_id) do update set variant_id=excluded.variant_id, size=excluded.size, draft_id=excluded.draft_id, url=excluded.url, updated_at=now()`, [player.id, drop.id, size.id, size.name, out.draftOrder.id, out.draftOrder.invoiceUrl]);
+      dropAt = 0; /* one fewer: the next look at the case asks the shop again */
+      return { url: out.draftOrder.invoiceUrl, size: size.name, holdMinutes: DROP_HOLD_MIN };
+    } finally { await db.query('select pg_advisory_unlock_all()').catch(() => {}); db.release(); }
+  });
 
   // ---- the calls ----
   app.post('/v1/public/race/session', async (req, reply) => {
